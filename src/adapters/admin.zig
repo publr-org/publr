@@ -700,6 +700,27 @@ pub fn fail(session: *const Session, err: anyerror, back: []const u8) Error!void
         });
     }
 
+    // Refused input says why in its problems, each named by where it was.
+    if (err == error.Invalid and session.ctx.problems.len > 0) {
+        const Said = struct {
+            path: []const u8,
+            message: []const u8,
+        };
+        const said = try session.arena.alloc(Said, session.ctx.problems.len);
+
+        for (session.ctx.problems, said) |problem, *one| {
+            one.* = .{
+                .path = problem.field,
+                .message = problem.message,
+            };
+        }
+
+        return message(session, try session.translated(
+            "Something went wrong",
+            .{},
+        ), try session.translated("It could not be done as asked:", .{}), said, back, .{});
+    }
+
     try message(session, try session.translated(
         "Something went wrong",
         .{},
