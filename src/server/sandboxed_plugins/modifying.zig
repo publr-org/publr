@@ -177,6 +177,13 @@ fn chain(
 
     std.debug.assert(name.len > 0);
 
+    // A modifier is its plugin's code, as a compiled-in one is (`modify_native`): what it
+    // calls sees it as the caller (`ctx.caller().from`), whoever asked for the values.
+    const was_code = ctx.plugin_code;
+
+    ctx.plugin_code = true;
+    defer ctx.plugin_code = was_code;
+
     // Each modifier's working memory is given back before the next runs: only the values
     // as it left them are kept, laid where the first one began.
     const begun = sdk.call_json.host_call_begun(ctx);
