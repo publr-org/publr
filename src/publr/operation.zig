@@ -17,6 +17,9 @@ pub const fields_max: u32 = 64;
 pub const operations_max: u32 = 1024;
 /// The largest page a list answers at once (`limit`).
 pub const page_limit_max: u32 = 200;
+/// The most a list moving a site's data in one piece may hold (`bulk_limits`): what one
+/// migration's call carries, never a list a page reads.
+pub const bulk_max: u32 = 65_536;
 
 /// How an operation ends when it cannot do what it was asked.
 pub const Error = error{

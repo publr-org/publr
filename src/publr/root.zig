@@ -57,6 +57,8 @@ pub const operation = struct {
     pub const operations_max = @import("operation.zig").operations_max;
     /// The largest page a list answers at once.
     pub const page_limit_max = @import("operation.zig").page_limit_max;
+    /// The most a `bulk_limits` list holds: a site's data moved in one piece.
+    pub const bulk_max = @import("operation.zig").bulk_max;
     pub const failure_message_len_max = @import("operation.zig").failure_message_len_max;
 };
 /// `publr.record.define(Document, .{ .name, .internal, ... })` and a reference to any record.

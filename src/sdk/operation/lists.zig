@@ -77,7 +77,7 @@ pub fn limit_of(comptime Holder: type, comptime name: []const u8) u32 {
 
 /// The most a list moving a site's data in one piece may hold (`bulk_limits`): what one
 /// migration's call carries, never a list a page reads.
-pub const bulk_max: u32 = 65_536;
+pub const bulk_max: u32 = @import("../../publr/operation.zig").bulk_max;
 
 /// Whether `Type` is text: the one slice that is a value, not a list.
 fn is_text(comptime Type: type) bool {
