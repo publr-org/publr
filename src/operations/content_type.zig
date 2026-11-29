@@ -226,3 +226,38 @@ inline fn repeated(comptime count: u32, comptime text: []const u8) *const [count
     const copies: [count][text.len]u8 = @splat(text[0..text.len].*);
     return @ptrCast(&copies);
 }
+
+test "a list's menu parents and saved view outlive the memory it read them in" {
+    const registry = @import("../server/registry.zig");
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    var ctx = harness.ctx(.system);
+    const text = "{\"handle\":\"dish\",\"name\":\"Dish\",\"fields\":[]," ++
+        "\"menu\":{\"parents\":[\"shop.store\"]}," ++
+        "\"view\":{\"columns\":[\"title\"],\"filters\":[{\"key\":\"status\",\"operator\":\"is\",\"value\":\"draft\"}],\"order\":\"title\"}}";
+
+    _ = try registry.SDK.dispatch(&ctx, Create, .{
+        .definition = try content_type.read(ctx.arena, text),
+    });
+
+    const listed = try registry.SDK.dispatch(&ctx, List, .{});
+    // What the list read its chunks in is used again by the next work.
+    const scratch = try ctx.scratch();
+
+    @memset(scratch.fixed.buffer[scratch.fixed.end_index..], 0xaa);
+
+    var found = false;
+
+    for (listed.types) |summary| {
+        if (!std.mem.eql(u8, summary.handle, "dish")) continue;
+
+        found = true;
+        try std.testing.expectEqualStrings("shop.store", summary.menu_parents[0]);
+        try std.testing.expectEqualStrings("title", summary.view.columns[0]);
+        try std.testing.expectEqualStrings("draft", summary.view.filters[0].value);
+        try std.testing.expectEqualStrings("title", summary.view.order.?);
+    }
+
+    try std.testing.expect(found);
+}

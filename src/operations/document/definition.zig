@@ -52,10 +52,45 @@ fn summary_of(arena: std.mem.Allocator, brief: anytype) Error!Summary {
         .editor = try arena.dupe(u8, brief.editor),
         .fields = @intCast(brief.fields_len),
         .app = try arena.dupe(u8, brief.app),
-        .menu_parents = brief.menu.parents,
+        .menu_parents = try texts_copied(arena, brief.menu.parents),
         .menu_hidden = brief.menu.hidden,
-        .view = brief.view,
+        .view = try view_copied(arena, brief.view),
         .icon = try arena.dupe(u8, brief.icon),
+    };
+}
+
+/// Texts copied into `arena`: a brief's lists point into the chunk `list` reads, which is
+/// given back before the summaries are answered.
+fn texts_copied(arena: std.mem.Allocator, texts: []const []const u8) Error![]const []const u8 {
+    std.debug.assert(texts.len <= 1024);
+
+    const copied = try arena.alloc([]const u8, texts.len);
+
+    for (texts, copied) |text, *copy| {
+        copy.* = try arena.dupe(u8, text);
+    }
+
+    return copied;
+}
+
+/// A type's saved view copied into `arena`, as `texts_copied` copies texts.
+fn view_copied(arena: std.mem.Allocator, view: model.content_type.View) Error!model.content_type.View {
+    const filters = try arena.alloc(@TypeOf(view.filters[0]), view.filters.len);
+
+    std.debug.assert(filters.len == view.filters.len);
+
+    for (view.filters, filters) |clause, *copy| {
+        copy.* = .{
+            .key = try arena.dupe(u8, clause.key),
+            .operator = try arena.dupe(u8, clause.operator),
+            .value = try arena.dupe(u8, clause.value),
+        };
+    }
+
+    return .{
+        .columns = try texts_copied(arena, view.columns),
+        .filters = filters,
+        .order = if (view.order) |order| try arena.dupe(u8, order) else null,
     };
 }
 
