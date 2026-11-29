@@ -424,6 +424,9 @@ fn render(
             return response.redirect(.see_other, path);
         }
 
+        // The visitor gets a plain 500; whoever runs the site reads which page and why.
+        std.log.warn("page {s}: {t}", .{ app.pages().templates[route.template].rel, err });
+
         return err;
     };
 

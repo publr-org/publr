@@ -23,6 +23,11 @@ globalThis.__publr = (() => {
     // The language the page is in (`pl`), and the page in every language for a switch.
     locale: () => host(scope + ".locale", []),
     languages: () => host(scope + ".languages", []),
+    // Where the app's links start (`/learn`), the same as a whole address, and whether
+    // Publr Cloud runs the site.
+    base: () => host(scope + ".base", []),
+    baseUrl: () => host(scope + ".baseUrl", []),
+    managed: () => host(scope + ".managed", []),
     money: (price, currency) => host(scope + ".money", [price, currency]),
     get session() { return host(scope + ".session", []); },
     header: name => host(scope + ".header", [name]),

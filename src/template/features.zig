@@ -202,6 +202,24 @@ test "every function the JavaScript runtime offers a template is in the list" {
     }
 
     try std.testing.expect(seen >= 20);
+
+    // And the other way: a function the list allows that the runtime lacks would pass the
+    // compiler and throw when the page runs.
+    for (functions) |feature| {
+        var plain_buffer: [64]u8 = undefined;
+        const plain = try std.fmt.bufPrint(&plain_buffer, "\n    {s}:", .{feature.name});
+        var getter_buffer: [64]u8 = undefined;
+        const getter = try std.fmt.bufPrint(&getter_buffer, "\n    get {s}()", .{feature.name});
+        const in_runtime = std.mem.indexOf(u8, runtime[start..end], plain) != null or
+            std.mem.indexOf(u8, runtime[start..end], getter) != null;
+
+        if (!in_runtime) {
+            std.debug.print("features.zig lists `{s}`, which runtime.js does not offer\n", .{
+                feature.name,
+            });
+            return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "settings come from the structs app.zon and addresses.zon are read into" {
