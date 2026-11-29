@@ -106,7 +106,7 @@ test "remotes: absent is unavailable, fitting works, an update switches off what
 
     const absent = try detail(&scenario, "stocktake");
 
-    try std.testing.expectEqual(@as(usize, 5), absent.off.len);
+    try std.testing.expectEqual(@as(usize, 6), absent.off.len);
     try std.testing.expectEqualStrings("shelf isn't installed or enabled", absent.off[0].why);
 
     _ = try put(&scenario, "shelf.wasm", @embedFile("sandboxed_plugin_shelf"));
@@ -271,6 +271,30 @@ test "remotes: absent is unavailable, fitting works, an update switches off what
     try std.testing.expectEqualStrings(
         "shelf 0.2.0 has no sku on shelf.item",
         blocked.blocked[0],
+    );
+}
+
+test "remotes: an installed plugin's computed field calls another as itself" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try put(&scenario, "shelf.wasm", @embedFile("sandboxed_plugin_shelf"));
+    try enable(&scenario, "shelf");
+    _ = try put(&scenario, "stocktake.wasm", @embedFile("sandboxed_plugin_stocktake"));
+    try enable(&scenario, "stocktake");
+
+    // A person asking shelf is no plugin.
+    try std.testing.expectEqualStrings(
+        "{\"plugin\":\"\"}",
+        try scenario.call(admin, "shelf.asker", "{}"),
+    );
+
+    // The tally's `asked` is stocktake's code, worked out by core in the tally's write: what
+    // it calls sees stocktake as the caller, as stocktake's operation would.
+    try std.testing.expectEqualStrings(
+        "{\"asked_by\":\"stocktake\"}",
+        try scenario.call(admin, "stocktake.keep", "{\"label\":\"Aisle 3\"}"),
     );
 }
 

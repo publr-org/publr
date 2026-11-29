@@ -3,8 +3,8 @@
 //! The next version of `shelf`, uploaded as its update: `shelf.item` has no `sku` (a number,
 //! `code`, instead), `shelf count` is gone, `shelf.restocked` carries the number, and a
 //! bin's `count` is text ("about 20").
-//! `labels`, which needs `sku`, can't run with it; `stocktake` keeps working with what still
-//! fits.
+//! `shelf asker` stays. `labels`, which needs `sku`, can't run with it; `stocktake` keeps
+//! working with what still fits.
 const std = @import("std");
 const publr = @import("publr");
 
@@ -86,8 +86,37 @@ fn restock(ctx: *publr.Ctx, in: RestockIn) publr.Error!RestockOut {
     };
 }
 
+pub const AskerIn = struct {};
+
+pub const AskerOut = struct {
+    /// The plugin whose code asked; empty when no plugin's did
+    plugin: []const u8,
+};
+
+/// Says which plugin's code asked, as `ctx.caller()` names it.
+///
+/// Example:
+///   in: {}
+///   out: { "plugin": "stocktake" }
+pub const Asker = publr.operation.define(AskerIn, AskerOut, .{
+    .name = "asker",
+    .kind = .read,
+    .run = asker,
+});
+
+fn asker(ctx: *publr.Ctx, _: AskerIn) publr.Error!AskerOut {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    return .{
+        .plugin = switch (ctx.caller().from) {
+            .plugin => |name| name,
+            else => "",
+        },
+    };
+}
+
 pub const plugin = publr.plugin.define(manifest, .{
     .records = &.{ Items, Bins },
-    .operations = &.{Restock},
+    .operations = &.{ Restock, Asker },
     .events = &.{Restocked},
 });

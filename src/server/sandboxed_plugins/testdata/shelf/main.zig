@@ -4,7 +4,7 @@
 //! `shelf count` counts them, `shelf restock` says one came back (`shelf.restocked`), and
 //! an internal `shelf.bin` keeps how many of an item a bin holds. `labels` needs it as it
 //! is; `stocktake` works with it when it fits. Its own `after` hook on `shelf restock`
-//! refuses the SKU `KEPT`, whoever calls.
+//! refuses the SKU `KEPT`, whoever calls. `shelf asker` says which plugin's code asked.
 const std = @import("std");
 const publr = @import("publr");
 const kept = @import("kept.zig");
@@ -129,9 +129,38 @@ fn restock(ctx: *publr.Ctx, in: RestockIn) publr.Error!RestockOut {
     };
 }
 
+pub const AskerIn = struct {};
+
+pub const AskerOut = struct {
+    /// The plugin whose code asked; empty when no plugin's did
+    plugin: []const u8,
+};
+
+/// Says which plugin's code asked, as `ctx.caller()` names it.
+///
+/// Example:
+///   in: {}
+///   out: { "plugin": "stocktake" }
+pub const Asker = publr.operation.define(AskerIn, AskerOut, .{
+    .name = "asker",
+    .kind = .read,
+    .run = asker,
+});
+
+fn asker(ctx: *publr.Ctx, _: AskerIn) publr.Error!AskerOut {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    return .{
+        .plugin = switch (ctx.caller().from) {
+            .plugin => |name| name,
+            else => "",
+        },
+    };
+}
+
 pub const plugin = publr.plugin.define(manifest, .{
     .records = &.{ Items, Bins },
-    .operations = &.{ Count, Restock },
+    .operations = &.{ Count, Restock, Asker },
     .events = &.{Restocked},
     .hooks = kept.hooks,
 });

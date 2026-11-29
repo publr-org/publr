@@ -1,9 +1,10 @@
 //! Takes stock of the shelf when there is one.
 //!
 //! Works with `shelf` (`compatible_with`): counts through `shelf count`, restocks through
-//! `shelf restock`, reads items' titles and its bins' counts, and logs each
-//! `shelf.restocked`. A remote that no longer fits is off on its own (its call answers
-//! unavailable, its hook stays quiet) while the rest keeps working.
+//! `shelf restock`, reads items' titles and its bins' counts, logs each `shelf.restocked`,
+//! and works out a tally's `asked` through `shelf asker`. A remote that no longer fits is
+//! off on its own (its call answers unavailable, its hook stays quiet) while the rest keeps
+//! working.
 const std = @import("std");
 const publr = @import("publr");
 
@@ -35,6 +36,87 @@ pub const ShelfBin = publr.remote.record("shelf.bin", struct {
 pub const ShelfRestocked = publr.remote.event("shelf.restocked", struct {
     sku: []const u8,
 });
+
+pub const ShelfAsker = publr.remote.operation("shelf.asker", struct {}, struct {
+    plugin: []const u8,
+});
+
+/// A tally of stocktake's own, with whom shelf saw asking when its `asked` was worked out.
+pub const Tally = struct {
+    /// What it is a tally of
+    label: []const u8,
+    /// Asked: worked out by `asking`, stored with the tally
+    asked: Asked = .{},
+};
+
+pub const Asked = struct {
+    /// The plugin shelf saw asking
+    by: []const u8 = "",
+};
+
+pub const Tallies = publr.record.define(Tally, .{
+    .name = "stocktake.tally",
+    .internal = true,
+    .fields = .{
+        .asked = .{
+            .kind = "virtual",
+            .options = .{
+                .virtual = .{
+                    .computed = asking,
+                },
+            },
+        },
+    },
+});
+
+/// Asks shelf who is asking: stocktake's code, whoever wrote or read the tally.
+fn asking(ctx: *publr.Ctx, tally: *const Tally) publr.Error!Asked {
+    std.debug.assert(tally.label.len > 0);
+
+    const answered = try ctx.call(ShelfAsker, .{});
+
+    return .{
+        .by = answered.plugin,
+    };
+}
+
+pub const KeepIn = struct {
+    /// What to keep a tally of
+    label: []const u8,
+};
+
+pub const KeepOut = struct {
+    /// The plugin shelf saw asking when the tally's `asked` was worked out
+    asked_by: []const u8,
+};
+
+/// Keeps a tally, whose `asked` core works out through `shelf asker`, and reads it back.
+///
+/// Example:
+///   in: { "label": "Aisle 3" }
+///   out: { "asked_by": "stocktake" }
+pub const Keep = publr.operation.define(KeepIn, KeepOut, .{
+    .name = "keep",
+    .kind = .write,
+    .run = keep,
+});
+
+fn keep(ctx: *publr.Ctx, in: KeepIn) publr.Error!KeepOut {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    if (in.label.len == 0 or in.label.len > 64) {
+        return error.Invalid;
+    }
+
+    const id = try Tallies.create(ctx, .{
+        .label = in.label,
+    });
+    const kept = try Tallies.get(ctx, id, .{});
+
+    return .{
+        .asked_by = kept.value.asked.by,
+    };
+}
 
 pub const TakeIn = struct {};
 
@@ -232,8 +314,9 @@ fn noted(ctx: *publr.QueueCtx, payload: Noted.Payload) publr.Error!void {
 
 pub const plugin = publr.plugin.define(manifest, .{
     .compatible_with = .{"shelf"},
-    .remotes = &.{ ShelfCount, ShelfItem, ShelfRestocked, ShelfBin, ShelfRestock },
-    .operations = &.{ Take, CountMany, ReadMany, PassOn, Note },
+    .remotes = &.{ ShelfCount, ShelfItem, ShelfRestocked, ShelfBin, ShelfRestock, ShelfAsker },
+    .records = &.{Tallies},
+    .operations = &.{ Take, CountMany, ReadMany, PassOn, Note, Keep },
     .hooks = &.{
         publr.on(ShelfRestocked, heard),
         publr.on(Noted, noted),
@@ -252,6 +335,10 @@ pub const plugin = publr.plugin.define(manifest, .{
         .{
             .key = "call:shelf.restock",
             .reason = "Tells the shelf an item came back",
+        },
+        .{
+            .key = "call:shelf.asker",
+            .reason = "Asks the shelf who is asking, for each tally",
         },
     },
 });
