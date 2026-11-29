@@ -59,9 +59,11 @@ pub fn run(
         return true;
     }
 
-    // Every module given goes in, in the order given: a plugin's own requirements before it,
-    // so one it depends on that requires another installs.
-    for (modules) |module| {
+    // Only what the plugin names goes in, and what those name in turn, each one's own
+    // requirements before it: the site's other plugins have nothing to do with its examples.
+    const beside = try beside_of(init, manifest, modules);
+
+    for (beside) |module| {
         if (!try added(&commands, module.path, module.name)) {
             report.err("{s}: its examples did not run: {s} did not install beside it", .{
                 manifest.name,
@@ -123,6 +125,70 @@ fn added(commands: *operator.Commands, path: []const u8, name: []const u8) !bool
 
     return try commands.run(&add, &discarded.writer) == 0 and
         try commands.run(&enable, &discarded.writer) == 0;
+}
+
+/// The modules the examples' site takes beside the plugin: those it names in `depends_on`
+/// and `compatible_with`, and what each of those names, in turn; each after the ones it
+/// names. A name no module answers (built in, or not here) is left out.
+fn beside_of(
+    init: std.process.Init,
+    manifest: Manifest,
+    modules: []const Module,
+) ![]const Module {
+    var ordered: std.ArrayList(Module) = .empty;
+    var visiting: std.ArrayList([]const u8) = .empty;
+
+    std.debug.assert(modules.len < 1 << 10);
+
+    for ([_][]const []const u8{ manifest.depends_on, manifest.compatible_with }) |names| {
+        for (names) |name| {
+            try visit(init, plugin_of(name), modules, &ordered, &visiting);
+        }
+    }
+
+    return ordered.items;
+}
+
+/// `name`'s module after the modules it names, unless it is already in `ordered`.
+fn visit(
+    init: std.process.Init,
+    name: []const u8,
+    modules: []const Module,
+    ordered: *std.ArrayList(Module),
+    visiting: *std.ArrayList([]const u8),
+) !void {
+    const arena = init.arena.allocator();
+    const module = found(name, modules) orelse return;
+
+    std.debug.assert(name.len > 0);
+
+    if (found(name, ordered.items) != null or listed(name, visiting.items)) {
+        return;
+    }
+
+    try visiting.append(arena, name);
+
+    const named = try @import("published.zig").manifest_of(init, module.path);
+
+    for ([_][]const []const u8{ named.depends_on, named.compatible_with }) |names| {
+        for (names) |each| {
+            try visit(init, plugin_of(each), modules, ordered, visiting);
+        }
+    }
+
+    try ordered.append(arena, module);
+}
+
+fn listed(name: []const u8, names: []const []const u8) bool {
+    std.debug.assert(name.len > 0);
+
+    for (names) |each| {
+        if (std.mem.eql(u8, each, name)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /// The first plugin of `depends_on` that is neither built in nor among `modules`.
