@@ -74,7 +74,10 @@ fn texts_copied(arena: std.mem.Allocator, texts: []const []const u8) Error![]con
 }
 
 /// A type's saved view copied into `arena`, as `texts_copied` copies texts.
-fn view_copied(arena: std.mem.Allocator, view: model.content_type.View) Error!model.content_type.View {
+fn view_copied(
+    arena: std.mem.Allocator,
+    view: model.content_type.View,
+) Error!model.content_type.View {
     const filters = try arena.alloc(@TypeOf(view.filters[0]), view.filters.len);
 
     std.debug.assert(filters.len == view.filters.len);

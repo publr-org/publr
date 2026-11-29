@@ -235,7 +235,8 @@ test "a list's menu parents and saved view outlive the memory it read them in" {
     var ctx = harness.ctx(.system);
     const text = "{\"handle\":\"dish\",\"name\":\"Dish\",\"fields\":[]," ++
         "\"menu\":{\"parents\":[\"shop.store\"]}," ++
-        "\"view\":{\"columns\":[\"title\"],\"filters\":[{\"key\":\"status\",\"operator\":\"is\",\"value\":\"draft\"}],\"order\":\"title\"}}";
+        "\"view\":{\"columns\":[\"title\"],\"order\":\"title\"," ++
+        "\"filters\":[{\"key\":\"status\",\"operator\":\"is\",\"value\":\"draft\"}]}}";
 
     _ = try registry.SDK.dispatch(&ctx, Create, .{
         .definition = try content_type.read(ctx.arena, text),
