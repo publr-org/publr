@@ -31,8 +31,12 @@ pub const Item = struct {
     operation: []const u8,
     /// The call's input, its secrets masked; null when it had none.
     input: ?operation.Json,
+    /// The units it changed: the first 200, in order; `units_total` says how many in all.
     units: []const []const u8,
+    units_total: u32 = 0,
+    /// The calls it made inside: the first 200, in order; `calls_total` says how many in all.
     calls: []const []const u8,
+    calls_total: u32 = 0,
     /// What plugins logged during the call, in order.
     lines: []const Line = &.{},
 };

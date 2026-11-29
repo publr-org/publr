@@ -679,6 +679,16 @@ pub fn SDK(comptime registry: Registry) type {
 
             var said: [256]u8 = undefined;
 
+            // Invalid input says why in its problems: the first one is the log's message.
+            if (err == error.Invalid and entry.message.len == 0 and ctx.problems.len > 0) {
+                const first = ctx.problems[0];
+
+                entry.message = std.fmt.bufPrint(&said, "{s}: {s}", .{
+                    first.field,
+                    first.message,
+                }) catch first.message;
+            }
+
             // Out of memory in compiled-in plugins: what was largest in it is named.
             if (err == error.OutOfMemory and entry.message.len == 0) {
                 entry.message = memory_said(ctx, &said);

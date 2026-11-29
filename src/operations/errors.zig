@@ -51,6 +51,8 @@ pub const List = struct {
         const logged = try activity.lines_of(ctx, .@"error", rows);
 
         for (rows, items) |row, *item| {
+            const calls = try activity.names_shown(ctx, row.calls);
+
             item.* = .{
                 .id = row.id,
                 .at = row.at,
@@ -58,7 +60,8 @@ pub const List = struct {
                 .app = row.app,
                 .operation = row.operation,
                 .input = try activity.input_of(ctx, row.input),
-                .calls = try activity.names_of(ctx, row.calls),
+                .calls = calls.shown,
+                .calls_total = calls.total,
                 .@"error" = row.@"error",
                 .message = row.message,
                 .failed_in = row.failed_in,

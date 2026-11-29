@@ -63,6 +63,9 @@ pub const List = struct {
         const logged = try lines_of(ctx, .activity, rows);
 
         for (rows, items) |row, *item| {
+            const units = try names_shown(ctx, row.units);
+            const calls = try names_shown(ctx, row.calls);
+
             item.* = .{
                 .id = row.id,
                 .at = row.at,
@@ -70,8 +73,10 @@ pub const List = struct {
                 .app = row.app,
                 .operation = row.operation,
                 .input = try input_of(ctx, row.input),
-                .units = try names_of(ctx, row.units),
-                .calls = try names_of(ctx, row.calls),
+                .units = units.shown,
+                .units_total = units.total,
+                .calls = calls.shown,
+                .calls_total = calls.total,
                 .lines = try lines_for(ctx, logged, .activity, row.id),
             };
         }
@@ -608,6 +613,28 @@ pub fn names_of(ctx: *Ctx, text: []const u8) Error![]const []const u8 {
     return std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, text, .{}) catch &.{};
 }
 
+/// The most names an entry answers in one list: a log entry is read a page of entries at
+/// a time, and a call that touched thousands of units (a trash emptied) still reads.
+pub const names_shown_max: u32 = sdk.operation.lists.items_max;
+
+pub const Shown = struct {
+    shown: []const []const u8,
+    total: u32,
+};
+
+/// The first `names_shown_max` of the names `text` keeps, and how many it keeps in all.
+pub fn names_shown(ctx: *Ctx, text: []const u8) Error!Shown {
+    const names = try names_of(ctx, text);
+    const total: u32 = @intCast(names.len);
+
+    std.debug.assert(names_shown_max > 0);
+
+    return .{
+        .shown = names[0..@min(names.len, names_shown_max)],
+        .total = total,
+    };
+}
+
 test "secrets: every operation with a field the net catches declares it" {
     const registry = @import("../server/registry.zig");
     var missing: std.ArrayList([]const u8) = .empty;
@@ -734,6 +761,63 @@ test "logs: a write and what it set off, secrets masked, failures apart, never c
     try std.testing.expectEqualStrings("Denied", failed.entries[0].@"error");
     try std.testing.expectEqualStrings("activity.list", failed.entries[0].operation);
     try std.testing.expectEqualStrings("record.create", failed.entries[1].operation);
+    // Invalid input keeps why: its first problem, named by field.
+    try std.testing.expect(std.mem.indexOf(u8, failed.entries[1].message, "title") != null);
+}
+
+test "logs: an entry that made thousands of calls and changed thousands of units still reads" {
+    const errors = @import("errors.zig");
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    var names: std.ArrayList(u8) = .empty;
+
+    try names.append(system.arena, '[');
+
+    for (0..250) |index| {
+        if (index > 0) try names.append(system.arena, ',');
+        try names.print(system.arena, "\"record:{d}\"", .{index});
+    }
+
+    try names.append(system.arena, ']');
+
+    try store.activity.append(system.db, .{
+        .id = 0,
+        .at = 1,
+        .actor = "system",
+        .app = "",
+        .operation = "trash.empty",
+        .input = "",
+        .units = names.items,
+        .calls = names.items,
+    });
+    try store.errors.append(system.db, .{
+        .id = 0,
+        .at = 1,
+        .actor = "system",
+        .app = "",
+        .operation = "merge.review",
+        .input = "",
+        .calls = names.items,
+        .@"error" = "Invalid",
+        .message = "",
+        .failed_in = "",
+    });
+
+    const done = try registry_sdk().dispatch(&system, List, .{});
+    const failed = try registry_sdk().dispatch(&system, errors.List, .{});
+
+    try std.testing.expectEqual(@as(usize, names_shown_max), done.entries[0].units.len);
+    try std.testing.expectEqual(@as(u32, 250), done.entries[0].units_total);
+    try std.testing.expectEqual(@as(u32, 250), done.entries[0].calls_total);
+    try std.testing.expectEqual(@as(usize, names_shown_max), failed.entries[0].calls.len);
+    try std.testing.expectEqual(@as(u32, 250), failed.entries[0].calls_total);
+}
+
+fn registry_sdk() type {
+    return @import("../server/registry.zig").SDK;
 }
 
 test {

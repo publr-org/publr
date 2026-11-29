@@ -25,7 +25,9 @@ pub const Item = struct {
     operation: []const u8,
     /// The call's input, its secrets masked; null when it had none.
     input: ?operation.Json,
+    /// The calls it made inside: the first 200, in order; `calls_total` says how many in all.
     calls: []const []const u8,
+    calls_total: u32 = 0,
     @"error": []const u8,
     message: []const u8,
     failed_in: []const u8,
