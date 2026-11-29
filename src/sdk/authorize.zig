@@ -360,9 +360,10 @@ pub fn authorize(
         }, ctx.arena);
     }
 
-    // An app reaches the plugins it lists, and the providers of the contracts they own.
+    // An app reaches the plugins it lists, and the providers of the contracts they own; a
+    // plugin's code calling on its way is held to its own grants instead.
     if (ctx.app_plugins) |plugins| {
-        if (result.allows()) {
+        if (result.allows() and !ctx.plugin_code and ctx.caller != .plugin) {
             result = try Grant.intersect(result, .{
                 .plugins = try @import("contract.zig").with_providers(ctx, plugins),
             }, ctx.arena);

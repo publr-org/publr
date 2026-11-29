@@ -325,6 +325,11 @@ test "published interfaces: a provider of another plugin's contract, checked as 
     try registry.SDK.check_fence(&visiting, "parcels");
     try std.testing.expectError(error.Denied, registry.SDK.check_fence(&visiting, "greeter"));
 
+    // A plugin's code calling on its way is not the app's call: its own grants hold it.
+    visiting.plugin_code = true;
+    try registry.SDK.check_fence(&visiting, "greeter");
+    visiting.plugin_code = false;
+
     // parcels 0.2.0 requires a part parcel_post does not answer: the update is stopped.
     _ = try put(&scenario, "parcels-next.wasm", @embedFile("sandboxed_plugin_parcels_next"));
 

@@ -960,17 +960,19 @@ pub fn SDK(comptime registry: Registry) type {
             return stored_roles.allows(ctx, others[0..count], name);
         }
 
-        /// A call made for an app reaches only the plugins the app lists (`.plugins` in its
-        /// `app.zon`) and the providers of the contracts they own (a carrier of `shipping`'s
-        /// `shipping.method`): an operation of any other is denied before it runs, at any
-        /// depth. Core's own operations (no owner) are never fenced here; their grants say
-        /// what they reach.
+        /// A call an app's pages make reaches only the plugins the app lists (`.plugins` in
+        /// its `app.zon`) and the providers of the contracts they own (a carrier of
+        /// `shipping`'s `shipping.method`): an operation of any other is denied before it
+        /// runs. What a plugin's code calls on its way is that plugin's own business, held
+        /// to its own grants (products holding stock through inventory), never fenced here.
+        /// Core's own operations (no owner) are never fenced here; their grants say what
+        /// they reach.
         pub fn check_fence(ctx: *Ctx, owner: []const u8) Error!void {
             std.debug.assert(owner.len <= 128);
 
             const plugins = ctx.app_plugins orelse return;
 
-            if (owner.len == 0) {
+            if (owner.len == 0 or plugin_calling(ctx)) {
                 return;
             }
 
@@ -983,6 +985,12 @@ pub fn SDK(comptime registry: Registry) type {
             }
 
             return error.Denied;
+        }
+
+        /// Whether a plugin's code makes the call now, compiled in or installed, rather than
+        /// whoever sent the request.
+        pub fn plugin_calling(ctx: *const Ctx) bool {
+            return ctx.plugin_code or ctx.caller == .plugin;
         }
 
         /// The core policy, every plugin's policy, and the roles, for one request.
