@@ -4,6 +4,7 @@ const std = @import("std");
 const db = @import("../../lib/db.zig");
 const Error = @import("../operation.zig").Error;
 const public_of = @import("../../sdk/operation.zig").public_of;
+const page_limit_max = @import("../operation.zig").page_limit_max;
 
 pub const Database = struct {
     /// Publr's own: the connection the call runs on.
@@ -41,6 +42,51 @@ pub const Database = struct {
         return index.affected(memory, keys) catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             else => error.Invalid,
+        };
+    }
+
+    /// One page of `affected_page`: the pages, sorted by name, and `next`, the last of them
+    /// while more follow (the next page's `after`), else empty.
+    pub const AffectedPage = struct {
+        artifacts: []const []const u8,
+        next: []const u8,
+    };
+
+    /// `affected` a page at a time: at most `limit` (1 to `publr.operation.page_limit_max`)
+    /// of the pages that read any of `keys` whose names sort after `after` (empty: from the
+    /// first), each once, sorted by name. A page costs the same however long the whole
+    /// answer is; an `after` no longer built still pages from where it would sort.
+    pub fn affected_page(
+        database: Database,
+        memory: std.mem.Allocator,
+        keys: []const []const u8,
+        after: []const u8,
+        limit: u32,
+    ) Error!AffectedPage {
+        std.debug.assert(keys.len <= 1 << 16);
+
+        if (limit == 0 or limit > page_limit_max) {
+            return error.Invalid;
+        }
+
+        const deps = @import("../../lib/deps.zig");
+        var index: deps.Index = .{
+            .db = database.core(),
+            .options = .{
+                .quiet_ms = deps.quiet_ms,
+            },
+        };
+
+        const page = index.affected_page(memory, keys, after, limit) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.Invalid,
+        };
+
+        std.debug.assert(page.artifacts.len <= limit);
+
+        return .{
+            .artifacts = page.artifacts,
+            .next = page.next,
         };
     }
 
@@ -355,4 +401,43 @@ test "a plugin's transaction keeps its writes when committed and undoes them whe
 
     try std.testing.expect(try tables.step());
     try std.testing.expectEqual(@as(i64, 1), tables.read_int());
+}
+
+test "a database's dependency index answers what a change rebuilds a page at a time" {
+    var harness: @import("../../sdk.zig").testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const deps = @import("../../lib/deps.zig");
+    var index = try deps.Index.open(&harness.fixture.connection, .{
+        .quiet_ms = deps.quiet_ms,
+    });
+
+    try index.record("www:/a", &.{"type:post"});
+    try index.record("www:/b", &.{ "type:post", "record:7" });
+    try index.record("www:/c", &.{"record:7"});
+    try index.record("www:/d", &.{"type:page"});
+
+    const database: Database = .{
+        .connection = &harness.fixture.connection,
+    };
+    const memory = harness.fixed.allocator();
+    const keys: []const []const u8 = &.{ "type:post", "record:7" };
+    const whole = try database.affected(memory, keys);
+
+    const first = try database.affected_page(memory, keys, "", 2);
+    try std.testing.expectEqual(@as(usize, 2), first.artifacts.len);
+    try std.testing.expectEqualStrings("www:/b", first.next);
+
+    const last = try database.affected_page(memory, keys, first.next, 2);
+    try std.testing.expectEqual(@as(usize, 1), last.artifacts.len);
+    try std.testing.expectEqualStrings("www:/c", last.artifacts[0]);
+    try std.testing.expectEqual(@as(usize, 0), last.next.len);
+    try std.testing.expectEqual(@as(usize, 3), whole.len);
+
+    try std.testing.expectError(error.Invalid, database.affected_page(memory, keys, "", 0));
+    try std.testing.expectError(
+        error.Invalid,
+        database.affected_page(memory, keys, "", page_limit_max + 1),
+    );
 }
