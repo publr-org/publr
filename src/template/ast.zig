@@ -93,6 +93,8 @@ pub const Expr = struct {
             entry_restricted,
             /// `entry.reason`: why (`access`, `not_shared`, `deleted`); empty otherwise.
             entry_reason,
+            /// `entry.parent`: a term's parent term's id; null at the root and for a record.
+            entry_parent,
             /// `<entry>.data.<name>`
             data_text: []const u8,
             session_email,

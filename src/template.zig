@@ -798,6 +798,7 @@ pub const TestContext = struct {
         data: Data,
         restricted: bool = false,
         reason: []const u8 = "",
+        parent: ?[]const u8 = null,
     };
     pub const Data = struct {
         content: []const u8,
@@ -1527,6 +1528,40 @@ test "references: one the reader may not read stands in place, saying its type a
     const notes_page = program.find("content/notes/[slug].publr").?;
     const scripted = try render_test(arena, program, notes_page, &ctx);
     try testing.expect(contains(scripted, "First, (access), Second &lt;post&gt;"));
+}
+
+test "entries: parent reads as null where the entry is not a term under another" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const program = try load_test(&.{
+        source("content/posts/[slug].publr",
+            \\---
+            \\const post = Publr.build.getEntry();
+            \\---
+            \\<p>{post.parent ?? 'root'}</p>
+        ),
+        source("content/notes/[slug].publr",
+            \\---
+            \\const post = Publr.build.getEntry({ type: 'post' });
+            \\const above = post.parent === null ? 'root' : post.parent;
+            \\---
+            \\<p>{above}</p>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+        .slug = "second",
+    };
+    const posts_page = program.find("content/posts/[slug].publr").?;
+    const typed = try render_test(arena, program, posts_page, &ctx);
+    try testing.expect(contains(typed, "<p>root</p>"));
+    const notes_page = program.find("content/notes/[slug].publr").?;
+    const scripted = try render_test(arena, program, notes_page, &ctx);
+    try testing.expect(contains(scripted, "<p>root</p>"));
 }
 
 test "repeaters: a data field with no fallback is the rows, each read as an entry" {

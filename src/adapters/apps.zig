@@ -748,6 +748,109 @@ test "a taxonomy's live terms are a collection, a record's terms its references,
     try std.testing.expect(holds_key(try read.checked(), own));
 }
 
+test "a term's entry carries its parent, when the reader reads the parent too" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    const arena = harness.arena_state.allocator();
+    var system = harness.inner.ctx(.system);
+    const taxonomies = @import("../operations/taxonomy.zig");
+    const terms = @import("../operations/term.zig");
+
+    _ = try registry.SDK.dispatch(&system, taxonomies.Create, .{
+        .definition = try content_type.read(system.arena,
+            \\{"handle":"aisle","name":"Aisle","public":true,"hierarchical":true,
+            \\ "title_field":"name","fields":[{"name":"name","label":"Name","kind":"string",
+            \\ "validation":{"required":true}},
+            \\ {"name":"slug","label":"Slug","kind":"slug","options":{"source":"name"}}]}
+        ),
+    });
+
+    const drinks = try terms.published(&system, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Drinks\"}",
+        },
+    });
+    const juice = try terms.published(&system, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Juice\"}",
+        },
+        .parent = drinks.id,
+    });
+    const hidden = try registry.SDK.dispatch(&system, terms.Create, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Hidden\"}",
+        },
+    });
+    const tea = try terms.published(&system, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Tea\"}",
+        },
+        .parent = hidden.id,
+    });
+
+    var read: context.Deps = .{
+        .arena = arena,
+        .app = harness.app.spec.name,
+    };
+    var page: context.Context = .{
+        .arena = arena,
+        .project = &harness.flow.project,
+        .app = harness.app,
+        .deps = &read,
+    };
+
+    // The collection: a root has none, a term under a live one names it, a term under a
+    // draft stands at the root, as GROQ's `parent` reads it.
+    const listed = try page.query("aisle", .{});
+    try std.testing.expectEqual(@as(usize, 3), listed.len);
+    try std.testing.expect(listed_term(listed, drinks.id).parent == null);
+    try std.testing.expectEqualStrings(drinks.id, listed_term(listed, juice.id).parent.?);
+    try std.testing.expect(listed_term(listed, tea.id).parent == null);
+
+    // The page follows the hidden parent, so its publishing rebuilds the page.
+    var buffer: [@import("../operations/project/changes.zig").key_len_max]u8 = undefined;
+    const above = try @import("../operations/project/changes.zig").term_key(&buffer, hidden.id);
+    try std.testing.expect(holds_key(try read.checked(), above));
+
+    // By slug and by reference, the same.
+    try std.testing.expectEqualStrings(drinks.id, (try page.entry("aisle", "juice")).parent.?);
+    try std.testing.expect((try page.entry("aisle", "tea")).parent == null);
+    try std.testing.expectEqualStrings(drinks.id, (try page.reference(&.{juice.id})).parent.?);
+    const followed = try page.references(&.{ drinks.id, tea.id });
+    try std.testing.expect(followed[0].parent == null);
+    try std.testing.expect(followed[1].parent == null);
+
+    // Once the parent is live, the term sits under it.
+    _ = try registry.SDK.dispatch(&system, terms.Publish, .{
+        .id = hidden.id,
+    });
+    var fresh: context.Context = .{
+        .arena = arena,
+        .project = &harness.flow.project,
+        .app = harness.app,
+    };
+    try std.testing.expectEqualStrings(hidden.id, (try fresh.entry("aisle", "tea")).parent.?);
+}
+
+/// The entry of `id` in a collection; the test fails without one.
+fn listed_term(listed: []const context.Context.Entry, id: []const u8) context.Context.Entry {
+    std.debug.assert(id.len > 0);
+
+    for (listed) |entry| {
+        if (std.mem.eql(u8, entry.id, id)) {
+            return entry;
+        }
+    }
+
+    @panic("no such term listed");
+}
+
 fn holds_key(keys: []const []const u8, key: []const u8) bool {
     std.debug.assert(key.len > 0);
 

@@ -358,6 +358,7 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             try vm.set(object, "slug", try optional(vm, value.slug));
+            try vm.set(object, "parent", try optional(vm, value.parent));
             const restricted = api.publr_js_boolean(vm.context, @intFromBool(value.restricted));
 
             try vm.set(object, "restricted", restricted);

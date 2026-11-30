@@ -246,6 +246,9 @@ pub const Context = struct {
         /// only its type and why (`access`, `not_shared`, `deleted`).
         restricted: bool = false,
         reason: []const u8 = "",
+        /// A term's parent term's id, when this reader reads that term too; null at the root
+        /// (and under a term the reader does not read), and for a record.
+        parent: ?[]const u8 = null,
     };
 
     /// The record's document: a field's value as text, or null when it is not a scalar.
@@ -786,7 +789,7 @@ pub const Context = struct {
             return error.EntryNotFound;
         }
 
-        return ctx.adopt(listed.terms[0], listed.documents[0].text);
+        return ctx.adopt_term(listed.terms[0], listed.documents[0].text);
     }
 
     /// `Publr.build.getEntry({ type })` outside a `[slug]` template: the type's newest live
@@ -859,7 +862,7 @@ pub const Context = struct {
         const entries = try ctx.arena.alloc(Entry, listed.terms.len);
 
         for (listed.terms, listed.documents, entries) |term, text, *out| {
-            out.* = try ctx.adopt(term, text.text);
+            out.* = try ctx.adopt_term(term, text.text);
         }
 
         return entries;
@@ -1011,7 +1014,10 @@ pub const Context = struct {
             else => return err,
         };
 
-        return ctx.entry_of(got.term, got.document.text);
+        var placed = try ctx.entry_of(got.term, got.document.text);
+
+        placed.parent = try ctx.parent_shown(got.parent);
+        return placed;
     }
 
     /// A record and its document text as templates read them.
@@ -1114,6 +1120,67 @@ pub const Context = struct {
         }
 
         return adopted;
+    }
+
+    /// A term a list answered, adopted as `adopt` does, with its `parent`.
+    fn adopt_term(ctx: *const Context, term: record_operations.Record, text: []const u8) !Entry {
+        std.debug.assert(term.id.len > 0);
+
+        if (ctx.deps) |deps| {
+            deps.record_entry(term.id);
+        }
+
+        if (ctx.memo) |memo| {
+            if (memo.entries.get(term.id)) |known| {
+                return known;
+            }
+        }
+
+        var sdk_ctx = ctx.sdk_context();
+        const got = registry.SDK.dispatch(&sdk_ctx, term_operations.Get, .{
+            .id = term.id,
+        });
+        const above = if (got) |read| read.parent else |err| switch (err) {
+            error.NotFound, error.Invalid => null,
+            else => return err,
+        };
+        var adopted = try ctx.entry_of(term, text);
+
+        adopted.parent = try ctx.parent_shown(above);
+
+        if (ctx.memo) |memo| {
+            try memo.entries.put(ctx.arena, adopted.id, adopted);
+        }
+
+        return adopted;
+    }
+
+    /// The term above, when this reader reads it too (`term.get` writes the read down, so
+    /// its change rebuilds the page); else null, as GROQ's `parent` reads it.
+    fn parent_shown(ctx: *const Context, above: ?[]const u8) !?[]const u8 {
+        const id = above orelse return null;
+
+        std.debug.assert(id.len > 0);
+
+        if (ctx.deps) |deps| {
+            deps.record_entry(id);
+        }
+
+        if (ctx.memo) |memo| {
+            if (memo.entries.contains(id)) {
+                return id;
+            }
+        }
+
+        var sdk_ctx = ctx.sdk_context();
+        _ = registry.SDK.dispatch(&sdk_ctx, term_operations.Get, .{
+            .id = id,
+        }) catch |err| switch (err) {
+            error.NotFound, error.Invalid => return null,
+            else => return err,
+        };
+
+        return id;
     }
 
     pub const get_record = @import("reads.zig").get_record;

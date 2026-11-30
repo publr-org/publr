@@ -711,7 +711,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **Terms.** A **public** taxonomy's live terms read as records do, under the taxonomy's
   handle as their type: `Publr.build.getCollection({ type: 'section' })`,
   `Publr.build.getEntry({ type: 'section', slug })` for a page per term, and a record's
-  terms field (`dish.data.section`, ids) followed by `getReferences(dish, 'section')`. In
+  terms field (`dish.data.section`, ids) followed by `getReferences(dish, 'section')`; a
+  term's entry also has `parent`, the id of the term above, null at the root. In
   GROQ a term is a document of `_type == "<taxonomy>"` (`_id`, its fields: `name`, `slug`,
   ..., and `parent`, the id of the term above, null at the root: `parent->name`,
   `*[_type == "section" && parent == ^._id]` for its children); `section[]->name` follows a
