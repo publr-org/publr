@@ -1,5 +1,6 @@
 //! A bounded, render-local ECMAScript heap. Only compiler-produced bytecode is loaded.
 const std = @import("std");
+const log = std.log.scoped(.publr_javascript);
 pub const api = @import("javascript_api");
 pub const Value = api.JSValue;
 pub const Error = error{ OutOfMemory, JavaScript };
@@ -106,6 +107,7 @@ pub const VM = struct {
         const message = vm.text(exception) catch "JavaScript error";
         const trace = if (api.JS_IsUndefined(stack)) "" else vm.text(stack) catch "";
         vm.failure = std.fmt.allocPrint(vm.arena, "{s}\n{s}", .{ message, trace }) catch message;
+        log.debug("{s}", .{vm.failure});
         return error.JavaScript;
     }
 

@@ -750,7 +750,7 @@ pub fn Renderer(comptime Ctx: type) type {
             try component.draw(component.context, writer, renderer.arena, values, rendered, page);
         }
 
-        fn pjsx_page(frame: *const Frame) !PjsxPage {
+        pub fn pjsx_page(frame: *const Frame) !PjsxPage {
             std.debug.assert(frame.depth < compile.nesting_max);
             std.debug.assert(frame.template.rel.len > 0);
 

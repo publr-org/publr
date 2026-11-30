@@ -6,6 +6,8 @@ globalThis.__publr = (() => {
   const element = (name, attributes, children) => node({ kind: "element", name, attributes, children });
   const text = value => node({ kind: "text", value });
   const component = (index, attributes, children) => node({ kind: "component", index, attributes, children });
+  // A PJSX component: drawn by its own compiled code, its props given as they are.
+  const interactive = (index, attributes, children) => node({ kind: "interactive", index, attributes, children });
   // A plugin kind's value keeps its fields and prints as the kind's text.
   const texts = new WeakMap();
   const texted = (value, words) => {
@@ -58,7 +60,7 @@ globalThis.__publr = (() => {
   const tx = (context, id, values) => host("build.t", [context, id, "", 0, false, words(values)]);
   const tn = (one, other, count, values) =>
     host("build.t", ["", one, other, Number(count), true, words(values)]);
-  return Object.freeze({ element, text, component, isNode: value => nodes.has(value),
+  return Object.freeze({ element, text, component, interactive, isNode: value => nodes.has(value),
     texted, textOf: value => texts.get(value),
     api: Object.freeze({ build: api("build"), request: api("request"), t, tn, tx }) });
 })();

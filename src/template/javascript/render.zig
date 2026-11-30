@@ -230,6 +230,10 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 return component(renderer, frame, buffer, value, attributes, children, depth);
             }
 
+            if (std.mem.eql(u8, kind, "interactive")) {
+                return interactive(renderer, frame, buffer, value, attributes, children, depth);
+            }
+
             if (!std.mem.eql(u8, kind, "element")) {
                 return error.InvalidJavaScriptChild;
             }
@@ -318,6 +322,74 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 .javascript = props.items,
                 .children = inner.written(),
             }, frame.depth + 1, frame.execution);
+        }
+
+        /// A PJSX component in computed JSX, drawn by its own compiled code as a static call
+        /// site draws it: its props the expressions' values, objects as their JSON.
+        fn interactive(
+            renderer: *const Renderer,
+            frame: *Frame,
+            buffer: *std.Io.Writer.Allocating,
+            descriptor_: Value,
+            attributes: Value,
+            children: Value,
+            depth: u32,
+        ) anyerror!void {
+            std.debug.assert(api.JS_IsObject(attributes));
+            const vm = frame.execution.vm.?;
+            const number = try vm.get(descriptor_, "index");
+            defer vm.free(number);
+            var index: u32 = 0;
+
+            const status = api.JS_ToUint32(vm.context, &index, number);
+
+            if (status < 0 or index >= renderer.pjsx.len) {
+                return error.InvalidTemplate;
+            }
+
+            var props: std.ArrayList(Renderer.JavaScriptProp) = .empty;
+            const names = try property_names(vm, attributes);
+
+            for (names) |name| {
+                const item = try vm.hold(try vm.get(attributes, name));
+                try props.append(renderer.arena, .{
+                    .name = name,
+                    .value = item,
+                });
+            }
+
+            var bridge_frame = frame.*;
+            bridge_frame.props = .{
+                .javascript = props.items,
+            };
+            try native_props(renderer, &bridge_frame, .json);
+
+            const count_value = try vm.get(children, "length");
+            defer vm.free(count_value);
+            var count: u32 = 0;
+
+            if (api.JS_ToUint32(vm.context, &count, count_value) < 0) {
+                return error.InvalidJavaScriptChild;
+            }
+
+            var inner: std.Io.Writer.Allocating = .init(renderer.arena);
+
+            if (count > 0) {
+                try write_node(renderer, frame, &inner, children, depth);
+            }
+
+            const drawn = renderer.pjsx[index];
+            const page = try Renderer.pjsx_page(frame);
+            const rendered: ?[]const u8 = if (count > 0) inner.written() else null;
+
+            try drawn.draw(
+                drawn.context,
+                &buffer.writer,
+                renderer.arena,
+                bridge_frame.props.values,
+                rendered,
+                page,
+            );
         }
 
         /// `objects`: what a plain object is to the callee, an entry it reads (a template),

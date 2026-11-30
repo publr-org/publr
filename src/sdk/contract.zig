@@ -359,6 +359,29 @@ pub const Listed = struct {
     on: bool,
 };
 
+/// The operations of every provider, compiled in or installed, registered for the contracts
+/// `owned` (by name): what the plugin that owns those contracts may call, whether it is
+/// compiled in or installed itself.
+pub fn provided_to(ctx: *sdk.Ctx, owned: []const []const u8) sdk.Error![]const []const u8 {
+    std.debug.assert(owned.len <= 64);
+
+    if (owned.len == 0) {
+        return &.{};
+    }
+
+    var operations: std.ArrayList([]const u8) = .empty;
+
+    for (owned) |contract| {
+        for (try listed(ctx, contract)) |one| {
+            for (one.provider.parts) |part| {
+                try operations.append(ctx.arena, part.operation);
+            }
+        }
+    }
+
+    return operations.items;
+}
+
 pub fn listed(ctx: *sdk.Ctx, contract: []const u8) sdk.Error![]const Listed {
     std.debug.assert(contract.len > 0);
 

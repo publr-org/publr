@@ -24,8 +24,34 @@ extern "c" fn posix_spawn(
     environment: [*:null]const ?[*:0]const u8,
 ) c_int;
 
+extern "c" fn posix_spawnattr_init(attributes: *Attributes) c_int;
+extern "c" fn posix_spawnattr_destroy(attributes: *Attributes) c_int;
+extern "c" fn posix_spawnattr_setflags(attributes: *Attributes, flags: c_short) c_int;
+extern "c" fn posix_spawnattr_setsigdefault(
+    attributes: *Attributes,
+    signals: *const std.posix.sigset_t,
+) c_int;
+extern "c" fn posix_spawnattr_setsigmask(
+    attributes: *Attributes,
+    signals: *const std.posix.sigset_t,
+) c_int;
+
+/// `posix_spawnattr_t`: a pointer on macOS, a struct of a few hundred bytes on glibc and musl;
+/// room for any of them.
+const Attributes = extern struct {
+    bytes: [512]u8 align(16) = undefined,
+};
+
+/// The same on macOS, glibc and musl.
+const set_signal_defaults: c_short = 0x04;
+const set_signal_mask: c_short = 0x08;
+
 /// `argv[0]` run with `argv`, with this process's environment, standard streams and folder.
 /// Its process id, to see whether it ended or to stop it.
+///
+/// The child starts with SIGTERM and SIGINT at their defaults and nothing blocked: `serve`
+/// ignores or blocks them to hear them through its event loop, and a child that inherited that
+/// would ignore a stop sent before its own code ran, leaving whoever waits on it waiting.
 pub fn start(argv: [*:null]const ?[*:0]const u8) Error!std.c.pid_t {
     const program = argv[0] orelse unreachable;
     var pid: std.c.pid_t = 0;
@@ -36,7 +62,37 @@ pub fn start(argv: [*:null]const ?[*:0]const u8) Error!std.c.pid_t {
         return error.SpawnFailed;
     }
 
-    const result = posix_spawn(&pid, program, null, null, argv, @ptrCast(std.c.environ));
+    var attributes: Attributes = .{};
+
+    if (posix_spawnattr_init(&attributes) != 0) {
+        return error.SystemResources;
+    }
+
+    defer _ = posix_spawnattr_destroy(&attributes);
+
+    var defaults = std.posix.sigemptyset();
+    const unblocked = std.posix.sigemptyset();
+
+    std.posix.sigaddset(&defaults, .TERM);
+    std.posix.sigaddset(&defaults, .INT);
+
+    const flags = set_signal_defaults | set_signal_mask;
+    const refused = posix_spawnattr_setsigdefault(&attributes, &defaults) != 0 or
+        posix_spawnattr_setsigmask(&attributes, &unblocked) != 0 or
+        posix_spawnattr_setflags(&attributes, flags) != 0;
+
+    if (refused) {
+        return error.SpawnFailed;
+    }
+
+    const result = posix_spawn(
+        &pid,
+        program,
+        null,
+        @ptrCast(&attributes),
+        argv,
+        @ptrCast(std.c.environ),
+    );
 
     if (result != 0) {
         const code: std.c.E = @fromBackingInt(@intCast(result));
@@ -113,4 +169,25 @@ test "a program that is not there is refused, not started" {
     } else |err| {
         try std.testing.expectEqual(error.SpawnFailed, err);
     }
+}
+
+test "a child of a process that ignores SIGTERM still stops on it, even straight after starting" {
+    const ignore: std.posix.Sigaction = .{
+        .handler = .{
+            .handler = std.posix.SIG.IGN,
+        },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    };
+    var before: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.TERM, &ignore, &before);
+    defer std.posix.sigaction(.TERM, &before, null);
+
+    const argv = [_:null]?[*:0]const u8{ "/bin/sleep", "30" };
+    const pid = try start(&argv);
+
+    // `stop` waits for it: a child that kept ignoring SIGTERM would hang this test.
+    stop(pid);
+
+    try std.testing.expect(ended(pid));
 }

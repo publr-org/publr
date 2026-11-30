@@ -337,7 +337,7 @@ pub fn access_of(loaded: *Loaded, ctx: *sdk.Ctx) sdk.Error!sdk.plugin_access.Acc
         .own_types = loaded.own_types,
         .secrets = loaded.manifest.secrets,
         .remotes = loaded.manifest.remotes,
-        .provided = try provided_to(ctx, loaded.manifest.contracts),
+        .provided = try contracts.provided_to(ctx, try names_of(ctx, loaded.manifest.contracts)),
         .contracts = try names_of(ctx, loaded.manifest.contracts),
     };
 }
@@ -353,28 +353,6 @@ fn names_of(
     }
 
     return names;
-}
-
-/// The operations providers, compiled in or installed, registered for the contracts `owned`.
-fn provided_to(
-    ctx: *sdk.Ctx,
-    owned: []const model.published.Contract,
-) sdk.Error![]const []const u8 {
-    if (owned.len == 0) {
-        return &.{};
-    }
-
-    var operations: std.ArrayList([]const u8) = .empty;
-
-    for (owned) |contract| {
-        for (try contracts.listed(ctx, contract.name)) |one| {
-            for (one.provider.parts) |part| {
-                try operations.append(ctx.arena, part.operation);
-            }
-        }
-    }
-
-    return operations.items;
 }
 
 test {

@@ -362,8 +362,12 @@ const Emitter = struct {
         const name = emitter.source[name_node.start..name_node.end];
 
         if (std.ascii.isUpper(name[0])) {
-            const index = try emitter.component(name);
-            try emitter.out.print("$publr.component({d},", .{index});
+            const called = try emitter.component(name, opening.attributes, value.children.len > 0);
+
+            switch (called) {
+                .template => |index| try emitter.out.print("$publr.component({d},", .{index}),
+                .interactive => |index| try emitter.out.print("$publr.interactive({d},", .{index}),
+            }
         } else {
             if (std.mem.eql(u8, name, "head")) {
                 emitter.compiler.template.has_head = true;
@@ -424,7 +428,19 @@ const Emitter = struct {
         try emitter.out.writeAll(",");
     }
 
-    fn component(emitter: *Emitter, name: []const u8) anyerror!u32 {
+    const Called = union(enum) {
+        /// A `.publr` component, by its template index.
+        template: u32,
+        /// A PJSX component, by its index among the lowered ones.
+        interactive: u32,
+    };
+
+    fn component(
+        emitter: *Emitter,
+        name: []const u8,
+        attributes: []*Node,
+        has_children: bool,
+    ) anyerror!Called {
         std.debug.assert(emitter.compiler.template.compiling);
         const compiler = emitter.compiler;
 
@@ -433,8 +449,12 @@ const Emitter = struct {
                 continue;
             }
 
-            if (import.pjsx != null) {
-                return compiler.fail("wrap interactive components outside computed JSX", .{});
+            if (import.pjsx) |index| {
+                try emitter.interactive(name, index, attributes, has_children);
+
+                return .{
+                    .interactive = index,
+                };
             }
 
             try compiler.context.compile(import.index);
@@ -458,9 +478,57 @@ const Emitter = struct {
                 &callee,
                 !compiler.template.dynamic,
             );
-            return import.index;
+            return .{
+                .template = import.index,
+            };
         }
 
         return compiler.fail("<{s}> is not imported", .{name});
+    }
+
+    /// A PJSX component in computed JSX: its props checked against the ones it declares, as
+    /// a static call site's are; its values are the expressions' at render.
+    fn interactive(
+        emitter: *Emitter,
+        name: []const u8,
+        index: u32,
+        attributes: []*Node,
+        has_children: bool,
+    ) anyerror!void {
+        const compiler = emitter.compiler;
+        const lowered = compiler.context.options.pjsx[index];
+
+        std.debug.assert(index < compiler.context.options.pjsx.len);
+        std.debug.assert(lowered.name.len > 0);
+
+        if (has_children and !lowered.takes_children) {
+            return compiler.fail("<{s}> does not render children", .{name});
+        }
+
+        for (attributes) |attr| {
+            if (attr.type == .JSXSpreadAttribute) {
+                return compiler.fail("<{s}> takes named props, not a spread", .{name});
+            }
+
+            const name_node = attr.name_node.?;
+            const prop = emitter.source[name_node.start..name_node.end];
+
+            for (lowered.props) |declared| {
+                if (std.mem.eql(u8, declared.name, prop)) break;
+            } else {
+                return compiler.fail("<{s}> has no prop {s}", .{ name, prop });
+            }
+
+            // A PJSX component spells its class prop `classes`; the JIT has to see it.
+            if (std.mem.eql(u8, prop, "classes")) {
+                if (attr.value_node) |value| {
+                    if (value.type == .Literal and value.value == .string) {
+                        try markup.collect_classes(compiler, value.value.string);
+                    }
+                }
+            }
+        }
+
+        compiler.template.has_interactive = true;
     }
 };

@@ -613,10 +613,11 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             ctx.plugin = owner;
             ctx.plugin_code = true;
-            ctx.caller = SDK.entered_by(ctx, owner);
             defer ctx.plugin = running;
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
+
+            ctx.caller = SDK.entered_by(ctx, owner) catch |err| return @errorName(err);
 
             var wrapped: HostApi = .{
                 .inner = ctx,
@@ -648,7 +649,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             // The plugin's code runs as the plugin alone, held to its grants.
             ctx.plugin_code = true;
-            ctx.caller = SDK.entered_by(ctx, owner);
+            ctx.caller = SDK.entered_by(ctx, owner) catch |err| return @errorName(err);
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
 

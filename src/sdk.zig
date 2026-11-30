@@ -363,7 +363,7 @@ pub fn SDK(comptime registry: Registry) type {
 
             const was_caller = ctx.caller;
 
-            ctx.caller = entered_by(ctx, owner);
+            ctx.caller = try entered_by(ctx, owner);
             defer ctx.caller = was_caller;
 
             return run(ctx, Body, body, granted);
@@ -372,13 +372,14 @@ pub fn SDK(comptime registry: Registry) type {
         /// Who `owner`'s code runs as, reached by the caller now: as itself in place of
         /// another plugin, for the same person; as itself alone in place of Publr in queued
         /// work (`sdk/plugin_caller.zig`).
-        pub fn entered_by(ctx: *const Ctx, owner: []const u8) Caller {
+        pub fn entered_by(ctx: *Ctx, owner: []const u8) Error!Caller {
             std.debug.assert(owner.len <= 64);
             std.debug.assert(ctx.now_ms >= 0);
 
             const queued = ctx.job.len > 0;
+            const access = try compiled_access_for(ctx, owner);
 
-            return plugin_caller.entering(ctx.caller, owner, compiled_access(owner), queued);
+            return plugin_caller.entering(ctx.caller, owner, access, queued);
         }
 
         /// A compiled-in operation as the pipeline runs it: typed input and answer.
@@ -1014,7 +1015,7 @@ pub fn SDK(comptime registry: Registry) type {
             }
 
             if (ctx.caller != .plugin and ctx.plugin_code) {
-                named.plugin_access = compiled_access(ctx.plugin);
+                named.plugin_access = try compiled_access_for(ctx, ctx.plugin);
             }
 
             const granted = try authorize.authorize(
@@ -1039,6 +1040,29 @@ pub fn SDK(comptime registry: Registry) type {
             std.debug.assert(listed.len <= 1 << 10);
 
             return listed;
+        }
+
+        /// A compiled-in plugin's grants for one call: its own, and the operations of the
+        /// providers of the contracts it owns, which it may call as an installed plugin may.
+        pub fn compiled_access_for(
+            ctx: *Ctx,
+            plugin: []const u8,
+        ) Error!?*const plugin_access.Access {
+            std.debug.assert(plugin.len <= 64);
+
+            const access = compiled_access(plugin) orelse return null;
+            const owned = access.contracts;
+
+            if (owned.len == 0) {
+                return access;
+            }
+
+            const widened = try ctx.arena.create(plugin_access.Access);
+
+            widened.* = access.*;
+            widened.provided = try @import("sdk/contract.zig").provided_to(ctx, owned);
+
+            return widened;
         }
 
         /// The grants of the compiled-in plugin whose code runs; null for none running.
@@ -1209,7 +1233,10 @@ pub fn SDK(comptime registry: Registry) type {
                         .operation_name = Operation.name,
                         .kind = Operation.kind,
                         .type_id = handle,
-                        .plugin_access = if (asked_by_plugin) compiled_access(ctx.plugin) else null,
+                        .plugin_access = if (asked_by_plugin)
+                            compiled_access_for(ctx, ctx.plugin) catch return false
+                        else
+                            null,
                     };
 
                     _ = authorize_request(ctx, request) catch return false;
@@ -1839,7 +1866,7 @@ pub fn SDK(comptime registry: Registry) type {
             const was_caller = ctx.caller;
 
             ctx.plugin_code = owner.len > 0;
-            ctx.caller = entered_by(ctx, owner);
+            ctx.caller = try entered_by(ctx, owner);
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
 
@@ -2237,7 +2264,7 @@ pub fn SDK(comptime registry: Registry) type {
             const was_caller = ctx.caller;
 
             ctx.plugin_code = true;
-            ctx.caller = entered_by(ctx, owner);
+            ctx.caller = try entered_by(ctx, owner);
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
 
@@ -2593,7 +2620,7 @@ pub fn SDK(comptime registry: Registry) type {
             const was_caller = ctx.caller;
 
             ctx.plugin_code = owner.len > 0;
-            ctx.caller = entered_by(ctx, owner);
+            ctx.caller = entered_by(ctx, owner) catch |err| return @errorName(err);
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
 

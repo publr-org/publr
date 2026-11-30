@@ -275,8 +275,28 @@ pub fn grants_of(comptime Plugin: type) sdk.PluginGrants {
                 .compatible_with = plugin_define.get(Plugin, "compatible_with"),
                 .secrets = @import("plugin/secret_define.zig").declared_of(Plugin),
                 .remotes = @import("plugin/remote_contract.zig").uses_of(Plugin),
+                .contracts = contract_names_of(Plugin),
             },
         };
+    }
+}
+
+/// The names of the contracts a compiled-in plugin owns: their providers' operations are
+/// its to call, as an installed plugin's are.
+fn contract_names_of(comptime Plugin: type) []const []const u8 {
+    comptime {
+        const owned = @import("published.zig").of(Plugin).contracts;
+        var names: [owned.len][]const u8 = undefined;
+
+        std.debug.assert(owned.len <= 64);
+
+        for (owned, &names) |interface, *name| {
+            name.* = interface.name;
+        }
+
+        const done = names;
+
+        return &done;
     }
 }
 
