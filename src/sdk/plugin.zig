@@ -481,8 +481,13 @@ fn named_others(
 
         for (plugins) |Other| {
             const name = Other.manifest.name;
-            const named = declared_in(plugin_define.get(Plugin, "depends_on"), name) orelse
-                declared_in(plugin_define.get(Plugin, "compatible_with"), name) orelse continue;
+            // Two steps, not `a orelse b orelse continue`: in comptime a found `a` folds the
+            // optional away and the second `orelse` has none to take.
+            const depends = plugin_define.get(Plugin, "depends_on");
+            const compatible = plugin_define.get(Plugin, "compatible_with");
+            const required: ?[]const u8 = declared_in(depends, name);
+            const optional: ?[]const u8 = declared_in(compatible, name);
+            const named: []const u8 = if (required) |found| found else optional orelse continue;
 
             if (std.mem.eql(u8, name, target)) {
                 continue;
