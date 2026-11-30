@@ -75,6 +75,7 @@ A missing one fails the build and says where it goes.
 | `pages`, `panels`, `menu`, `icons` | see [Admin entries](#admin-entries) | both |
 | `translations` | `&.{ .{ .locale, .label, .po } }` | both |
 | `dimensions` | `&.{ ... }` of `publr.dimension.define`, see [Dimensions](#dimensions) | both |
+| `renamed` | `&.{ ... }` of `publr.plugin.Renamed`, see [Names a plugin registers](#names-a-plugin-registers) | both |
 | `extend` | `fn (host: *publr.Host) publr.Error!void`, see [Built-in only](#built-in-only) | built-in |
 | `row_actions` | see [Panels and row actions](#panels-and-row-actions) | both |
 
@@ -659,10 +660,11 @@ no permission. Uninstalling offers them, with their terms, among its data.
 
 A field may hold a value per combination of dimensions: a site's languages, an A/B test's
 variations. A plugin declares a dimension and, beside it, how others use it: a *wrapper*
-in its own words, a field option (`.translatable = .required`) and a read option
-(`.language = "pl"`). The core draws the field option on every field's panel, a picker in
-the editor, stores each value beside the field (`title@language=pl,variation=b`) and
-reads it with fallback.
+in its own words, a field option (`.ab_test = .yes`) and a read option (`.ab_test = "b"`),
+each named under the plugin as every name it registers is (see
+[Names a plugin registers](#names-a-plugin-registers)). The core draws the field option on
+every field's panel, a picker in the editor, stores each value beside the field
+(`title@ab_test=b,languages=pl`) and reads it with fallback.
 
 ```zig api.zig
 //! Content per variation of the site's A/B test: how other plugins' fields and reads say it.
@@ -688,21 +690,21 @@ fn holds(tested: Tested) publr.dimension.Holds {
 
 /// Test variations
 pub const field = publr.dimension.field_option(.{
-    .name = "tested",
+    .name = "ab_test",
     .takes = Tested,
     .holds = holds,
 });
 
 /// Variation
 pub const read = publr.dimension.read_option(.{
-    .name = "variation",
+    .name = "ab_test",
 });
 ```
 
 ```zig main.zig
 /// Content per variation of the site's A/B test, chosen per visitor.
 const variation = publr.dimension.define(.{
-    .name = "variation",
+    .name = "ab_test",
     .priority = 10,
     .api = @import("api.zig"),
     .list = Variations.List,
@@ -714,9 +716,9 @@ const variation = publr.dimension.define(.{
 
 ```zig another plugin
 // It lists "ab_test" in .depends_on or .compatible_with; it never imports it.
-.fields = .{ .headline = .{ .tested = .yes } },
+.fields = .{ .headline = .{ .ab_test = .yes } },
 
-const product = try Products.record.get(ctx, id, .{ .variation = "b" });
+const product = try Products.record.get(ctx, id, .{ .ab_test = "b" });
 ```
 
 - `.api` is the wrapper. Its words are its doc comments: the field option's `///` is the
@@ -728,22 +730,22 @@ const product = try Products.record.get(ctx, id, .{ .variation = "b" });
   that draws the setting itself in the plugin frame (`ctx.value` the value the field holds,
   null for none; `ctx.change(value)` hands another to the form): the languages plugin's is
   two rows, the second asked only for Optional. Without it the core draws a card per value.
-- `read_option(.{ .name })`: what a read names the dimension by, on the CLI (`--variation b`),
+- `read_option(.{ .name })`: what a read names the dimension by, on the CLI (`--ab_test b`),
   in JSON and in a record's `get`. The dimension's own name works too.
-- A field of a plugin's record says it with the option's name (`.tested = .yes`): made
+- A field of a plugin's record says it with the option's name (`.ab_test = .yes`): made
   into how the field holds the dimension's values when the plugin's types are applied, at
   boot or install; with no plugin offering the option, it does nothing. A value the option
   does not take fails the build when both plugins are compiled in, and refuses the install
   otherwise. Until published interfaces, an installed plugin's misspelt option name is not
   caught.
 
-- `.name` is what values are stored and asked for under: `--variation b`, `"variation": "b"`.
+- `.name` is what values are stored and asked for under: `--ab_test b`, `"ab_test": "b"`.
 - `.param` is its key in an address's query, where the editor keeps what it shows
-  (`?lang=pl`); its name when left out.
+  (`?ab_test=b`); its name when left out.
 - `.list` is a read of the plugin's own answering `values`, each a `publr.dimension.Value`
   (`code`, `label`, `address`, `main`), the main one first.
 - `.priority`: a read with no value in a combination drops the lowest priority dimension
-  first. The languages plugin's `language` is 100.
+  first. The languages plugin's is 100.
 - `.addresses = true`: the values have pages of their own under their `address` (`/pl`).
   At most one on a site.
 - Whether values are required is each field's, never the dimension's: a field holds a
@@ -753,7 +755,7 @@ const product = try Products.record.get(ctx, id, .{ .variation = "b" });
   its key (`body@language=pl`, `Required in Polski`); drafts always save.
 
 Up to 64 dimensions on a site, from different plugins, combine: a field varying by
-`language` and `variation` holds a value for each pair, one value naming at most four of
+`languages` and `ab_test` holds a value for each pair, one value naming at most four of
 them. A read looks only at the values a field holds, so many dimensions cost a field no
 more than its own.
 
@@ -1228,10 +1230,10 @@ out: a page waits on it. Hooks run in plugin order until one redirects or refuse
 ```zig
 /// Reads each page in the visitor's variation of the A/B test
 fn bucket(ctx: *publr.Ctx, request: *publr.PageRequest) publr.Error!publr.Answered {
-    const kept = request.cookie("publr_variation") orelse "control";
+    const kept = request.cookie("ab_test") orelse "control";
 
     if (!publr.text.equals(kept, "control")) {
-        request.choose("variation", kept);
+        request.choose("ab_test", kept);
     }
 
     return request.next();
@@ -1693,28 +1695,78 @@ each record's document under that name, published with the record and shown in i
 never stored on the type. A field whose value is one of the plugin's own struct kinds takes
 that kind. `.code_only = true` on `publr.field.kind` keeps a kind out of Structure.
 
+## Names a plugin registers
+
+A name a plugin puts where the whole site shares names carries the plugin's name: the
+plugin's name itself, or it followed by a separator and more. The build checks every one
+(compiled in, and `publr plugin build`), and an installed plugin is refused at install and
+at enable the same way, each message saying what the name must look like. For plugin
+`shop`:
+
+| Name | Where | Takes the form |
+|---|---|---|
+| a role | `.roles` | `shop`, `shop_<rest>`; never core's `admin`, `editor`, `contributor` |
+| a type of user | `.user_types` | `shop`, `shop_<rest>` |
+| a secret | `.secrets` | `SHOP`, `SHOP_<REST>` |
+| a dimension, its `.param`, its field option and read option | `.dimensions` | `shop`, `shop_<rest>` |
+| a sign-in provider | `host.sign_in_provider` | `shop`, `shop_<rest>` |
+| a provider | `.register_providers` | `shop`, `shop_<rest>` |
+| a record's address | `.url` | `shop`, `shop/<rest>` |
+| a query parameter, a cookie | `.request` | `shop`, `shop_<rest>` |
+| a redirect | `.request.redirects[].prefix` | `/shop/<rest>` |
+| a mod it applies | `ctx.mod` | `shop.<rest>`, refused when it runs otherwise |
+| an event it emits | `ctx.emit` | `shop.<event>`, or one a key lets it (`messaging.email`); another is not emitted |
+| a table and its indexes | `host.table` | `shop`, `shop_<rest>` |
+
+Records (`shop.<name>`), operations (`shop.<verb>`), taxonomies and field groups were named
+under the plugin already. A name under a longer plugin's name is that plugin's: while plugin
+`shop_extra` is there, `shop` may not name anything `shop_extra` or `shop_extra_<rest>`, and
+`shop_extra` can't be installed where `shop` has such a name.
+
+A plugin that renames one of these names says so, and what the site kept under the old
+name moves to the new one the first time the plugin runs with it (at boot for a built-in
+plugin, at enable or update for an installed one), once:
+
+```zig
+// in define, plugin `shop`:
+.roles = &.{.{ .name = "shop_customer", .label = "Customer" }},
+.renamed = &.{
+    .{ .kind = .role, .from = "customer", .to = "shop_customer" },
+    .{ .kind = .secret, .from = "STRIPE_KEY", .to = "SHOP_STRIPE_KEY" },
+},
+```
+
+`.to` is a name the plugin declares now, of that kind. What moves: a role's grants, holders
+and the Private types it reaches (only a role the plugin declared; one the site made stays);
+a type of user's accounts and its apps setting; a secret's kept value, sealed again for its
+new name (one set in the environment is the operator's to rename); a sign-in provider's
+linked accounts; a provider's place in its contract's order and what content and internal
+records name it; a dimension's values (`title@languages=pl` for `title@language=pl`), their
+history and changes waiting, and the fields varying by it. An old name under another
+plugin's name there now is that plugin's, and is never moved.
+
 ## Roles
 
 ```zig
-// in define:
+// in define, plugin `forum`:
 .roles = &.{.{
     // A new name is a new role; the name of one there already changes nothing.
-    .name = "moderator",
+    .name = "forum_moderator",
     .label = "Moderator",
 }},
 ```
 
 A role grants nothing by itself: an operation names who may call it
-(`.authorize = publr.authorize.user_has_role(&.{"moderator"})`), and administrators grant
-the rest in the roles editor.
+(`.authorize = publr.authorize.user_has_role(&.{"forum_moderator"})`), and administrators
+grant the rest in the roles editor.
 
 ## User types
 
 ```zig
-// in define:
+// in define, plugin `shop`:
 .user_types = &.{.{
-    // [a-z][a-z0-9_]*, unique on the site; not staff, admin or editor.
-    .name = "customer",
+    // `shop` or `shop_<rest>`, [a-z][a-z0-9_]*; not staff, admin or editor.
+    .name = "shop_customer",
     .label = "Customer",
     // The apps (app.zon's `.name`) its people sign in to until an administrator chooses.
     .apps = &.{"shop"},
@@ -1728,7 +1780,7 @@ a customer of the shop. An account holding types and no role but the ones they g
 somebody only in the apps one of its types opens, a setting administrators change under
 Settings › User types and agents with `user_type set`; staff reach every app their roles
 reach. The admin is reached by roles alone. The plugin makes its accounts with
-`user.create` and `.user_type = "customer"`, gives its type to an account that has one
+`user.create` and `.user_type = "shop_customer"`, gives its type to an account that has one
 (`user.add_type`, with the type's roles) or takes it (`user.remove_type`), and draws its
 list itself (`user.list` with `.user_type`): Settings › Users lists staff. Its roles say what
 its people may call (`.roles`, above). It asks for `users.own`, not `users.write`:
@@ -1743,12 +1795,12 @@ a new account with `publr.after(publr.auth.SignedUp, …)` and a sign-in with
 
 ```zig
 .user_types = &.{.{
-    .name = "customer",
+    .name = "shop_customer",
     .label = "Customer",
     .apps = &.{"shop"},
     // Visitors make their own account on the shop, holding these roles.
     .sign_up = true,
-    .roles = &.{"customer"},
+    .roles = &.{"shop_customer"},
     // The shop's page where a link sets the password (the default).
     .password_page = "/account/password",
 }},
@@ -2012,8 +2064,9 @@ page ([Plugins](plugins.md#writing-a-built-in-plugin)).
 
 ### Tables
 
-`host.table(.{ .name, .schema })`: one `CREATE TABLE` (with its indexes), named under the
-plugin (`<plugin>` or `<plugin>_...`), made when the database opens. Operations read and
+`host.table(.{ .name, .schema })`: one `CREATE TABLE` of that name and indexes on it, nothing
+else, the table and each index named under the plugin (`<plugin>` or `<plugin>_...`), made
+when the database opens. Operations read and
 write it with `publr.Host.database(ctx)`, inside the call's transaction:
 `try publr.Host.database(ctx).exec("INSERT INTO notes_seen (note, at) VALUES (?, ?)",
 .{ in.note, ctx.now() })`; `prepare(sql, values)` gives a `publr.Host.Statement` to step through.
@@ -2184,6 +2237,7 @@ On the owner's admin pages a provider draws its piece with `.panel`, one of its 
 taking `record` and `base` and answering `html`, as any panel's:
 
 ```zig
+// plugin `lockers`: a provider is named under its plugin.
 .register_providers = .{.{
     .contract = shipping.contracts.method,
     .name = "lockers",

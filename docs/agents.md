@@ -255,8 +255,9 @@ pub const plugin = publr.plugin.define(manifest, .{
   `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`. A new site's zone
   is UTC; set the one its people live in with
   `publr --as-admin project set_time_zone --time_zone Europe/Warsaw`.
-- **What visitors bring.** `.request = .{ .query = .{"ref"}, .cookies = .{"consent"},
-  .redirects = .{.{ .prefix = "/ref/", .operation = "follow" }} }` in `define`, with the
+- **What visitors bring.** `.request = .{ .query = .{"affiliates_ref"}, .cookies =
+  .{"affiliates"}, .redirects = .{.{ .prefix = "/affiliates/", .operation = "follow" }} }`
+  in `define` (plugin `affiliates`), with the
   permissions `request.read` and `request.redirect`. Core keeps the named query parameters
   of each visitor's landings, and answers every address under a prefix by calling your
   operation (`follow`, `.authorize = publr.authorize.plugin_calls`, taking `path` and
@@ -267,13 +268,29 @@ pub const plugin = publr.plugin.define(manifest, .{
   and your `cookies`.
 - **People of your own.** A plugin whose people sign in to an app (customers, affiliates)
   declares a user type and the roles it gives:
-  `.user_types = &[_]publr.plugin.UserType{.{ .name = "affiliate", .label = "Affiliate",
-  .apps = &.{"shop"}, .sign_up = true, .roles = &.{"affiliate"} }}` and
-  `.roles = &[_]publr.plugin.Role{.{ .name = "affiliate", .label = "Affiliate",
-  .description = "..." }}`. Accounts are on two ladders, staff and members, and a type gives
-  member roles only: never `admin`, `editor` or `contributor`, nor a role whose grants reach
-  past what members call. With `users.own` the plugin makes accounts of its own types and
-  gives or takes them (`publr.operations.user.AddType`, `.user`, `.user_type`).
+  `.user_types = &[_]publr.plugin.UserType{.{ .name = "affiliates_partner", .label =
+  "Affiliate", .apps = &.{"shop"}, .sign_up = true, .roles = &.{"affiliates_partner"} }}`
+  and `.roles = &[_]publr.plugin.Role{.{ .name = "affiliates_partner", .label = "Affiliate",
+  .description = "..." }}` (plugin `affiliates`). Accounts are on two ladders, staff and
+  members, and a type gives member roles only: never `admin`, `editor` or `contributor`,
+  nor a role whose grants reach past what members call. With `users.own` the plugin makes
+  accounts of its own types and gives or takes them (`publr.operations.user.AddType`,
+  `.user`, `.user_type`).
+- **Names carry the plugin's name.** Every name a plugin puts where the whole site shares
+  names is the plugin's name or starts with it: a role, a user type, a provider, a
+  dimension (its `.param`, field option and read option too), a query parameter or cookie
+  in `.request`: `shop` or `shop_<rest>`. A secret: `SHOP` or `SHOP_<REST>`. A mod or an
+  event: `shop.<rest>`. A record's `.url`: `shop` or `shop/<rest>`; a redirect's
+  `.prefix`: `/shop/<rest>`. A table (`host.table`) and its indexes: `shop_<rest>`. The
+  build fails on any other, saying what the name must look like; an installed plugin is
+  refused the same way. A name under a longer plugin's name is that plugin's: `shop` may
+  not name a role `shop_extra_tag` while plugin `shop_extra` is there. Core's roles
+  (`admin`, `editor`, `contributor`) are never a plugin's. A plugin that renames one of
+  these names lists it in `.renamed`, and Publr moves what the site kept under the old name
+  (holders, accounts, the kept value, linked accounts, values) the first time the plugin
+  runs: `.renamed = &.{.{ .kind = .role, .from = "customer", .to = "shop_customer" }}`;
+  `.kind` is `.role`, `.user_type`, `.secret`, `.dimension`, `.sign_in_provider` or
+  `.provider`, and `.to` a name it declares now.
 - **Taxonomies.** `publr.taxonomy.define(Term, .{ .name, .public, .hierarchical, .single,
   .internal, .fields })` in `.taxonomies`, stored as `<plugin>.<name>`. A type lists its
   taxonomies (`.taxonomies = &.{ "blog.topic", "tags" }` on the record); another plugin's
@@ -1191,7 +1208,7 @@ pub const plugin = publr.plugin.define(manifest, .{
     .operations = &.{ Declare, Price },
     .register_providers = .{.{
         .contract = orders.contracts.item,
-        .name = "workshop",
+        .name = "workshops",
         .label = "Workshops",
         .operations = .{
             .declare = Declare,
@@ -1201,7 +1218,7 @@ pub const plugin = publr.plugin.define(manifest, .{
 });
 ```
 
-A page adds a seat with `app.orders.add` (`{ "item_type": "workshop", "item": "<id>",
+A page adds a seat with `app.orders.add` (`{ "item_type": "workshops", "item": "<id>",
 "quantity": "2" }`), and prices items without a cart with `app.orders.preview`.
 
 - **Line data.** Declare it in `declare` (`data`: name, label, kind, options, who may read
@@ -1282,12 +1299,12 @@ name.
 provides `discounts.type`. `reckon` gets the discount (`code`, `percent`, `amount`,
 `applies_to`) and the lines it applies to (`line`, `amount` with VAT, `quantity`), and
 answers what is off each line, never more than the line. It reads and returns, nothing
-else. The discount's admin form offers your type by its label.
+else. The discount's admin form offers your type by its label. In plugin `per_piece`:
 
 ```zig
 .register_providers = .{.{
     .contract = discounts.contracts.type,
-    .name = "per_piece_off",
+    .name = "per_piece",
     .label = "Per piece off",
     .operations = .{
         .reckon = Reckon,
@@ -1390,8 +1407,9 @@ pub const PaidHook = publr.webhook.define(Paid, .{
 });
 ```
 
-with `.webhooks = &.{PaidHook}`, `GATEWAY_KEY` in `.secrets`, and `http.fetch` for the
-gateway's domain and `call:payments.confirm` in `.permissions`. Verify against the
+with `.webhooks = &.{PaidHook}`, `GATEWAY_KEY` in `.secrets` (plugin `gateway`: a secret is
+named under its plugin), and `http.fetch` for the gateway's domain and
+`call:payments.confirm` in `.permissions`. Verify against the
 attempt you recorded, never the order's total today, and take every verified payment:
 extra money is owed to the payer. A refund waits for the
 gateway's word, passed on with `payments.refund_settled`; a refund made in the gateway's

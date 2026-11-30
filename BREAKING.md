@@ -14,6 +14,45 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `sdk:plugin.define`
+
+Every name a plugin registers where the whole site shares names carries the plugin's name:
+its name, or its name, `_` and more. Roles (`.roles`), types of user (`.user_types`),
+providers (`.register_providers`), a sign-in provider (`host.sign_in_provider`), dimensions
+(`.name`, `.param`, the field option's and the read option's `.name`), and the query
+parameters and cookies in `.request`. A secret takes the plugin's name in capitals
+(`SHOP_KEY`), a record's `.url` is `shop` or `shop/...`, a redirect's `.prefix` `/shop/...`.
+A name under a longer plugin's name is that plugin's (`shop` can't use `shop_extra_tag` while
+plugin `shop_extra` is there), and core's roles `admin`, `editor` and `contributor` are no
+plugin's. A plugin that breaks this no longer builds, and an installed one is refused at
+install and at enable. To keep what the site holds under an old name (a role's holders, a
+type's accounts, a secret's value, linked accounts, a provider's place, a dimension's
+values), list it in `.renamed`: it moves once, the first time the plugin runs with it.
+
+```zig
+// Before, plugin `shop`
+.roles = &.{.{ .name = "customer", .label = "Customer" }},
+// After
+.roles = &.{.{ .name = "shop_customer", .label = "Customer" }},
+.renamed = &.{.{ .kind = .role, .from = "customer", .to = "shop_customer" }},
+```
+
+### `sdk:Ctx.mod`
+
+A plugin applies its own mods only, named `<plugin>.<name>`: `ctx.mod` with another name
+is refused (`NotOwnMod`).
+
+### `sdk:Ctx.emit`
+
+A built-in plugin emits its own events (`<plugin>.<event>`) and those a key lets it
+(`messaging.email`), as an installed one does: any other, a core event included, is not
+emitted, and the log says so.
+
+### `sdk:Host.table`
+
+A table's schema is one `CREATE TABLE` of the table's name and `CREATE INDEX` statements on
+it, each index named under the plugin (`shop_items_name`); anything else fails the build.
+
 ## 0.9.1 (2026-11-28)
 
 ## 0.9.0 (2026-11-28)

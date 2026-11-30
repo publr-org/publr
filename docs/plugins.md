@@ -245,9 +245,10 @@ declares; a `{secret:NAME}` its code writes without declaring it fails the build
 made at run time is refused (`SecretNotDeclared`). A plugin with secrets asks for
 `http.fetch` or `mail.send`, the only ways one is sent. At install each secret's field sits
 under the first of those requests with its label and where to find it: optional, filled later on the
-plugin's page, which says what is still missing; once set it shows "Set" (or "Set, shared
-with" the other plugins naming it) and Replace, never the value. Names are site-wide:
-plugins naming `OPENAI_API_KEY` share one value. `PUBLR_SECRET_KEY` and
+plugin's page, which says what is still missing; once set it shows "Set" and Replace, never
+the value. Names are site-wide, so a secret is named under its plugin, in capitals: plugin
+`supplier` declares `SUPPLIER` or `SUPPLIER_<REST>` (`SUPPLIER_API_KEY`), and no two plugins
+share one. `PUBLR_SECRET_KEY` and
 `PUBLR_SECRETS_FROM_ENVIRONMENT` are never a secret's name. The value is filled in as the request
 leaves, and put back as `{secret:NAME}` wherever the answer echoes it. It comes from the
 environment variable of the same name when a built-in plugin declares it or the server
@@ -365,18 +366,23 @@ A plugin reads what a visitor brings to the site (a referral code, campaign tags
 cookie) by declaring it and asking for `request.read`, as any permission, at install:
 
 ```zig
+// plugin `referrals`
 .request = .{
-    .query = .{ "ref", "utm_source" },
-    .cookies = .{"consent"},
-    .redirects = .{.{ .prefix = "/ref/", .operation = "follow" }},
+    .query = .{ "referrals", "referrals_campaign" },
+    .cookies = .{"referrals_consent"},
+    .redirects = .{.{ .prefix = "/referrals/", .operation = "follow" }},
 },
 ```
+
+Each name is under the plugin's (`referrals` or `referrals_<rest>`), and each prefix starts
+with `/<plugin>/`: a plugin that reads campaign tags is named after them (plugin `utm` reads
+`utm_source`).
 
 Core keeps, for each visitor, the first and the latest landing that brought a parameter some
 plugin reads: where they landed, the page that sent them and when. `ctx.call(publr.operations.
 request.Read, .{})` answers the plugin's own names of them, the visitor's address now (behind
 the site's proxy) and the cookies it declares, from a call the visitor makes. With
-`request.redirect` a plugin answers the site's addresses under its prefixes: `/ref/ada` runs
+`request.redirect` a plugin answers the site's addresses under its prefixes: `/referrals/ada` runs
 its operation `follow` with `{ "path", "rest" }` (`rest` is `ada`) as the plugin, for the
 visitor, and its answer `{ "to", "status" }` (a path on the site; 302 unless it says 301,
 303, 307 or 308) sends the visitor on. A redirect's landing is kept like any other.
@@ -842,7 +848,7 @@ pub const Post = struct {
 pub const Posts = publr.record.define(Post, .{
     .name = "blog.post",
     .public = true,
-    .url = "posts",
+    .url = "blog",
     .fields = .{
         .slug = .{ .kind = "slug", .options = .{ .source = "title" } },
         .body = .{ .kind = "richtext", .searchable = true },
@@ -1722,11 +1728,12 @@ in, install the skill), even at an address that looks like this machine.
 ### Dimensions
 
 A plugin may declare **dimensions** a field's value varies by (`.dimensions`, each made
-with `publr.dimension.define`), compiled in or installed: its `name` (`language`), its key
-in an address's query (`param`, `lang`; its name by default), its wrapper (`api`: a field
-option other plugins' fields name, `.translatable = .required`, with the words and maybe a
-view of its own for the setting every field then has, and a read option, `.language =
-"pl"`, the editor picker's word), its `priority` (higher keeps its value longer when a read falls back across
+with `publr.dimension.define`), compiled in or installed: its `name` (`languages`, in
+plugin `languages`), its key in an address's query (`param`; its name by default), its
+wrapper (`api`: a field option other plugins' fields name, `.languages = .required`, with
+the words and maybe a view of its own for the setting every field then has, and a read
+option, `.languages = "pl"`, the editor picker's word), each of these names under the
+plugin's (`languages` or `languages_<rest>`), its `priority` (higher keeps its value longer when a read falls back across
 dimensions), whether its values have pages of their own (`addresses`, at most one
 dimension on a site), and a read of its own answering `values`, each
 `{ code, label, address, main }` in order, the main one first. Several plugins may declare
