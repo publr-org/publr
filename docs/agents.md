@@ -290,8 +290,8 @@ pub const plugin = publr.plugin.define(manifest, .{
   record; the type's plugin knows nothing of it. Give each group a `.name`, the plugin's
   own name or one starting with it and `_`, never one under another plugin's longer name
   (`shop_extra` is plugin `shop_extra`'s, refused to `shop`); without one the first is
-  `<plugin>` and the others `<plugin>_1`, `<plugin>_2`. `plugin build` prints each group's name and where it
-  goes. The plugin's code reads and writes an account's group with `publr.fields.get(ctx,
+  `<plugin>` and the others `<plugin>_1`, `<plugin>_2`, by their place in the list, and
+  `plugin build` warns about each. It prints each group's name and where it goes. The plugin's code reads and writes an account's group with `publr.fields.get(ctx,
   Menu, user)` and `publr.fields.save`.
 - **Its words in other languages.** Every word a person reads goes through `publr.t("...")`
   (declarations), `ctx.t("...", values)` (code) or `Publr.t('...')` (views and templates).

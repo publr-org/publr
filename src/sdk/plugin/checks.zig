@@ -36,6 +36,9 @@ const bookkeeping_message = "`{s}` is content nothing lists (no menu entry, no "
     "public URL): bookkeeping is an internal record (`.internal = true`), or say `Why:`";
 const import_message = "`{s}` reaches outside the plugin's folder: name the gap instead of " ++
     "sharing code";
+const unnamed_group_message = "this `.register_fields` group has no `.name`: its values are " ++
+    "kept as `<plugin>{s}{s}`, by its place in the list; give it a `.name`, the plugin's " ++
+    "name or one starting with it and `_`";
 
 /// Every problem in one file, appended to `out`.
 pub fn check(
@@ -81,6 +84,7 @@ pub fn check(
     }
 
     try check_bookkeeping(arena, &tree, out);
+    try check_unnamed_groups(arena, &tree, out);
 }
 
 /// A field of a struct a file defines as a record (`publr.record.define(Post, ...)`), for
@@ -206,6 +210,83 @@ fn check_bookkeeping(
     }
 }
 
+/// Each `.register_fields` group written without a `.name`: its values are kept under a name
+/// made from its place in the list (`<plugin>`, `<plugin>_1`, …), which moves when the list
+/// is reordered and differs between types. A warning: the names stay as they were kept.
+fn check_unnamed_groups(
+    arena: std.mem.Allocator,
+    tree: *const Ast,
+    out: *std.ArrayList(Problem),
+) !void {
+    std.debug.assert(tree.errors.len == 0);
+
+    for (0..tree.nodes.len) |index| {
+        const node: Ast.Node.Index = @fromBackingInt(@intCast(index));
+        var init_buffer: [2]Ast.Node.Index = undefined;
+        const init = tree.fullStructInit(&init_buffer, node) orelse continue;
+
+        for (init.ast.fields) |field| {
+            if (!std.mem.eql(u8, field_name_of(tree, field), "register_fields")) {
+                continue;
+            }
+
+            var value = field;
+
+            if (tree.nodeTag(value) == .address_of) {
+                value = tree.nodeData(value).node;
+            }
+
+            var list_buffer: [2]Ast.Node.Index = undefined;
+            const list = tree.fullArrayInit(&list_buffer, value) orelse continue;
+
+            for (list.ast.elements, 0..) |element, position| {
+                var group_buffer: [2]Ast.Node.Index = undefined;
+                const group = tree.fullStructInit(&group_buffer, element) orelse continue;
+
+                if (has_name_field(tree, group.ast.fields) or out.items.len == problems_max) {
+                    continue;
+                }
+
+                try out.append(arena, .{
+                    .line = line_of(tree, tree.firstToken(element)),
+                    .message = try std.fmt.allocPrint(arena, unnamed_group_message, .{
+                        if (position == 0) "" else "_",
+                        if (position == 0) "" else try std.fmt.allocPrint(arena, "{d}", .{
+                            position,
+                        }),
+                    }),
+                    .warning = true,
+                });
+            }
+        }
+    }
+}
+
+/// `.name = …` among a struct literal's fields.
+fn has_name_field(tree: *const Ast, fields: []const Ast.Node.Index) bool {
+    std.debug.assert(fields.len < 1 << 16);
+
+    for (fields) |field| {
+        if (std.mem.eql(u8, field_name_of(tree, field), "name")) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// The name a struct literal's field value is given under: `.name = value`.
+fn field_name_of(tree: *const Ast, value: Ast.Node.Index) []const u8 {
+    std.debug.assert(@backingInt(value) < tree.nodes.len);
+
+    const first = tree.firstToken(value);
+
+    if (first < 2 or tree.tokenTag(first - 1) != .equal) {
+        return "";
+    }
+
+    return tree.tokenSlice(first - 2);
+}
 fn check_field(
     arena: std.mem.Allocator,
     tree: *const Ast,
@@ -979,4 +1060,40 @@ test "content nothing lists is a warning; internal, settings, a URL or a Why: pa
     try std.testing.expect(problems.items[0].warning);
     try std.testing.expectEqual(1, problems.items[0].line);
     try std.testing.expect(std.mem.startsWith(u8, problems.items[0].message, "`Attempts`"));
+}
+
+test "a .register_fields group without .name is a warning naming where it is kept" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\pub const plugin = publr.plugin.define(manifest, .{
+        \\    .register_fields = &.{
+        \\        .{
+        \\            .fields = Seo,
+        \\            .location = .{},
+        \\        },
+        \\        .{
+        \\            .name = "seo_page",
+        \\            .fields = Seo,
+        \\            .location = .{},
+        \\        },
+        \\        .{
+        \\            .fields = Seo,
+        \\            .location = .{},
+        \\        },
+        \\    },
+        \\});
+        \\
+    ;
+    var problems: std.ArrayList(Problem) = .empty;
+
+    try check(arena, "main.zig", source, &problems);
+
+    try std.testing.expectEqual(2, problems.items.len);
+    try std.testing.expect(problems.items[0].warning);
+    try std.testing.expectEqual(3, problems.items[0].line);
+    try std.testing.expect(std.mem.indexOf(u8, problems.items[0].message, "`<plugin>`") != null);
+    try std.testing.expectEqual(12, problems.items[1].line);
+    try std.testing.expect(std.mem.indexOf(u8, problems.items[1].message, "`<plugin>_2`") != null);
 }
