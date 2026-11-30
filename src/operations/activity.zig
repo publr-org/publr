@@ -450,7 +450,62 @@ pub fn input_of(ctx: *Ctx, logged: []const u8) Error!?sdk.operation.Json {
 fn masked_input(ctx: *Ctx, entry: *const Entry) Error![]const u8 {
     std.debug.assert(entry.secret.len <= 64);
 
-    return model.secret.masked(ctx.arena, entry.input, entry.secret);
+    const masked = try model.secret.masked(ctx.arena, entry.input, entry.secret);
+
+    return kept_input(ctx.arena, masked);
+}
+
+/// The most of a call's input a log entry keeps, in bytes: a bulk call's whole input
+/// (`project.put` with thousands of records) would make every entry megabytes.
+pub const input_kept_max = 64 * 1024;
+
+/// The masked input as logged: whole up to `input_kept_max`, past it a note with the full
+/// size and the input's start, cut where a character starts. The note is text, never JSON,
+/// so a reader shows it as it is.
+fn kept_input(arena: std.mem.Allocator, input: []const u8) error{OutOfMemory}![]const u8 {
+    std.debug.assert(input.len <= std.math.maxInt(u32));
+
+    if (input.len <= input_kept_max) {
+        return input;
+    }
+
+    var end: usize = input_kept_max;
+
+    while (end > 0 and (input[end] & 0xC0) == 0x80) {
+        end -= 1;
+    }
+
+    return std.fmt.allocPrint(
+        arena,
+        "Input of {d} bytes, the first {d} kept: {s}",
+        .{ input.len, end, input[0..end] },
+    );
+}
+
+test "logs: a bulk call's input is kept up to its first 64 KiB, with its size" {
+    const arena = std.testing.allocator;
+
+    const small = "{\"a\":1}";
+    try std.testing.expectEqualStrings(small, try kept_input(arena, small));
+
+    const big = try arena.alloc(u8, input_kept_max + 10);
+    defer arena.free(big);
+    @memset(big, 'x');
+    big[0] = '[';
+    // A two-byte character across the cut is left out whole.
+    big[input_kept_max - 1] = 0xC5;
+    big[input_kept_max] = 0x82;
+
+    const kept = try kept_input(arena, big);
+    defer arena.free(kept);
+
+    const note = std.fmt.comptimePrint("Input of {d} bytes, the first {d} kept: ", .{
+        input_kept_max + 10,
+        input_kept_max - 1,
+    });
+    try std.testing.expect(std.mem.startsWith(u8, kept, note));
+    try std.testing.expectEqual(note.len + input_kept_max - 1, kept.len);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(kept[note.len..]));
 }
 
 /// Who called: a user's id, `system`, `anonymous`, `plugin:<name>`, `token:<id>`.

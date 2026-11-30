@@ -164,7 +164,8 @@ Every top-level call is logged by the core, once: a completed write in the activ
 inside its transaction, and a refused or failed call, reads included, in the error log,
 after its rollback. The calls it sets off inside are part of its entry, not entries of
 their own. An operation lists the input fields that hold a secret (`secret`), and any
-field named like one is masked too, so a password never reaches a log. Both logs are
+field named like one is masked too, so a password never reaches a log. An input past
+64 KiB keeps its first 64 KiB, after a note of its full size. Both logs are
 append-only (`docs/schema.md`, `activity` and `errors`).
 
 ### The shape

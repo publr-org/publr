@@ -225,6 +225,7 @@ pub const plugin = publr.plugin.define(manifest, .{
   name that is no field fails the build). Core logs every call's input
   (`publr activity list`, `publr errors list`) with them replaced by `•`; a field named
   like a secret (`password`, `token`, `secret`, `*_key`) is masked even undeclared.
+  An input past 64 KiB is logged as its size and its first 64 KiB.
 - **State lives in records.** The plugin's instance may be dropped and made again at any
   time; keep nothing in globals.
 - **Records are typed values.** `publr.record.define(Entry, .{ .name = "guestbook.entry"
