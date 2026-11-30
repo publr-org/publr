@@ -54,6 +54,10 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             @compileError("record " ++ name ++ ": " ++ @typeName(Document) ++ " needs a `///` " ++
                 "comment: its first line is the type's name, the rest what it is for");
         const label = label_of(plugin_define.first(Docs, @typeName(Document)).?);
+        const description = plugin_define.rest(Docs, @typeName(Document)).?;
+
+        record_define.words_fit("record " ++ name, label, description);
+
         var fields: []const field_model.Def = &.{};
 
         // Each field copies its overrides, its options' and its validation's parts, once.
@@ -68,7 +72,7 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
         return .{
             .handle = name,
             .name = label,
-            .description = plugin_define.rest(Docs, @typeName(Document)).?,
+            .description = description,
             .public = @hasField(Options, "public") and options.public,
             .roles = if (@hasField(Options, "roles")) options.roles else &.{},
             .url = if (@hasField(Options, "url")) options.url else "",
@@ -161,6 +165,10 @@ pub fn field_groups_of(comptime Plugin: type) []const content_type.Def {
             _ = plugin_define.words(Plugin.docs, @typeName(Fields)) orelse
                 @compileError("plugin " ++ plugin ++ ": " ++ @typeName(Fields) ++ " needs a " ++
                     "`///` comment: the group's name in the admin");
+            const group_label = label_of(plugin_define.first(Plugin.docs, @typeName(Fields)).?);
+
+            record_define.words_fit("field group " ++ handle, group_label, "");
+
             var fields: []const field_model.Def = &.{};
 
             for (std.meta.fieldNames(Fields)) |field_name| {
@@ -169,7 +177,7 @@ pub fn field_groups_of(comptime Plugin: type) []const content_type.Def {
 
             groups = groups ++ [_]content_type.Def{.{
                 .handle = handle,
-                .name = label_of(plugin_define.first(Plugin.docs, @typeName(Fields)).?),
+                .name = group_label,
                 .fields = fields,
                 .group = .{
                     .location = location_of(entry.location),

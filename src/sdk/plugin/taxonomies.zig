@@ -106,11 +106,15 @@ pub fn def_of(
         }
 
         const done = fields;
+        const label = record_define.label_of(plugin_define.first(Docs, key).?);
+        const description = plugin_define.rest(Docs, key).?;
+
+        record_define.words_fit("taxonomy " ++ plugin ++ "." ++ Taxonomy.name, label, description);
 
         return .{
             .handle = plugin ++ "." ++ Taxonomy.name,
-            .name = record_define.label_of(plugin_define.first(Docs, key).?),
-            .description = plugin_define.rest(Docs, key).?,
+            .name = label,
+            .description = description,
             .public = @hasField(Options, "public") and options.public,
             .hierarchical = @hasField(Options, "hierarchical") and options.hierarchical,
             .single = @hasField(Options, "single") and options.single,

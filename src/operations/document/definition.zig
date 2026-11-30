@@ -775,7 +775,7 @@ pub fn Of(comptime Domain: type) type {
             content_type.validate_def(registry.kinds(ctx), def, &problems);
 
             if (!problems.is_empty()) {
-                return error.Invalid;
+                return ctx.refuse(try document_module.refusal_of(ctx, &problems));
             }
 
             check_statuses(def, &problems);
@@ -804,7 +804,7 @@ pub fn Of(comptime Domain: type) type {
             }
 
             if (!problems.is_empty()) {
-                return error.Invalid;
+                return ctx.refuse(try document_module.refusal_of(ctx, &problems));
             }
 
             return def;
@@ -849,13 +849,13 @@ pub fn Of(comptime Domain: type) type {
             content_type.validate_def(registry.kinds(ctx), def, &problems);
 
             if (!problems.is_empty()) {
-                return error.Invalid;
+                return ctx.refuse(try document_module.refusal_of(ctx, &problems));
             }
 
             try Domain.config.check_def(ctx, def, &problems);
 
             if (!problems.is_empty()) {
-                return error.Invalid;
+                return ctx.refuse(try document_module.refusal_of(ctx, &problems));
             }
 
             return def;

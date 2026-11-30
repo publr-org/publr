@@ -679,8 +679,9 @@ pub fn SDK(comptime registry: Registry) type {
 
             var said: [256]u8 = undefined;
 
-            // Invalid input says why in its problems: the first one is the log's message.
-            if (err == error.Invalid and entry.message.len == 0 and ctx.problems.len > 0) {
+            // Invalid input says why in its problems: the first one is the log's message, as
+            // the caller was answered, over what an inner call said.
+            if (err == error.Invalid and ctx.problems.len > 0) {
                 const first = ctx.problems[0];
 
                 entry.message = std.fmt.bufPrint(&said, "{s}: {s}", .{

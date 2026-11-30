@@ -70,10 +70,10 @@ pub fn apply_group(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
         .group = def.handle,
     }) catch |err| switch (err) {
         error.NotFound => {
-            _ = try registry.SDK.dispatch(ctx, custom_fields.Create, .{
+            _ = registry.SDK.dispatch(ctx, custom_fields.Create, .{
                 .group = def.handle,
                 .definition = def,
-            });
+            }) catch |failed| return named(ctx, "field group", def.handle, failed);
 
             return;
         },
@@ -86,10 +86,10 @@ pub fn apply_group(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
         return;
     }
 
-    _ = try registry.SDK.dispatch(ctx, custom_fields.Update, .{
+    _ = registry.SDK.dispatch(ctx, custom_fields.Update, .{
         .group = def.handle,
         .definition = def,
-    });
+    }) catch |err| return named(ctx, "field group", def.handle, err);
 }
 
 /// Create or update a declared type. Declared fields are locked and owned by the plugin;
@@ -137,17 +137,17 @@ pub fn apply_one(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
             return;
         }
 
-        _ = try registry.SDK.dispatch(ctx, types.Update, .{
+        _ = registry.SDK.dispatch(ctx, types.Update, .{
             .type = def.handle,
             .definition = def,
-        });
+        }) catch |err| return named(ctx, "record", def.handle, err);
 
         return;
     }
 
-    _ = try registry.SDK.dispatch(ctx, types.Create, .{
+    _ = registry.SDK.dispatch(ctx, types.Create, .{
         .definition = def,
-    });
+    }) catch |err| return named(ctx, "record", def.handle, err);
 }
 
 /// Create or update a declared taxonomy, as a declared type is: its fields locked and owned
@@ -188,17 +188,54 @@ pub fn apply_taxonomy(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
             return;
         }
 
-        _ = try registry.SDK.dispatch(ctx, taxonomies.Update, .{
+        _ = registry.SDK.dispatch(ctx, taxonomies.Update, .{
             .taxonomy = def.handle,
             .definition = def,
-        });
+        }) catch |err| return named(ctx, "taxonomy", def.handle, err);
 
         return;
     }
 
-    _ = try registry.SDK.dispatch(ctx, taxonomies.Create, .{
+    _ = registry.SDK.dispatch(ctx, taxonomies.Create, .{
         .definition = def,
-    });
+    }) catch |err| return named(ctx, "taxonomy", def.handle, err);
+}
+
+/// A declared definition refused: its problems named under it (`blog.topic.name`, "taxonomy
+/// blog.topic: name must be 1 to 50 characters"), so whoever enables or updates the plugin
+/// learns which declaration and which field. Other errors pass as they are.
+fn named(ctx: *sdk.Ctx, what: []const u8, handle: []const u8, err: sdk.Error) sdk.Error {
+    std.debug.assert(what.len > 0);
+    std.debug.assert(handle.len > 0);
+
+    if (err != error.Invalid) {
+        return err;
+    }
+
+    const given = ctx.problems;
+    const told = try ctx.arena.alloc(sdk.operation.Problem, @max(given.len, 1));
+
+    if (given.len == 0) {
+        told[0] = .{
+            .field = handle,
+            .message = try std.fmt.allocPrint(ctx.arena, "{s} {s} is refused", .{ what, handle }),
+        };
+
+        return ctx.refuse(told);
+    }
+
+    for (given, told) |problem, *one| {
+        one.* = .{
+            .field = try std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{ handle, problem.field }),
+            .message = try std.fmt.allocPrint(ctx.arena, "{s} {s}: {s}", .{
+                what,
+                handle,
+                problem.message,
+            }),
+        };
+    }
+
+    return ctx.refuse(told);
 }
 
 /// `fields` with what each says through a dimension's field option (`.translatable =
@@ -407,4 +444,24 @@ test "declared types: locked fields stay, hand-added fields survive a redeclarat
         .definition = try content_type.read(admin.arena, by_hand),
     });
     try std.testing.expectError(error.Invalid, refused);
+}
+
+test "a declared definition refused names itself and the field: a name past 50 characters" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try registry.SDK.bootstrap(&system);
+
+    var declared = declared_greeting[0];
+
+    declared.def.name = "A greeting far too long to be the name of any type at all";
+
+    try std.testing.expectError(error.Invalid, apply_one(&system, declared));
+    try std.testing.expectEqualStrings("greeting.name", system.problems[0].field);
+    try std.testing.expectEqualStrings(
+        "record greeting: name must be 1 to 50 characters",
+        system.problems[0].message,
+    );
 }

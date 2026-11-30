@@ -41,7 +41,7 @@ Publr's `zig build`:
 | `//!` at the top of `main.zig` | the first line: the plugin's description; the rest: its settings page text and its namespace's details |
 | `///` above an operation, or its file's `//!` | the description (first line), the details, `Fails:`, `Example:` |
 | `///` on every field of an operation's `In` and `Out` | each field's help |
-| `///` on a record's struct | the type's name (first line) and description |
+| `///` on a record's struct, a taxonomy or a field group | the name (first line, up to 50 characters) and description (up to 500); longer fails the build |
 | `///` on every field of a record | the field's label (first line) and help |
 | `///` on a value of a status enum | the status's label |
 | `///` on a field of the `.secrets` struct | what the secret is and where to find it |

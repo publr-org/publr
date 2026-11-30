@@ -150,7 +150,9 @@ pub const plugin = publr.plugin.define(manifest, .{
   and the text of its page under Settings › Plugins (the rest); its namespace's `--help` is
   made from the same words. An operation's `///` gives its description, details, `Fails:`
   and `Example:` (an `in:` and an `out:` line of JSON); every field of a record, an input
-  and an output has a `///`. A missing one fails the build and says where it goes.
+  and an output has a `///`. A missing one fails the build and says where it goes. A
+  record's, taxonomy's or field group's first `///` line is its name, up to 50 characters;
+  the lines after a blank one are its description, up to 500.
   Two more lines help agents find an operation: `Find: book a table, reservation` (words
   `publr find` matches it by), and `Hint: booking, reservation: tables are booked with
   this` (the field names it fits better, then what it says to whoever adds one: in

@@ -172,6 +172,24 @@ pub const Lines = struct {
     }
 };
 
+/// What a failed call said, copied into `arena`: its failure's message, else its first
+/// problem (`name: name must be 1 to 50 characters`), else nothing.
+fn said_of(arena: std.mem.Allocator, ctx: *const Ctx) []const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (ctx.failure) |failure| {
+        return arena.dupe(u8, failure.message) catch "";
+    }
+
+    if (ctx.problems.len == 0) {
+        return "";
+    }
+
+    const first = ctx.problems[0];
+
+    return std.fmt.allocPrint(arena, "{s}: {s}", .{ first.field, first.message }) catch "";
+}
+
 pub const Trail = struct {
     /// The top-level call's operation id.
     root: u64,
@@ -199,10 +217,8 @@ pub const Trail = struct {
         }
 
         if (failed and trail.failed_in.len == 0) {
-            const message = if (ctx.failure) |failure| failure.message else "";
-
             trail.failed_in = kept;
-            trail.message = trail.arena.dupe(u8, message) catch "";
+            trail.message = said_of(trail.arena, ctx);
         }
     }
 

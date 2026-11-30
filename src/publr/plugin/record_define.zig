@@ -1946,6 +1946,34 @@ pub fn label_of(comptime first: []const u8) []const u8 {
     return if (first.len > 0 and first[first.len - 1] == '.') first[0 .. first.len - 1] else first;
 }
 
+/// A type's, taxonomy's or field group's words within what a type keeps: its name (the first
+/// line of its `///`) up to 50 characters, its description (the rest) up to 500. `what` says
+/// which declaration (`taxonomy dish`), for the build error.
+pub fn words_fit(
+    comptime what: []const u8,
+    comptime name: []const u8,
+    comptime description: []const u8,
+) void {
+    comptime {
+        std.debug.assert(what.len > 0);
+
+        if (name.len == 0 or name.len > content_type.name_len_max) {
+            @compileError(what ++ ": its name, the first line of its `///`, is " ++
+                std.fmt.comptimePrint("{d}", .{name.len}) ++ " characters; a name is 1 to " ++
+                std.fmt.comptimePrint("{d}", .{content_type.name_len_max}) ++
+                ": put the rest on the lines after a blank `///` line, its description: " ++
+                name);
+        }
+
+        if (description.len > content_type.description_len_max) {
+            @compileError(what ++ ": its description, the `///` lines after its name, is " ++
+                std.fmt.comptimePrint("{d}", .{description.len}) ++
+                " characters; at most " ++
+                std.fmt.comptimePrint("{d}", .{content_type.description_len_max}));
+        }
+    }
+}
+
 test "a record's references to any record read back as an input's: type, value, missing" {
     const registry = @import("../../server/registry.zig");
     const fixture = @import("../../operations/record/fixture.zig");

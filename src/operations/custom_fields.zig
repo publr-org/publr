@@ -168,7 +168,7 @@ pub const Update = struct {
         const checked = try Validate.run(ctx, in, granted);
 
         if (!checked.valid) {
-            return error.Invalid;
+            return refused(ctx, checked.problems);
         }
 
         const def = try model.content_type.with_presets(ctx.arena, in.definition);
@@ -193,6 +193,27 @@ pub const Update = struct {
         };
     }
 };
+
+/// A group refused with the problems its check found, each under its field, so whoever made
+/// the change learns what to fix.
+fn refused(ctx: *sdk.Ctx, problems: []const model.field.Problem) sdk.Error {
+    std.debug.assert(problems.len <= model.field.problems_max);
+
+    if (problems.len == 0) {
+        return error.Invalid;
+    }
+
+    const told = try ctx.arena.alloc(sdk.operation.Problem, problems.len);
+
+    for (problems, told) |problem, *one| {
+        one.* = .{
+            .field = if (problem.path.len > 0) problem.path else "definition",
+            .message = problem.message,
+        };
+    }
+
+    return ctx.refuse(told);
+}
 
 fn valid_handle(handle: []const u8) sdk.Error!void {
     const reserved = std.mem.eql(u8, handle, "new") or std.mem.eql(u8, handle, "create");
