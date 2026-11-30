@@ -26,7 +26,7 @@ export function SamplerNoteCount({ record, total, ctx }: SamplerNoteCountProps) 
       <Text variant="body-sm">
         Note {record}, one of {state.total}, looked at by {ctx.person.name}.
       </Text>
-      <Button type="button" size="sm" hierarchy="secondary" onClick={add}>
+      <Button type="button" size="sm" hierarchy="secondary" disabled={note.isPending} onClick={add}>
         Add a note
       </Button>
     </div>
