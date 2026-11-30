@@ -712,7 +712,9 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   `Publr.build.getEntry({ type: 'section', slug })` for a page per term, and a record's
   terms field (`dish.data.section`, ids) followed by `getReferences(dish, 'section')`. In
   GROQ a term is a document of `_type == "<taxonomy>"` (`_id`, its fields: `name`, `slug`,
-  ...); `section[]->name` follows a record's terms, and
+  ..., and `parent`, the id of the term above, null at the root: `parent->name`,
+  `*[_type == "section" && parent == ^._id]` for its children); `section[]->name` follows a
+  record's terms, and
   `*[_type == "dish" && $id in section]` lists the records filed under one. A Private
   taxonomy's terms are for the roles it names, an internal one's never for pages; a page
   that reads terms is rebuilt when one changes.

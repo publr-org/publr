@@ -4,8 +4,8 @@
 //! record named as such. Each record is a document: `_id`, `_type`, `_createdAt`,
 //! `_updatedAt` and its fields, without the ones the grant hides. A taxonomy's terms are
 //! documents of `_type == "<taxonomy>"`, read through `term.list` as the caller may read
-//! them, and followed by id as records are. Accounts are documents of `_type == "user"`
-//! (`query_dataset/users.zig`).
+//! them, each with its `parent`, and followed by id as records are. Accounts are documents
+//! of `_type == "user"` (`query_dataset/users.zig`).
 
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
@@ -159,7 +159,7 @@ pub const Source = struct {
                 .type = each,
                 .terms = true,
                 .ids = ids,
-                .field = field,
+                .field = term_hint(field),
                 .keep = keep,
             }, &documents);
         }
@@ -401,6 +401,9 @@ pub const Source = struct {
                 .created_at = term.created_at,
                 .updated_at = term.updated_at,
                 .status = term.status,
+                .term = .{
+                    .parent = try source.parent_shown(paged.arena, read.type, term.id),
+                },
             }, text.text);
             const kept = if (read.keep) |keep| try keep.of(document) else true;
 
@@ -410,6 +413,44 @@ pub const Source = struct {
         }
 
         return @intCast(listed.terms.len);
+    }
+
+    /// The term above `id`, when the read reads it too (in the statuses it reads); else
+    /// null, as a taxonomy's tree puts a term under a parent not shown at its root.
+    fn parent_shown(
+        source: *Source,
+        arena: std.mem.Allocator,
+        readable: Type,
+        id: []const u8,
+    ) groq.DatasetError!?[]const u8 {
+        std.debug.assert(id.len > 0);
+        std.debug.assert(readable.handle.len > 0);
+
+        const connection = source.ctx.db;
+        const above = store.terms.parent_of(connection, arena, id) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.DatasetFailed,
+        };
+        const parent = above orelse return null;
+
+        if (std.mem.eql(u8, parent, id)) {
+            return null;
+        }
+
+        const statuses = source.statuses_of(readable) orelse return parent;
+        const row = store.terms.get(connection, arena, parent) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.DatasetFailed,
+        };
+        const found = row orelse return null;
+
+        for (statuses) |status| {
+            if (std.mem.eql(u8, status, found.status)) {
+                return parent;
+            }
+        }
+
+        return null;
     }
 
     /// An internal collection's records: the ids named, else a page at a time, narrowed by
@@ -652,6 +693,16 @@ pub const Source = struct {
         };
     }
 };
+
+/// A field hint as a taxonomy's terms are narrowed by: none on `parent`, which is where the
+/// term sits, not one of its fields; the filter still keeps only the terms it matches.
+fn term_hint(field: ?groq.Hint) ?groq.Hint {
+    const hint = field orelse return null;
+
+    std.debug.assert(hint.attribute.len > 0);
+
+    return if (std.mem.eql(u8, hint.attribute, "parent")) null else hint;
+}
 
 /// What one type's read asks for: its ids, one field's value, and what to keep.
 const Read = struct {

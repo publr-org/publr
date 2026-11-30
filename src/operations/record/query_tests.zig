@@ -753,6 +753,79 @@ test "query: a record's terms are followed by reference, and records filter by t
     , nested.result.text);
 }
 
+test "query: a term's parent is a reference to the term above it, null at the root" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+    const taxonomies = @import("../taxonomy.zig");
+    const terms = @import("../term.zig");
+
+    _ = try SDK.dispatch(&admin, taxonomies.Create, .{
+        .definition = try model.content_type.read(admin.arena,
+            \\{"handle":"aisle","name":"Aisle","public":true,"hierarchical":true,
+            \\ "title_field":"name","fields":[{"name":"name","label":"Name","kind":"string",
+            \\ "validation":{"required":true}}]}
+        ),
+    });
+
+    const drinks = try terms.published(&admin, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Drinks\"}",
+        },
+    });
+
+    for ([_][]const u8{ "{\"name\":\"Tea\"}", "{\"name\":\"Coffee\"}" }) |text| {
+        _ = try terms.published(&admin, .{
+            .taxonomy = "aisle",
+            .document = .{
+                .text = text,
+            },
+            .parent = drinks.id,
+        });
+    }
+
+    // Under a draft: a visitor reads it at the root, as the tree shows it.
+    const stock = try SDK.dispatch(&admin, terms.Create, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Stock\"}",
+        },
+    });
+    const herbal = try terms.published(&admin, .{
+        .taxonomy = "aisle",
+        .document = .{
+            .text = "{\"name\":\"Herbal\"}",
+        },
+        .parent = stock.id,
+    });
+
+    var visitor = library.harness.ctx(.anonymous);
+    const tree = try ask(&visitor,
+        \\*[_type == "aisle" && !defined(parent)] | order(name asc){ name,
+        \\ "children": *[_type == "aisle" && parent == ^._id] | order(name asc).name }
+    );
+
+    try std.testing.expectEqualStrings(
+        \\[{"name":"Drinks","children":["Coffee","Tea"]},{"name":"Herbal","children":[]}]
+    , tree.result.text);
+
+    const followed = try ask(&visitor, "*[_type == \"aisle\" && name == \"Tea\"][0].parent->name");
+
+    try std.testing.expectEqualStrings("\"Drinks\"", followed.result.text);
+
+    const root = try ask_with(&visitor, "*[_id == $id][0]{ parent }", drinks.id);
+
+    try std.testing.expectEqualStrings("{\"parent\":null}", root.result.text);
+
+    // An editor reads the draft too, and the term under it there.
+    const placed = try ask_with(&admin, "*[_id == $id][0].parent->name", herbal.id);
+
+    try std.testing.expectEqualStrings("\"Stock\"", placed.result.text);
+}
+
 /// The keys a read wrote down, as a page being built collects them.
 const Collected = struct {
     arena: std.mem.Allocator,

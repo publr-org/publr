@@ -23,6 +23,13 @@ pub const Columns = struct {
     /// The record's status as stored (`published`, `checkout.placed`); an internal record
     /// has none.
     status: ?[]const u8 = null,
+    /// A term's place in its taxonomy's tree; a record has none.
+    term: ?Placed = null,
+};
+
+/// Where a term sits: under `parent` (its id), or at the root when null.
+pub const Placed = struct {
+    parent: ?[]const u8,
 };
 
 /// A record as a query sees it: its columns as `_` attributes, its `status`, then its fields
@@ -58,6 +65,15 @@ pub fn document_of(
         try builder.put(arena, "status", .{
             .string = status,
         });
+    }
+
+    // A reference to the term above, followed with `parent->`; null at the root.
+    if (record.term) |placed| {
+        const parent: Value = if (placed.parent) |id| .{
+            .string = id,
+        } else .null;
+
+        try builder.put(arena, "parent", parent);
     }
 
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch |err| {

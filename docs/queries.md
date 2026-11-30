@@ -53,8 +53,12 @@ every level of nesting:
   `_id`, `_type`, the times, `status` and the taxonomy's fields (`name`, `slug`), read as
   `term list` lets the caller (a visitor's: live terms of public taxonomies). A record's
   terms field holds their ids, so `section[]->name` follows them and
-  `*[_type == "dish" && $id in section]` finds the records filed under one. A query naming
-  a taxonomy out of reach is refused, as a type is.
+  `*[_type == "dish" && $id in section]` finds the records filed under one. In a
+  hierarchical taxonomy `parent` is the id of the term above (`parent->name` follows it),
+  null at the root and under a term the caller does not read, so
+  `*[_type == "section" && !defined(parent)]{ name, "children": *[_type == "section" &&
+  parent == ^._id]{ name } }` draws the tree. A query naming a taxonomy out of reach is
+  refused, as a type is.
 - **Fields.** A field the caller's access hides is as if the type had none.
 - **Own records.** Access limited to one's own records reads only those.
 
