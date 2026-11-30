@@ -2,8 +2,8 @@
 //! its doc comments: a string, the lines of one, or `@embedFile` of a file in the plugin's
 //! folder. The docs module carries them as `queries`, so the plugin checks parse each one:
 //! `publr plugin check` and `plugin build`, the install gate (from the manifest), and boot
-//! for compiled-in plugins. A text the build cannot see (made at comptime) is left to its
-//! first run.
+//! for compiled-in plugins. A text the build cannot see (made at comptime, or a string
+//! joined to more with `++`) is left to its first run.
 const std = @import("std");
 const File = @import("doc_reader.zig").File;
 
@@ -75,6 +75,12 @@ fn eql(file: File, token: std.zig.Token, word: []const u8) bool {
     return std.mem.eql(u8, file.text[token.loc.start..token.loc.end], word);
 }
 
+/// Whether `token` closes the first argument: text joined to more (`++`) or worked out
+/// is not the whole query, and is left to its first run.
+fn ends(token: std.zig.Token) bool {
+    return token.tag == .comma or token.tag == .r_paren;
+}
+
 /// The text a call's first argument spells; null for one the build cannot read.
 fn argument(
     arena: std.mem.Allocator,
@@ -89,7 +95,11 @@ fn argument(
     var token = tokenizer.next();
 
     switch (token.tag) {
-        .string_literal => return literal(arena, file, token),
+        .string_literal => {
+            const text = try literal(arena, file, token);
+
+            return if (ends(tokenizer.next())) text else null;
+        },
         .multiline_string_literal_line => {
             var text: std.ArrayList(u8) = .empty;
 
@@ -104,7 +114,7 @@ fn argument(
                 try text.appendSlice(arena, content);
             }
 
-            return text.items;
+            return if (ends(token)) text.items else null;
         },
         .builtin => {
             if (!eql(file, token, "@embedFile") or tokenizer.next().tag != .l_paren) {
@@ -121,9 +131,11 @@ fn argument(
             const dir = std.fs.path.dirnamePosix(file.path) orelse "";
             const path = try joined(arena, dir, relative);
 
+            const whole = tokenizer.next().tag == .r_paren and ends(tokenizer.next());
+
             for (files) |each| {
                 if (std.mem.eql(u8, each.path, path)) {
-                    return each.text;
+                    return if (whole) each.text else null;
                 }
             }
 
@@ -253,6 +265,11 @@ test "prepared texts: a string, lines of one, a file beside it; a missing file n
         \\const kept = publr.query.prepare(@embedFile("../queries/notes.groq"), .{});
         \\const gone = publr.query.prepare(@embedFile("nowhere.groq"), .{});
         \\const made = publr.query.prepare(text, .{});
+        \\const joined = publr.query.prepare("*[_type == \"post\"]{" ++ fields ++ "}", .{});
+        \\const joined_lines = publr.query.prepare(
+        \\    \\*[_type == "post"]
+        \\++ fields, .{});
+        \\const joined_file = publr.query.prepare(@embedFile("../queries/notes.groq") ++ x, .{});
         ,
     };
     const files = [_]File{ main, .{
