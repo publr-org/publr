@@ -286,12 +286,7 @@ pub const plugin = publr.plugin.define(manifest, .{
   build fails on any other, saying what the name must look like; an installed plugin is
   refused the same way. A name under a longer plugin's name is that plugin's: `shop` may
   not name a role `shop_extra_tag` while plugin `shop_extra` is there. Core's roles
-  (`admin`, `editor`, `contributor`) are never a plugin's. A plugin that renames one of
-  these names lists it in `.renamed`, and Publr moves what the site kept under the old name
-  (holders, accounts, the kept value, linked accounts, values) the first time the plugin
-  runs: `.renamed = &.{.{ .kind = .role, .from = "customer", .to = "shop_customer" }}`;
-  `.kind` is `.role`, `.user_type`, `.secret`, `.dimension`, `.sign_in_provider` or
-  `.provider`, and `.to` a name it declares now.
+  (`admin`, `editor`, `contributor`) are never a plugin's.
 - **Taxonomies.** `publr.taxonomy.define(Term, .{ .name, .public, .hierarchical, .single,
   .internal, .fields })` in `.taxonomies`, stored as `<plugin>.<name>`. A type lists its
   taxonomies (`.taxonomies = &.{ "blog.topic", "tags" }` on the record); another plugin's

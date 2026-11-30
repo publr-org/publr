@@ -4,9 +4,6 @@
 //! `shop/products`). A secret takes the plugin's name in capitals (`BILLING_STRIPE_KEY`). Of
 //! every plugin whose name a name is under, the longest owns it: `shop_extra_tag` is plugin
 //! `shop_extra`'s, so plugin `shop` may not use it once `shop_extra` is there.
-//!
-//! A plugin that renames one of its names says so (`.renamed`), and core moves what the site
-//! kept under the old name to the new one, once (`operations/plugin/renamed.zig`).
 const std = @import("std");
 
 /// What a name names, each kind a space of its own.
@@ -62,28 +59,6 @@ pub const Kind = enum {
     }
 };
 
-/// The kinds a plugin may rename with `.renamed`: those core keeps data under.
-pub const Moved = @import("../publr/model/renamed.zig").Kind;
-
-/// What a moved kind is among all kinds.
-pub fn kind_of(moved: Moved) Kind {
-    std.debug.assert(@backingInt(moved) <= @backingInt(Moved.provider));
-
-    return switch (moved) {
-        .role => .role,
-        .user_type => .user_type,
-        .secret => .secret,
-        .dimension => .dimension,
-        .sign_in_provider => .sign_in_provider,
-        .provider => .provider,
-    };
-}
-
-/// One of a plugin's names it renamed, in `.renamed`: what the site kept under `from` moves
-/// to `to`, a name the plugin declares now, the first time the plugin runs with it.
-pub const Renamed = @import("../publr/model/renamed.zig").Renamed;
-
-pub const renamed_max: u32 = 64;
 pub const name_len_max: u32 = 96;
 
 /// Whether `name` is under `plugin` as `kind` names are: `shop`, `shop_customer`;

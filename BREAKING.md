@@ -25,16 +25,13 @@ parameters and cookies in `.request`. A secret takes the plugin's name in capita
 A name under a longer plugin's name is that plugin's (`shop` can't use `shop_extra_tag` while
 plugin `shop_extra` is there), and core's roles `admin`, `editor` and `contributor` are no
 plugin's. A plugin that breaks this no longer builds, and an installed one is refused at
-install and at enable. To keep what the site holds under an old name (a role's holders, a
-type's accounts, a secret's value, linked accounts, a provider's place, a dimension's
-values), list it in `.renamed`: it moves once, the first time the plugin runs with it.
+install and at enable.
 
 ```zig
 // Before, plugin `shop`
 .roles = &.{.{ .name = "customer", .label = "Customer" }},
 // After
 .roles = &.{.{ .name = "shop_customer", .label = "Customer" }},
-.renamed = &.{.{ .kind = .role, .from = "customer", .to = "shop_customer" }},
 ```
 
 ### `sdk:Ctx.mod`

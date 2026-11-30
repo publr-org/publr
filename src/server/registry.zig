@@ -767,7 +767,6 @@ fn bootstrap(ctx: *sdk.Ctx) sdk.Error!void {
     try design_operations.bootstrap(ctx);
     try queries_read(ctx);
     try plugin_types.apply_all(ctx);
-    try apply_renamed(ctx);
     try apply_declared_roles(ctx);
     _ = try @import("../operations/role/stale.zig").drop_compiled(ctx);
 
@@ -797,26 +796,6 @@ fn queries_read(ctx: *sdk.Ctx) sdk.Error!void {
 
             return err;
         };
-    }
-}
-
-/// What the site kept under each built-in plugin's old names (`.renamed`), moved to its new
-/// ones before its roles are declared.
-fn apply_renamed(ctx: *sdk.Ctx) sdk.Error!void {
-    @import("std").debug.assert(ctx.caller == .system);
-    @import("std").debug.assert(ctx.db.transaction_depth == 0);
-
-    inline for (bound_plugins) |Plugin| {
-        const renamed = comptime @import("../sdk/plugin/owned_names.zig").renamed_of(Plugin);
-
-        if (renamed.len > 0) {
-            try @import("../operations/plugin/renamed.zig").apply(
-                ctx,
-                Plugin.manifest.name,
-                renamed,
-                comptime @import("../sdk/contract.zig").registered_of(Plugin),
-            );
-        }
     }
 }
 

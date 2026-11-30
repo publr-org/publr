@@ -426,9 +426,6 @@ pub fn apply_types(ctx: *Ctx, manifest: *const sandboxed_plugin.Manifest) Error!
     ctx.caller = .system;
     defer ctx.caller = saved;
 
-    // What the site kept under its old names moves first: its roles are declared below.
-    try @import("renamed.zig").apply(ctx, manifest.name, manifest.renamed, manifest.providers);
-
     // Its own kinds are known while its types are made; they load with it once it commits.
     const kept = ctx.kinds;
 

@@ -75,7 +75,6 @@ A missing one fails the build and says where it goes.
 | `pages`, `panels`, `menu`, `icons` | see [Admin entries](#admin-entries) | both |
 | `translations` | `&.{ .{ .locale, .label, .po } }` | both |
 | `dimensions` | `&.{ ... }` of `publr.dimension.define`, see [Dimensions](#dimensions) | both |
-| `renamed` | `&.{ ... }` of `publr.plugin.Renamed`, see [Names a plugin registers](#names-a-plugin-registers) | both |
 | `extend` | `fn (host: *publr.Host) publr.Error!void`, see [Built-in only](#built-in-only) | built-in |
 | `row_actions` | see [Panels and row actions](#panels-and-row-actions) | both |
 
@@ -1722,28 +1721,6 @@ Records (`shop.<name>`), operations (`shop.<verb>`), taxonomies and field groups
 under the plugin already. A name under a longer plugin's name is that plugin's: while plugin
 `shop_extra` is there, `shop` may not name anything `shop_extra` or `shop_extra_<rest>`, and
 `shop_extra` can't be installed where `shop` has such a name.
-
-A plugin that renames one of these names says so, and what the site kept under the old
-name moves to the new one the first time the plugin runs with it (at boot for a built-in
-plugin, at enable or update for an installed one), once:
-
-```zig
-// in define, plugin `shop`:
-.roles = &.{.{ .name = "shop_customer", .label = "Customer" }},
-.renamed = &.{
-    .{ .kind = .role, .from = "customer", .to = "shop_customer" },
-    .{ .kind = .secret, .from = "STRIPE_KEY", .to = "SHOP_STRIPE_KEY" },
-},
-```
-
-`.to` is a name the plugin declares now, of that kind. What moves: a role's grants, holders
-and the Private types it reaches (only a role the plugin declared; one the site made stays);
-a type of user's accounts and its apps setting; a secret's kept value, sealed again for its
-new name (one set in the environment is the operator's to rename); a sign-in provider's
-linked accounts; a provider's place in its contract's order and what content and internal
-records name it; a dimension's values (`title@languages=pl` for `title@language=pl`), their
-history and changes waiting, and the fields varying by it. An old name under another
-plugin's name there now is that plugin's, and is never moved.
 
 ## Roles
 

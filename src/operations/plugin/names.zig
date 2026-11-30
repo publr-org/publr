@@ -105,11 +105,7 @@ pub fn problem(ctx: *Ctx, manifest: *const Manifest) Error!?[]const u8 {
         }
     }
 
-    if (try claims_others(ctx, plugin)) |found| {
-        return found;
-    }
-
-    return renamed_problem(ctx.arena, manifest, names);
+    return claims_others(ctx, plugin);
 }
 
 /// The plugin, compiled in or installed, with a name longer than `plugin`'s that `one` is
@@ -181,48 +177,6 @@ fn claim_of(
         "plugin {s}'s", .{ one.kind.words(), one.name, other });
 }
 
-/// Why `.renamed` cannot stand, or null: each new name one the plugin declares, each old
-/// name one such a name could be, listed once.
-fn renamed_problem(
-    arena: std.mem.Allocator,
-    manifest: *const Manifest,
-    names: []const Named,
-) error{OutOfMemory}!?[]const u8 {
-    std.debug.assert(names.len <= 1 << 16);
-
-    if (manifest.renamed.len > owned_name.renamed_max) {
-        return "it renames more than 64 names";
-    }
-
-    for (manifest.renamed, 0..) |entry, index| {
-        var declared = false;
-
-        for (names) |one| {
-            declared = declared or (one.kind == owned_name.kind_of(entry.kind) and
-                std.mem.eql(u8, one.name, entry.to));
-        }
-
-        const fits = declared and !std.mem.eql(u8, entry.from, entry.to) and
-            owned_names.valid_old(entry.kind, entry.from);
-
-        if (!fits) {
-            return try std.fmt.allocPrint(arena, "its `.renamed` {s} `{s}` is not one of " ++
-                "its names before, moved to one it declares now", .{
-                @tagName(entry.kind),
-                entry.from,
-            });
-        }
-
-        for (manifest.renamed[0..index]) |earlier| {
-            if (earlier.kind == entry.kind and std.mem.eql(u8, earlier.from, entry.from)) {
-                return "its `.renamed` lists one name twice";
-            }
-        }
-    }
-
-    return null;
-}
-
 const NativeName = struct {
     plugin: []const u8,
     named: Named,
@@ -292,23 +246,4 @@ test "an installed plugin's names are under its own, and a longer plugin's are t
         "its role `zq_extra_member` is under plugin zq_extra's name, so it would be zq_extra's",
         (try problem(&system, &manifest)).?,
     );
-
-    manifest.roles = &.{};
-    manifest.secrets = &.{.{
-        .name = "ZQ_KEY",
-        .label = "Key",
-    }};
-    manifest.renamed = &.{.{
-        .kind = .secret,
-        .from = "OLD_KEY",
-        .to = "ZQ_KEY",
-    }};
-    try std.testing.expect(try problem(&system, &manifest) == null);
-
-    manifest.renamed = &.{.{
-        .kind = .secret,
-        .from = "OLD_KEY",
-        .to = "ZQ_OTHER",
-    }};
-    try std.testing.expect(try problem(&system, &manifest) != null);
 }

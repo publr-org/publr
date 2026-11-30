@@ -94,7 +94,6 @@ const options_known = [_][]const u8{
     "taxonomies",              "register_taxonomies",
     "contracts",               "user_types",
     "request",                 "ledger",
-    "renamed",
 };
 
 /// What only a built-in plugin takes outside `.extend`, until each finds its place.

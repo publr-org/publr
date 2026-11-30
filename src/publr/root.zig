@@ -11,9 +11,6 @@ pub const plugin = struct {
     pub const Role = @import("model/role.zig").Declared;
     /// A type of user a plugin registers, in `.user_types`: `.{ .name, .label, .apps }`.
     pub const UserType = @import("model/user_type.zig").Declared;
-    /// One of its names a plugin renamed, in `.renamed`: what the site kept under `.from`
-    /// moves to `.to` once. `.{ .kind = .role, .from = "customer", .to = "shop_customer" }`.
-    pub const Renamed = @import("model/renamed.zig").Renamed;
     /// What an installed plugin asks of the sandbox, in `.limits`.
     pub const Limits = @import("model/sandboxed_plugin.zig").Limits;
     /// The admin pages, panels and row actions a plugin adds, in `.pages`, `.panels` and
