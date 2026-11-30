@@ -96,19 +96,56 @@ pub fn entries_of(comptime Plugin: type) []const sandboxed_plugin.MenuEntry {
             return &.{};
         }
 
-        const items: []const MenuItem = plugin_define.get(Plugin, "menu");
+        // A list of literals is a tuple: each entry read as a `MenuItem`.
+        const items = Plugin.options.menu;
 
         if (items.len > items_max) {
             @compileError("plugin " ++ plugin ++ ": `.menu` holds at most 8 items");
         }
 
-        for (items) |item| {
+        for (0..items.len) |index| {
+            const item = item_of(Plugin, items[index]);
+
             entries = entries ++ &[_]sandboxed_plugin.MenuEntry{entry_of(Plugin, item)};
         }
 
         const done = entries;
 
         return done;
+    }
+}
+
+/// One menu item, typed (`publr.MenuItem`) or written as a literal (`.{ .name, .label, .icon }`).
+fn item_of(comptime Plugin: type, comptime given: anytype) MenuItem {
+    comptime {
+        const Given = @TypeOf(given);
+
+        std.debug.assert(Plugin.manifest.name.len > 0);
+
+        if (Given == MenuItem) {
+            return given;
+        }
+
+        if (@typeInfo(Given) != .@"struct") {
+            @compileError("plugin " ++ Plugin.manifest.name ++ ": a menu item is " ++
+                "`.{ .name, .label, .icon }`");
+        }
+
+        for (std.meta.fieldNames(Given)) |field| {
+            if (!@hasField(MenuItem, field)) {
+                @compileError("plugin " ++ Plugin.manifest.name ++ ": a menu item has no `." ++
+                    field ++ "`; it takes .name, .label, .icon, .page, .record and .parent");
+            }
+        }
+
+        return .{
+            .name = if (@hasField(Given, "name")) given.name else "",
+            .label = if (@hasField(Given, "label")) given.label else "",
+            .icon = if (@hasField(Given, "icon")) given.icon else "",
+            .page = if (@hasField(Given, "page")) given.page else null,
+            .record = if (@hasField(Given, "record")) given.record else null,
+            .parent = if (@hasField(Given, "parent")) given.parent else &.{},
+        };
     }
 }
 
@@ -237,4 +274,32 @@ test "menu items: a heading, and one that opens the plugin's own record type" {
     try std.testing.expectEqualStrings("order", entries[1].record);
     try std.testing.expectEqualStrings("", entries[0].record);
     try std.testing.expectEqualStrings("checkout.shop", entries[1].parents[0]);
+}
+
+test "menu items written as literals, as the guide shows them" {
+    const Plugin = struct {
+        pub const manifest = .{
+            .name = "booking",
+        };
+        pub const options = .{
+            .menu = &.{ .{
+                .name = "bookings",
+                .label = definer.t("Bookings"),
+                .icon = "calendar-check",
+            }, .{
+                .name = "rooms",
+                .label = definer.t("Rooms"),
+                .icon = "door",
+                .parent = &.{"booking.bookings"},
+            } },
+        };
+        pub const source = struct {};
+    };
+    const entries = comptime entries_of(Plugin);
+
+    try std.testing.expectEqual(@as(usize, 2), entries.len);
+    try std.testing.expectEqualStrings("booking.bookings", entries[0].name);
+    try std.testing.expectEqualStrings("Bookings", entries[0].label);
+    try std.testing.expectEqualStrings("", entries[0].page);
+    try std.testing.expectEqualStrings("booking.bookings", entries[1].parents[0]);
 }

@@ -250,7 +250,9 @@ pub const plugin = publr.plugin.define(manifest, .{
   another server sends comes in through `publr.webhook.define` in `.webhooks`; to test one
   on your machine, expose the site with a tunnel (ngrok) and give the sender that address.
 - **Time.** `ctx.now()` is a `publr.Time`; `try ctx.time_zone()` the site's zone, for
-  `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`.
+  `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`. A new site's zone
+  is UTC; set the one its people live in with
+  `publr --as-admin project set_time_zone --time_zone Europe/Warsaw`.
 - **What visitors bring.** `.request = .{ .query = .{"ref"}, .cookies = .{"consent"},
   .redirects = .{.{ .prefix = "/ref/", .operation = "follow" }} }` in `define`, with the
   permissions `request.read` and `request.redirect`. Core keeps the named query parameters
@@ -577,13 +579,16 @@ frame, looking like the admin's own. Keep it that way:
   `publr.views.render(ctx, in.base, publr.views.all.BookingsPage, props)`, a view in
   `ui/BookingsPage.ptsx`. Integers in props arrive as numbers at any depth. `.menu = .none`
   keeps a page out of the menu (one opened from a list); `.parent` makes it a tab of a
-  tabbed page.
+  tabbed page. A page is served at `/admin/plugin/<plugin>/<path>`: a link from one of
+  the plugin's pages to another is `/admin/plugin/booking/bookings?booking=<id>`.
 - **Compose, never style.** The view returns one admin layout (`IndexPage`, `FormPage`,
   `PanelPage`), its only root, and fills it with the design system's composites:
   `IndexSection`, `FieldRow` for each field (label, required mark, help), `ItemList` for a
   list of linked items (move, remove, a place to add), `StatusStrip` for the status line,
-  `Button`, `Input`. Set no spacing or colours of your own; a status tone is one of neutral,
-  success, warning, error, accent, review, info (the build refuses others).
+  `Button`, `Input`, and `Link` for a link in text (`<Link href="...">Open</Link>`: its
+  children are the text; `label` names only a link whose one child is an icon). Set no
+  spacing or colours of your own; a status tone is one of neutral, success, warning,
+  error, accent, review, info (the build refuses others).
 - **Data through `publr/operations`.** `call("notes.add")` writes through one of the
   plugin's operations (call it with the input; it has `isPending` and `error`);
   `query("notes.list")` reads reactively and reads again after every write (with
@@ -597,11 +602,11 @@ frame, looking like the admin's own. Keep it that way:
   output, so a misspelt name or field is an error in your editor.
 - **Menus.** A page or a content type sits under a menu item. Declare yours,
   `.menu = &.{.{ .name = "bookings", .label = publr.t("Bookings"), .icon = "calendar-check"
-  }}`; an item with `.page` opens that page, one with `.record` a type's list, one with
-  neither is a heading. Others name it `<plugin>.<name>` in `.parent` (a record's
-  `.menu = .{ .parent = &.{"booking.bookings"} }`, an item's `.parent`), the first that
-  exists: `.parent = &.{"products.shop"}` sits under the shop's Shop and is a part of the
-  admin of its own without it. The names other plugins' items carry are in their
+  }}` (or typed, `&[_]publr.MenuItem{...}`); an item with `.page` opens that page, one
+  with `.record` a type's list, one with neither is a heading. Others name it
+  `<plugin>.<name>` in `.parent` (a record's `.menu = .{ .parent = &.{"booking.bookings"} }`,
+  an item's `.parent`), the first that exists: `.parent = &.{"products.shop"}` sits under
+  the shop's Shop and is a part of the admin of its own without it. The names other plugins' items carry are in their
   `main.zig`; the shop's are `products.shop` (Shop) and the tabbed page `products.settings`
   (Shop › Settings); core's tabbed pages are `core.system` (System settings), `core.users`
   and `core.ai`. An item with no parent is a part of the admin of its own, its children
@@ -1594,8 +1599,10 @@ With no files of your own to edit, the project's apps are reached through operat
 remove`, each live as soon as it is written (`apps load` answers why they do not load when
 they do not). A file that is not text (an icon, an image) goes with `apps write --encoding
 base64 --content <base64>`. A plugin is built on a computer: with its source in this
-folder, `publr plugin build --name <name>` builds it here against the site's release and
-sends the module. A site builds nothing itself.
+folder, `publr --site <address> plugin build --name <name>` builds it here against the
+site's release and sends the module; into a branch, name it as on every command:
+`publr --site <address> --env <branch> plugin build --name <name>` (`--env` goes with
+`--site`; a local site has no copies). A site builds nothing itself.
 
 Where the `publr` command may not write in your home folder (a sandbox), point its cache at
 the project: `PUBLR_CACHE_DIR=$PWD/.publr/cache`.
