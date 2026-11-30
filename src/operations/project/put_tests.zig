@@ -367,3 +367,106 @@ test "project.put carries a file's row with its record; removing it keeps it in 
         system.files.?.read(std.testing.allocator, .files, notes.key, 1024),
     );
 }
+
+test "project.put lands many records in one call within one request's memory" {
+    const count = 500;
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try SDK.bootstrap(&system);
+    try record.fixture.post_type(&system);
+
+    // The definitions read once per request, as a server keeps them.
+    var definitions: sdk.DefinitionCache = .{};
+    definitions.begin(harness.fixed.allocator());
+    defer definitions.end();
+
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u_admin",
+            .roles = &.{"admin"},
+        },
+    });
+    admin.definitions = &definitions;
+
+    const units = try std.testing.allocator.alloc(@import("put.zig").Unit, count);
+    defer std.testing.allocator.free(units);
+
+    var made: u32 = 0;
+    defer for (units[0..made]) |unit| {
+        std.testing.allocator.free(unit.id);
+        std.testing.allocator.free(unit.rows.text);
+    };
+
+    // Each record made live, its rows kept as another copy keeps them, then changed and made
+    // live again here: putting the kept rows replaces each live document. Every step runs in
+    // a request of its own.
+    for (units, 0..) |*unit, index| {
+        const begun = harness.fixed.end_index;
+        defer harness.fixed.end_index = begun;
+
+        const first = try std.fmt.allocPrint(admin.arena, "{{\"title\":\"Post {d}\"," ++
+            "\"body\":\"<p>Words of post {d}, as a person wrote them.</p>\",\"views\":{d}}}", .{
+            index,
+            index,
+            index,
+        });
+        const created = try record.fixture.published(&admin, "post", first);
+        const rows = try rows_of(&admin, .record, created.id);
+
+        unit.* = .{
+            .kind = "record",
+            .id = try std.testing.allocator.dupe(u8, created.id),
+            .rows = .{
+                .text = try std.testing.allocator.dupe(u8, rows),
+            },
+        };
+        made += 1;
+
+        const second = try std.fmt.allocPrint(admin.arena, "{{\"title\":\"Post {d} again\"," ++
+            "\"body\":\"<p>Changed here.</p>\"}}", .{index});
+
+        _ = try SDK.dispatch(&admin, record.Save, .{
+            .id = created.id,
+            .document = .{
+                .text = second,
+            },
+        });
+        _ = try SDK.dispatch(&admin, record.Publish, .{
+            .id = created.id,
+        });
+    }
+
+    // The merge's one call, in a request's memory, inside the plugin's own operation as a
+    // merge calls it (the activity entry is that operation's): every record lands.
+    harness.fixed.reset();
+    definitions.begin(harness.fixed.allocator());
+
+    var merging: sdk.trail.Trail = .{
+        .root = 1,
+        .arena = harness.fixed.allocator(),
+    };
+
+    admin.trail = &merging;
+
+    const out = try SDK.dispatch(&admin, Put, .{
+        .units = units,
+    });
+
+    try std.testing.expectEqual(@as(usize, count), out.put.len);
+
+    for (out.put) |done| {
+        try std.testing.expectEqualStrings("replaced", done.outcome);
+    }
+
+    // What the call keeps is its answer and what each record was, never what each landing
+    // read: about half a kilobyte a record, where each kept some 30 before.
+    try std.testing.expect(harness.fixed.end_index < sdk.testing.harness_arena_bytes / 4);
+
+    admin.trail = null;
+
+    try std.testing.expectEqualStrings("Post 0", try title_of(&admin, units[0].id));
+    try std.testing.expectEqualStrings("Post 499", try title_of(&admin, units[count - 1].id));
+}

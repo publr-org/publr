@@ -15,6 +15,7 @@ const trash = @import("../trash.zig");
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
 const Error = sdk.Error;
+const Scratch = sdk.Scratch;
 const stored_rows = store.stored_rows;
 const records = record_operations.domain.lifecycle;
 const terms = term_operations.domain.lifecycle;
@@ -50,37 +51,38 @@ pub const Put = struct {
 
         const kinds = try ctx.arena.alloc(stored_rows.Kind, in.units.len);
         const befores = try ctx.arena.alloc(Before, in.units.len);
-        const results = try ctx.arena.alloc(stored_rows.Put, in.units.len);
+        const outcomes = try ctx.arena.alloc(stored_rows.Outcome, in.units.len);
+        const done = try ctx.arena.alloc(Done, in.units.len);
+        const working = try Working.of(ctx);
 
         for (in.units, kinds, befores) |unit, *kind_slot, *before| {
             kind_slot.* = try checked(unit);
-            before.* = try landing(ctx, kind_slot.*, unit.id);
+
+            const begun = working.begin(ctx);
+            defer working.end(ctx);
+
+            const was = try landing(ctx, kind_slot.*, unit.id);
 
             // A file removed goes to the trash as `media.delete` puts it there.
-            if (before.* == .record and before.record.file != null) {
+            if (was == .record and was.record.file != null) {
                 if (try removes(ctx.arena, unit.rows.text)) {
-                    try media_edit.keep_in_trash(ctx, before.record.file.?);
+                    try media_edit.keep_in_trash(ctx, was.record.file.?);
                 }
             }
+
+            before.* = try kept_copy(Before, working.kept, was);
+            working.given_back(begun);
         }
 
-        for (in.units, kinds, results) |unit, unit_kind, *result| {
+        for (in.units, kinds, outcomes, done) |unit, unit_kind, *outcome, *slot| {
             const rows_shape = stored_rows.shape_of(unit_kind);
+            const begun = working.begin(ctx);
+            defer working.end(ctx);
 
-            result.* = try stored_rows.put(ctx.db, ctx.arena, rows_shape, unit.id, unit.rows.text);
-        }
+            const rows = unit.rows.text;
+            const result = try stored_rows.put(ctx.db, ctx.arena, rows_shape, unit.id, rows);
 
-        // Types put in this call are read afresh; everything is in place before anything
-        // lands, so a reference to a unit of the same call finds it live.
-        ctx.forget_definitions();
-
-        const done = try ctx.arena.alloc(Done, in.units.len);
-
-        for (in.units, kinds, befores, results, done) |unit, unit_kind, before, result, *slot| {
-            if (result.outcome != .unchanged) {
-                try landed(ctx, unit.id, before);
-                try file_landed(ctx, unit.id, before, result.outcome);
-            }
+            outcome.* = result.outcome;
 
             const by_handle = unit_kind == .content_type or unit_kind == .taxonomy;
 
@@ -89,10 +91,28 @@ pub const Put = struct {
                 .id = unit.id,
                 .outcome = @tagName(result.outcome),
                 .handle = if (by_handle and result.own.len > 0)
-                    try handle_of(ctx.arena, result.own)
+                    try working.kept.dupe(u8, try handle_of(ctx.arena, result.own))
                 else
                     "",
             };
+            working.given_back(begun);
+        }
+
+        // Types put in this call are read afresh; everything is in place before anything
+        // lands, so a reference to a unit of the same call finds it live.
+        ctx.forget_definitions();
+
+        for (in.units, befores, outcomes) |unit, before, outcome| {
+            if (outcome == .unchanged) {
+                continue;
+            }
+
+            const begun = working.begin(ctx);
+            defer working.end(ctx);
+
+            try landed(ctx, unit.id, before);
+            try file_landed(ctx, unit.id, before, outcome);
+            working.given_back(begun);
         }
 
         return .{
@@ -100,6 +120,84 @@ pub const Put = struct {
         };
     }
 };
+
+/// Where each unit's landing works: the request's scratch, given back once the unit is
+/// done, so a call's memory is what it answers and keeps (each unit's outcome and what its
+/// record was), never every unit's reads. A unit refused keeps its scratch, where its
+/// problems are. A caller already working in the scratch has the unit work where it works.
+pub const Working = struct {
+    kept: std.mem.Allocator,
+    scratch: ?*Scratch,
+
+    pub fn of(ctx: *Ctx) Error!Working {
+        const scratch = try ctx.scratch();
+
+        return .{
+            .kept = ctx.arena,
+            .scratch = if (scratch.holds(ctx.arena)) null else scratch,
+        };
+    }
+
+    pub fn begin(working: *const Working, ctx: *Ctx) ?Scratch.Mark {
+        std.debug.assert(ctx.arena.ptr == working.kept.ptr);
+
+        const scratch = working.scratch orelse return null;
+
+        ctx.arena = scratch.allocator();
+
+        return scratch.mark();
+    }
+
+    /// The unit's work is over, landed or refused: the call works in its own memory again.
+    pub fn end(working: *const Working, ctx: *Ctx) void {
+        ctx.arena = working.kept;
+    }
+
+    /// The unit landed: what it worked with is given back.
+    pub fn given_back(working: *const Working, begun: ?Scratch.Mark) void {
+        const scratch = working.scratch orelse return;
+
+        scratch.rewind(begun.?);
+    }
+};
+
+/// `value` with every text it holds copied into `arena`.
+fn kept_copy(comptime Kept: type, arena: std.mem.Allocator, value: Kept) Error!Kept {
+    switch (@typeInfo(Kept)) {
+        .optional => |optional| {
+            const held = value orelse return null;
+
+            return try kept_copy(optional.child, arena, held);
+        },
+        .pointer => {
+            comptime std.debug.assert(Kept == []const u8);
+
+            return try arena.dupe(u8, value);
+        },
+        .@"struct" => |info| {
+            var copy: Kept = value;
+
+            inline for (info.field_names, info.field_types) |name, Field| {
+                const held = @field(value, name);
+
+                @field(copy, name) = try kept_copy(Field, arena, held);
+            }
+
+            return copy;
+        },
+        .@"union" => {
+            switch (value) {
+                inline else => |held, tag| {
+                    const copy = try kept_copy(@TypeOf(held), arena, held);
+
+                    return @unionInit(Kept, @tagName(tag), copy);
+                },
+            }
+        },
+        .bool, .int, .void => return value,
+        else => @compileError("no copy of " ++ @typeName(Kept)),
+    }
+}
 
 fn checked(unit: Unit) Error!stored_rows.Kind {
     std.debug.assert(units_max > 0);

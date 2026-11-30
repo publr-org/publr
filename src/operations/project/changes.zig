@@ -187,16 +187,24 @@ fn purged(
 fn put(ctx: *Ctx, _: *const project_put.Put.In, out: *const project_put.Put.Out) !void {
     std.debug.assert(out.put.len <= project_put.units_max);
 
+    // Each unit raised in working memory given back after it: a call over many keeps none.
+    const working = try project_put.Working.of(ctx);
+
     for (out.put) |done| {
         if (std.mem.eql(u8, done.outcome, "unchanged")) {
             continue;
         }
+
+        const begun = working.begin(ctx);
+        defer working.end(ctx);
 
         if (std.mem.eql(u8, done.kind, "record")) {
             try raise(ctx, done.id, true);
         } else if (std.mem.eql(u8, done.kind, "term")) {
             try raise_term(ctx, done.id, true);
         }
+
+        working.given_back(begun);
     }
 }
 
