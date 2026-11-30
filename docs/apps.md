@@ -332,7 +332,9 @@ An element takes one of the two. A `<script>` with `set:json={value}` and no con
 own holds the value as JSON, its `<`, `>` and `&` written as `\u003c`, `\u003e` and
 `\u0026` so it can never close the script: a page's structured data,
 `<script type="application/ld+json" set:json={{ "@type": "Product", name: product.title }} />`.
-Any other script is written as authored, with no expressions filled in. Components
+Any other script is written as authored, with no expressions filled in; an `{expression}`
+in the opening tag of a `<script>` or `<style>` fails the build, since it would reach the
+page as text. A literal `src="/app.js"` is put under the base path by itself. Components
 receive `props`; children fill `<slot />`.
 Data reads use the existing `Publr.build` / `Publr.request` context and permissions.
 Request access requires a dynamic template, including when reached through an alias.

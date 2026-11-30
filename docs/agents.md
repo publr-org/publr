@@ -754,7 +754,10 @@ publr apps load
 ```
 
 A `<script>` in a template is written out exactly as it is, with no `{expressions}` filled
-in. Structured data takes `set:json`, which writes a value as JSON a script holds safely:
+in. An `{expression}` in the opening tag of a `<script>` or `<style>` fails the build
+(``src={`${base}/app.js`}`` would reach the page as text): write `src="/app.js"`, which is put
+under the base path by itself. Structured data takes `set:json`, which writes a value as
+JSON a script holds safely:
 `<script type="application/ld+json" set:json={{ "@type": "Product", name: product.title }} />`.
 HTML from a field (`set:html`) is sanitized and never carries a script.
 

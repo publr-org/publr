@@ -134,6 +134,8 @@ fn passthrough(compiler: *Compiler, rest: []const u8) Error!bool {
     }
 
     if (script or style) {
+        try literal_attributes(compiler, rest, if (script) "script" else "style");
+
         const closing: []const u8 = if (script) "</script>" else "</style>";
         const end = std.mem.indexOf(u8, rest, closing) orelse {
             return compiler.fail("unterminated {s}", .{closing[2 .. closing.len - 1]});
@@ -146,6 +148,64 @@ fn passthrough(compiler: *Compiler, rest: []const u8) Error!bool {
     }
 
     return false;
+}
+
+/// A `<script>` or `<style>` is written out as it is, so an `{expression}` in its opening
+/// tag would reach the page as text: refused, with the file's line.
+fn literal_attributes(compiler: *Compiler, rest: []const u8, element: []const u8) Error!void {
+    std.debug.assert(starts_with_tag(rest, element));
+
+    const tag_end = std.mem.indexOfScalar(u8, rest, '>') orelse rest.len;
+    const opening = rest[0..tag_end];
+    var at: u32 = 0;
+
+    while (std.mem.indexOfScalarPos(u8, opening, at, '=')) |equals| {
+        const value = std.mem.trimStart(u8, opening[equals + 1 ..], " \t\r\n");
+
+        at = @intCast(equals + 1);
+
+        if (value.len == 0 or value[0] != '{') {
+            continue;
+        }
+
+        const name_end = std.mem.trimEnd(u8, opening[0..equals], " \t\r\n");
+        const name_at = std.mem.lastIndexOfAny(u8, name_end, " \t\r\n") orelse 0;
+        const name = std.mem.trimStart(u8, name_end[name_at..], " \t\r\n");
+
+        const literal = if (std.mem.eql(u8, element, "script"))
+            "Give a literal address: `src=\"/app.js\"` is put under the site's base " ++
+                "path by itself"
+        else
+            "Give a literal value";
+
+        return compiler.fail(
+            "line {d}: <{s}> is written out as it is, so `{s}={{...}}` would reach the page " ++
+                "as text. {s}",
+            .{ line_of(compiler, @intCast(equals)), element, name, literal },
+        );
+    }
+
+    std.debug.assert(at <= opening.len);
+}
+
+/// The line of the template's file `ahead` bytes past where the compiler is, from 1.
+fn line_of(compiler: *const Compiler, ahead: u32) u32 {
+    const file = compiler.template.source;
+    const start = @intFromPtr(file.ptr);
+    const here = @intFromPtr(compiler.source.ptr);
+
+    const past = @min(compiler.position + ahead, compiler.source.len);
+
+    // Text parsed on its own (an expression's markup) is a part of the file, or counted alone.
+    if (here < start or here > start + file.len) {
+        return @intCast(std.mem.count(u8, compiler.source[0..past], "\n") + 1);
+    }
+
+    const at = @min(here - start + past, file.len);
+
+    std.debug.assert(at <= file.len);
+
+    return @intCast(std.mem.count(u8, file[0..at], "\n") + 1);
 }
 
 /// A script's `src="/…"` under the base the project is served at, as any other address in

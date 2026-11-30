@@ -2242,6 +2242,20 @@ const refusals = [_]Refusal{
         .message = "content/index.publr: </div> closes an open <span>",
     },
     .{
+        .sources = &.{source("content/index.publr", fenced(
+            "const base = '/shop';",
+            "<p>Hi</p>\n<script src={`${base}/app.js`} defer></script>",
+        ))},
+        .message = "content/index.publr: line 5: <script> is written out as it is, so " ++
+            "`src={...}` would reach the page as text. Give a literal address: " ++
+            "`src=\"/app.js\"` is put under the site's base path by itself",
+    },
+    .{
+        .sources = &.{source("content/index.publr", "<p>Hi</p>\n<style media = {wide}></style>")},
+        .message = "content/index.publr: line 2: <style> is written out as it is, so " ++
+            "`media={...}` would reach the page as text. Give a literal value",
+    },
+    .{
         .sources = &.{
             source("content/index.publr", fenced("import Base from '../layouts/nope.publr';", "")),
         },
