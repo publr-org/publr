@@ -11,6 +11,7 @@ const role = @import("../../model/role.zig");
 const job_define = @import("../../publr/plugin/job_define.zig");
 const job_queue = @import("../../store/job_queue.zig");
 const permission_model = @import("../../model/permission.zig");
+const owned_name = @import("../../model/owned_name.zig");
 const user_language = @import("../../operations/user/language.zig");
 const plugin_memory = @import("../plugin_memory.zig");
 const free_value = @import("../../publr/free_value.zig");
@@ -761,9 +762,23 @@ pub const HostApi = struct {
         const text = std.json.Stringify.valueAlloc(self.inner.arena, payload, .{}) catch
             return self.refuse_emit();
 
+        const plugin = self.inner.plugin;
+        const key_for = permission_model.key_for_event(name);
+
+        // A plugin emits its own events, `<plugin>.<event>`, and those a key lets it
+        // (`messaging.send`: `messaging.email`), as an installed one does: never core's.
+        if (plugin.len > 0 and key_for == null and !owned_name.under(plugin, .event, name)) {
+            std.log.warn("plugin {s}: event {s} was not emitted: a plugin emits its own", .{
+                plugin,
+                name,
+            });
+
+            return;
+        }
+
         // A message (`publr.messaging.Email`) needs `messaging.send`; a refused one fails the
         // write.
-        if (permission_model.key_for_event(name)) |key| {
+        if (key_for) |key| {
             if (held_of_running(self.inner.plugin, key) == null) {
                 self.inner.event_refusal = self.inner.event_refusal orelse error.Denied;
                 return;

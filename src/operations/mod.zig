@@ -10,6 +10,7 @@ const sdk_http = @import("http.zig");
 const overrides = @import("operation.zig");
 const deps = @import("../lib/deps.zig");
 const public = @import("../publr/operations/mod.zig");
+const owned_name = @import("../model/owned_name.zig");
 
 pub const namespace = public.namespace;
 
@@ -32,6 +33,20 @@ pub const Apply = struct {
 
         if (!mods.valid(in.name, false)) {
             return error.Invalid;
+        }
+
+        // A plugin offers its own values only, under its name: `shop.price`.
+        if (ctx.plugin.len > 0 and !owned_name.under(ctx.plugin, .mod, in.name)) {
+            return ctx.fail(.{
+                .name = "NotOwnMod",
+                .status = 403,
+                .message = try std.fmt.allocPrint(ctx.arena, "plugin {s} can't apply mod " ++
+                    "{s}: a plugin applies its own mods, named `{s}.<name>`", .{
+                    ctx.plugin,
+                    in.name,
+                    ctx.plugin,
+                }),
+            });
         }
 
         // A plugin's values: held laid out, changed where its caller finds them.

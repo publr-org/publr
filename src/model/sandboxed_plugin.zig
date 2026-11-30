@@ -142,6 +142,8 @@ pub const Manifest = struct {
     queries: []const Query = &.{},
     /// The dimensions it declares (`.dimensions`): a field holds a value per combination.
     dimensions: []const @import("dimension.zig").Declared = &.{},
+    /// The names it renamed (`.renamed`): what the site kept under each old one moves.
+    renamed: []const @import("owned_name.zig").Renamed = &.{},
 };
 
 /// A GROQ text the plugin prepares, and where.

@@ -34,6 +34,7 @@ pub const egress = @import("model/egress.zig");
 pub const app_zon_fields = @import("model/app/zon_fields.zig");
 pub const role = @import("model/role.zig");
 pub const user_type = @import("model/user_type.zig");
+pub const owned_name = @import("model/owned_name.zig");
 pub const calendar = @import("model/calendar.zig");
 pub const css_inline = @import("model/css_inline.zig");
 pub const sign_on_token = @import("model/sign_on_token.zig");

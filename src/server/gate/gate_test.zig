@@ -205,11 +205,20 @@ test "a migration a release recorded as unreleased is recorded by its name, and 
     try site.init();
     defer site.deinit();
 
-    const released = db.migrations.core[db.migrations.core.len - 1];
+    // The last released migration; the one being written, when there is one, after it.
+    const writing = std.mem.eql(
+        u8,
+        db.migrations.core[db.migrations.core.len - 1].name,
+        db.migration.unreleased,
+    );
+    const released = db.migrations.core[db.migrations.core.len - 1 - @intFromBool(writing)];
 
     _ = try site.open("0.8.0");
 
-    // What release 0.8.0 recorded: its own migration, with its text, named `unreleased`.
+    // What release 0.8.0 recorded: its own migration, with its text, named `unreleased`, and
+    // nothing of the one being written now.
+    try site.connection.exec("DELETE FROM migrations WHERE name = 'unreleased'");
+
     var rename = try site.connection.prepare(
         "UPDATE migrations SET name = 'unreleased' WHERE source = 'publr' AND name = ?1",
     );
@@ -221,7 +230,8 @@ test "a migration a release recorded as unreleased is recorded by its name, and 
     const arena = site.arena_state.allocator();
     const found = try gate.status(&site.connection, &site.runtime, arena);
 
-    try std.testing.expectEqual(@as(usize, 1), found.plan.superseded.len);
+    // While one is being written, the row is that one's, changed: it runs again over it.
+    try std.testing.expectEqual(@as(usize, @intFromBool(!writing)), found.plan.superseded.len);
     try std.testing.expectEqual(@as(usize, 0), found.plan.unknown.len);
     try std.testing.expect(!found.refused());
     try std.testing.expectEqual(gate.Outcome.updated, try site.open("0.8.0"));
@@ -230,11 +240,13 @@ test "a migration a release recorded as unreleased is recorded by its name, and 
     const names = try db.migration.applied(&site.connection, arena);
 
     var named: u32 = 0;
+    var unreleased: u32 = 0;
 
     for (names) |row| {
-        try std.testing.expect(!std.mem.eql(u8, row.name, db.migration.unreleased));
+        unreleased += @intFromBool(std.mem.eql(u8, row.name, db.migration.unreleased));
         named += @intFromBool(std.mem.eql(u8, row.name, released.name));
     }
 
     try std.testing.expectEqual(@as(u32, 1), named);
+    try std.testing.expectEqual(@as(u32, @intFromBool(writing)), unreleased);
 }

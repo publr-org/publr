@@ -91,12 +91,12 @@ test "a plugin's user type: accounts of it, listed apart, signed in only to its 
 
     const listed = try scenario.call(admin, "user_type.list", "{}");
 
-    try std.testing.expect(std.mem.indexOf(u8, listed, "\"name\":\"sample_member\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, listed, "\"name\":\"sampler_member\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, listed, "\"apps\":[\"www\"]") != null);
 
     _ = try scenario.call(admin, "user.create",
         \\{"email":"member@example.com","display_name":"Member","roles":["editor"],
-        \\ "password":"correct horse battery","user_type":"sample_member"}
+        \\ "password":"correct horse battery","user_type":"sampler_member"}
     );
 
     // Only a type a plugin registers.
@@ -109,29 +109,29 @@ test "a plugin's user type: accounts of it, listed apart, signed in only to its 
 
     // Settings › Users lists staff: an editor of the type is staff as well.
     const staff = try scenario.call(admin, "user.list", "{}");
-    const members = try scenario.call(admin, "user.list", "{\"user_type\":\"sample_member\"}");
+    const members = try scenario.call(admin, "user.list", "{\"user_type\":\"sampler_member\"}");
 
     try std.testing.expect(std.mem.indexOf(u8, staff, "member@example.com") != null);
     try std.testing.expect(std.mem.indexOf(u8, members, "member@example.com") != null);
-    const listed_type = "\"user_types\":[\"sample_member\"]";
+    const listed_type = "\"user_types\":[\"sampler_member\"]";
 
     try std.testing.expect(std.mem.indexOf(u8, members, listed_type) != null);
 
     var reading = scenario.ctx(.system);
 
-    try std.testing.expect(try user_types.opens(&reading, "sample_member", "www"));
-    try std.testing.expect(!try user_types.opens(&reading, "sample_member", "shop"));
+    try std.testing.expect(try user_types.opens(&reading, "sampler_member", "www"));
+    try std.testing.expect(!try user_types.opens(&reading, "sampler_member", "shop"));
     try std.testing.expect(try user_types.opens(&reading, "", "shop"));
     try std.testing.expect(!try user_types.opens(&reading, "gone", "www"));
 
     _ = try scenario.call(admin, "user_type.set",
-        \\{"user_type":"sample_member","apps":["shop"]}
+        \\{"user_type":"sampler_member","apps":["shop"]}
     );
 
     reading = scenario.ctx(.system);
 
-    try std.testing.expect(!try user_types.opens(&reading, "sample_member", "www"));
-    try std.testing.expect(try user_types.opens(&reading, "sample_member", "shop"));
+    try std.testing.expect(!try user_types.opens(&reading, "sampler_member", "www"));
+    try std.testing.expect(try user_types.opens(&reading, "sampler_member", "shop"));
 
     const missing = scenario.call(admin, "user_type.set", "{\"user_type\":\"nobody\"}");
 
@@ -166,10 +166,10 @@ test "an account holds several types, staff included; users.own gives and takes 
 
     // An administrator may give a second type; the till may not give another plugin's.
     const both = try scenario.call(admin, "user.add_type",
-        \\{"user":"boss@example.com","user_type":"sample_member"}
+        \\{"user":"boss@example.com","user_type":"sampler_member"}
     );
 
-    const two_types = "\"sample_member\",\"till_regular\"";
+    const two_types = "\"sampler_member\",\"till_regular\"";
 
     try std.testing.expect(std.mem.indexOf(u8, both, two_types) != null);
     try std.testing.expect(std.mem.indexOf(u8, both, "\"admin\",\"till_regular\"") != null);
@@ -192,7 +192,7 @@ test "an account holds several types, staff included; users.own gives and takes 
 
     // Apps: staff reach every app their roles reach; a regular only the till's.
     var reading = scenario.ctx(.system);
-    const boss_types = [_][]const u8{ "sample_member", "till_regular" };
+    const boss_types = [_][]const u8{ "sampler_member", "till_regular" };
     const boss_roles = [_][]const u8{ "admin", "till_regular" };
     const ada_types = [_][]const u8{"till_regular"};
     const ada_roles = [_][]const u8{"till_regular"};

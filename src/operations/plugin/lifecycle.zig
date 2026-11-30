@@ -16,6 +16,7 @@ const auth_events = @import("../../sdk/auth_events.zig");
 const error_events = @import("../../sdk/error_events.zig");
 const stale = @import("../role/stale.zig");
 const claims = @import("../custom_fields/claims.zig");
+const plugin_names = @import("names.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -187,6 +188,10 @@ fn check(ctx: *Ctx, manifest: *const sandboxed_plugin.Manifest) Error!void {
                 .{ operation.name, name },
             ));
         }
+    }
+
+    if (try plugin_names.problem(ctx, manifest)) |found| {
+        return refuse_manifest(ctx, name, found);
     }
 
     const problems = [_]?[]const u8{
@@ -420,6 +425,9 @@ pub fn apply_types(ctx: *Ctx, manifest: *const sandboxed_plugin.Manifest) Error!
 
     ctx.caller = .system;
     defer ctx.caller = saved;
+
+    // What the site kept under its old names moves first: its roles are declared below.
+    try @import("renamed.zig").apply(ctx, manifest.name, manifest.renamed, manifest.providers);
 
     // Its own kinds are known while its types are made; they load with it once it commits.
     const kept = ctx.kinds;
@@ -693,6 +701,17 @@ pub fn enable_among(
         if (!provided(ctx, required)) {
             return refuse_unprovided(ctx, name, required);
         }
+    }
+
+    if (try plugin_names.problem(ctx, &decoded.manifest)) |found| {
+        return ctx.fail(.{
+            .name = "PluginRefused",
+            .status = 422,
+            .message = try std.fmt.allocPrint(ctx.arena, "{s} can't be enabled: {s}", .{
+                name,
+                found,
+            }),
+        });
     }
 
     try contracts.check_user(ctx, &decoded.manifest, there);

@@ -1,8 +1,8 @@
-//! Restocks from the same supplier, with the same API key.
+//! Restocks from the same supplier, with a key of its own.
 //!
-//! A second plugin only ever installed that declares the secret supplier does,
-//! SUPPLIER_API_KEY: names are site-wide, so once either sets it, both send the one value,
-//! and each shows it set and shared with the other.
+//! A second plugin only ever installed that sends to the supplier supplier does: a secret
+//! is named under its plugin, so it declares RESTOCK_SUPPLIER_KEY of its own, set apart
+//! from supplier's SUPPLIER_API_KEY.
 const std = @import("std");
 const publr = @import("publr");
 
@@ -15,7 +15,7 @@ pub const AskIn = struct {
     /// The address to send a GET to
     url: []const u8,
     /// The Authorization header it sends; a secret goes in as {secret:NAME}
-    authorization: []const u8 = "Bearer {secret:SUPPLIER_API_KEY}",
+    authorization: []const u8 = "Bearer {secret:RESTOCK_SUPPLIER_KEY}",
 };
 
 pub const AskOut = struct {
@@ -77,7 +77,7 @@ const Secrets = struct {
     /// Supplier API key
     ///
     /// The key the supplier gave you; supplier's plugin uses the same one.
-    SUPPLIER_API_KEY: publr.Secret,
+    RESTOCK_SUPPLIER_KEY: publr.Secret,
 };
 
 pub const plugin = publr.plugin.define(manifest, .{

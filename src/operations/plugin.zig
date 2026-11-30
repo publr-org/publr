@@ -352,6 +352,8 @@ fn started_order(ctx: *Ctx, names: []const []const u8) Error![]const []const u8 
 
 test {
     _ = @import("plugin/enable_order.zig");
+    _ = @import("plugin/names.zig");
+    _ = @import("plugin/renamed.zig");
 }
 
 fn refuse_names(ctx: *Ctx, names: []const []const u8) error{Invalid}!void {

@@ -64,6 +64,18 @@ CREATE TABLE IF NOT EXISTS role_declarations (
 
 CREATE INDEX IF NOT EXISTS role_declarations_role ON role_declarations(role, owner);
 
+-- What the site kept under a plugin's old name (`.renamed`) that moved to its new one:
+-- an old name of a kind (a provider's within its contract, `scope`) moves once.
+CREATE TABLE IF NOT EXISTS renamed (
+    kind     TEXT NOT NULL,
+    scope    TEXT NOT NULL,
+    old_name TEXT NOT NULL,
+    new_name TEXT NOT NULL,
+    plugin   TEXT NOT NULL,
+    moved_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, scope, old_name)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS sessions (
     id          TEXT PRIMARY KEY,
     secret_hash BLOB NOT NULL,

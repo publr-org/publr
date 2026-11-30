@@ -19,7 +19,7 @@ pub const record = publr.record.define(SampleNote, .{
                 .required = true,
             },
             // The sampler's own dimension's field option: a note of its own in print.
-            .printed = .own,
+            .sampler_printed = .own,
         },
     },
     .menu = .{

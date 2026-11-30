@@ -11,6 +11,7 @@ pub const tables = [_][]const u8{
     "roles",
     "role_grants",
     "role_declarations",
+    "renamed",
     "sessions",
     "sign_on_tokens",
     "devices",

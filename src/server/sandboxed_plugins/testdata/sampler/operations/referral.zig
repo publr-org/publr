@@ -1,4 +1,4 @@
-//! Which referral the visitor first came with: the `ref` query parameter sampler asks core
+//! Which referral the visitor first came with: the `sampler_ref` query parameter sampler asks core
 //! to keep for each visitor who brings one (`.request`).
 //!
 //! Example:
@@ -20,7 +20,7 @@ fn run(ctx: *publr.Ctx, _: In) publr.Error!Out {
     const read = try ctx.call(publr.operations.request.Read, .{});
 
     for (read.first.values) |value| {
-        if (std.mem.eql(u8, value.name, "ref")) {
+        if (std.mem.eql(u8, value.name, "sampler_ref")) {
             return .{
                 .ref = value.value,
             };

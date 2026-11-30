@@ -339,12 +339,147 @@ pub fn extended(comptime plugin: []const u8, comptime extend: anytype) Host {
                 @compileError("plugin " ++ plugin ++ ": table " ++ made.name ++
                     " is named under its plugin: `" ++ plugin ++ "` or `" ++ plugin ++ "_...`");
             }
+
+            if (schema_problem(plugin, made.name, made.schema)) |problem| {
+                @compileError("plugin " ++ plugin ++ ": host.table " ++ made.name ++ ": " ++
+                    problem);
+            }
         }
 
         const done = host;
 
         return done;
     }
+}
+
+/// Why a table's schema is not one `CREATE TABLE <table>` and indexes on it, each index
+/// named under `plugin`, or null. Comments (`--`) are skipped.
+pub fn schema_problem(
+    comptime plugin: []const u8,
+    comptime table: []const u8,
+    comptime schema: []const u8,
+) ?[]const u8 {
+    comptime {
+        @setEvalBranchQuota(4000 + schema.len * 64);
+
+        var tables: u32 = 0;
+        var statements = std.mem.splitScalar(u8, without_comments(schema), ';');
+
+        while (statements.next()) |statement| {
+            var words = std.mem.tokenizeAny(u8, statement, " \t\r\n(");
+            const first = words.next() orelse continue;
+
+            if (!std.ascii.eqlIgnoreCase(first, "CREATE")) {
+                return "its schema holds only `CREATE TABLE` and `CREATE INDEX`";
+            }
+
+            var what = words.next() orelse return "a statement stops after CREATE";
+
+            if (std.ascii.eqlIgnoreCase(what, "UNIQUE")) {
+                what = words.next() orelse return "a statement stops after UNIQUE";
+            }
+
+            const index = std.ascii.eqlIgnoreCase(what, "INDEX");
+
+            if (!index and !std.ascii.eqlIgnoreCase(what, "TABLE")) {
+                return "its schema holds only `CREATE TABLE` and `CREATE INDEX`";
+            }
+
+            const name = named(&words) orelse return "a statement names nothing";
+
+            if (!index) {
+                tables += 1;
+
+                if (!std.mem.eql(u8, name, table)) {
+                    return "its schema creates table " ++ name ++ ", not " ++ table;
+                }
+
+                continue;
+            }
+
+            const under = std.mem.eql(u8, name, plugin) or
+                std.mem.startsWith(u8, name, plugin ++ "_");
+
+            if (!under) {
+                return "index " ++ name ++ " is named under its plugin: `" ++ plugin ++
+                    "_...`";
+            }
+
+            const on = words.next() orelse return "index " ++ name ++ " is on no table";
+            const target = words.next() orelse return "index " ++ name ++ " is on no table";
+
+            if (!std.ascii.eqlIgnoreCase(on, "ON") or !std.mem.eql(u8, target, table)) {
+                return "index " ++ name ++ " is on table " ++ table ++ " only";
+            }
+        }
+
+        if (tables != 1) {
+            return "its schema is one `CREATE TABLE " ++ table ++ "`, with its indexes";
+        }
+
+        return null;
+    }
+}
+
+/// The name after `[IF NOT EXISTS]`.
+fn named(words: *std.mem.TokenIterator(u8, .any)) ?[]const u8 {
+    std.debug.assert(words.buffer.len > 0);
+
+    const word = words.next() orelse return null;
+
+    if (!std.ascii.eqlIgnoreCase(word, "IF")) {
+        return word;
+    }
+
+    _ = words.next() orelse return null;
+    _ = words.next() orelse return null;
+
+    return words.next();
+}
+
+fn without_comments(comptime schema: []const u8) []const u8 {
+    comptime {
+        std.debug.assert(schema.len > 0);
+
+        var out: []const u8 = "";
+        var lines = std.mem.splitScalar(u8, schema, '\n');
+
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trimStart(u8, line, " \t");
+
+            if (!std.mem.startsWith(u8, trimmed, "--")) {
+                out = out ++ line ++ "\n";
+            }
+        }
+
+        const done = out;
+
+        return done;
+    }
+}
+
+test "a table's schema: one CREATE TABLE of its name, and indexes on it under the plugin" {
+    try std.testing.expect(comptime schema_problem("shop", "shop_items",
+        \\CREATE TABLE IF NOT EXISTS shop_items (id INTEGER PRIMARY KEY) STRICT;
+        \\-- by name
+        \\CREATE UNIQUE INDEX IF NOT EXISTS shop_items_name ON shop_items (id);
+    ) == null);
+    try std.testing.expect(comptime schema_problem("shop", "shop_items",
+        \\CREATE TABLE shop_items (id INTEGER PRIMARY KEY);
+        \\CREATE TABLE users (id INTEGER);
+    ) != null);
+    try std.testing.expect(comptime schema_problem("shop", "shop_items",
+        \\CREATE TABLE shop_items (id INTEGER PRIMARY KEY);
+        \\CREATE INDEX items_id ON shop_items (id);
+    ) != null);
+    try std.testing.expect(comptime schema_problem("shop", "shop_items",
+        \\CREATE TABLE shop_items (id INTEGER PRIMARY KEY);
+        \\CREATE INDEX shop_users ON users (id);
+    ) != null);
+    try std.testing.expect(comptime schema_problem("shop", "shop_items",
+        \\CREATE TABLE shop_items (id INTEGER PRIMARY KEY);
+        \\DROP TABLE users;
+    ) != null);
 }
 
 test "what extend registers is read under the server's names" {

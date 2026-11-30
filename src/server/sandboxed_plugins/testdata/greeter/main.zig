@@ -75,11 +75,6 @@ const permissions = .{
     },
 };
 
-const roles = [_]publr.plugin.Role{.{
-    .name = "editor",
-    .label = "Editor",
-}};
-
 const operations = [_]type{ Greet, Count, People, Recall, Wave, Hail };
 
 pub const RecallIn = struct {
@@ -487,7 +482,6 @@ pub const plugin = publr.plugin.define(manifest, .{
     .remotes = remotes,
     .records = &.{ Visits, Salutations },
     .permissions = permissions,
-    .roles = roles,
     .operations = operations,
     .events = &.{Greeted},
     .hooks = &.{

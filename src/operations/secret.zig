@@ -255,6 +255,44 @@ test "the environment answers only the secrets it lists" {
     try std.testing.expect(!named_in("", "PATH"));
 }
 
+/// What a plugin's renamed secret (`.renamed`) came to.
+pub const Moved = enum {
+    /// Its value is kept under the new name now.
+    moved,
+    /// Nothing was kept under the old name, or the new one holds a value already: the old
+    /// one stays as it was.
+    nothing,
+    /// A value is kept under the old name and there is no key to open it: try again later.
+    waiting,
+};
+
+/// Moves the value kept under secret `from` to `to`, sealed again for its new name: a sealed
+/// value opens under its own name only.
+pub fn rename(ctx: *Ctx, from: []const u8, to: []const u8) Error!Moved {
+    std.debug.assert(secrets.valid_name(from));
+    std.debug.assert(secrets.valid_name(to));
+
+    const row = try kept.get(ctx.db, ctx.arena, from) orelse return .nothing;
+
+    if (try kept.get(ctx.db, ctx.arena, to) != null) {
+        return .nothing;
+    }
+
+    const key = try key_of(ctx, .read) orelse return .waiting;
+    const opened = secrets.open(ctx.arena, key, from, row.sealed.bytes) catch {
+        return error.OutOfMemory;
+    };
+    const value = opened orelse return .waiting;
+    const sealed = secrets.seal(ctx.arena, ctx.io, key, to, value) catch {
+        return error.OutOfMemory;
+    };
+
+    try kept.put(ctx.db, to, sealed, row.updated_at);
+    _ = try kept.delete(ctx.db, from);
+
+    return .moved;
+}
+
 const Want = enum { read, make };
 
 /// The project's key: `PUBLR_SECRET_KEY`, else `secret.key` beside the database, made

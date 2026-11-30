@@ -21,7 +21,7 @@ fn holds(printed: Printed) publr.dimension.Holds {
 
 /// Per edition
 pub const field = publr.dimension.field_option(.{
-    .name = "printed",
+    .name = "sampler_printed",
     .takes = Printed,
     .holds = holds,
     .options = publr.views.all.SamplerPrinted,
@@ -29,5 +29,5 @@ pub const field = publr.dimension.field_option(.{
 
 /// Edition
 pub const read = publr.dimension.read_option(.{
-    .name = "edition",
+    .name = "sampler_edition",
 });

@@ -250,6 +250,23 @@ grant.
 
 Primary key `(owner, role, pattern)`. Index `role_declarations_role (role, owner)`.
 
+## `renamed`
+
+What the site kept under a plugin's old name that moved to its new one (the
+plugin's `.renamed`). An old name of a kind moves once, so a plugin that takes
+the old name later keeps its own data.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `kind` | text | `role`, `user_type`, `secret`, `dimension`, `sign_in_provider` or `provider` |
+| `scope` | text | A provider's contract; empty for the other kinds |
+| `old_name` | text | The name it had |
+| `new_name` | text | The name it has now |
+| `plugin` | text | The plugin that renamed it |
+| `moved_at` | integer | When it moved, in milliseconds |
+
+Primary key `(kind, scope, old_name)`.
+
 ## `sessions`
 
 Signed-in sessions. The client holds `id.secret`; only the hash of the

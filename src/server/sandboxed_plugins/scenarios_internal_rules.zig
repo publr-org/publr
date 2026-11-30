@@ -296,11 +296,11 @@ test "a plugin reads what a visitor brought, and answers the paths under its pre
     var door = scenario.ctx(.system);
     const visitor = "0123456789abcdef01234567";
 
-    // Landing with the till's `ref` (and a tag nobody reads), then again with another.
-    const tagged = "ref=ada&utm_source=news";
+    // Landing with the till's `till_ref` (and a tag nobody reads), then again with another.
+    const tagged = "till_ref=ada&utm_source=news";
 
     try request_data.record(&door, visitor, "/tea", tagged, "https://a.example/");
-    try request_data.record(&door, visitor, "/cups", "ref=bob", "");
+    try request_data.record(&door, visitor, "/cups", "till_ref=bob", "");
 
     var calling = scenario.ctx(admin);
 

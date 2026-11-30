@@ -163,7 +163,7 @@ const permissions = .{
 
 /// The query parameter core keeps for each visitor who brings one.
 const request = .{
-    .query = .{"ref"},
+    .query = .{"sampler_ref"},
 };
 
 /// A status sampler adds to greeter's salutations: the same flow either way it runs.
@@ -189,7 +189,7 @@ const added_statuses = .{.{
 
 /// A type of user, signing in to the `www` app until an administrator chooses.
 const user_types = [_]publr.plugin.UserType{.{
-    .name = "sample_member",
+    .name = "sampler_member",
     .label = "Sample member",
     .apps = &.{"www"},
 }};

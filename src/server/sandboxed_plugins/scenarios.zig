@@ -1529,7 +1529,7 @@ fn enable_fetching(scenario: *Scenario, name: []const u8, bytes: []const u8) !vo
     });
 }
 
-test "secrets: declared, not granted; refused unset or undeclared; one value, shared" {
+test "secrets: declared, not granted; refused unset or undeclared; each plugin's its own" {
     const Environment = struct {
         extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
         extern "c" fn unsetenv(name: [*:0]const u8) c_int;
@@ -1574,7 +1574,8 @@ test "secrets: declared, not granted; refused unset or undeclared; one value, sh
     try std.testing.expectEqualStrings("Supplier API key", missing.secrets[0].label);
     try std.testing.expect(!missing.secrets[0].set);
 
-    // Set once, write-only: the answer names it and its users, never the value.
+    // Set once, write-only: the answer names it and its users, never the value. Each
+    // plugin's secret is under its own name, so none is shared.
     const set = try scenario.call(
         admin,
         "secret.set",
@@ -1582,17 +1583,24 @@ test "secrets: declared, not granted; refused unset or undeclared; one value, sh
     );
 
     try std.testing.expect(std.mem.indexOf(u8, set, "sk-shared") == null);
-    try std.testing.expect(std.mem.indexOf(u8, set, "restock") != null);
+    try std.testing.expect(std.mem.indexOf(u8, set, "supplier") != null);
+    try std.testing.expect(std.mem.indexOf(u8, set, "restock") == null);
+
+    _ = try scenario.call(
+        admin,
+        "secret.set",
+        "{\"name\":\"RESTOCK_SUPPLIER_KEY\",\"value\":\"sk-shared\"}",
+    );
 
     var reading = scenario.ctx(.system);
-    const shared = try registry.SDK.dispatch(&reading, plugin_operations.Get, .{
+    const own = try registry.SDK.dispatch(&reading, plugin_operations.Get, .{
         .name = "restock",
     });
 
-    try std.testing.expect(shared.secrets[0].set);
-    try std.testing.expectEqualStrings("supplier", shared.secrets[0].shared_with[0]);
+    try std.testing.expect(own.secrets[0].set);
+    try std.testing.expectEqual(@as(usize, 0), own.secrets[0].shared_with.len);
 
-    // One value, both plugins: each one's job reaches the server with it.
+    // Each plugin's job reaches the server with its own value.
     for ([_][]const u8{ "supplier", "restock" }) |plugin| {
         const answering = try std.Thread.spawn(.{}, answer_key, .{ io, &server });
         const sent = try asked_out(&scenario, plugin, input);

@@ -265,7 +265,7 @@ fn seen(ctx: *publr.Ctx, _: SeenIn) publr.Error!SeenOut {
     const read = try ctx.call(publr.operations.request.Read, .{});
 
     for (read.first.values) |value| {
-        if (std.mem.eql(u8, value.name, "ref")) {
+        if (std.mem.eql(u8, value.name, "till_ref")) {
             return .{
                 .ref = value.value,
             };
@@ -299,7 +299,7 @@ pub const plugin = publr.plugin.define(manifest, .{
     .operations = &.{ Add, Join, Follow, Seen },
     .jobs = &.{Recount},
     .request = .{
-        .query = .{"ref"},
+        .query = .{"till_ref"},
         .redirects = .{.{
             .prefix = "/till/",
             .operation = "follow",

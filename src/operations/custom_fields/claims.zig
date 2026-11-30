@@ -105,7 +105,7 @@ pub const Claimed = struct {
 };
 
 /// Whether a plugin named `name` is compiled in or installed.
-fn is_plugin(ctx: *Ctx, name: []const u8) Error!bool {
+pub fn is_plugin(ctx: *Ctx, name: []const u8) Error!bool {
     std.debug.assert(name.len > 0);
 
     inline for (registry.bound_plugins) |Plugin| {
@@ -124,7 +124,7 @@ fn is_plugin(ctx: *Ctx, name: []const u8) Error!bool {
     return store.sandboxed_plugins.installed(ctx.db, name);
 }
 
-fn install_for_test(ctx: *Ctx, name: []const u8) !void {
+pub fn install_for_test(ctx: *Ctx, name: []const u8) !void {
     try store.sandboxed_plugins.put(ctx.db, .{
         .name = name,
         .version = "0.1.0",

@@ -47,7 +47,7 @@ pub const operation = publr.operation.define(In, Out, .{
 
 /// A field kept per edition: the setting on every field, and the admin's picker.
 pub const dimension = publr.dimension.define(.{
-    .name = "edition",
+    .name = "sampler_edition",
     .api = @import("edition_api.zig"),
     .list = operation,
 });

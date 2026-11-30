@@ -17,7 +17,7 @@ pub const Out = struct {
     fields: u32,
     /// The fields a note must hold
     required: []const []const u8,
-    /// What the note says through the editions' `printed` option
+    /// What the note says through the editions' `sampler_printed` option
     printed: []const u8,
     /// How many taxonomies file it
     taxonomies: u32,
@@ -39,7 +39,7 @@ fn run(ctx: *publr.Ctx, _: In) publr.Error!Out {
         }
 
         for (field.wrapped) |wrapped| {
-            if (std.mem.eql(u8, wrapped.option, "printed")) {
+            if (std.mem.eql(u8, wrapped.option, "sampler_printed")) {
                 printed = wrapped.value;
             }
         }

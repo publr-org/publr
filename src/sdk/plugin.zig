@@ -18,6 +18,7 @@ const field = @import("../model/field.zig");
 const kinds = @import("../model/kinds.zig");
 const role = @import("../model/role.zig");
 const user_type = @import("../model/user_type.zig");
+const owned_name = @import("../model/owned_name.zig");
 const provider = @import("provider.zig");
 const runtime = @import("plugin/sandboxed.zig");
 const db = @import("../lib/db.zig");
@@ -999,6 +1000,26 @@ pub fn Merged(comptime plugins: anytype) type {
             }
         }
 
+        // A name under a longer plugin's name is that plugin's: `shop` can't name a role
+        // `shop_extra_tag` while plugin `shop_extra` is there.
+        for (plugins) |Plugin| {
+            const owner = Plugin.manifest.name;
+
+            for (@import("plugin/owned_names.zig").of(Plugin)) |named| {
+                for (plugins) |Other| {
+                    const other = Other.manifest.name;
+                    const claimed = other.len > owner.len and
+                        owned_name.under(other, named.kind, named.name);
+
+                    if (claimed) {
+                        @compileError("plugin " ++ owner ++ " can't name a " ++
+                            named.kind.words() ++ " `" ++ named.name ++ "`: the name is " ++
+                            "under plugin " ++ other ++ ", so it would be " ++ other ++ "'s");
+                    }
+                }
+            }
+        }
+
         var present: []const @import("published.zig").Interface = &.{};
 
         for (plugins) |Plugin| {
@@ -1228,11 +1249,11 @@ pub const testing = struct {
         }
         const roles = [_]Role{
             .{
-                .name = "editor",
-                .label = "Editor",
+                .name = "hello_writer",
+                .label = "Writer",
             },
             .{
-                .name = "greeter",
+                .name = "hello_greeter",
                 .label = "Greeter",
             },
         };
@@ -1331,7 +1352,7 @@ test "the test plugin passes the contract and merges into a registry" {
     try sdk.stored_roles.declare(&system, "hello", comptime roles_of(testing.Hello));
     // What each role may call, granted as an administrator would.
     try @import("../store.zig").role_grants.add(system.db, "editor", &.{"hello.*"});
-    try @import("../store.zig").role_grants.add(system.db, "greeter", &.{"hello.record"});
+    try @import("../store.zig").role_grants.add(system.db, "hello_greeter", &.{"hello.record"});
 
     var ctx = harness.ctx(.{
         .user = .{
@@ -1353,7 +1374,7 @@ test "the test plugin passes the contract and merges into a registry" {
     var greeter = harness.ctx(.{
         .user = .{
             .id = "u_2",
-            .roles = &.{"greeter"},
+            .roles = &.{"hello_greeter"},
         },
     });
     var nobody = harness.ctx(.{
