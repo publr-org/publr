@@ -283,6 +283,7 @@ pub fn contract_provider(
         .events = manifest.events,
         .contracts = manifest.contracts,
         .dimensions = manifest.dimensions,
+        .groups = manifest.custom_fields,
     };
 }
 

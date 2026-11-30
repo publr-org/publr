@@ -435,6 +435,7 @@ pub fn native_providers(
             .version = Plugin.manifest.version,
             .operations = provided,
             .records = comptime remote_contract.records_of(Plugin),
+            .groups = comptime plugin_define.get(Plugin, "custom_fields"),
             .events = comptime remote_contract.events_of(Plugin),
             .contracts = published_interfaces[at].contracts,
             .dimensions = published_interfaces[at].dimensions,

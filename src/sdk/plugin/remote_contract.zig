@@ -152,6 +152,23 @@ pub fn misfit_compiled(
     comptime Provider: type,
     comptime declared: []const u8,
 ) ?[]const u8 {
+    return comptime misfit_among(Remote, Provider, declared, &.{});
+}
+
+/// A compiled-in plugin the user names besides the remote's own, as it names it: a remote
+/// record may list a field group it registers on the type.
+pub const Named = struct {
+    declared: []const u8,
+    provider: plugin_contracts.Provider,
+};
+
+/// As `misfit_compiled`, with the `others` compiled in that the user names.
+pub fn misfit_among(
+    comptime Remote: type,
+    comptime Provider: type,
+    comptime declared: []const u8,
+    comptime others: []const Named,
+) ?[]const u8 {
     comptime {
         @setEvalBranchQuota(plugin_contracts.fields_max * 4096);
 
@@ -176,16 +193,25 @@ pub fn misfit_compiled(
             .operations = operations,
             .records = records_of(Provider),
             .events = events_of(Provider),
+            .groups = plugin_define.get(Provider, "custom_fields"),
         };
+        var named: []const []const u8 = &.{declared};
+        var providers: []const plugin_contracts.Provider = &.{provider};
+
+        for (others) |other| {
+            named = named ++ &[_][]const u8{other.declared};
+            providers = providers ++ &[_]plugin_contracts.Provider{other.provider};
+        }
+
         const user: plugin_contracts.User = .{
             .plugin = "compiled",
             .depends_on = &.{},
-            .compatible_with = &.{declared},
+            .compatible_with = named,
             .remotes = &.{used},
         };
         var found: [1]plugin_contracts.Finding = undefined;
 
-        if (plugin_contracts.check(user, &.{provider}, &found) == 0) {
+        if (plugin_contracts.check(user, providers, &found) == 0) {
             return null;
         }
 

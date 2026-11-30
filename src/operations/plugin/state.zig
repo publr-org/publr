@@ -128,6 +128,7 @@ pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
         events: @FieldType(sandboxed_plugin.Manifest, "events") = &.{},
         contracts: @FieldType(sandboxed_plugin.Manifest, "contracts") = &.{},
         dimensions: @FieldType(sandboxed_plugin.Manifest, "dimensions") = &.{},
+        custom_fields: @FieldType(sandboxed_plugin.Manifest, "custom_fields") = &.{},
     };
     const provided = json.parse(Provided, arena, text, .{
         .allocate = .alloc_if_needed,
@@ -162,6 +163,7 @@ pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
         .events = provided.events,
         .contracts = provided.contracts,
         .dimensions = provided.dimensions,
+        .custom_fields = provided.custom_fields,
     };
 
     if (!sandboxed_plugin.format_known(&manifest)) {
@@ -411,4 +413,27 @@ test "a plugin with many operations sharing a large answer is read as a provider
     const whole = try parse_manifest(arena, text);
 
     try std.testing.expectEqual(@as(usize, 200), whole.operations[0].output.len);
+}
+
+test "a plugin read as a provider keeps its field groups: a remote record may list one" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const manifest: sandboxed_plugin.Manifest = .{
+        .name = "shop",
+        .version = "0.1.0",
+        .summary = "A shop",
+        .custom_fields = &.{.{
+            .handle = "shop_menu",
+            .name = "Menu",
+            .fields = &.{},
+        }},
+    };
+    const text = try std.json.Stringify.valueAlloc(arena, manifest, .{
+        .emit_null_optional_fields = false,
+    });
+    const provided = try parse_provided(arena, text);
+
+    try std.testing.expectEqual(@as(usize, 1), provided.custom_fields.len);
+    try std.testing.expectEqualStrings("shop_menu", provided.custom_fields[0].handle);
 }

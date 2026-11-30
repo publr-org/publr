@@ -1613,7 +1613,11 @@ its default, with everything inside it; money is `publr.Money`, `{ "PLN": 12300 
 field, an `X.Ref` a reference, money's JSON map money). An internal record's
 fields have kinds too, from its Zig type (text `string`, whole numbers `integer`, a
 `bool` `boolean`, `publr.Time` `datetime`, an enum `select`, any other struct `group`),
-so a remote record on one is checked the same way.
+so a remote record on one is checked the same way. A remote record may also list a group
+another plugin registers on the type (`.register_fields`, below), by the group's name and as
+a struct: the group is that plugin's, so name it in `.depends_on` or `.compatible_with`, and
+it is checked against that plugin, never the type's owner. While a plugin in
+`.compatible_with` is not there, its group is simply missing from the records read.
 A mismatch on a plugin in `.depends_on` keeps the plugin from being enabled, and its page
 says why ("products 0.2.0 has no sku on products.variant"); an update of the other plugin
 that would cause one is refused until the plugin is updated or removed. A mismatch on a

@@ -12,6 +12,7 @@ const field_model = @import("field.zig");
 const content_type = @import("content_type.zig");
 const Registered = @import("provider.zig").Registered;
 const Operation = @import("sandboxed_plugin.zig").Operation;
+const groups = @import("plugin_contracts/groups.zig");
 
 pub const findings_max: u32 = 64;
 /// How many fields a remote record lists.
@@ -54,6 +55,9 @@ pub const Provider = struct {
     /// Its published interface: the contracts it owns, its dimensions with their options.
     contracts: []const published.Contract = &.{},
     dimensions: []const dimension.Declared = &.{},
+    /// The field groups it registers (`.register_fields`), each placed by its location: a
+    /// remote record may list one placed on the type it reads.
+    groups: []const content_type.Def = &.{},
 };
 
 /// What a remote is: `publr.remote.operation`, `publr.remote.record`, `publr.remote.event`;
@@ -490,7 +494,7 @@ fn finding_of(user: User, used: Used, providers: []const Provider) ?Finding {
 
     return switch (used.kind) {
         .operation => operation_finding(base, used, provider),
-        .record => record_finding(base, used, provider),
+        .record => record_finding(user, base, used, providers),
         .event => event_finding(base, used, provider),
         // Never a remote's: what a plugin provides or names is checked on its own.
         .contract, .option => null,
@@ -553,10 +557,13 @@ fn payload_misfit(
     return null;
 }
 
-fn record_finding(base: Finding, used: Used, provider: Provider) ?Finding {
+/// Each listed field against the type as its owner declares it; one the type lacks may be a
+/// group another plugin the user names registers on it (`groups.zig`).
+fn record_finding(user: User, base: Finding, used: Used, providers: []const Provider) ?Finding {
     std.debug.assert(used.kind == .record);
     std.debug.assert(used.fields.len <= fields_max);
 
+    const provider = find(providers, base.plugin).?;
     const record = find_record(provider.records, used.name) orelse return base;
 
     for (used.fields) |wanted| {
@@ -566,8 +573,14 @@ fn record_finding(base: Finding, used: Used, provider: Provider) ?Finding {
         found.holds = wanted.holds;
 
         const given = find_field(record.fields, wanted.name) orelse {
-            found.why = .no_field;
-            return found;
+            switch (groups.placed(user, used.name, wanted, providers)) {
+                .fits => continue,
+                .finding => |placed| return placed,
+                .not_named => {
+                    found.why = .no_field;
+                    return found;
+                },
+            }
         };
 
         if (!holds_kind(wanted.holds, given.kind, given.many)) {
@@ -826,6 +839,10 @@ fn holds_text(holds: Holds) []const u8 {
         .rows => "a list of groups",
         .any => "anything",
     };
+}
+
+test {
+    _ = groups;
 }
 
 test "contracts: fit, out of range, misfit, absent" {

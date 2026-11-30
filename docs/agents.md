@@ -307,7 +307,9 @@ work for.
   `publr.remote.operation("inventory.reserve", Sends, Reads)` in your `.remotes`, in your
   own words, with only the fields you use; `publr.remote.record("products.variant",
   Fields)` reads their records and `publr.remote.event("inventory.out_of_stock", Payload)`
-  hears their events the same way, listed in `.remotes` too. `publr event list` (`--plugin
+  hears their events the same way, listed in `.remotes` too. A third plugin's field group on
+  that type (its `.register_fields`) is listed by the group's name, as a struct, with that
+  plugin named in `depends_on` or `compatible_with` too: the group is its, not the type's. `publr event list` (`--plugin
   inventory`) shows every event plugins declare with its payload's fields and kinds,
   `publr event get --name <event>` one with the hooks on it; an operation's own event
   carries its answer (`publr <namespace> <verb> --help`). A remote that stops fitting is

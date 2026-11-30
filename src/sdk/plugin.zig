@@ -442,8 +442,13 @@ fn check_remotes(comptime plugins: anytype) []const remote_contract.Off {
                         continue;
                     }
 
-                    const why = remote_contract.misfit_compiled(Used, Provider, declared) orelse
-                        continue;
+                    const others = named_others(Plugin, plugins, target);
+                    const why = remote_contract.misfit_among(
+                        Used,
+                        Provider,
+                        declared,
+                        others,
+                    ) orelse continue;
 
                     if (required != null) {
                         @compileError(label ++ "does not fit: " ++ why);
@@ -459,6 +464,44 @@ fn check_remotes(comptime plugins: anytype) []const remote_contract.Off {
         }
 
         return off;
+    }
+}
+
+/// The compiled-in plugins `Plugin` names besides `target`, with the field groups they
+/// register: a remote record of `target`'s may list one placed on its type.
+fn named_others(
+    comptime Plugin: type,
+    comptime plugins: anytype,
+    comptime target: []const u8,
+) []const remote_contract.Named {
+    comptime {
+        var others: []const remote_contract.Named = &.{};
+
+        std.debug.assert(target.len > 0);
+
+        for (plugins) |Other| {
+            const name = Other.manifest.name;
+            const named = declared_in(plugin_define.get(Plugin, "depends_on"), name) orelse
+                declared_in(plugin_define.get(Plugin, "compatible_with"), name) orelse continue;
+
+            if (std.mem.eql(u8, name, target)) {
+                continue;
+            }
+
+            others = others ++ &[_]remote_contract.Named{.{
+                .declared = named,
+                .provider = .{
+                    .plugin = name,
+                    .version = Other.manifest.version,
+                    .operations = &.{},
+                    .groups = plugin_define.get(Other, "custom_fields"),
+                },
+            }};
+        }
+
+        const done = others;
+
+        return done;
     }
 }
 
