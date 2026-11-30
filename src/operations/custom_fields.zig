@@ -375,6 +375,7 @@ fn valid_location(ctx: *const sdk.Ctx, groups: model.field.conditions.Set) sdk.E
 
 test {
     _ = @import("custom_fields/tests.zig");
+    _ = @import("custom_fields/claims.zig");
 }
 
 fn bound_location(

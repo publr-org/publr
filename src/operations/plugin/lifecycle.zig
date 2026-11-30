@@ -15,6 +15,7 @@ const grants = @import("grants.zig");
 const auth_events = @import("../../sdk/auth_events.zig");
 const error_events = @import("../../sdk/error_events.zig");
 const stale = @import("../role/stale.zig");
+const claims = @import("../custom_fields/claims.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -165,6 +166,14 @@ fn check(ctx: *Ctx, manifest: *const sandboxed_plugin.Manifest) Error!void {
 
     if (taken(name)) {
         return refuse_manifest(ctx, name, "its name is taken by Publr or a built-in plugin");
+    }
+
+    if (try claims.claimed_by_name(ctx, name)) |claimed| {
+        return refuse_manifest(ctx, name, try std.fmt.allocPrint(
+            ctx.arena,
+            "its name would claim the field group {s}, which is plugin {s}'s",
+            .{ claimed.group, claimed.plugin },
+        ));
     }
 
     for (manifest.operations) |operation| {

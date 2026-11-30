@@ -258,6 +258,19 @@ pub fn delete(connection: *db.Db, name: []const u8) Error!void {
     }
 }
 
+/// Whether a plugin named `name` is installed, enabled or not.
+pub fn installed(connection: *db.Db, name: []const u8) Error!bool {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(name.len <= sandboxed_plugin.name_len_max);
+
+    var select = try connection.prepare("SELECT 1 FROM sandboxed_plugins WHERE name = ?1");
+    defer select.finalize();
+
+    try select.bind_text(1, name);
+
+    return select.step();
+}
+
 test "put inserts then replaces, list sees it, delete removes it" {
     var fixture: db.testing.Fixture = undefined;
     try fixture.init();

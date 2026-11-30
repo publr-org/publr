@@ -981,6 +981,22 @@ pub fn Merged(comptime plugins: anytype) type {
                         declared.def.handle);
                 }
             }
+
+            // Another plugin's longer name the group is under makes it that plugin's.
+            for (plugins) |Other| {
+                const other = Other.manifest.name;
+                const claimed = other.len > declared.owner.len and
+                    (std.mem.eql(u8, declared.def.handle, other) or
+                        (std.mem.startsWith(u8, declared.def.handle, other) and
+                            declared.def.handle.len > other.len + 1 and
+                            declared.def.handle[other.len] == '_'));
+
+                if (claimed) {
+                    @compileError("plugin " ++ declared.owner ++ " can't name a field group " ++
+                        declared.def.handle ++ ": the name is under plugin " ++ other ++
+                        ", so the group would be " ++ other ++ "'s");
+                }
+            }
         }
 
         var present: []const @import("published.zig").Interface = &.{};

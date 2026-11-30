@@ -84,6 +84,43 @@ pub fn delete(connection: *db.Db, scope: Scope, owner: []const u8) db.Error!void
     try statement.exec();
 }
 
+/// The names of the groups in `scope` named `name` or under it (`name_`, then the rest),
+/// sorted, at most 200.
+pub fn named_under(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    scope: Scope,
+    name: []const u8,
+) Error![]const []const u8 {
+    std.debug.assert(@backingInt(scope) <= 2);
+    std.debug.assert(name.len > 0 and name.len <= model.content_type.handle_len_max);
+
+    var statement = try connection.prepare(
+        "SELECT owner FROM field_groups WHERE scope = ?1 AND (owner = ?2 OR " ++
+            "substr(owner, 1, length(?2) + 1) = ?2 || '_') ORDER BY owner LIMIT 201",
+    );
+    defer statement.finalize();
+
+    try statement.bind_text(1, @tagName(scope));
+    try statement.bind_text(2, name);
+
+    var names: std.ArrayList([]const u8) = .empty;
+
+    while (try statement.step()) {
+        if (names.items.len == 200) {
+            return error.Invalid;
+        }
+
+        const row = try statement.read(struct {
+            owner: []const u8,
+        }, arena);
+
+        try names.append(arena, row.owner);
+    }
+
+    return names.items;
+}
+
 test "existing owner schemas convert once without losing fields or custom destinations" {
     var fixture: db.testing.Fixture = undefined;
     try fixture.init();

@@ -5,6 +5,7 @@ const content_type = @import("../../model/content_type.zig");
 const field = @import("../../model/field.zig");
 const types = @import("../../operations/content_type.zig");
 const custom_fields = @import("../../operations/custom_fields.zig");
+const claims = @import("../../operations/custom_fields/claims.zig");
 const taxonomies = @import("../../operations/taxonomy.zig");
 const site_dimensions = @import("../../operations/dimensions.zig");
 const model_dimension = @import("../../model/dimension.zig");
@@ -51,6 +52,8 @@ pub fn apply_group(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
     std.debug.assert(declared.def.handle.len > 0);
     std.debug.assert(declared.def.group.location.len > 0);
 
+    try refuse_taken(ctx, declared.owner, declared.def.handle);
+
     const fields = try ctx.arena.alloc(field.Def, declared.def.fields.len);
 
     const applied = try wrapped_applied(ctx, declared.def.fields, declared.dimensions);
@@ -90,6 +93,33 @@ pub fn apply_group(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
         .group = def.handle,
         .definition = def,
     }) catch |err| return named(ctx, "field group", def.handle, err);
+}
+
+/// A group named under its plugin that another plugin's longer name claims too is that
+/// plugin's (`shop_extra` is plugin `shop_extra`'s, not `shop`'s): refused, never written
+/// over the other's.
+fn refuse_taken(ctx: *sdk.Ctx, owner: []const u8, handle: []const u8) sdk.Error!void {
+    std.debug.assert(handle.len > 0);
+
+    if (owner.len == 0 or !claims.under(owner, handle)) {
+        return;
+    }
+
+    const other = try claims.taken_by(ctx, owner, handle) orelse return;
+
+    std.debug.assert(other.len > owner.len);
+
+    return ctx.fail(.{
+        .name = "FieldGroupTaken",
+        .status = 409,
+        .message = try std.fmt.allocPrint(
+            ctx.arena,
+            "plugin {s} can't name a field group {s}: the name is under plugin {s}, so " ++
+                "the group would be {s}'s. Pick a name under {s} that is neither {s} " ++
+                "nor starts with {s}_.",
+            .{ owner, handle, other, other, owner, other, other },
+        ),
+    });
 }
 
 /// Create or update a declared type. Declared fields are locked and owned by the plugin;

@@ -10,6 +10,7 @@ const model = @import("../../model.zig");
 const json = @import("../../lib/json.zig");
 const registry = @import("../../server/registry.zig");
 const custom_fields = @import("../custom_fields.zig");
+const claims = @import("claims.zig");
 const user_operations = @import("../user.zig");
 const user_fields = @import("../user/fields.zig");
 const public = @import("../../publr/operations/custom_fields/values.zig");
@@ -143,12 +144,12 @@ const AsCore = struct {
             return error.Invalid;
         }
 
-        if (plugin.len > 0 and !owns(plugin, group)) {
+        if (plugin.len > 0 and !claims.under(plugin, group)) {
             return error.Denied;
         }
 
         if (plugin.len > 0 and !std.mem.eql(u8, plugin, group)) {
-            if (try owned_by_longer(ctx, plugin, group)) {
+            if (try claims.taken_by(ctx, plugin, group) != null) {
                 return error.Denied;
             }
         }
@@ -173,46 +174,6 @@ const AsCore = struct {
         as_core.ctx.plugin = as_core.plugin;
     }
 };
-
-/// Whether `group` is named under `plugin`: its name, or its name, `_` and the rest
-/// (`loyalty_1`, `loyalty_tiers`, as `.register_fields` names them).
-fn owns(plugin: []const u8, group: []const u8) bool {
-    std.debug.assert(plugin.len > 0);
-
-    if (std.mem.eql(u8, plugin, group)) {
-        return true;
-    }
-
-    return group.len > plugin.len + 1 and std.mem.startsWith(u8, group, plugin) and
-        group[plugin.len] == '_';
-}
-
-/// Whether a plugin with a longer name owns `group` too (`shop_extra` owns `shop_extra_tag`,
-/// not `shop`): installed or compiled in, the longest name it is under is its plugin.
-fn owned_by_longer(ctx: *Ctx, plugin: []const u8, group: []const u8) Error!bool {
-    std.debug.assert(owns(plugin, group));
-    std.debug.assert(group.len <= model.content_type.handle_len_max);
-
-    for (group[plugin.len + 1 ..], plugin.len + 1..) |char, index| {
-        if (char != '_') {
-            continue;
-        }
-
-        const longer = group[0..index];
-
-        if (try store.sandboxed_plugins.get(ctx.db, ctx.arena, longer) != null) {
-            return true;
-        }
-
-        inline for (registry.bound_plugins) |Plugin| {
-            if (std.mem.eql(u8, Plugin.manifest.name, longer)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
 
 /// The group as the account's fields list it: one group field of its fields.
 fn group_of(ctx: *Ctx, handle: []const u8) Error!Def {
@@ -243,12 +204,12 @@ fn placed_has(defs: []const Def, handle: []const u8) bool {
 }
 
 test "a plugin's own groups only: its name, or named under it" {
-    try std.testing.expect(owns("loyalty", "loyalty"));
-    try std.testing.expect(owns("loyalty", "loyalty_2"));
-    try std.testing.expect(owns("loyalty", "loyalty_tiers"));
-    try std.testing.expect(!owns("loyalty", "loyalty_"));
-    try std.testing.expect(!owns("loyalty", "loyaltyx"));
-    try std.testing.expect(!owns("loyalty", "other"));
+    try std.testing.expect(claims.under("loyalty", "loyalty"));
+    try std.testing.expect(claims.under("loyalty", "loyalty_2"));
+    try std.testing.expect(claims.under("loyalty", "loyalty_tiers"));
+    try std.testing.expect(!claims.under("loyalty", "loyalty_"));
+    try std.testing.expect(!claims.under("loyalty", "loyaltyx"));
+    try std.testing.expect(!claims.under("loyalty", "other"));
 }
 
 test "a plugin's own group read and written by field, other groups kept and refused" {
