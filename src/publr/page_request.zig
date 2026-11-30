@@ -41,6 +41,24 @@ pub const Ending = union(enum) {
     refuse: u16,
 };
 
+/// The value of the cookie `name` in a `Cookie` header as sent; null when it is not there.
+pub fn cookie_in(sent: []const u8, name: []const u8) ?[]const u8 {
+    std.debug.assert(name.len > 0);
+
+    var parts = std.mem.splitScalar(u8, sent, ';');
+
+    while (parts.next()) |part| {
+        const pair = std.mem.trim(u8, part, " ");
+        const equals = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
+
+        if (std.mem.eql(u8, pair[0..equals], name)) {
+            return pair[equals + 1 ..];
+        }
+    }
+
+    return null;
+}
+
 pub const PageRequest = struct {
     path_text: []const u8,
     /// The address's query, after `?`.
@@ -72,18 +90,8 @@ pub const PageRequest = struct {
         std.debug.assert(name.len > 0);
 
         const sent = request.header("cookie") orelse return null;
-        var parts = std.mem.splitScalar(u8, sent, ';');
 
-        while (parts.next()) |part| {
-            const pair = std.mem.trim(u8, part, " ");
-            const equals = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
-
-            if (std.mem.eql(u8, pair[0..equals], name)) {
-                return pair[equals + 1 ..];
-            }
-        }
-
-        return null;
+        return cookie_in(sent, name);
     }
 
     /// A value of the address's query as sent, not decoded: `?variation=b` gives `b`.

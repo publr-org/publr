@@ -46,6 +46,8 @@ pub fn door(
             .from = .app,
         }),
         .path = request.path(),
+        .header_of = header_of,
+        .source = request,
     };
 
     switch (try sdk.delivery.decide(project.delivery_gates, &delivery)) {
@@ -84,6 +86,14 @@ fn visitor_of(
     std.debug.assert(staff == .anonymous or staff.user_id() != null);
 
     return staff;
+}
+
+fn header_of(source: *const anyopaque, name: []const u8) ?[]const u8 {
+    const request: *const Request = @ptrCast(@alignCast(source));
+
+    std.debug.assert(name.len > 0);
+
+    return request.header(name);
 }
 
 /// For an answer a gate made personal: whatever the render set, no shared cache keeps it.

@@ -2057,7 +2057,9 @@ publr.Error!publr.Host.AdminBrand`: whose admin it is, its name and mark), `host
 `host.sign_in_provider` (see [Plugins](plugins.md#writing-a-built-in-plugin)),
 `host.policy` (`fn (who: publr.Host.PolicyView, request: publr.Host.PolicyRequest)
 publr.Host.PolicyGrant`, pure: it only takes away), `host.delivery_gate`
-([Apps](apps.md#delivery-gates)), `host.hosted()` (the site runs on Publr Cloud).
+(`fn (delivery: *const publr.Host.Delivery) publr.Error!publr.Host.Verdict`: the system's
+`ctx`, the `visitor`, the `path`, and the request's `header(name)` and `cookie(name)` for
+a share link's or a paywall's pass; see [Apps](apps.md#delivery-gates)), `host.hosted()` (the site runs on Publr Cloud).
 `host.middleware` takes only the two hooks `publr.before/after/on` don't say: on every
 operation before it runs (`stage = .pre`, `fn run(ctx, name, kind) publr.Error!void`, a
 failure refuses it) and on every operation's end inside the write (`stage = .on` with no

@@ -763,7 +763,10 @@ no middleware.
 
 Plugins decide who sees the apps. A built-in plugin declares a gate with
 `host.delivery_gate` (a `publr.Host.Gate`), and before a page, a not-found page or an island goes out, each is
-asked about it with the system's context, the visitor and the path. A gate stays silent
+asked about it with the system's context, the visitor and the path; `delivery.header(name)`
+and `delivery.cookie(name)` read what the request carries, so a gate can open the site to
+someone who holds a pass without being signed in: a share link's token kept as a cookie or
+sent as a header, a paywall's ticket. A gate stays silent
 (`.open`), lets it through for this visitor only (`.private`: sent
 `Cache-Control: private, no-store`, never from a built file a shared cache might hold), or
 answers in the page's place (`.refuse`, a 4xx or 5xx status and a page). The first refusal

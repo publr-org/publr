@@ -931,6 +931,57 @@ test "delivery gates: members see the site, privately; everyone else the gate's 
     try std.testing.expectEqual(@as(u16, 200), open.status.code());
 }
 
+/// A share link's gate, as a test declares one: whoever carries the pass, as a cookie or a
+/// header, sees the site privately, signed in or not.
+fn pass_holders(delivery: *const sdk.delivery.Delivery) sdk.delivery.Error!sdk.delivery.Verdict {
+    std.debug.assert(delivery.path.len > 0);
+
+    const sent = delivery.cookie("share_pass") orelse delivery.header("x-share-pass") orelse "";
+
+    if (std.mem.eql(u8, sent, "letmein")) {
+        return .private;
+    }
+
+    return .{
+        .refuse = .{
+            .status = 403,
+            .body = "<p>Ask for a link</p>",
+        },
+    };
+}
+
+test "delivery gates read the request's cookies and headers: a pass opens the site" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    _ = try harness.publish("Shared");
+    harness.flow.project.delivery_gates = &.{pass_holders};
+
+    const refused = try harness.get("/posts/shared");
+    try std.testing.expectEqual(@as(u16, 403), refused.status.code());
+    try std.testing.expect(contains(refused.body, "Ask for a link"));
+
+    const heads = [_][]const u8{
+        "GET /posts/shared HTTP/1.1\r\nHost: h\r\nCookie: a=1; share_pass=letmein\r\n\r\n",
+        "GET /posts/shared HTTP/1.1\r\nHost: h\r\nX-Share-Pass: letmein\r\n\r\n",
+        "GET /_islands/signed-in HTTP/1.1\r\nHost: h\r\nCookie: share_pass=letmein\r\n\r\n",
+    };
+
+    for (heads) |head| {
+        const passed = try harness.flow.call(head, "");
+        try std.testing.expectEqual(@as(u16, 200), passed.status.code());
+        try std.testing.expectEqualStrings("private, no-store", passed.header("Cache-Control").?);
+    }
+
+    const passed = try harness.flow.call(heads[0], "");
+    try std.testing.expect(contains(passed.body, "Shared"));
+
+    const wrong = "GET /posts/shared HTTP/1.1\r\nHost: h\r\nCookie: share_pass=nope\r\n\r\n";
+    const denied = try harness.flow.call(wrong, "");
+    try std.testing.expectEqual(@as(u16, 403), denied.status.code());
+}
+
 test "assets: the stylesheet and the loader from memory, immutable under the fingerprint" {
     var harness: Harness = undefined;
     try harness.init(.{});
