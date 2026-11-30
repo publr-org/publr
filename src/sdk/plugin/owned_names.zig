@@ -37,6 +37,9 @@ pub fn branches_of(comptime Plugin: type) comptime_int {
         const renamed = if (@hasField(Options, "renamed")) Plugin.options.renamed.len else 0;
         const kinds = @typeInfo(Kind).@"enum".field_names.len;
 
+        // Lists past their limits are refused by name later, never here.
+        std.debug.assert(kinds > 0);
+
         return 1000 + providers * contract.provider_branches +
             (kinds * 64 + renamed * owned_name.renamed_max) * name_branches;
     }
@@ -215,6 +218,9 @@ pub fn renamed_of(comptime Plugin: type) []const Renamed {
 /// `.renamed` as written in `define`, `&.{ .{ .kind, .from, .to }, ... }`, as a list.
 fn listed(comptime given: anytype) []const Renamed {
     comptime {
+        // Too long a list is refused by name in `renamed_of`, after this.
+        std.debug.assert(owned_name.renamed_max > 0);
+
         var list: []const Renamed = &.{};
 
         for (given) |entry| {
