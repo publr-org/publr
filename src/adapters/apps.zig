@@ -662,6 +662,104 @@ test "a type the site does not have is an empty collection, and its entry a 404"
     try std.testing.expectEqual(@as(u16, 200), home.status.code());
 }
 
+test "a taxonomy's live terms are a collection, a record's terms its references, both followed" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    const arena = harness.arena_state.allocator();
+    var system = harness.inner.ctx(.system);
+    const taxonomies = @import("../operations/taxonomy.zig");
+    const terms = @import("../operations/term.zig");
+
+    for ([_][]const u8{
+        \\{"handle":"section","name":"Section","public":true,"title_field":"name",
+        \\ "fields":[{"name":"name","label":"Name","kind":"string",
+        \\ "validation":{"required":true}},
+        \\ {"name":"slug","label":"Slug","kind":"slug","options":{"source":"name"}}]}
+        ,
+        \\{"handle":"desk","name":"Desk","title_field":"name",
+        \\ "fields":[{"name":"name","label":"Name","kind":"string"}]}
+        ,
+    }) |text| {
+        _ = try registry.SDK.dispatch(&system, taxonomies.Create, .{
+            .definition = try content_type.read(system.arena, text),
+        });
+    }
+
+    const starters = try terms.published(&system, .{
+        .taxonomy = "section",
+        .document = .{
+            .text = "{\"name\":\"Starters\"}",
+        },
+    });
+    const mains = try registry.SDK.dispatch(&system, terms.Create, .{
+        .taxonomy = "section",
+        .document = .{
+            .text = "{\"name\":\"Mains\"}",
+        },
+    });
+    const cold = try terms.published(&system, .{
+        .taxonomy = "desk",
+        .document = .{
+            .text = "{\"name\":\"Cold\"}",
+        },
+    });
+
+    var read: context.Deps = .{
+        .arena = arena,
+        .app = harness.app.spec.name,
+    };
+    var page: context.Context = .{
+        .arena = arena,
+        .project = &harness.flow.project,
+        .app = harness.app,
+        .deps = &read,
+    };
+
+    // A visitor's collection holds the live term alone, and the page follows the taxonomy.
+    const listed = try page.query("section", .{});
+    try std.testing.expectEqual(@as(usize, 1), listed.len);
+    try std.testing.expectEqualStrings("Starters", listed[0].title);
+    try std.testing.expectEqualStrings("section", listed[0].type);
+    try std.testing.expectEqualStrings("starters", listed[0].slug.?);
+    try std.testing.expectEqual(@as(usize, 0), (try page.query("desk", .{})).len);
+
+    const keys = try read.checked();
+    try std.testing.expect(holds_key(keys, "taxonomy:section"));
+    try std.testing.expect(holds_key(keys, "terms"));
+
+    const by_slug = try page.entry("section", "starters");
+    try std.testing.expectEqualStrings(starters.id, by_slug.id);
+
+    // Followed by id: the live term read (and followed), the draft left out, the Private
+    // one standing in place.
+    const followed = try page.references(&.{ starters.id, mains.id, cold.id });
+    try std.testing.expectEqual(@as(usize, 2), followed.len);
+    try std.testing.expectEqualStrings("Starters", followed[0].title);
+    try std.testing.expect(followed[1].restricted);
+    try std.testing.expectEqualStrings("desk", followed[1].type);
+
+    const one = try page.reference(&.{starters.id});
+    try std.testing.expectEqualStrings("Starters", one.title);
+
+    var buffer: [@import("../operations/project/changes.zig").key_len_max]u8 = undefined;
+    const own = try @import("../operations/project/changes.zig").term_key(&buffer, starters.id);
+    try std.testing.expect(holds_key(try read.checked(), own));
+}
+
+fn holds_key(keys: []const []const u8, key: []const u8) bool {
+    std.debug.assert(key.len > 0);
+
+    for (keys) |each| {
+        if (std.mem.eql(u8, each, key)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 test "a per-request render reads as the visitor, live records only; a shared one as nobody" {
     var harness: Harness = undefined;
     try harness.init(.{});

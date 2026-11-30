@@ -13,6 +13,7 @@ const media_base_module = @import("../../sdk/media_base.zig");
 const user_types = @import("../../sdk/user_types.zig");
 const model_dimension = @import("../../model/dimension.zig");
 const record_operations = @import("../../operations/record.zig");
+const term_operations = @import("../../operations/term.zig");
 const user_operations = @import("../../operations/user.zig");
 const http = @import("../../lib/http.zig");
 const time = @import("../../lib/time.zig");
@@ -754,7 +755,7 @@ pub const Context = struct {
             .slug = slug,
             .limit = 1,
         }) catch |err| switch (err) {
-            error.NotFound => return error.EntryNotFound,
+            error.NotFound => return ctx.term_entry(type_id, slug),
             else => return err,
         };
 
@@ -763,6 +764,29 @@ pub const Context = struct {
         }
 
         return ctx.load(listed.records[0].id);
+    }
+
+    /// `getEntry` naming a taxonomy: its live term whose slug is `slug`.
+    fn term_entry(ctx: *const Context, handle: []const u8, slug: []const u8) !Entry {
+        std.debug.assert(handle.len > 0);
+        std.debug.assert(slug.len > 0);
+
+        var sdk_ctx = ctx.sdk_context();
+        const listed = registry.SDK.dispatch(&sdk_ctx, term_operations.List, .{
+            .taxonomy = handle,
+            .slug = slug,
+            .limit = 1,
+            .documents = true,
+        }) catch |err| switch (err) {
+            error.NotFound => return error.EntryNotFound,
+            else => return err,
+        };
+
+        if (listed.terms.len == 0) {
+            return error.EntryNotFound;
+        }
+
+        return ctx.adopt(listed.terms[0], listed.documents[0].text);
     }
 
     /// `Publr.build.getEntry({ type })` outside a `[slug]` template: the type's newest live
@@ -783,8 +807,9 @@ pub const Context = struct {
     }
 
     /// `Publr.build.getCollection({ type, limit, offset })`: the type's live records,
-    /// newest first. A type the site does not have yet (a fresh install, a type not public)
-    /// is an empty collection: the read is recorded, so the type's arrival rebuilds the page.
+    /// newest first; given a taxonomy's handle, its live terms (`terms`). A type the site
+    /// does not have yet (a fresh install, a type not public) is an empty collection: the
+    /// read is recorded, so the type's arrival rebuilds the page.
     pub fn query(ctx: *const Context, type_id: []const u8, options: QueryOptions) ![]const Entry {
         std.debug.assert(type_id.len > 0);
         std.debug.assert(query_limit_default <= query_limit_max);
@@ -801,13 +826,40 @@ pub const Context = struct {
             .offset = options.offset orelse 0,
             .documents = true,
         }) catch |err| switch (err) {
-            error.NotFound => return &.{},
+            error.NotFound => return ctx.terms(type_id, options),
             else => return err,
         };
         const entries = try ctx.arena.alloc(Entry, listed.records.len);
 
         for (listed.records, listed.documents, entries) |record, text, *out| {
             out.* = try ctx.adopt(record, text.text);
+        }
+
+        return entries;
+    }
+
+    /// A taxonomy's live terms as a collection, newest first, each an entry of the
+    /// taxonomy's type; `term.list` writes the read down (the taxonomy and every term), so a
+    /// term's change rebuilds the page. No such taxonomy (or not public): empty.
+    fn terms(ctx: *const Context, handle: []const u8, options: QueryOptions) ![]const Entry {
+        std.debug.assert(handle.len > 0);
+        std.debug.assert(query_limit_default <= query_limit_max);
+
+        var sdk_ctx = ctx.sdk_context();
+        const listed = registry.SDK.dispatch(&sdk_ctx, term_operations.List, .{
+            .taxonomy = handle,
+            .order = .created_desc,
+            .limit = @min(options.limit orelse query_limit_default, query_limit_max),
+            .offset = options.offset orelse 0,
+            .documents = true,
+        }) catch |err| switch (err) {
+            error.NotFound => return &.{},
+            else => return err,
+        };
+        const entries = try ctx.arena.alloc(Entry, listed.terms.len);
+
+        for (listed.terms, listed.documents, entries) |term, text, *out| {
+            out.* = try ctx.adopt(term, text.text);
         }
 
         return entries;
@@ -939,10 +991,27 @@ pub const Context = struct {
         const got = registry.SDK.dispatch(&sdk_ctx, record_operations.Get, .{
             .id = id,
         }) catch |err| switch (err) {
-            error.NotFound => return error.EntryNotFound,
+            error.NotFound => return ctx.fetch_term(id),
             else => return err,
         };
         return ctx.entry_of(got.record, got.document.text);
+    }
+
+    /// A term a reference names (a record filed under it), through `term.get`, which writes
+    /// the read down; not a term the reader reads here: not found.
+    fn fetch_term(ctx: *const Context, id: []const u8) !Entry {
+        std.debug.assert(id.len > 0);
+        std.debug.assert(ctx.project.connection.transaction_depth == 0);
+
+        var sdk_ctx = ctx.sdk_context();
+        const got = registry.SDK.dispatch(&sdk_ctx, term_operations.Get, .{
+            .id = id,
+        }) catch |err| switch (err) {
+            error.NotFound, error.Invalid => return error.EntryNotFound,
+            else => return err,
+        };
+
+        return ctx.entry_of(got.term, got.document.text);
     }
 
     /// A record and its document text as templates read them.

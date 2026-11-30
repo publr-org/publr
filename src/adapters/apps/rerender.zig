@@ -4,6 +4,8 @@ const report_module = @import("../../lib/report.zig");
 const registry = @import("../../server/registry.zig");
 const identity_module = @import("../rest/identity.zig");
 const record_operations = @import("../../operations/record.zig");
+const term_operations = @import("../../operations/term.zig");
+const sdk = @import("../../sdk.zig");
 const deps = @import("../../lib/deps.zig");
 const engine = @import("../../template.zig");
 const context_module = @import("context.zig");
@@ -154,10 +156,10 @@ fn report(
     return outcome;
 }
 
-/// A record that was just published has a page no plan can name yet: for every changed
-/// record still readable by a visitor, its own routes in `app` are rendered outright
-/// (unchanged bytes are not written), before the batch is planned like any other. How many
-/// were written.
+/// A record (or term) that was just published has a page no plan can name yet: for every
+/// changed record or term still readable by a visitor, its own routes in `app` are rendered
+/// outright (unchanged bytes are not written), before the batch is planned like any other.
+/// How many were written.
 pub fn record_pages(
     app: *App,
     project: *const Project,
@@ -168,32 +170,57 @@ pub fn record_pages(
     std.debug.assert(keys.len <= app.index.options.queue_cap);
 
     const prefix = "record:";
+    const term_prefix = "term:";
     var written: u32 = 0;
 
     for (keys) |key| {
-        if (!std.mem.startsWith(u8, key, prefix)) {
+        const term = std.mem.startsWith(u8, key, term_prefix);
+
+        if (!term and !std.mem.startsWith(u8, key, prefix)) {
             continue;
         }
 
+        const id = if (term) key[term_prefix.len..] else key[prefix.len..];
         const listed = languages.places(project, arena) catch &.{};
         const all: []const Place = if (listed.len == 0) &.{.{}} else listed;
 
         for (all) |place| {
             var sdk_ctx = identity_module.context(project, arena, .anonymous);
-            const got = registry.SDK.dispatch(&sdk_ctx, record_operations.Get, .{
-                .id = key[prefix.len..],
-                .dimensions = if (place.code.len > 0)
-                    site_dimensions.asked_in(&sdk_ctx, place.code)
-                else
-                    .{},
-            }) catch continue;
-            const slug = got.record.slug orelse continue;
+            const got = live_of(&sdk_ctx, id, term, place) catch continue;
+            const slug = got.slug orelse continue;
 
-            written += routes_of(app, project, arena, got.record.type, slug, place);
+            written += routes_of(app, project, arena, got.type, slug, place);
         }
     }
 
     return written;
+}
+
+/// The live record (or term) `id` as a visitor reads it in `place`.
+fn live_of(sdk_ctx: *sdk.Ctx, id: []const u8, term: bool, place: Place) !record_operations.Record {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(sdk_ctx.caller == .anonymous);
+
+    const dimensions: sdk.Dimensions = if (place.code.len > 0)
+        site_dimensions.asked_in(sdk_ctx, place.code)
+    else
+        .{};
+
+    if (term) {
+        const got = try registry.SDK.dispatch(sdk_ctx, term_operations.Get, .{
+            .id = id,
+            .dimensions = dimensions,
+        });
+
+        return got.term;
+    }
+
+    const got = try registry.SDK.dispatch(sdk_ctx, record_operations.Get, .{
+        .id = id,
+        .dimensions = dimensions,
+    });
+
+    return got.record;
 }
 
 /// The record's pages again: each `[slug]` route whose template reads the record's type, never

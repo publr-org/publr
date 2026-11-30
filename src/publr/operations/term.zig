@@ -226,10 +226,14 @@ pub const List = struct {
         order: Order = .title_asc,
         limit: u32 = 50,
         offset: u32 = 0,
+        ids: []const []const u8 = &.{},
+        documents: bool = false,
         dimensions: Dimensions = .{},
     };
     pub const Out = struct {
         terms: []const Term,
+        /// With `documents`: each term's live document, in the terms' order.
+        documents: []const operation.Json = &.{},
     };
     pub const example: In = .{
         .taxonomy = "topics",
@@ -249,6 +253,8 @@ pub const List = struct {
         .order = "`title_asc` (default), `updated_desc` or `created_desc`",
         .limit = "Page size, up to 200",
         .offset = "Rows to skip",
+        .ids = "Only these terms, by id (up to the page size)",
+        .documents = "Also return each term's live document, read with the page in one go",
         .dimensions = "Titles and slugs in a combination (`--language pl`)",
     };
 };

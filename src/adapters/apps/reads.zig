@@ -71,8 +71,8 @@ pub fn find_records(
 }
 
 /// `query(groq, params)`: a GROQ query as the page's reader, its answer as JSON. A static
-/// page depends on every record then: any change rebuilds it. A query the engine refuses
-/// fails the render, saying why.
+/// page depends on every record (and every term, when it may read some) then: any change
+/// rebuilds it. A query the engine refuses fails the render, saying why.
 pub fn run_query(ctx: *const Context, groq: []const u8, params: []const u8) ![]const u8 {
     std.debug.assert(groq.len > 0);
     std.debug.assert(params.len > 0);

@@ -301,7 +301,20 @@ pub const List = struct {
 
         std.debug.assert(granted.allows());
 
-        try changes.listed(ctx, .terms, in.taxonomy, in.taxonomies);
+        // Asked by id, the answer is those terms alone, as `record.list` reads records.
+        if (in.ids.len > 0) {
+            var buffer: [changes.key_len_max]u8 = undefined;
+
+            for (in.ids) |id| {
+                if (id.len == 0) {
+                    continue;
+                }
+
+                ctx.depends_on(changes.term_key(&buffer, id) catch return error.Invalid);
+            }
+        } else {
+            try changes.listed(ctx, .terms, in.taxonomy, in.taxonomies);
+        }
 
         const wanted = try domain.dimensions.wanted_of(ctx, in.dimensions);
         const listed = try crud.list(ctx, granted, .{
@@ -312,6 +325,7 @@ pub const List = struct {
             .slug = in.slug,
             .filter_field = in.filter_field,
             .filter_value = in.filter_value,
+            .ids = in.ids,
             .order = in.order,
             .limit = in.limit,
             .offset = in.offset,
@@ -320,19 +334,29 @@ pub const List = struct {
             else
                 "",
         });
+        const resolving = wanted != null and wanted.?.len > 0;
 
-        if (wanted) |pairs| {
-            if (pairs.len > 0) {
-                const texts = try domain.listed.documents_of(ctx, listed);
+        if (!in.documents and !resolving) {
+            return .{
+                .terms = listed,
+            };
+        }
 
-                const writable = @constCast(texts);
+        // A signed-in caller's documents are the latest copies, as `record.list` reads them.
+        const read = if (in.documents and crud.reads_latest(ctx))
+            try domain.listed.edit_documents_of(ctx, granted, listed)
+        else
+            try domain.listed.documents_of(ctx, listed);
 
-                try domain.dimensions.resolve_listed(ctx, @constCast(listed), writable, pairs);
-            }
+        if (resolving) {
+            const writable = @constCast(read);
+
+            try domain.dimensions.resolve_listed(ctx, @constCast(listed), writable, wanted.?);
         }
 
         return .{
             .terms = listed,
+            .documents = if (in.documents) try sdk.operation.Json.list(ctx.arena, read) else &.{},
         };
     }
 };

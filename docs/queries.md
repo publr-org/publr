@@ -49,6 +49,12 @@ every level of nesting:
 - **Copies.** A signed-in caller reads each record's latest copy: its pending changes when
   it has some, else its live document, matched, ordered and returned alike. A visitor, and
   a page drawn for one, read live documents only; a preview reads the latest.
+- **Terms.** A taxonomy's terms are documents of its handle, `*[_type == "section"]`:
+  `_id`, `_type`, the times, `status` and the taxonomy's fields (`name`, `slug`), read as
+  `term list` lets the caller (a visitor's: live terms of public taxonomies). A record's
+  terms field holds their ids, so `section[]->name` follows them and
+  `*[_type == "dish" && $id in section]` finds the records filed under one. A query naming
+  a taxonomy out of reach is refused, as a type is.
 - **Fields.** A field the caller's access hides is as if the type had none.
 - **Own records.** Access limited to one's own records reads only those.
 

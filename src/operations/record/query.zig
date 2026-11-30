@@ -12,6 +12,7 @@ const access = @import("../document/access.zig");
 const query_dataset = @import("query_dataset.zig");
 const internal_operations = @import("../internal.zig");
 const changes = @import("../project/changes.zig");
+const term_operations = @import("../term.zig");
 
 const groq = @import("../../lib/groq.zig");
 const Ctx = sdk.Ctx;
@@ -274,11 +275,13 @@ fn source_of(
     const live = try live_statuses(ctx, granted);
 
     const internal = try internal_of(ctx, &out_of_reach);
+    const taxonomies = try taxonomies_of(ctx, &out_of_reach);
 
     return .{
         .ctx = ctx,
         .granted = granted,
         .types = readable.items,
+        .taxonomies = taxonomies,
         .internal = internal,
         .out_of_reach = out_of_reach.items,
         .live = if (live_only) live else null,
@@ -323,6 +326,55 @@ fn internal_of(
         } else {
             out_of_reach.append(arena, handle) catch return error.OutOfMemory;
         }
+    }
+
+    return readable.items;
+}
+
+/// The taxonomies whose terms the caller reads, as `term.list` lets them (a public one's
+/// live terms for a visitor, a Private one's for the roles it names, an internal one never
+/// from the site's side); the others are out of reach. Each by its handle, its terms
+/// documents of that `_type`.
+fn taxonomies_of(
+    ctx: *Ctx,
+    out_of_reach: *std.ArrayList([]const u8),
+) Error![]const query_dataset.Type {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const arena = ctx.arena;
+    const briefs = store.taxonomies.list_briefs(ctx.db, arena) catch return error.Failed;
+    const term_grant = registry.SDK.authorize_request(ctx, .{
+        .operation_name = term_operations.List.name,
+        .kind = term_operations.List.kind,
+    }) catch |err| switch (err) {
+        error.Denied => null,
+        else => return err,
+    };
+    const site_side = @import("../record.zig").site_side(ctx);
+    var readable: std.ArrayList(query_dataset.Type) = .empty;
+
+    std.debug.assert(briefs.len <= store.taxonomies.list_max);
+
+    for (briefs) |brief| {
+        const visible = if (term_grant) |*held|
+            term_operations.domain.definition.visible_type(held, brief) and
+                !(brief.internal and site_side)
+        else
+            false;
+
+        if (visible) {
+            readable.append(arena, .{
+                .handle = brief.handle,
+                .live_only = term_grant.?.live_only_on(brief.handle, brief.public),
+            }) catch return error.OutOfMemory;
+        } else {
+            out_of_reach.append(arena, brief.handle) catch return error.OutOfMemory;
+        }
+    }
+
+    // A query reading terms rebuilds with any term that changes, as with records.
+    if (readable.items.len > 0) {
+        ctx.depends_on(changes.all_terms_key);
     }
 
     return readable.items;

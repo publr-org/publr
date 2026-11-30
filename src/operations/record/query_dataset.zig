@@ -2,8 +2,10 @@
 //! (types in reach, statuses by perspective, own records when the grant says so), narrowed
 //! by the filter's hints (`_type`, `_id`, one field's value); `->` by id, an unreadable
 //! record named as such. Each record is a document: `_id`, `_type`, `_createdAt`,
-//! `_updatedAt` and its fields, without the ones the grant hides. Accounts are documents of
-//! `_type == "user"` (`query_dataset/users.zig`).
+//! `_updatedAt` and its fields, without the ones the grant hides. A taxonomy's terms are
+//! documents of `_type == "<taxonomy>"`, read through `term.list` as the caller may read
+//! them, and followed by id as records are. Accounts are documents of `_type == "user"`
+//! (`query_dataset/users.zig`).
 
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
@@ -12,6 +14,7 @@ const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const records = @import("../record.zig");
 const internal = @import("../internal.zig");
+const terms = @import("../term.zig");
 const hinted = @import("query_dataset/hints.zig");
 const documents_module = @import("query_dataset/documents.zig");
 const users = @import("query_dataset/users.zig");
@@ -49,6 +52,8 @@ pub const Source = struct {
     granted: *const Grant,
     /// Readable types, by handle.
     types: []const Type,
+    /// Readable taxonomies, by handle: their terms are documents of that `_type`.
+    taxonomies: []const Type = &.{},
     /// Readable internal record collections.
     internal: []const Internal = &.{},
     /// Types the caller may not read: a query naming one is refused.
@@ -137,6 +142,22 @@ pub const Source = struct {
 
             try source.read_type(arena, .{
                 .type = each,
+                .ids = ids,
+                .field = field,
+                .keep = keep,
+            }, &documents);
+        }
+
+        for (source.taxonomies) |each| {
+            if (wanted_types) |types| {
+                if (!hinted.holds_string(types, each.handle)) {
+                    continue;
+                }
+            }
+
+            try source.read_type(arena, .{
+                .type = each,
+                .terms = true,
                 .ids = ids,
                 .field = field,
                 .keep = keep,
@@ -299,6 +320,10 @@ pub const Source = struct {
         paged.arena = page;
         defer source.ctx.next_operation_id = paged.next_operation_id;
 
+        if (read.terms) {
+            return source.read_terms_page(&paged, arena, read, filter, window, documents);
+        }
+
         const listed = registry.SDK.dispatch(&paged, records.List, .{
             .type = read.type.handle,
             .ids = read.ids orelse &.{},
@@ -333,6 +358,58 @@ pub const Source = struct {
         }
 
         return @intCast(listed.records.len);
+    }
+
+    /// One page of a taxonomy's terms, through `term.list` as `paged` (whose arena is the
+    /// page's): each a document of the taxonomy's `_type`, the ones `keep` keeps copied into
+    /// `arena`. How many terms it read.
+    fn read_terms_page(
+        source: *Source,
+        paged: *Ctx,
+        arena: std.mem.Allocator,
+        read: Read,
+        filter: Filter,
+        window: Window,
+        documents: *std.ArrayList(Value),
+    ) groq.DatasetError!u32 {
+        std.debug.assert(read.terms);
+        std.debug.assert(window.size > 0 and window.size <= page_size);
+        std.debug.assert(source.ctx.now_ms >= 0);
+
+        const listed = registry.SDK.dispatch(paged, terms.List, .{
+            .taxonomy = read.type.handle,
+            .ids = read.ids orelse &.{},
+            .filters = filter.clauses,
+            .filter_field = if (filter.value != null) read.field.?.attribute else null,
+            .filter_value = filter.value,
+            .order = .created_desc,
+            .limit = window.size,
+            .offset = window.offset,
+            .documents = true,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotFound, error.Denied, error.Invalid => return 0,
+            else => return error.DatasetFailed,
+        };
+
+        std.debug.assert(listed.terms.len <= window.size);
+
+        for (listed.terms, listed.documents) |term, text| {
+            const document = try documents_module.document_of(paged.arena, .{
+                .id = term.id,
+                .type = term.type,
+                .created_at = term.created_at,
+                .updated_at = term.updated_at,
+                .status = term.status,
+            }, text.text);
+            const kept = if (read.keep) |keep| try keep.of(document) else true;
+
+            if (kept) {
+                try documents.append(arena, try groq.values.copy(arena, document));
+            }
+        }
+
+        return @intCast(listed.terms.len);
     }
 
     /// An internal collection's records: the ids named, else a page at a time, narrowed by
@@ -472,7 +549,7 @@ pub const Source = struct {
         const stored = store.records.get(source.ctx.db, arena, id) catch return error.DatasetFailed;
 
         if (stored == null) {
-            return restricted(source, arena, id, .missing);
+            return source.find_term(arena, id);
         }
 
         const row = stored.?;
@@ -509,6 +586,47 @@ pub const Source = struct {
         });
     }
 
+    /// A term a reference names (a record filed under it): its document when its taxonomy
+    /// is readable and the term is read in the statuses the query reads; else what stands
+    /// in its place, as for a record.
+    fn find_term(
+        source: *Source,
+        arena: std.mem.Allocator,
+        id: []const u8,
+    ) groq.DatasetError!groq.Found {
+        std.debug.assert(id.len > 0 and id.len <= 64);
+
+        const stored = store.terms.get(source.ctx.db, arena, id) catch {
+            return error.DatasetFailed;
+        };
+        const row = stored orelse return restricted(source, arena, id, .missing);
+        const readable = type_named(source.taxonomies, row.type) orelse {
+            return restricted(source, arena, id, .{
+                .unreadable = "type",
+            });
+        };
+        const ids = try arena.alloc([]const u8, 1);
+        var found: std.ArrayList(Value) = .empty;
+
+        ids[0] = id;
+
+        try source.read_type(arena, .{
+            .type = readable,
+            .terms = true,
+            .ids = ids,
+        }, &found);
+
+        if (found.items.len == 1) {
+            return .{
+                .document = found.items[0],
+            };
+        }
+
+        return restricted(source, arena, id, .{
+            .unreadable = "status",
+        });
+    }
+
     /// A reference the reader may not follow: what stands in its place (its type and why),
     /// else `otherwise` (not published yet).
     fn restricted(
@@ -538,6 +656,8 @@ pub const Source = struct {
 /// What one type's read asks for: its ids, one field's value, and what to keep.
 const Read = struct {
     type: Type,
+    /// A taxonomy's terms, read through `term.list`, rather than a type's records.
+    terms: bool = false,
     ids: ?[]const []const u8 = null,
     field: ?groq.Hint = null,
     keep: ?groq.Keep = null,

@@ -50,7 +50,7 @@ pub fn explain(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!Reach.Out
         .type = "",
     };
     const row = store.records.get(ctx.db, ctx.arena, id) catch return error.Failed;
-    const found = row orelse return internal_reach(ctx, id);
+    const found = row orelse return term_reach(ctx, id);
     const type_row = store.content_types.get_by_id(ctx.db, ctx.arena, found.type_id) catch {
         return error.Failed;
     };
@@ -58,6 +58,68 @@ pub fn explain(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!Reach.Out
 
     return .{
         .reason = try reason_of(ctx, granted, def, found),
+        .type = def.handle,
+    };
+}
+
+/// A term a reference names (a record filed under it): as for a record, by what
+/// `term.get` lets the reader read; its type is its taxonomy's handle. Not a term: an
+/// internal record, or gone.
+fn term_reach(ctx: *Ctx, id: []const u8) Error!Reach.Out {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const term_operations = @import("../term.zig");
+    const found = store.terms.get(ctx.db, ctx.arena, id) catch return error.Failed;
+    const term = found orelse return internal_reach(ctx, id);
+    const row = store.taxonomies.get_by_id(ctx.db, ctx.arena, term.type_id) catch {
+        return error.Failed;
+    };
+    const def = (row orelse return .{
+        .reason = .deleted,
+        .type = "",
+    }).def;
+
+    if (std.mem.eql(u8, term.status, "trashed")) {
+        return .{
+            .reason = .deleted,
+            .type = def.handle,
+        };
+    }
+
+    const granted = registry.SDK.authorize_request(ctx, .{
+        .operation_name = term_operations.Get.name,
+        .kind = term_operations.Get.kind,
+    }) catch |err| switch (err) {
+        error.Denied => return .{
+            .reason = .access,
+            .type = def.handle,
+        },
+        else => return err,
+    };
+    const hidden = def.internal and record_operations.site_side(ctx);
+
+    if (hidden or !term_operations.domain.definition.visible(&granted, def)) {
+        return .{
+            .reason = .access,
+            .type = def.handle,
+        };
+    }
+
+    if (try term_operations.access.load(ctx, term.id, &granted) != null) {
+        return .{
+            .reason = null,
+            .type = def.handle,
+        };
+    }
+
+    const live_only = granted.live_only_on(def.handle, def.public) or ctx.delivery;
+
+    return .{
+        .reason = if (live_only and !try @import("../status.zig").is_live(ctx, term.status))
+            null
+        else
+            .access,
         .type = def.handle,
     };
 }

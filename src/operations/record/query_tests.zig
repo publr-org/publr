@@ -578,3 +578,241 @@ test "query: accounts are user documents, names for users.names, emails too for 
         .query = accounts,
     }));
 }
+
+/// A menu: a public taxonomy `section` the type `dish` is filed under, with a live term and
+/// a draft one, and a Private taxonomy `desk` with a live term.
+const Menu = struct {
+    library: Library = .{},
+    starters: []const u8 = "",
+    mains: []const u8 = "",
+    desk: []const u8 = "",
+
+    fn init(menu: *Menu) !void {
+        std.debug.assert(menu.starters.len == 0);
+
+        try menu.library.init();
+
+        var admin = menu.library.as_admin();
+        const taxonomies = @import("../taxonomy.zig");
+        const terms = @import("../term.zig");
+
+        for ([_][]const u8{
+            \\{"handle":"section","name":"Section","public":true,"title_field":"name",
+            \\ "fields":[{"name":"name","label":"Name","kind":"string",
+            \\ "validation":{"required":true}},
+            \\ {"name":"slug","label":"Slug","kind":"slug","options":{"source":"name"}}]}
+            ,
+            \\{"handle":"desk","name":"Desk","title_field":"name",
+            \\ "fields":[{"name":"name","label":"Name","kind":"string",
+            \\ "validation":{"required":true}}]}
+            ,
+        }) |text| {
+            _ = try SDK.dispatch(&admin, taxonomies.Create, .{
+                .definition = try model.content_type.read(admin.arena, text),
+            });
+        }
+
+        _ = try SDK.dispatch(&admin, types.Create, .{
+            .definition = try model.content_type.read(admin.arena,
+                \\{"handle":"dish","name":"Dish","public":true,"title_field":"title",
+                \\ "taxonomies":[{"taxonomy":"section"},{"taxonomy":"desk"}],
+                \\ "fields":[{"name":"title","label":"Title","kind":"string",
+                \\ "validation":{"required":true}}]}
+            ),
+        });
+
+        const starters = try terms.published(&admin, .{
+            .taxonomy = "section",
+            .document = .{
+                .text = "{\"name\":\"Starters\"}",
+            },
+        });
+        const mains = try SDK.dispatch(&admin, terms.Create, .{
+            .taxonomy = "section",
+            .document = .{
+                .text = "{\"name\":\"Mains\"}",
+            },
+        });
+        const desk = try terms.published(&admin, .{
+            .taxonomy = "desk",
+            .document = .{
+                .text = "{\"name\":\"Cold\"}",
+            },
+        });
+
+        menu.starters = starters.id;
+        menu.mains = mains.id;
+        menu.desk = desk.id;
+
+        const soup = try std.fmt.allocPrint(
+            admin.arena,
+            "{{\"title\":\"Soup\",\"section\":[\"{s}\",\"{s}\"],\"desk\":[\"{s}\"]}}",
+            .{ starters.id, mains.id, desk.id },
+        );
+
+        _ = try create(&admin, "dish", soup, "published");
+        _ = try create(&admin, "dish", "{\"title\":\"Bread\"}", "published");
+    }
+
+    fn deinit(menu: *Menu) void {
+        menu.library.deinit();
+    }
+};
+
+fn ask_with(ctx: *sdk.Ctx, query: []const u8, id: []const u8) !Query.Out {
+    std.debug.assert(query.len > 0);
+
+    return SDK.dispatch(ctx, Query, .{
+        .query = query,
+        .params = .{
+            .text = try std.fmt.allocPrint(ctx.arena, "{{\"id\":\"{s}\"}}", .{id}),
+        },
+    });
+}
+
+test "query: a public taxonomy's live terms are documents of its type, for a visitor" {
+    var menu: Menu = .{};
+    try menu.init();
+    defer menu.deinit();
+
+    var visitor = menu.library.harness.ctx(.anonymous);
+    const listed = try ask(&visitor, "*[_type == \"section\"]{ _type, name, slug }");
+
+    try std.testing.expectEqualStrings(
+        \\[{"_type":"section","name":"Starters","slug":"starters"}]
+    , listed.result.text);
+
+    const by_id = try ask_with(&visitor, "*[_id == $id][0].name", menu.starters);
+
+    try std.testing.expectEqualStrings("\"Starters\"", by_id.result.text);
+
+    const draft = try ask_with(&visitor, "*[_id == $id]", menu.mains);
+
+    try std.testing.expectEqualStrings("[]", draft.result.text);
+
+    // A Private taxonomy is out of a visitor's reach: named, the query is refused.
+    try std.testing.expectError(error.Denied, ask(&visitor, "*[_type == \"desk\"]"));
+
+    // An editor reads the draft term too, unless asking for published ones only.
+    var editor = menu.library.harness.ctx(.{
+        .user = .{
+            .id = "u_ed",
+            .roles = &.{"editor"},
+        },
+    });
+    const all = try ask(&editor, "*[_type == \"section\"] | order(name asc).name");
+
+    try std.testing.expectEqualStrings("[\"Mains\",\"Starters\"]", all.result.text);
+
+    const live = try SDK.dispatch(&editor, Query, .{
+        .query = "*[_type == \"section\"].name",
+        .perspective = .published,
+    });
+
+    try std.testing.expectEqualStrings("[\"Starters\"]", live.result.text);
+
+    var admin = menu.library.as_admin();
+    const desk = try ask(&admin, "*[_type == \"desk\"].name");
+
+    try std.testing.expectEqualStrings("[\"Cold\"]", desk.result.text);
+}
+
+test "query: a record's terms are followed by reference, and records filter by term" {
+    var menu: Menu = .{};
+    try menu.init();
+    defer menu.deinit();
+
+    var visitor = menu.library.harness.ctx(.anonymous);
+    const followed = try ask(&visitor,
+        \\*[_type == "dish" && title == "Soup"][0]{ title, "s": section[]->name }
+    );
+
+    // The draft term is null, the Private one stands in place saying its type and why.
+    try std.testing.expectEqualStrings(
+        \\{"title":"Soup","s":["Starters",null]}
+    , followed.result.text);
+
+    const private = try ask(&visitor, "*[_type == \"dish\" && title == \"Soup\"][0].desk[]->");
+
+    try std.testing.expectEqualStrings(
+        \\[{"restricted":true,"type":"desk","reason":"access"}]
+    , private.result.text);
+
+    const within = try ask_with(&visitor,
+        \\*[_type == "dish" && $id in section].title
+    , menu.starters);
+
+    try std.testing.expectEqualStrings("[\"Soup\"]", within.result.text);
+
+    const nested = try ask(&visitor,
+        \\*[_type == "section"]{ name, "dishes": *[_type == "dish" && ^._id in section].title }
+    );
+
+    try std.testing.expectEqualStrings(
+        \\[{"name":"Starters","dishes":["Soup"]}]
+    , nested.result.text);
+}
+
+/// The keys a read wrote down, as a page being built collects them.
+const Collected = struct {
+    arena: std.mem.Allocator,
+    keys: std.ArrayList([]const u8) = .empty,
+
+    fn reads(collected: *Collected) sdk.Reads {
+        return .{
+            .context = collected,
+            .read = read,
+        };
+    }
+
+    fn read(context: *anyopaque, key: []const u8) void {
+        const collected: *Collected = @ptrCast(@alignCast(context));
+        const owned = collected.arena.dupe(u8, key) catch return;
+
+        collected.keys.append(collected.arena, owned) catch return;
+    }
+
+    fn holds(collected: *const Collected, key: []const u8) bool {
+        std.debug.assert(key.len > 0);
+
+        for (collected.keys.items) |each| {
+            if (std.mem.eql(u8, each, key)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+};
+
+test "query: a query reading terms depends on them, so a term's change rebuilds its page" {
+    var menu: Menu = .{};
+    try menu.init();
+    defer menu.deinit();
+
+    var visitor = menu.library.harness.ctx(.anonymous);
+    var collected: Collected = .{
+        .arena = visitor.arena,
+    };
+
+    visitor.reads = collected.reads();
+    _ = try ask(&visitor, "*[_type == \"section\"]{ name }");
+
+    const changes = @import("../project/changes.zig");
+
+    try std.testing.expect(collected.holds(changes.all_terms_key));
+    try std.testing.expect(collected.holds(changes.all_records_key));
+    try std.testing.expect(collected.holds("taxonomy:section"));
+
+    var followed: Collected = .{
+        .arena = visitor.arena,
+    };
+
+    visitor.reads = followed.reads();
+    _ = try ask(&visitor, "*[_type == \"dish\" && title == \"Soup\"]{ \"s\": section[]->name }");
+
+    var key_buffer: [changes.key_len_max]u8 = undefined;
+
+    try std.testing.expect(followed.holds(try changes.term_key(&key_buffer, menu.starters)));
+    try std.testing.expect(followed.holds(changes.all_terms_key));
+}

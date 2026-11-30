@@ -275,7 +275,8 @@ pub const plugin = publr.plugin.define(manifest, .{
   taxonomies (`.taxonomies = &.{ "blog.topic", "tags" }` on the record); another plugin's
   types get one by `.register_taxonomies = .{ .{ .taxonomy, .to = &.{"products.*"} } }`. A
   taxonomy never names types. Terms come back under the name with the dot an underscore
-  (`blog_topic`).
+  (`blog_topic`). Pages and GROQ read the terms under the taxonomy's handle
+  (`*[_type == "blog.topic"]`, `getCollection({ type: 'blog.topic' })`).
 - **Its words in other languages.** Every word a person reads goes through `publr.t("...")`
   (declarations), `ctx.t("...", values)` (code) or `Publr.t('...')` (views and templates).
   The plugin's translations travel with it:
@@ -676,6 +677,15 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   `slug: ?[]const u8 = null` with `.fields = .{ .slug = .{ .kind = "slug", .options =
   .{ .source = "title" } } }`. An entry is `id`, `type`, `slug`, `title`, `created_at`,
   `updated_at` and `data`, its fields (`lesson.data.body`).
+- **Terms.** A **public** taxonomy's live terms read as records do, under the taxonomy's
+  handle as their type: `Publr.build.getCollection({ type: 'section' })`,
+  `Publr.build.getEntry({ type: 'section', slug })` for a page per term, and a record's
+  terms field (`dish.data.section`, ids) followed by `getReferences(dish, 'section')`. In
+  GROQ a term is a document of `_type == "<taxonomy>"` (`_id`, its fields: `name`, `slug`,
+  ...); `section[]->name` follows a record's terms, and
+  `*[_type == "dish" && $id in section]` lists the records filed under one. A Private
+  taxonomy's terms are for the roles it names, an internal one's never for pages; a page
+  that reads terms is rebuilt when one changes.
 - **Images.** A media field holds the file's id, not its address:
   `Publr.build.media(lesson.data.photo)` is the file (`url`, `alt`, `title`, `width`,
   `height`), or null when there is none a visitor may see, and

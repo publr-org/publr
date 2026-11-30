@@ -10,6 +10,7 @@ const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const identity_module = @import("../rest/identity.zig");
 const record_operations = @import("../../operations/record.zig");
+const term_operations = @import("../../operations/term.zig");
 const deps = @import("../../lib/deps.zig");
 const engine = @import("../../template.zig");
 const context_module = @import("context.zig");
@@ -222,7 +223,8 @@ fn report_progress(url: []const u8, done: u32, total: u32) void {
 }
 
 /// The slugs a `[slug]` route has pages for: the live records of the type its template
-/// reads with `getEntry()`; none when it reads no entry.
+/// reads with `getEntry()` (or a taxonomy's live terms, when it names one); none when it
+/// reads no entry.
 fn slugs_of(
     app: *const App,
     project: *const Project,
@@ -250,7 +252,7 @@ fn slugs_of(
             else
                 .{},
         }) catch |err| switch (err) {
-            error.NotFound => return &.{},
+            error.NotFound => return term_slugs(&sdk_ctx, arena, type_id, place),
             else => return err,
         };
 
@@ -261,6 +263,49 @@ fn slugs_of(
         }
 
         if (listed.records.len < record_operations.list_max) {
+            break;
+        }
+    }
+
+    return slugs.items;
+}
+
+/// The slugs of a taxonomy's live terms, for a `[slug]` route whose template reads one of
+/// its terms; none when there is no such taxonomy a visitor reads.
+fn term_slugs(
+    sdk_ctx: *sdk.Ctx,
+    arena: std.mem.Allocator,
+    handle: []const u8,
+    place: Place,
+) ![]const []const u8 {
+    std.debug.assert(handle.len > 0);
+    std.debug.assert(sdk_ctx.caller == .anonymous);
+
+    var slugs: std.ArrayList([]const u8) = .empty;
+    var offset: u32 = 0;
+
+    while (offset < entries_per_route_max) : (offset += term_operations.list_max) {
+        const listed = registry.SDK.dispatch(sdk_ctx, term_operations.List, .{
+            .taxonomy = handle,
+            .order = .created_desc,
+            .limit = term_operations.list_max,
+            .offset = offset,
+            .dimensions = if (place.code.len > 0)
+                site_dimensions.asked_in(sdk_ctx, place.code)
+            else
+                .{},
+        }) catch |err| switch (err) {
+            error.NotFound => return &.{},
+            else => return err,
+        };
+
+        for (listed.terms) |term| {
+            const slug = term.slug orelse continue;
+
+            try slugs.append(arena, slug);
+        }
+
+        if (listed.terms.len < term_operations.list_max) {
             break;
         }
     }
