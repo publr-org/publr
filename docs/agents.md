@@ -334,9 +334,10 @@ work for.
   (`orders.contracts.item`), never its code or types. `plugin build` makes it from the site's
   installed `orders`; to build without it, name its module: `publr plugin build --name
   booking --with orders.wasm`. A site where it is installed gives its module to an
-  administrator: `publr --site <address> plugin module --name orders` answers the bytes it
-  runs, base64 in `data` (up to 8 MiB a piece; while `more` is true, ask again with
-  `--offset` past what came), so `... | jq -r .data | base64 -d > orders.wasm`.
+  administrator: `publr --site <address> plugin module --name orders --out orders.wasm`
+  writes the bytes it runs to a file (the command asks for every piece and checks the
+  size). Without `--out` it answers them base64 in `data`, up to 8 MiB a piece: while
+  `more` is true, ask again with `--offset` past what came.
   `publr --as-admin plugin interfaces` shows every contract's parts with their input and
   output.
 - **Parents never know their children.** A plugin others extend exposes documented
