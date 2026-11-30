@@ -93,8 +93,10 @@ change converts values row by row when it is allowed and every value fits
 richtext and back, slug/email/url/select to string or text, integer to number
 or string, number to string or integer if whole, boolean to string, datetime to
 integer, single reference to many, many to single when no record has more than
-one); otherwise the update is refused. References, images, groups and
-repeaters never convert to another kind: remove and re-add.
+one). A change to a kind the values can't become (string to reference) goes
+through when the field holds no values, or with `--drop_content true`, which deletes them
+first; otherwise the update is refused, naming the field and both kinds. References,
+images, groups and repeaters never convert to another kind: remove and re-add.
 
 ```
 $ publr --as ada@example.com content_type create --definition '{"handle":"post","name":"Post",

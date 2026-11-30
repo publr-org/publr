@@ -322,8 +322,9 @@ work for.
   Fields)` reads their records and `publr.remote.event("inventory.out_of_stock", Payload)`
   hears their events the same way, listed in `.remotes` too. A third plugin's field group on
   that type (its `.register_fields`) is listed by the group's name, as a struct, with that
-  plugin named in `depends_on` or `compatible_with` too: the group is its, not the type's. `publr event list` (`--plugin
-  inventory`) shows every event plugins declare with its payload's fields and kinds,
+  plugin named in `depends_on` or `compatible_with` too: the group is its, not the type's.
+  `publr event list` (`--plugin inventory`) shows every event plugins declare with its
+  payload's fields and kinds,
   `publr event get --name <event>` one with the hooks on it; an operation's own event
   carries its answer (`publr <namespace> <verb> --help`). A remote that stops fitting is
   off (`error.Unavailable`), so handle that answer. Do not make a plugin whose only job is
@@ -436,8 +437,10 @@ This compiles `plugins/guestbook/main.zig` against the site's release with the c
 the `publr` command carries (no Zig needed), then installs it: a new plugin is added and
 enabled, one already there gets this as its next version, the previous kept to roll back
 to. When the compiler reports an error, fix the source and run it again. To change a
-plugin, edit it, raise `.version`, and build again. Built again unchanged, it says it is up
-to date. When it says it builds "without" something (an `extend`, an operation that takes
+plugin, edit it, raise `.version`, and build again. A field changed to a kind its values
+can't become (text to a reference) is refused while records hold values for it, naming the
+field and both kinds: give the field a new name instead. Built again unchanged, it says it
+is up to date. When it says it builds "without" something (an `extend`, an operation that takes
 the host's context), that part does not run in the sandbox; calls to it answer unavailable.
 
 **Examples are its tests.** Each `Example:` is compiled against the shapes (its `in:` and

@@ -19,6 +19,16 @@ pub const Plan = struct {
     removed: []const []const u8,
     /// Dimensions fields stop varying by: their values in them go with the rewrite.
     unvaried: []const Unvaried = &.{},
+    /// Fields whose kind changes to one their values can't become (`string` to `reference`):
+    /// the change is not `allowed` while they hold values.
+    refused: []const Refused = &.{},
+};
+
+/// A field changing to a kind its values can't become.
+pub const Refused = struct {
+    path: []const u8,
+    from: []const u8,
+    to: []const u8,
 };
 
 /// A field that stops varying by a dimension.
@@ -49,7 +59,7 @@ pub fn plan(
     try flatten(arena, new, "", &new_leaves);
 
     var removed: std.ArrayList([]const u8) = .empty;
-    var allowed = true;
+    var refused: std.ArrayList(Refused) = .empty;
     var needs_rewrite = false;
 
     for (old_leaves.items) |before| {
@@ -64,7 +74,11 @@ pub fn plan(
         const same_varied = same_dimensions(before.def.dimensions, after.def.dimensions);
 
         if (!same_kind and !convert.allowed(known, before.def.kind, after.def.kind)) {
-            allowed = false;
+            try refused.append(arena, .{
+                .path = before.path,
+                .from = before.def.kind,
+                .to = after.def.kind,
+            });
         }
 
         if (!same_kind or !same_many or !same_search or !same_varied) {
@@ -76,10 +90,11 @@ pub fn plan(
     const varied = try dimensions_changed(arena, old, new, "", &unvaried);
 
     return .{
-        .allowed = allowed,
+        .allowed = refused.items.len == 0,
         .needs_rewrite = needs_rewrite or varied,
         .removed = removed.items,
         .unvaried = unvaried.items,
+        .refused = refused.items,
     };
 }
 
@@ -346,5 +361,11 @@ test "plan: removed leaves, allowed and refused kind changes, rewrite when neede
             .to = &.{"x"},
         },
     }};
-    try std.testing.expect(!(try plan(known, arena, &old, &shape)).allowed);
+    const refused = try plan(known, arena, &old, &shape);
+
+    try std.testing.expect(!refused.allowed);
+    try std.testing.expectEqual(@as(usize, 1), refused.refused.len);
+    try std.testing.expectEqualStrings("title", refused.refused[0].path);
+    try std.testing.expectEqualStrings("string", refused.refused[0].from);
+    try std.testing.expectEqualStrings("reference", refused.refused[0].to);
 }

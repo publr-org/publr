@@ -383,11 +383,7 @@ pub fn Of(comptime Domain: type) type {
             const known = registry.kinds(ctx);
             const plan = try evolution.plan(known, ctx.arena, row.def.fields, def.fields);
 
-            if (!plan.allowed) {
-                return error.Invalid;
-            }
-
-            var dropped: u32 = 0;
+            var dropped: u32 = try kinds_changed(ctx, row.id, plan.refused, drop_content);
 
             for (plan.removed) |path| {
                 const held = try values.count_field(ctx.db, row.id, path);
@@ -431,6 +427,42 @@ pub fn Of(comptime Domain: type) type {
                 .rewritten = rewritten + filled,
                 .dropped = dropped,
             };
+        }
+
+        /// Fields changing to a kind their values can't become (`string` to `reference`): a
+        /// top-level one holding no values changes, its values deleted first with
+        /// `drop_content`; otherwise the change is refused, naming the field, both kinds and
+        /// the ways on. How many values went.
+        fn kinds_changed(
+            ctx: *Ctx,
+            type_id: []const u8,
+            refused: []const evolution.Refused,
+            drop_content: bool,
+        ) Error!u32 {
+            std.debug.assert(type_id.len > 0);
+            std.debug.assert(refused.len <= evolution.paths_max);
+
+            var dropped: u32 = 0;
+
+            for (refused) |change| {
+                // A group's or a row's field is kept under paths the count does not see.
+                const top = std.mem.indexOfScalar(u8, change.path, '.') == null;
+                const path = change.path;
+                const held: u32 = if (top) try values.count_field(ctx.db, type_id, path) else 1;
+
+                if (top and held == 0) {
+                    continue;
+                }
+
+                if (top and drop_content) {
+                    dropped += try values.delete_field(ctx.db, type_id, change.path);
+                    continue;
+                }
+
+                return ctx.refuse(try kind_refusal(ctx, change, held, top));
+            }
+
+            return dropped;
         }
 
         pub fn get(ctx: *Ctx, granted: *const Grant, handle_or_id: []const u8) Error!Row {
@@ -872,6 +904,43 @@ pub fn Of(comptime Domain: type) type {
             }
         }
     };
+}
+
+/// A kind change refused: the field, its kind and the new one, and the ways on.
+fn kind_refusal(
+    ctx: *Ctx,
+    change: evolution.Refused,
+    held: u32,
+    top: bool,
+) Error![]const sdk.operation.Problem {
+    std.debug.assert(change.path.len > 0);
+    std.debug.assert(held > 0);
+
+    const problems = try ctx.arena.alloc(sdk.operation.Problem, 1);
+    const message = if (top)
+        std.fmt.allocPrint(ctx.arena, "`{s}` changes from {s} to {s}, and the {d} value(s) " ++
+            "it holds can't become {s}: give the field a new name (its old values stay " ++
+            "behind), or remove its values first (drop_content deletes them)", .{
+            change.path,
+            change.from,
+            change.to,
+            held,
+            change.to,
+        })
+    else
+        std.fmt.allocPrint(ctx.arena, "`{s}` changes from {s} to {s}, which its values " ++
+            "can't become: give the field a new name, or remove the field and add it back", .{
+            change.path,
+            change.from,
+            change.to,
+        });
+
+    problems[0] = .{
+        .field = change.path,
+        .message = message catch return error.OutOfMemory,
+    };
+
+    return problems;
 }
 
 const Loss = union(enum) {

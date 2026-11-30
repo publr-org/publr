@@ -1495,6 +1495,55 @@ test "slug comes from the slug field's source; type update re-indexes existing r
         .definition = try model.content_type.read(admin.arena, shape),
     });
     try std.testing.expectError(error.Invalid, invalid);
+
+    // A field whose values can't become its new kind: refused while it holds any, named,
+    // with both kinds; one holding none changes; drop_content deletes them first.
+    const with_nick =
+        \\{"handle":"person","name":"Person","title_field":"name",
+        \\ "fields":[{"name":"name","label":"Name","kind":"string","validation":{"required":true}},
+        \\ {"name":"handle","label":"Handle","kind":"slug","options":{"source":"name"}},
+        \\ {"name":"nick","label":"Nick","kind":"string"},
+        \\ {"name":"alias","label":"Alias","kind":"string"}]}
+    ;
+    const as_references =
+        \\{"handle":"person","name":"Person","title_field":"name",
+        \\ "fields":[{"name":"name","label":"Name","kind":"string","validation":{"required":true}},
+        \\ {"name":"handle","label":"Handle","kind":"slug","options":{"source":"name"}},
+        \\ {"name":"nick","label":"Nick","kind":"reference","options":{"to":["person"]}},
+        \\ {"name":"alias","label":"Alias","kind":"reference","options":{"to":["person"]}}]}
+    ;
+
+    _ = try SDK.dispatch(&admin, types.Update, .{
+        .type = "person",
+        .definition = try model.content_type.read(admin.arena, with_nick),
+    });
+    _ = try SDK.dispatch(&admin, Create, .{
+        .type = "person",
+        .document = .{
+            .text = "{\"name\":\"Zed\",\"nick\":\"Z\"}",
+        },
+    });
+
+    const kind_refused = SDK.dispatch(&admin, types.Update, .{
+        .type = "person",
+        .definition = try model.content_type.read(admin.arena, as_references),
+    });
+
+    try std.testing.expectError(error.Invalid, kind_refused);
+    try std.testing.expectEqualStrings("nick", admin.problems[0].field);
+    try std.testing.expect(std.mem.startsWith(
+        u8,
+        admin.problems[0].message,
+        "`nick` changes from string to reference, and the 1 value(s)",
+    ));
+
+    const converted = try SDK.dispatch(&admin, types.Update, .{
+        .type = "person",
+        .definition = try model.content_type.read(admin.arena, as_references),
+        .drop_content = true,
+    });
+
+    try std.testing.expectEqual(@as(u32, 1), converted.values_dropped);
 }
 
 test "referrers: reverse index of reference values, filtered by what the caller may read" {
