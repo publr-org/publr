@@ -279,6 +279,17 @@ pub const plugin = publr.plugin.define(manifest, .{
   taxonomy never names types. Terms come back under the name with the dot an underscore
   (`blog_topic`). Pages and GROQ read the terms under the taxonomy's handle
   (`*[_type == "blog.topic"]`, `getCollection({ type: 'blog.topic' })`).
+- **Fields on other plugins' records and on accounts.** `.register_fields = &.{.{ .fields =
+  Menu, .name = "restaurant_menu", .location = &.{.{ .rules = &.{ .{ .field =
+  "destination", .value = "content" }, .{ .field = "type", .value = "products.variant" } }
+  }} }}` puts a group of fields (`Menu`, a struct with a `///` naming it) on another
+  plugin's type; `destination` `user` or `media` puts it on accounts or files. On a type
+  the group is a field of each record's document under its name, published with the
+  record; the type's plugin knows nothing of it. Give each group a `.name`, the plugin's
+  own name or one starting with it and `_`; without one the first is `<plugin>` and the
+  others `<plugin>_1`, `<plugin>_2`. `plugin build` prints each group's name and where it
+  goes. The plugin's code reads and writes an account's group with `publr.fields.get(ctx,
+  Menu, user)` and `publr.fields.save`.
 - **Its words in other languages.** Every word a person reads goes through `publr.t("...")`
   (declarations), `ctx.t("...", values)` (code) or `Publr.t('...')` (views and templates).
   The plugin's translations travel with it:

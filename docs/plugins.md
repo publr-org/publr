@@ -1079,6 +1079,11 @@ location rules:
 }},
 ```
 
+Each group is kept under its `.name` (`.name = "loyalty_tiers"`): the plugin's own name or
+one under it. Without one the first group is `<plugin>` and the others `<plugin>_1`,
+`<plugin>_2`... in the order listed. The name is the group's key wherever it is placed, so two
+of a plugin's groups never share one, and `plugin build` prints each name and where it goes.
+
 Placed on another plugin's type (`destination` `content` and the `type`), the group is a
 field of each record's own document, under the group's name (`shipping: { weight }`):
 saved, versioned and published with the record, shown in its form, read by whoever reads

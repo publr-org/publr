@@ -139,8 +139,16 @@ pub fn field_groups_of(comptime Plugin: type) []const content_type.Def {
 
         for (Plugin.options.register_fields, 0..) |entry, index| {
             const Fields = entry.fields;
-            const numbered = plugin ++ "_" ++ std.fmt.comptimePrint("{d}", .{index});
-            const handle = if (index == 0) plugin else numbered;
+            const handle = group_handle(Plugin, index);
+
+            for (groups) |earlier| {
+                if (std.mem.eql(u8, earlier.handle, handle)) {
+                    @compileError("plugin " ++ plugin ++ ": two `.register_fields` groups are " ++
+                        "both kept as " ++ handle ++ ", and a group's name is its key on every " ++
+                        "type and account it is placed on: give one a `.name` of its own");
+                }
+            }
+
             const Pseudo = struct {
                 pub const Doc = Fields;
                 pub const type_name = handle;
@@ -172,6 +180,38 @@ pub fn field_groups_of(comptime Plugin: type) []const content_type.Def {
         const done = groups;
 
         return done;
+    }
+}
+
+/// The name the plugin's `index`th `.register_fields` group is kept under: its `.name`, the
+/// plugin's own or one under it (`restaurant_menu`); without one, `<plugin>` for the first
+/// group and `<plugin>_<index>` for the others, as they have always been kept, so the values
+/// already stored under them stay theirs.
+pub fn group_handle(comptime Plugin: type, comptime index: u32) []const u8 {
+    comptime {
+        const plugin = Plugin.manifest.name;
+        const entry = Plugin.options.register_fields[index];
+
+        std.debug.assert(plugin.len > 0);
+
+        if (!@hasField(@TypeOf(entry), "name")) {
+            const numbered = plugin ++ "_" ++ std.fmt.comptimePrint("{d}", .{index});
+
+            return if (index == 0) plugin else numbered;
+        }
+
+        const name: []const u8 = entry.name;
+        const under = std.mem.eql(u8, name, plugin) or
+            (name.len > plugin.len + 1 and std.mem.startsWith(u8, name, plugin) and
+                name[plugin.len] == '_');
+
+        if (!under or !field_model.valid_name(name) or name.len > content_type.handle_len_max) {
+            @compileError("plugin " ++ plugin ++ ": a `.register_fields` group's `.name` is " ++
+                plugin ++ " or starts with " ++ plugin ++ "_, then [a-z0-9_], up to 64 " ++
+                "characters: " ++ name);
+        }
+
+        return name;
     }
 }
 

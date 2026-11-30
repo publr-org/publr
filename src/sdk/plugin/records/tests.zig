@@ -186,3 +186,29 @@ test "a content type and an internal record from their document structs" {
     try std.testing.expectEqualStrings("name", collection.indexed[0]);
     try std.testing.expect(collection.shared);
 }
+
+test "a field group is kept under its `.name`, else as groups have always been kept" {
+    const Plugin = struct {
+        pub const manifest = .{
+            .name = "rest",
+        };
+        pub const options = .{
+            .register_fields = .{
+                .{
+                    .fields = struct {},
+                },
+                .{
+                    .fields = struct {},
+                },
+                .{
+                    .fields = struct {},
+                    .name = "rest_menu",
+                },
+            },
+        };
+    };
+
+    try std.testing.expectEqualStrings("rest", comptime records.group_handle(Plugin, 0));
+    try std.testing.expectEqualStrings("rest_1", comptime records.group_handle(Plugin, 1));
+    try std.testing.expectEqualStrings("rest_menu", comptime records.group_handle(Plugin, 2));
+}

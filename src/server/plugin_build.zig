@@ -309,6 +309,7 @@ pub fn finished(
     });
 
     try warn_left_out(init, request.name, manifest);
+    try @import("plugin_build/groups.zig").say(init.arena.allocator(), request.name, manifest);
 
     if (finish.examples) {
         // Every `Example:` runs against an empty site with the plugin before it reaches this
@@ -1106,4 +1107,5 @@ fn write_docs(init: std.process.Init, path: []const u8, source: []const u8) !voi
 
 test {
     _ = @import("plugin_build/uses.zig");
+    _ = @import("plugin_build/groups.zig");
 }

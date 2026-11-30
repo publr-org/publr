@@ -1,9 +1,9 @@
 //! A field group's values on one account: what `publr.fields.get` and `publr.fields.save`
 //! call, compiled in or installed. From a plugin's code they reach only its own groups
-//! (`<plugin>`, `<plugin>_1`, ...), with no grant asked; wherever the group is placed, so a
-//! plugin's location rule may read its own group to decide. A save changes the group's
-//! fields only; every other group's values stay. With no plugin running, whoever reads or
-//! changes accounts names any group.
+//! (`<plugin>`, `<plugin>_1`, `<plugin>_menu`, ...), with no grant asked; wherever the group
+//! is placed, so a plugin's location rule may read its own group to decide. A save changes
+//! the group's fields only; every other group's values stay. With no plugin running, whoever
+//! reads or changes accounts names any group.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
@@ -13,6 +13,7 @@ const custom_fields = @import("../custom_fields.zig");
 const user_operations = @import("../user.zig");
 const user_fields = @import("../user/fields.zig");
 const public = @import("../../publr/operations/custom_fields/values.zig");
+const store = @import("../../store.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -125,7 +126,7 @@ pub const SaveValues = struct {
 };
 
 /// Reading as core reads: a plugin's own group needs no grant of the plugin's. The group is
-/// the plugin's own (`<plugin>` or `<plugin>_<n>`) when a plugin runs, else named.
+/// the plugin's own (`<plugin>`, or named under it) when a plugin runs, else named.
 const AsCore = struct {
     ctx: *Ctx,
     caller: sdk.Caller,
@@ -144,6 +145,12 @@ const AsCore = struct {
 
         if (plugin.len > 0 and !owns(plugin, group)) {
             return error.Denied;
+        }
+
+        if (plugin.len > 0 and !std.mem.eql(u8, plugin, group)) {
+            if (try owned_by_longer(ctx, plugin, group)) {
+                return error.Denied;
+            }
         }
 
         const kept: AsCore = .{
@@ -167,7 +174,8 @@ const AsCore = struct {
     }
 };
 
-/// Whether `group` is `plugin`'s own: its name, or its name, `_` and a number.
+/// Whether `group` is named under `plugin`: its name, or its name, `_` and the rest
+/// (`loyalty_1`, `loyalty_tiers`, as `.register_fields` names them).
 fn owns(plugin: []const u8, group: []const u8) bool {
     std.debug.assert(plugin.len > 0);
 
@@ -175,20 +183,35 @@ fn owns(plugin: []const u8, group: []const u8) bool {
         return true;
     }
 
-    const numbered = group.len > plugin.len + 1 and std.mem.startsWith(u8, group, plugin) and
+    return group.len > plugin.len + 1 and std.mem.startsWith(u8, group, plugin) and
         group[plugin.len] == '_';
+}
 
-    if (!numbered) {
-        return false;
-    }
+/// Whether a plugin with a longer name owns `group` too (`shop_extra` owns `shop_extra_tag`,
+/// not `shop`): installed or compiled in, the longest name it is under is its plugin.
+fn owned_by_longer(ctx: *Ctx, plugin: []const u8, group: []const u8) Error!bool {
+    std.debug.assert(owns(plugin, group));
+    std.debug.assert(group.len <= model.content_type.handle_len_max);
 
-    for (group[plugin.len + 1 ..]) |char| {
-        if (!std.ascii.isDigit(char)) {
-            return false;
+    for (group[plugin.len + 1 ..], plugin.len + 1..) |char, index| {
+        if (char != '_') {
+            continue;
+        }
+
+        const longer = group[0..index];
+
+        if (try store.sandboxed_plugins.get(ctx.db, ctx.arena, longer) != null) {
+            return true;
+        }
+
+        inline for (registry.bound_plugins) |Plugin| {
+            if (std.mem.eql(u8, Plugin.manifest.name, longer)) {
+                return true;
+            }
         }
     }
 
-    return true;
+    return false;
 }
 
 /// The group as the account's fields list it: one group field of its fields.
@@ -219,10 +242,11 @@ fn placed_has(defs: []const Def, handle: []const u8) bool {
     return false;
 }
 
-test "a plugin's own groups only: its name, or its name and a number" {
+test "a plugin's own groups only: its name, or named under it" {
     try std.testing.expect(owns("loyalty", "loyalty"));
     try std.testing.expect(owns("loyalty", "loyalty_2"));
-    try std.testing.expect(!owns("loyalty", "loyalty_x"));
+    try std.testing.expect(owns("loyalty", "loyalty_tiers"));
+    try std.testing.expect(!owns("loyalty", "loyalty_"));
     try std.testing.expect(!owns("loyalty", "loyaltyx"));
     try std.testing.expect(!owns("loyalty", "other"));
 }

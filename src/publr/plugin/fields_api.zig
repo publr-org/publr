@@ -80,9 +80,9 @@ pub fn save(ctx: *PluginCtx, comptime Fields: type, user: []const u8, values: Fi
     });
 }
 
-/// The handle of the plugin's group whose fields are `Fields`: `<plugin>` for its first
-/// `.register_fields` group, `<plugin>_<n>` for the others. Installed, the plugin is the
-/// module's own; compiled in, the one that registers `Fields`.
+/// The handle of the plugin's group whose fields are `Fields`: its `.name`, else `<plugin>`
+/// for its first `.register_fields` group and `<plugin>_<n>` for the others. Installed, the
+/// plugin is the module's own; compiled in, the one that registers `Fields`.
 fn handle_of(comptime Fields: type) []const u8 {
     comptime {
         const plugins = if (guest.mode == .sandboxed)
@@ -103,11 +103,7 @@ fn handle_of(comptime Fields: type) []const u8 {
                     continue;
                 }
 
-                const name = Plugin.manifest.name;
-
-                const numbered = name ++ "_" ++ std.fmt.comptimePrint("{d}", .{index});
-
-                return if (index == 0) name else numbered;
+                return @import("../../sdk/plugin/records.zig").group_handle(Plugin, index);
             }
         }
 

@@ -68,7 +68,7 @@ A missing one fails the build and says where it goes.
 | `depends_on`, `compatible_with` | `.{"newsletter@^1.2"}` | both |
 | `remotes` | `&.{ ... }` of `publr.remote.operation`, `.record`, `.event` | both |
 | `field_kinds` | `&.{ ... }` of `publr.field.kind` | both |
-| `register_fields` | `&.{ .{ .fields, .location } }` | both |
+| `register_fields` | `&.{ .{ .fields, .location, .name } }` | both |
 | `roles` | `&.{ ... }` of `publr.plugin.Role` | both |
 | `user_types` | `&.{ ... }` of `publr.plugin.UserType`, see [User types](#user-types) | both |
 | `contracts`, `register_providers` | see [Contracts and providers](#contracts-and-providers) | both |
@@ -1683,7 +1683,11 @@ pub const Points = struct {
 ```
 
 A group of fields on users, media or any type, placed by core's location rules (groups of
-rules, any group matching), named after the plugin (`<plugin>`, then `<plugin>_1`...). On
+rules, any group matching), kept under its `.name`: the plugin's own or one under it
+(`restaurant_menu`). Without one the first group is `<plugin>` and the others `<plugin>_1`,
+`<plugin>_2`... in the order listed. The name is the group's key on every type and account it
+is placed on, so two of a plugin's groups never share one (the build says so), and
+`plugin build` prints each group's name and where it goes. On
 another plugin's type (`destination` `content`, `type` its handle) it is a `group` field of
 each record's document under that name, published with the record and shown in its form,
 never stored on the type. A field whose value is one of the plugin's own struct kinds takes

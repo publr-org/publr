@@ -443,6 +443,16 @@ pub fn apply_types(ctx: *Ctx, manifest: *const sandboxed_plugin.Manifest) Error!
     }
 
     for (manifest.custom_fields) |def| {
+        // Its groups are named under it, as `.register_fields` names them.
+        const named = def.handle;
+        const own = std.mem.eql(u8, named, manifest.name) or
+            (std.mem.startsWith(u8, named, manifest.name) and
+                named.len > manifest.name.len + 1 and named[manifest.name.len] == '_');
+
+        if (!own) {
+            return error.Invalid;
+        }
+
         try plugin_types.apply_group(ctx, .{
             .owner = manifest.name,
             .def = def,
