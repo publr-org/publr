@@ -221,7 +221,8 @@ pub const List = struct {
         "author, time, filter, search, order and paging";
     pub const details =
         \\With no `type` (nor `types`) the list spans regular content types the caller may read.
-        \\Settings require an explicit `type` or `types` selection.
+        \\Settings require an explicit `type` or `types` selection, except in the trash:
+        \\`status:is:trashed` with no type spans every type whose records it holds.
         \\`filters` are clauses, `key:operator:value` each, of the filters the registry
         \\knows (the core ones, and a plugin's): `status:is:draft`, `status:not:archived`,
         \\`changed:is:pending` (or `none`), `created:by:me` (a user id or `me`; `updated`

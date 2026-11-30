@@ -422,5 +422,23 @@ pub fn Store(comptime tables: tables_module.Tables) type {
 
             return @intCast(select.read_int());
         }
+
+        /// How many documents of a type are out of the trash.
+        pub fn count_kept_by_type(connection: *db.Db, type_id: []const u8) Error!u32 {
+            std.debug.assert(type_id.len > 0);
+            std.debug.assert(connection.transaction_depth <= 8);
+
+            var select = try connection.prepare(
+                "SELECT count(*) FROM " ++ table ++
+                    " WHERE type_id = ?1 AND status != 'trashed'",
+            );
+            defer select.finalize();
+
+            try select.bind_text(1, type_id);
+
+            std.debug.assert(try select.step());
+
+            return @intCast(select.read_int());
+        }
     };
 }

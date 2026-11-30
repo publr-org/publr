@@ -570,3 +570,81 @@ test "the trash lists a page at a time and empties all of it, past one batch" {
     try std.testing.expectEqual(120, (try SDK.dispatch(&admin, Empty, .{})).removed);
     try std.testing.expectEqual(0, (try SDK.dispatch(&admin, List, .{})).total);
 }
+
+test "a trashed settings record shows in the trash and leaves room for a new one" {
+    const SDK = @import("../server/registry.zig").SDK;
+    const types = @import("content_type.zig");
+    const many = @import("record/many.zig");
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try SDK.bootstrap(&system);
+    _ = try SDK.dispatch(&system, types.Create, .{
+        .definition = .{
+            .handle = "website",
+            .name = "Website",
+            .kind = .settings,
+            .title_field = "",
+            .fields = &.{
+                .{
+                    .name = "hero_title",
+                    .label = "Hero title",
+                    .kind = "text",
+                },
+            },
+        },
+    });
+
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u_ad",
+            .roles = &.{"admin"},
+        },
+    });
+    const document: records.Create.In = .{
+        .type = "website",
+        .document = .{
+            .text = "{\"hero_title\":\"Welcome\"}",
+        },
+    };
+    const first = try SDK.dispatch(&admin, records.Create, document);
+    try std.testing.expectError(error.Conflict, SDK.dispatch(&admin, records.Create, document));
+    _ = try SDK.dispatch(&admin, records.Delete, .{
+        .id = first.id,
+    });
+
+    const listed = try SDK.dispatch(&admin, List, .{});
+    try std.testing.expectEqual(1, listed.records.len);
+    try std.testing.expectEqualStrings(first.id, listed.records[0].id);
+    try std.testing.expectEqual(1, listed.records_total);
+
+    const second = try SDK.dispatch(&admin, records.Create, document);
+    try std.testing.expectError(error.Failed, SDK.dispatch(&admin, Restore, .{
+        .id = first.id,
+    }));
+    const refused = try SDK.dispatch(&admin, many.TransitionMany, .{
+        .transition = "restore",
+        .matching = true,
+        .type = "website",
+    });
+    try std.testing.expectEqual(0, refused.moved);
+    try std.testing.expectEqual(1, refused.not_moved);
+    try std.testing.expect(std.mem.indexOf(u8, refused.failed[0].why, "a record already") != null);
+
+    _ = try SDK.dispatch(&admin, records.Delete, .{
+        .id = second.id,
+    });
+    try std.testing.expectEqual(2, (try SDK.dispatch(&admin, List, .{})).records_total);
+    _ = try SDK.dispatch(&admin, Remove, .{
+        .id = second.id,
+    });
+    const restored = try SDK.dispatch(&admin, many.TransitionMany, .{
+        .transition = "restore",
+        .matching = true,
+        .type = "website",
+    });
+    try std.testing.expectEqual(1, restored.moved);
+    try std.testing.expectEqual(0, (try SDK.dispatch(&admin, List, .{})).records_total);
+}

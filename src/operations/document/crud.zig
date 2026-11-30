@@ -284,13 +284,19 @@ pub fn Of(comptime Domain: type) type {
                 return error.Invalid;
             }
 
-            const span = try access.visible_types(ctx, granted, in.definition, in.definitions);
+            const constraints = try constraints_of(ctx, in.filters);
+            const span = try access.visible_types(
+                ctx,
+                granted,
+                in.definition,
+                in.definitions,
+                in_trash(constraints),
+            );
 
             if (span.briefs.len == 0) {
                 return &.{};
             }
 
-            const constraints = try constraints_of(ctx, in.filters);
             var statuses_buffer: [model.status.statuses_max][]const u8 = undefined;
             var query = try query_of(ctx, in, granted, span, constraints, .{
                 .known = try statuses.known(ctx),
@@ -337,13 +343,19 @@ pub fn Of(comptime Domain: type) type {
                 return error.Invalid;
             }
 
-            const span = try access.visible_types(ctx, granted, in.definition, in.definitions);
+            const constraints = try constraints_of(ctx, in.filters);
+            const span = try access.visible_types(
+                ctx,
+                granted,
+                in.definition,
+                in.definitions,
+                in_trash(constraints),
+            );
 
             if (span.briefs.len == 0) {
                 return 0;
             }
 
-            const constraints = try constraints_of(ctx, in.filters);
             var statuses_buffer: [model.status.statuses_max][]const u8 = undefined;
             const query = try query_of(ctx, in, granted, span, constraints, .{
                 .known = try statuses.known(ctx),
@@ -372,13 +384,19 @@ pub fn Of(comptime Domain: type) type {
                 return error.Invalid;
             }
 
-            const span = try access.visible_types(ctx, granted, in.definition, in.definitions);
+            const constraints = try constraints_of(ctx, in.filters);
+            const span = try access.visible_types(
+                ctx,
+                granted,
+                in.definition,
+                in.definitions,
+                in_trash(constraints),
+            );
 
             if (span.briefs.len == 0) {
                 return null;
             }
 
-            const constraints = try constraints_of(ctx, in.filters);
             const statuses_buffer = ctx.arena.create([model.status.statuses_max][]const u8) catch {
                 return error.OutOfMemory;
             };
@@ -437,6 +455,13 @@ pub fn Of(comptime Domain: type) type {
         }
 
         /// Every clause, checked and applied by the filter it names, added up.
+        /// Whether the conditions ask for the trash (`status:is:trashed`).
+        fn in_trash(constraints: model.filter.Constraints) bool {
+            const status = constraints.status orelse return false;
+
+            return !constraints.status_exclude and std.mem.eql(u8, status, model.flow.trashed);
+        }
+
         fn constraints_of(ctx: *Ctx, clauses: []const []const u8) Error!model.filter.Constraints {
             std.debug.assert(ctx.now_ms >= 0);
 

@@ -48,7 +48,7 @@ pub const TransitionMany = struct {
         const input: crud_module.ListInput = .{
             .definition = if (named) null else in.type,
             .definitions = if (named) &.{} else in.types,
-            .filters = if (named) &.{} else in.filters,
+            .filters = if (named) &.{} else try filters_of(ctx, in, one_by_one),
             .search = if (named) null else in.search,
             .ids = in.ids,
             .exclude_statuses = if (one_by_one) &.{} else &.{to},
@@ -76,6 +76,29 @@ pub const TransitionMany = struct {
             .not_moved = outcome.not_moved,
             .failed = outcome.failed,
         };
+    }
+
+    /// The conditions as given; for `restore` and `destroy`, kept to the trash, the only
+    /// place they start from (the last status clause decides).
+    fn filters_of(ctx: *Ctx, in: In, in_trash: bool) Error![]const []const u8 {
+        std.debug.assert(in.transition.len > 0);
+
+        if (!in_trash) {
+            return in.filters;
+        }
+
+        if (in.filters.len >= model.filter.filters_max) {
+            return error.Invalid;
+        }
+
+        const filters = ctx.arena.alloc([]const u8, in.filters.len + 1) catch {
+            return error.OutOfMemory;
+        };
+
+        @memcpy(filters[0..in.filters.len], in.filters);
+        filters[in.filters.len] = "status:is:trashed";
+
+        return filters;
     }
 
     /// Each record the query keeps restored or destroyed on its own, its hooks and all; one
@@ -118,12 +141,18 @@ pub const TransitionMany = struct {
         };
 
         for (rows.items) |row| {
+            // A refusal with words of its own (settings holding a record already) says them.
+            var refused: []const u8 = "Not in the trash";
             const moved = registry.SDK.dispatch(ctx, Transition, .{
                 .id = row.id,
                 .transition = transition_name,
             }) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => blk: {
+                    if (ctx.failure) |failure| {
+                        refused = failure.message;
+                    }
+
                     ctx.failure = null;
                     break :blk null;
                 },
@@ -149,7 +178,7 @@ pub const TransitionMany = struct {
             failed.append(ctx.arena, .{
                 .id = row.id,
                 .title = row.title orelse "",
-                .why = if (moved == null) "Not in the trash" else "Waits for a person",
+                .why = if (moved == null) refused else "Waits for a person",
             }) catch return error.OutOfMemory;
         }
 

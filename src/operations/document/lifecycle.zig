@@ -512,6 +512,34 @@ pub fn Of(comptime Domain: type) type {
             return move(ctx, row, to, null, granted, .keep_pending);
         }
 
+        /// A settings type keeps one record out of the trash: a new one may be made while
+        /// another waits there, and that one comes back only once the new one is gone.
+        fn refuse_second_settings(
+            ctx: *Ctx,
+            row: Record,
+            def: store.definitions.Def,
+            to: []const u8,
+        ) Error!void {
+            std.debug.assert(row.id.len > 0);
+            std.debug.assert(to.len > 0);
+
+            const leaving = std.mem.eql(u8, row.status, flow_model.trashed) and
+                !std.mem.eql(u8, to, flow_model.trashed);
+
+            if (def.kind != .settings or !leaving) {
+                return;
+            }
+
+            if (try documents.count_kept_by_type(ctx.db, row.type_id) > 0) {
+                return ctx.fail(.{
+                    .name = "SettingsTaken",
+                    .status = 409,
+                    .message = "These settings have a record already: remove it first, " ++
+                        "then restore this one",
+                });
+            }
+        }
+
         const Pending = enum { apply_pending, keep_pending };
 
         fn move(
@@ -534,6 +562,8 @@ pub fn Of(comptime Domain: type) type {
             if (std.mem.eql(u8, row.status, to)) {
                 return error.Invalid;
             }
+
+            try refuse_second_settings(ctx, row, type_row.def, to);
 
             const flow = type_row.def.flow;
 

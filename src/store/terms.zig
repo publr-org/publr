@@ -33,6 +33,7 @@ pub const hold_back = Store.hold_back;
 pub const delete = Store.delete;
 pub const rename = Store.rename;
 pub const count_by_type = Store.count_by_type;
+pub const count_kept_by_type = Store.count_kept_by_type;
 pub const list = Store.list;
 pub const count = Store.count;
 

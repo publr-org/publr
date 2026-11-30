@@ -16,7 +16,7 @@ const Brief = store.definitions.Brief;
 
 /// The definitions a list spans: the one named, the several named (every one must be
 /// readable, or the list is `NotFound`), or, with none named, every readable one that
-/// holds regular content.
+/// holds regular content; for the trash, every readable one whose records it holds.
 pub const Span = struct {
     briefs: []const Brief,
     /// The one definition when the list covers exactly one: a slug or a field filter
@@ -93,6 +93,7 @@ pub fn Of(comptime Domain: type) type {
             granted: *const Grant,
             wanted: ?[]const u8,
             wanted_many: []const []const u8,
+            trash: bool,
         ) Error!Span {
             std.debug.assert(granted.allows());
             std.debug.assert(wanted_many.len <= documents.type_ids_max);
@@ -134,7 +135,12 @@ pub fn Of(comptime Domain: type) type {
 
             for (try Domain.definitions.list_briefs(ctx.db, ctx.arena)) |brief| {
                 // Files and the design's overrides are records too; their own pages list them.
-                const listed = brief.kind == .record and !model.design.is_design(brief.handle);
+                // The trash lists every kind it holds: settings the caller may read, files.
+                const regular = brief.kind == .record and !model.design.is_design(brief.handle);
+                const settings_ok = brief.kind != .settings or brief.public or
+                    !settings_denied(ctx);
+                const held = trash and brief.kind != .component and settings_ok;
+                const listed = regular or held;
 
                 const visible = definitions.visible_type(granted, brief);
 

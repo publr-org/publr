@@ -151,7 +151,8 @@ fn check_kind(ctx: *Ctx, row: store.content_types.Row) Error!void {
                 return error.Denied;
             }
 
-            if (try records.count_by_type(ctx.db, row.id) > 0) {
+            // One out of the trash at a time: a new one may come while one waits there.
+            if (try records.count_kept_by_type(ctx.db, row.id) > 0) {
                 return error.Conflict;
             }
         },

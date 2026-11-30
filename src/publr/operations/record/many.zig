@@ -18,7 +18,8 @@ pub const TransitionMany = struct {
         \\Hooks on `record transition` run for each record; event hooks hear each record's
         \\events as if it had moved on its own. `restore` and `destroy` run `record
         \\transition` on each record in the trash, one at a time, so each goes back to the
-        \\status it had, as on its own; the others are not moved.
+        \\status it had, as on its own; the others are not moved. With `matching` they read
+        \\the trash (`status:is:trashed`), whatever status the filters name.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
