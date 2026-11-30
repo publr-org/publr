@@ -47,6 +47,7 @@ pub const Interfaces = @import("plugin/published.zig").Interfaces;
 pub const Surface = @import("plugin/fit.zig").Surface;
 pub const Fits = @import("plugin/fits.zig").Fits;
 pub const Labels = @import("plugin/labels.zig").Labels;
+pub const Module = @import("plugin/module.zig").Module;
 pub const Log = @import("plugin/log.zig").Log;
 pub const Scaffold = @import("plugin/scaffold.zig").Scaffold;
 pub const Find = @import("plugin/market.zig").Find;

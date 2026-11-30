@@ -180,6 +180,12 @@ pub const SandboxedPlugins = struct {
             file: []const u8,
             anywhere: bool,
         ) Error!Staged,
+        /// The bytes of the stored module `hash`, in `arena`.
+        module: *const fn (
+            context: *anyopaque,
+            arena: std.mem.Allocator,
+            hash: []const u8,
+        ) Error![]const u8,
         find: *const fn (context: *anyopaque, name: []const u8) ?Operation,
         /// Every loaded plugin's manifest: its namespaces and operations, for help.
         manifests: *const fn (context: *anyopaque) []const Manifest,
@@ -419,6 +425,18 @@ pub const SandboxedPlugins = struct {
         std.debug.assert(file.len <= std.fs.max_path_bytes);
 
         return sandboxed.vtable.stage(sandboxed.context, arena, file, anywhere);
+    }
+
+    /// The bytes of the stored module `hash`: an installed version, as `plugins/` keeps it.
+    pub fn module(
+        sandboxed: *const SandboxedPlugins,
+        arena: std.mem.Allocator,
+        hash: []const u8,
+    ) Error![]const u8 {
+        std.debug.assert(hash.len > 0);
+        std.debug.assert(hash.len <= 128);
+
+        return sandboxed.vtable.module(sandboxed.context, arena, hash);
     }
 
     pub fn manifests(sandboxed: *const SandboxedPlugins) []const Manifest {

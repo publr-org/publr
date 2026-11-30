@@ -52,6 +52,27 @@ pub fn consume(context: *anyopaque, file: []const u8) void {
     }
 }
 
+/// The stored module `hash`, read whole into `arena`; not found when no file holds it.
+pub fn read_module(
+    context: *anyopaque,
+    arena: std.mem.Allocator,
+    hash: []const u8,
+) sdk.Error![]const u8 {
+    const host = host_of(context);
+
+    std.debug.assert(hash.len > 0);
+
+    if (hash.len != hash_len or !files_module.valid_hash(hash)) {
+        return error.NotFound;
+    }
+
+    return host.files.read(arena, hash) catch |err| switch (err) {
+        error.FileNotFound => error.NotFound,
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.Unavailable,
+    };
+}
+
 pub fn stage(
     context: *anyopaque,
     arena: std.mem.Allocator,

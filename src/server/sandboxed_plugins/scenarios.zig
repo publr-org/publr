@@ -1205,6 +1205,51 @@ test "an upload arrives in pieces, in order, and is added with the last" {
     try std.testing.expectError(error.Invalid, refused);
 }
 
+test "an installed plugin's module reads back as the site keeps it, for administrators only" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenario.install();
+
+    const arena = scenario.harness.fixed.allocator();
+    const Piece = plugin_operations.Module.Out;
+    const answer = try scenario.call(admin, "plugin.module", "{\"name\":\"greeter\"}");
+    const whole = try std.json.parseFromSliceLeaky(Piece, arena, answer, .{});
+    const decoder = std.base64.standard.Decoder;
+    const bytes = try arena.alloc(u8, try decoder.calcSizeForSlice(whole.data));
+
+    try decoder.decode(bytes, whole.data);
+    try std.testing.expectEqualSlices(u8, greeter_bytes, bytes);
+    try std.testing.expectEqual(@as(u64, greeter_bytes.len), whole.size);
+    try std.testing.expect(!whole.more);
+
+    // A piece from an offset: the rest of the module, and nothing past its end.
+    const from = greeter_bytes.len - 10;
+    const tail_input = try std.fmt.allocPrint(
+        arena,
+        "{{\"name\":\"greeter\",\"offset\":{d}}}",
+        .{from},
+    );
+    const tail = try std.json.parseFromSliceLeaky(Piece, arena, try scenario.call(
+        admin,
+        "plugin.module",
+        tail_input,
+    ), .{});
+
+    try std.testing.expectEqual(@as(u64, from), tail.offset);
+    try std.testing.expectEqual(@as(usize, 16), tail.data.len);
+
+    const past = "{\"name\":\"greeter\",\"offset\":99999999}";
+
+    const nope = "{\"name\":\"nope\"}";
+    const greeter = "{\"name\":\"greeter\"}";
+
+    try std.testing.expectError(error.Invalid, scenario.call(admin, "plugin.module", past));
+    try std.testing.expectError(error.NotFound, scenario.call(admin, "plugin.module", nope));
+    try std.testing.expectError(error.Denied, scenario.call(editor, "plugin.module", greeter));
+}
+
 test "a plugin that inserts at the front of a list keeps every entry" {
     var scenario: Scenario = undefined;
     try scenario.init();

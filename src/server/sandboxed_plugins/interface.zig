@@ -22,6 +22,7 @@ pub const vtable: sdk.sandboxed_plugins.SandboxedPlugins.VTable = .{
     .receive = &installing.receive,
     .consume = &installing.consume,
     .stage = &installing.stage,
+    .module = &installing.read_module,
     .statuses = &statuses_of,
     .kinds = &kinds_of,
     .stores = &stores_of,

@@ -317,8 +317,12 @@ work for.
   `depends_on` or `compatible_with`, and gives its published interface: its contracts
   (`orders.contracts.item`), never its code or types. `plugin build` makes it from the site's
   installed `orders`; to build without it, name its module: `publr plugin build --name
-  booking --with orders.wasm`. `publr --as-admin plugin interfaces` shows every contract's
-  parts with their input and output.
+  booking --with orders.wasm`. A site where it is installed gives its module to an
+  administrator: `publr --site <address> plugin module --name orders` answers the bytes it
+  runs, base64 in `data` (up to 8 MiB a piece; while `more` is true, ask again with
+  `--offset` past what came), so `... | jq -r .data | base64 -d > orders.wasm`.
+  `publr --as-admin plugin interfaces` shows every contract's parts with their input and
+  output.
 - **Parents never know their children.** A plugin others extend exposes documented
   operations and accepts hooks on them; it never names, imports or checks for the plugins
   that extend it.
