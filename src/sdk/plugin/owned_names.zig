@@ -20,9 +20,32 @@ pub const Named = struct {
     name: []const u8,
 };
 
+/// The compile-time steps reading one registered name and checking it: its characters, and
+/// the names before it it is compared with.
+const name_branches = owned_name.name_len_max * 4;
+
+/// The compile-time steps `of` and `renamed_of` may take for `Plugin`: its providers' checks,
+/// at most 64 names of each kind, and each renamed name against the rest.
+pub fn branches_of(comptime Plugin: type) comptime_int {
+    comptime {
+        const contract = @import("../contract.zig");
+        const Options = @TypeOf(Plugin.options);
+        const providers = if (@hasField(Options, "register_providers"))
+            Plugin.options.register_providers.len
+        else
+            0;
+        const renamed = if (@hasField(Options, "renamed")) Plugin.options.renamed.len else 0;
+        const kinds = @typeInfo(Kind).@"enum".field_names.len;
+
+        return 1000 + providers * contract.provider_branches +
+            (kinds * 64 + renamed * owned_name.renamed_max) * name_branches;
+    }
+}
+
 /// Every name `Plugin` registers in a space the site shares, in its own words.
 pub fn of(comptime Plugin: type) []const Named {
     comptime {
+        @setEvalBranchQuota(branches_of(Plugin));
         const contract = @import("../plugin.zig");
         var list: []const Named = &.{};
 
@@ -150,13 +173,14 @@ fn requests_of(comptime Plugin: type) []const Named {
 /// an old name that could be one, each old name once.
 pub fn renamed_of(comptime Plugin: type) []const Renamed {
     comptime {
+        @setEvalBranchQuota(branches_of(Plugin));
         const plugin = Plugin.manifest.name;
 
         if (!@hasField(@TypeOf(Plugin.options), "renamed")) {
             return &.{};
         }
 
-        const given: []const Renamed = Plugin.options.renamed;
+        const given = listed(Plugin.options.renamed);
         const named = of(Plugin);
 
         if (given.len > owned_name.renamed_max) {
@@ -186,6 +210,44 @@ pub fn renamed_of(comptime Plugin: type) []const Renamed {
 
         return given;
     }
+}
+
+/// `.renamed` as written in `define`, `&.{ .{ .kind, .from, .to }, ... }`, as a list.
+fn listed(comptime given: anytype) []const Renamed {
+    comptime {
+        var list: []const Renamed = &.{};
+
+        for (given) |entry| {
+            list = list ++ &[_]Renamed{.{
+                .kind = entry.kind,
+                .from = entry.from,
+                .to = entry.to,
+            }};
+        }
+
+        const done = list;
+
+        return done;
+    }
+}
+
+test "`.renamed` reads as written in define" {
+    const given = comptime listed(&.{
+        .{
+            .kind = .role,
+            .from = "customer",
+            .to = "shop_customer",
+        },
+        .{
+            .kind = .secret,
+            .from = "STRIPE_KEY",
+            .to = "SHOP_STRIPE_KEY",
+        },
+    });
+
+    try std.testing.expectEqual(2, given.len);
+    try std.testing.expectEqual(.secret, given[1].kind);
+    try std.testing.expectEqualStrings("shop_customer", given[0].to);
 }
 
 fn declares(comptime named: []const Named, comptime kind: Kind, comptime name: []const u8) bool {

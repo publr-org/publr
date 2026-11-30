@@ -12,6 +12,11 @@ const store = @import("../store.zig");
 const public = @import("../publr/contract.zig");
 
 pub const providers_max: u32 = 64;
+
+/// The compile-time steps checking one registered provider may take: its parts, each found
+/// among the plugin's operations and its shape fitted.
+pub const provider_branches = 64 * 64;
+
 pub const parts_max = registered_model.parts_max;
 pub const name_len_max = public.name_len_max;
 pub const Component = public.Component;
@@ -141,6 +146,9 @@ pub fn registered_of(comptime Plugin: type) []const Registered {
         if (!@hasField(@TypeOf(Plugin.options), "register_providers")) {
             return list;
         }
+
+        // Each provider walks its parts against the plugin's operations and their shapes.
+        @setEvalBranchQuota(1000 + Plugin.options.register_providers.len * provider_branches);
 
         for (Plugin.options.register_providers) |given| {
             list = list ++ &[_]Registered{checked(Plugin, given)};

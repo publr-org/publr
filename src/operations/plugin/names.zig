@@ -230,6 +230,14 @@ const NativeName = struct {
 
 /// Every compiled-in plugin's names, read once.
 const native_names: []const NativeName = names: {
+    var branches = 1000;
+
+    for (registry.bound_plugins) |Plugin| {
+        branches += owned_names.branches_of(Plugin);
+    }
+
+    @setEvalBranchQuota(branches);
+
     var list: []const NativeName = &.{};
 
     for (registry.bound_plugins) |Plugin| {

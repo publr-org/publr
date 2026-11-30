@@ -1406,6 +1406,7 @@ test {
     _ = @import("plugin/admin_described.zig");
     _ = @import("plugin/doc_imports.zig");
     _ = @import("plugin/view_wire.zig");
+    _ = @import("plugin/owned_names.zig");
     _ = @import("../publr/extend/host.zig");
 }
 
