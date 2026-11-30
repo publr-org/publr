@@ -127,7 +127,7 @@ fn save(ctx: *publr.Ctx, in: SaveIn) publr.Error!SaveOut {
         return .{ .id = try Stored.create(ctx, value) };
     };
 
-    _ = try Stored.save(ctx, found.id, value, .{});
+    try Stored.save(ctx, try Stored.get(ctx, found.id, .{}), value);
 
     return .{
         .id = found.id,

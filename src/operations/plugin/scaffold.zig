@@ -158,6 +158,12 @@ test "a starter names its files and code after the plugin" {
     try std.testing.expect(std.mem.indexOf(u8, files[1].content, "class=") == null);
     try std.testing.expect(std.mem.indexOf(u8, files[0].content, "publr.views.render(") != null);
     try std.testing.expect(std.mem.indexOf(u8, files[0].content, "\"Guest book\"") != null);
+    // Its examples pass on the empty site `plugin build` runs them on.
+    try std.testing.expect(std.mem.indexOf(u8, files[0].content, "{ \"entries\": [] }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, files[0].content, "get(ctx, in.id, .{})") != null);
     try std.testing.expectEqual(@as(usize, 1), form.len);
     try std.testing.expect(std.mem.indexOf(u8, form[0].content, ".form = .{") != null);
+    const saved = "Stored.get(ctx, found.id, .{})";
+
+    try std.testing.expect(std.mem.indexOf(u8, form[0].content, saved) != null);
 }
