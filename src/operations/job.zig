@@ -443,6 +443,7 @@ fn kept_of(ctx: *Ctx, asked: []const u8) Error!?Kept {
 const runs = .{
     .{ "ai_catalog", @import("ai/catalog.zig").refresh },
     .{ "install", @import("plugin/market.zig").install_job },
+    .{ "install_language", @import("plugin/translations.zig").install_language_job },
     .{ "ai_test", @import("ai/setup.zig").test_job },
     .{ "find", @import("plugin/market.zig").find_job },
     .{ "find_wait", @import("plugin/market.zig").wait_job },

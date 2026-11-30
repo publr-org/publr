@@ -6,7 +6,7 @@ const core = @import("core.zig");
 
 pub const dir_default = "plugins";
 pub const plugins_max: u32 = 64;
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 64;
 
 /// Which plugins are compiled in: every one (`.native = .all`) or those `publr.zon` names.
 /// The rest are built for the sandbox. With no `publr.zon`, none are compiled in.
@@ -237,7 +237,7 @@ fn docs_module(
     std.debug.assert(name.len > 0);
     std.debug.assert(dir.len > 0);
 
-    const text = plugin_docs.source_of(builder, builder.fmt("{s}/{s}", .{ dir, name }));
+    const text = plugin_docs.source_of(builder, builder.fmt("{s}/{s}", .{ dir, name }), name);
 
     return builder.createModule(.{
         .root_source_file = listing.add(builder.fmt("docs/{s}.zig", .{name}), text),

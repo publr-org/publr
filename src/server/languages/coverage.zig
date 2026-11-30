@@ -1,6 +1,7 @@
-//! How much of each domain's messages each language covers: the core's (`publr`) and each
-//! compiled-in plugin's, as the build embedded them, and each installed plugin's, as its
-//! manifest lists them, against the language's catalogue.
+//! How much of each domain's messages each language covers: the core's (`publr`), as the
+//! build embedded them, each compiled-in plugin's, as its docs module lists them, and each
+//! installed plugin's, as its manifest does: the words its template holds, against its
+//! translation plugins.
 const std = @import("std");
 const model = @import("../../model.zig");
 const OwnedTranslation = @import("../../sdk/plugin.zig").OwnedTranslation;
@@ -9,8 +10,9 @@ const languages = @import("../languages.zig");
 const Language = languages.Language;
 const Coverage = @import("../../sdk/context.zig").Coverage;
 const Message = @import("../../sdk/context.zig").MessageId;
-/// Every message the admin and the compiled-in plugins mark, `domain\tcontext\tid` a line.
+/// Every message the core marks, `domain\tcontext\tid` a line.
 const messages_lines = @import("i18n_messages").lines;
+const registry = @import("../registry.zig");
 
 /// An installed plugin's marked messages, `[context, id]` each.
 pub const Marked = struct {
@@ -23,9 +25,29 @@ const Domain = struct {
     messages: std.ArrayList(Message) = .empty,
 };
 
-/// The embedded messages by domain, in the order the build listed them, then each installed
-/// plugin's not compiled in.
-fn domains_of(arena: std.mem.Allocator, marked: []const Marked) ![]Domain {
+/// Each compiled-in plugin's words, as its docs module lists them; a translation plugin has
+/// none of its own.
+const compiled: []const Marked = listed: {
+    var list: []const Marked = &.{};
+
+    for (registry.bound_plugins) |Plugin| {
+        const docs = @import("../../sdk/plugin/manifest.zig").docs_of(Plugin);
+        const own = Plugin.manifest.translates.len == 0 and @hasDecl(docs, "messages");
+
+        if (own) {
+            list = list ++ &[_]Marked{.{
+                .plugin = Plugin.manifest.name,
+                .messages = &docs.messages,
+            }};
+        }
+    }
+
+    break :listed list;
+};
+
+/// The embedded messages by domain, in the order the build listed them, then each
+/// compiled-in plugin's, then each installed plugin's not compiled in.
+fn domains_of(arena: std.mem.Allocator, installed: []const Marked) ![]Domain {
     std.debug.assert(messages_lines.len <= 64 << 20);
 
     var domains: std.ArrayList(Domain) = .empty;
@@ -49,10 +71,10 @@ fn domains_of(arena: std.mem.Allocator, marked: []const Marked) ![]Domain {
         });
     }
 
-    const embedded = domains.items.len;
+    const marked = try std.mem.concat(arena, Marked, &.{ compiled, installed });
 
     for (marked) |one| {
-        if (one.plugin.len == 0 or listed(domains.items[0..embedded], one.plugin)) {
+        if (one.plugin.len == 0 or listed(domains.items, one.plugin)) {
             continue;
         }
 
@@ -125,8 +147,9 @@ fn unescaped(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
     return out.items;
 }
 
-/// Each language over each domain: how many messages it translates, which it does not,
-/// and the plugins translating any of them.
+/// Each language over each domain: how many of the domain's messages its translation
+/// plugins translate (the domain's own, `.translates` naming it), which they do not, and
+/// those plugins.
 pub fn of(
     arena: std.mem.Allocator,
     list: []const Language,
@@ -146,7 +169,7 @@ pub fn of(
             var missing: std.ArrayList(Message) = .empty;
 
             for (domain.messages.items) |message| {
-                if (language.catalog.lookup(message.context, message.id, null) == null) {
+                if (!covered(translated, domain.name, message)) {
                     try missing.append(arena, message);
                 }
             }
@@ -160,7 +183,7 @@ pub fn of(
                 .translated = total - @as(u32, @intCast(missing.items.len)),
                 .total = total,
                 .missing = missing.items,
-                .providers = try providers_of(arena, translated, domain.messages.items),
+                .providers = try providers_of(arena, translated, domain.name),
             });
         }
     }
@@ -168,9 +191,10 @@ pub fn of(
     return out.items;
 }
 
-/// One plugin's translations in a language, as the catalogue's keys.
+/// One plugin's translation in a language, as the catalogue's keys, and whose words.
 const Translated = struct {
     provider: []const u8,
+    domain: []const u8,
     catalog: model.i18n.Catalog,
 };
 
@@ -181,37 +205,55 @@ fn translated_by(
 ) ![]const Translated {
     std.debug.assert(locale.len > 0);
 
-    const sources = try languages.sources_of(arena, translations, locale);
-    const out = try arena.alloc(Translated, sources.len);
+    var out: std.ArrayList(Translated) = .empty;
 
-    for (sources, out) |source, *translated| {
-        translated.* = .{
-            .provider = source.provider,
-            .catalog = try model.i18n.Catalog.init(arena, locale, &.{source}, &.{}),
+    for (translations) |owned| {
+        if (!std.mem.eql(u8, owned.translation.locale, locale)) {
+            continue;
+        }
+
+        const source: model.i18n.catalog.Source = .{
+            .provider = owned.plugin,
+            .po = owned.translation.po,
         };
+
+        try out.append(arena, .{
+            .provider = owned.plugin,
+            .domain = owned.domain,
+            .catalog = try model.i18n.Catalog.init(arena, locale, &.{source}, &.{}),
+        });
     }
 
-    return out;
+    return out.items;
 }
 
-/// The plugins translating at least one of `messages`, whatever domain their file says.
+/// Whether one of `domain`'s own translations translates `message`.
+fn covered(translated: []const Translated, domain: []const u8, message: Message) bool {
+    std.debug.assert(domain.len > 0);
+
+    for (translated) |one| {
+        const own = std.mem.eql(u8, one.domain, domain);
+
+        if (own and one.catalog.lookup(message.context, message.id, null) != null) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// The plugins translating `domain`'s words.
 fn providers_of(
     arena: std.mem.Allocator,
     translated: []const Translated,
-    messages: []const Message,
+    domain: []const u8,
 ) ![]const []const u8 {
     std.debug.assert(translated.len <= 1024);
 
     var out: std.ArrayList([]const u8) = .empty;
 
     for (translated) |one| {
-        const any = for (messages) |message| {
-            if (one.catalog.lookup(message.context, message.id, null) != null) {
-                break true;
-            }
-        } else false;
-
-        if (any) {
+        if (std.mem.eql(u8, one.domain, domain)) {
             try out.append(arena, one.provider);
         }
     }

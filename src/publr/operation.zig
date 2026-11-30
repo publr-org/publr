@@ -6,8 +6,8 @@ const std = @import("std");
 /// text in Publr, bytes read where they lie in an installed plugin's module.
 pub const Json = @import("operation/json.zig").Json;
 
-/// The longest operation name, `namespace.verb`.
-pub const name_len_max: u32 = 64;
+/// The longest operation name, `namespace.verb`: a plugin's name (64), a dot and a verb (48).
+pub const name_len_max: u32 = 113;
 /// The longest name and message a `Failure` holds.
 pub const failure_name_len_max: u32 = 64;
 pub const failure_message_len_max: u32 = 200;

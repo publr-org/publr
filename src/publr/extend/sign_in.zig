@@ -47,7 +47,7 @@ pub const Claims = struct {
 };
 
 pub const SignInProvider = struct {
-    /// In URLs and identity rows: `github`, `google`; `[a-z][a-z0-9_]*`, at most 32.
+    /// In URLs and identity rows: `github`, `google`; `[a-z][a-z0-9_]*`, at most 96.
     name: []const u8,
     /// "Continue with <label>".
     label: []const u8,

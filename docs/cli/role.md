@@ -38,7 +38,7 @@ One role, as `list` gives it. Not found for a name no role has.
 ## `create --name <role> --label <label> [--description <text>] [--grants <list>] [--copy <role>]`
 
 A role of the site's own. `--copy` starts it with another role's grants; `--grants` adds
-to them. Invalid for a bad name (`[a-z][a-z0-9_]*`, up to 32), label, description or grant,
+to them. Invalid for a bad name (`[a-z][a-z0-9_]*`, up to 96), label, description or grant,
 a name taken, or 64 roles already.
 
 ```

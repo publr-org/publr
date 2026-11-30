@@ -3,7 +3,7 @@
 const std = @import("std");
 
 pub const code_len_max: u32 = 16;
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 96;
 /// The dimensions one site has at most: a language and many A/B tests.
 pub const dimensions_max: u32 = 64;
 /// The dimensions one value names at most (`title@language=pl,hero=b`): a value is rarely in

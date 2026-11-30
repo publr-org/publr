@@ -707,7 +707,9 @@ test "SDK rejects oversized ids and invalid statuses without leaving a transacti
         try std.testing.expectEqual(@as(u32, 0), ctx.db.transaction_depth);
     }
 
-    for ([_][]const u8{ "", &@as([33]u8, @splat('x')) }) |status| {
+    const status_too_long = @import("../../model/status.zig").id_len_max + 1;
+
+    for ([_][]const u8{ "", &@as([status_too_long]u8, @splat('x')) }) |status| {
         try std.testing.expectError(
             error.Invalid,
             registry.SDK.dispatch(

@@ -1,10 +1,12 @@
-//! Site Health's second section: messages the installed translations of one language render
-//! differently. The words' owner's own translation is shown until someone picks another;
-//! every disagreement is listed, with each plugin's version, until one is picked.
+//! Site Health's second section: messages a site's own words (an app's) and a plugin's
+//! translation render differently in one language. The site's own is shown until someone
+//! picks another; every disagreement is listed, with each version, until one is picked. Two
+//! plugins' translations never disagree: each holds its own plugin's words.
 const operation = @import("../../operation.zig");
 
 pub const Candidate = struct {
     provider: []const u8,
+    /// The site's own words, an app's: shown unless another is picked.
     first_party: bool,
     /// The translation; a plural's forms one after another, ` / ` between them.
     text: []const u8,
@@ -16,7 +18,7 @@ pub const Disagreement = struct {
     context: []const u8,
     id: []const u8,
     candidates: []const Candidate,
-    /// The plugin picked; empty while none is, and the first-party one is shown.
+    /// The plugin picked; empty while none is, and the site's own words are shown.
     chosen: []const u8,
 };
 
@@ -24,10 +26,11 @@ pub const Translations = struct {
     pub const name = "health.translations";
     pub const description = "List the messages installed translations render differently";
     pub const details =
-        \\Administrators only. For each language, each message two or more plugins translate
-        \\differently, with every plugin's version; `chosen` names the one picked with
-        \\`health choose_translation`, empty while the first-party one shows. `open` counts
-        \\the ones not picked yet. A page of 200 at a time, by language: `next` continues it.
+        \\Administrators only. For each language, each message the site's own words (an app's)
+        \\and a plugin's translation render differently, with every version; `chosen` names the
+        \\one picked with `health choose_translation`, empty while the site's own shows.
+        \\`open` counts the ones not picked yet. A page of 200 at a time, by language: `next`
+        \\continues it.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {
@@ -93,7 +96,7 @@ pub const ChooseTranslation = struct {
     pub const description = "Pick which plugin's translation of a message shows";
     pub const details =
         \\Administrators only. One of the plugins `health translations` lists for the
-        \\message; an empty `provider` goes back to the first-party one. The admin shows the
+        \\message; an empty `provider` goes back to the site's own words. The admin shows the
         \\pick from the next page on.
     ;
     pub const kind: operation.Kind = .write;
@@ -109,16 +112,16 @@ pub const ChooseTranslation = struct {
     pub const example: In = .{
         .locale = "pl",
         .id = "Save",
-        .provider = "language_pl",
+        .provider = "language_orders_pl",
     };
     pub const example_out: Out = .{
-        .chosen = "language_pl",
+        .chosen = "language_orders_pl",
     };
     pub const field_docs: operation.Docs(In) = .{
         .locale = "The language (`pl`)",
         .context = "The message's context, when it has one",
         .id = "The message as written in English",
-        .provider = "The plugin whose translation shows; empty for the first-party one",
+        .provider = "The plugin whose translation shows; empty for the site's own words",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .chosen = "The plugin picked",

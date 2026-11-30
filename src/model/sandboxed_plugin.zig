@@ -12,7 +12,7 @@ const flow = @import("flow.zig");
 const status = @import("status.zig");
 const public = @import("../publr/model/sandboxed_plugin.zig");
 
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 64;
 pub const version_len_max: u32 = 32;
 pub const reason_len_max: u32 = 200;
 pub const requests_max: u32 = 128;
@@ -66,6 +66,10 @@ pub const Manifest = struct {
     name: []const u8,
     version: []const u8,
     summary: []const u8,
+    /// A translation plugin's: the plugin whose words it translates (`publr` for core's),
+    /// and their language. Empty for every other plugin.
+    translates: []const u8 = "",
+    locale: []const u8 = "",
     /// The Publr it was built with: below it, it is refused. Empty in a module built before
     /// `plugin check` wrote it.
     minimum_publr: []const u8 = "",
@@ -999,7 +1003,7 @@ pub fn effective_limits(limits: Limits, granted: []const []const u8) Effective {
     return effective;
 }
 
-/// A plugin name: [a-z][a-z0-9_]*, 1 to 32 characters, as a plugin's.
+/// A plugin name: [a-z][a-z0-9_]*, 1 to 64 characters, as a plugin's.
 pub fn valid_name(name: []const u8) bool {
     std.debug.assert(name_len_max > 0);
 

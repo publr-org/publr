@@ -1,5 +1,7 @@
 //! Where official plugins come from: Publr's plugin server, or the folder or address
-//! `PUBLR_PLUGIN_CATALOG` names. It holds `catalog.json` and the built modules it lists.
+//! `PUBLR_PLUGIN_CATALOG` names. It holds `catalog.json` and the built modules it lists, and
+//! apart from them each language's translation plugins: `translations/<locale>.json`, read
+//! only when a language's translations are installed.
 //! From the web, it is read in queued work only: pages answer the copy the `ai_catalog` job
 //! keeps, looked at again when it is an hour old.
 //!
@@ -38,7 +40,7 @@ const kept_key = "plugin.catalog";
 
 pub const Entry = struct {
     name: []const u8,
-    label: []const u8,
+    label: []const u8 = "",
     summary: []const u8 = "",
     kind: []const u8 = "",
     version: []const u8 = "",
@@ -49,11 +51,66 @@ pub const Entry = struct {
     /// This version's signed manifest, relative to the catalog (`Signed`); its signature is
     /// beside it, in the same name and `.sig`.
     manifest: []const u8 = "",
+    /// In a language's index: the plugin the translation plugin translates (`publr` for
+    /// core's words).
+    translates: []const u8 = "",
 };
 
 pub const File = struct {
     plugins: []const Entry = &.{},
 };
+
+/// A language's translation plugins, `translations/<locale>.json`: one for each plugin
+/// translated into it.
+pub const Index = struct {
+    translations: []const Entry = &.{},
+};
+
+const index_bytes_max: u32 = 256 << 10;
+
+/// The translation plugins the marketplace has in `locale`; none when it has no index for
+/// it or the index cannot be read. From the web, queued work only.
+pub fn read_translations(ctx: *Ctx, locale: []const u8) Error!Index {
+    std.debug.assert(locale.len > 0);
+
+    if (!@import("../../sdk/plugin/translation_plugin.zig").valid_locale(locale)) {
+        return .{};
+    }
+
+    const from = source();
+    const name = std.fmt.allocPrint(ctx.arena, "translations/{s}.json", .{locale}) catch {
+        return error.OutOfMemory;
+    };
+    const path = std.fs.path.join(ctx.arena, &.{ from, name }) catch return error.OutOfMemory;
+
+    if (on_the_web(from)) {
+        const text = fetched_text(ctx, path, index_bytes_max) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                ctx.failure = null;
+                return .{};
+            },
+        };
+
+        return index_of(ctx, text);
+    }
+
+    const limit: std.Io.Limit = .limited(index_bytes_max);
+    const text = std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.arena, limit) catch {
+        return .{};
+    };
+
+    return index_of(ctx, text);
+}
+
+fn index_of(ctx: *Ctx, text: []const u8) Index {
+    std.debug.assert(text.len <= index_bytes_max);
+
+    return std.json.parseFromSliceLeaky(Index, ctx.arena, text, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch .{};
+}
 
 pub const unreachable_failure: sdk.operation.Failure = .{
     .name = "CatalogUnreachable",

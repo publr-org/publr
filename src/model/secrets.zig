@@ -6,7 +6,7 @@ const std = @import("std");
 
 const Aead = std.crypto.aead.chacha_poly.XChaCha20Poly1305;
 
-pub const name_len_max: u32 = 64;
+pub const name_len_max: u32 = 96;
 pub const value_len_max: u32 = 8 << 10;
 pub const key_bytes: u32 = Aead.key_length;
 /// The key as `PUBLR_SECRET_KEY` and `secret.key` hold it: hex.
@@ -262,7 +262,7 @@ test "a secret's name is an environment variable's" {
     try std.testing.expect(!valid_name("stocks"));
     try std.testing.expect(!valid_name("1KEY"));
     try std.testing.expect(!valid_name(""));
-    try std.testing.expect(!valid_name(&@as([65]u8, @splat('A'))));
+    try std.testing.expect(!valid_name(&@as([name_len_max + 1]u8, @splat('A'))));
     try std.testing.expect(!valid_name("PUBLR_SECRET_KEY"));
     try std.testing.expect(!valid_name("PUBLR_SECRETS_FROM_ENVIRONMENT"));
     try std.testing.expect(valid_name("PUBLR_AUTH_GITHUB_CLIENT_SECRET"));

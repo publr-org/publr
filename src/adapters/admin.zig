@@ -205,7 +205,7 @@ pub const routes_count: u32 = 170 + assets.routes_count + @import("admin/ledger.
     @import("admin/queue.zig").routes_count +
     rail_pages.routes_count + @import("admin/updates.zig").routes_count +
     provider_pages.routes_count + user_type_pages.routes_count + live_pages.routes_count +
-    design_pages.routes_count;
+    design_pages.routes_count + @import("admin/plugins/translations.zig").routes_count;
 pub const assets = @import("admin/assets.zig");
 
 const store = @import("../store.zig");

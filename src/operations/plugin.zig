@@ -55,7 +55,7 @@ pub const List = struct {
             return error.Invalid;
         }
 
-        const built_in = registry.native_plugins.all;
+        const built_in = registry.listed_native;
         var out: std.ArrayList(Summary) = .empty;
 
         inline for (built_in, 0..) |Plugin, index| {
@@ -485,7 +485,7 @@ pub const operations = [_]type{
     CancelUpdate, GrantRequest, Revoke,     Deny,   SetGrant, Remove,  Data,   EraseData,
     LeftBehind,   RestoreData,  Interfaces, Labels, Surface,  Fits,    Module,
 } ++ scaffold.operations ++ @import("plugin/market.zig").operations ++
-    @import("plugin/log.zig").operations;
+    @import("plugin/log.zig").operations ++ @import("plugin/translations.zig").operations;
 
 pub const Piece = data.Piece;
 pub const Fate = data.Fate;

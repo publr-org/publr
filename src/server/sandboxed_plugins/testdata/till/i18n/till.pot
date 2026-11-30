@@ -1,0 +1,18 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "Keeps a till's moves"
+msgstr ""
+
+#: main.zig
+msgid "Regular"
+msgstr ""
+
+#: main.zig
+msgid "A regular of the till"
+msgstr ""
+

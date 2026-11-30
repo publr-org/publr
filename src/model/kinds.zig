@@ -5,7 +5,7 @@ const std = @import("std");
 const field = @import("field.zig");
 const checks = @import("kinds/checks.zig");
 
-pub const id_len_max: u32 = 32;
+pub const id_len_max: u32 = 96;
 pub const kinds_max: u32 = 64;
 pub const string_len_max: u32 = checks.string_len_max;
 

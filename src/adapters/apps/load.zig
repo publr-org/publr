@@ -69,6 +69,8 @@ fn own_words(
 
             try brought.append(arena, .{
                 .plugin = app_spec.name,
+                .domain = app_spec.name,
+                .site_own = true,
                 .translation = .{
                     .locale = locale,
                     .label = locale,

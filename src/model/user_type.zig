@@ -4,7 +4,7 @@
 const std = @import("std");
 const role = @import("role.zig");
 
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 96;
 pub const label_len_max: u32 = 64;
 pub const types_max: u32 = 32;
 pub const apps_max: u32 = 32;
@@ -60,7 +60,7 @@ pub fn problem(declared: []const Declared) ?[]const u8 {
 
     for (declared, 0..) |one, index| {
         if (!valid_name(one.name)) {
-            return "a user type's name is [a-z][a-z0-9_]*, 1 to 32 characters, " ++
+            return "a user type's name is [a-z][a-z0-9_]*, 1 to 96 characters, " ++
                 "not staff, admin or editor";
         }
 

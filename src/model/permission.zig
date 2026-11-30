@@ -1,7 +1,8 @@
 const std = @import("std");
 const public = @import("../publr/model/permission.zig");
 
-pub const key_len_max: u32 = 64;
+/// `call:` and the longest operation name.
+pub const key_len_max: u32 = "call:".len + @import("../publr/operation.zig").name_len_max;
 pub const sentence_len_max: u32 = 120;
 pub const operations_max: u32 = 32;
 

@@ -7,8 +7,8 @@ const plural = @import("plural.zig");
 
 pub const Error = po.Error || error{PluralForms};
 
-/// A PO file and who brings it. A first-party file (the words' owner's own translation)
-/// wins over the others; among equals, the first.
+/// A PO file and who brings it. A first-party file (the site's own words, an app's) wins
+/// over the others; among equals, the first.
 pub const Source = struct {
     provider: []const u8,
     first_party: bool = false,

@@ -73,7 +73,7 @@ A missing one fails the build and says where it goes.
 | `user_types` | `&.{ ... }` of `publr.plugin.UserType`, see [User types](#user-types) | both |
 | `contracts`, `register_providers` | see [Contracts and providers](#contracts-and-providers) | both |
 | `pages`, `panels`, `menu`, `icons` | see [Admin entries](#admin-entries) | both |
-| `translations` | `&.{ .{ .locale, .label, .po } }` | both |
+| `translations` | `&.{ .{ .locale, .label, .po } }`: a translation plugin's one PO file, and nothing else beside it | both |
 | `dimensions` | `&.{ ... }` of `publr.dimension.define`, see [Dimensions](#dimensions) | both |
 | `extend` | `fn (host: *publr.Host) publr.Error!void`, see [Built-in only](#built-in-only) | built-in |
 | `row_actions` | see [Panels and row actions](#panels-and-row-actions) | both |
@@ -87,10 +87,24 @@ plugin frame come with later gates too.
 
 ```zig
 const manifest: publr.Manifest = .{
-    // [a-z_], at most 32 characters; not a core namespace, not `app`.
+    // [a-z_], at most 64 characters; not a core namespace, not `app`.
     .name = "notes",
     // 1 to 32 characters; raise it to ship a new version.
     .version = "0.1.0",
+};
+```
+
+A translation plugin also names what it translates and its language, and is named for them,
+`language_<translates>_<locale>` (see [Plugins](plugins.md#translations)):
+
+```zig
+const manifest: publr.Manifest = .{
+    .name = "language_notes_pl",
+    .version = "0.1.0",
+    // A plugin's name, or `publr` for core's words.
+    .translates = "notes",
+    // Lowercase, parts joined by `-`: `pl`, `pt-br`.
+    .locale = "pl",
 };
 ```
 
@@ -526,7 +540,7 @@ const flow = [_]publr.record.Transition(GreetingStatus){
 take; the transition is refused to anyone it does not let in, on every path that moves a
 record (a named transition, `record publish`, a save into a status, bulk changes), and
 administrators always pass. Core's `draft`, `published`, `archived` keep their meaning; a
-record's own statuses are stored under its plugin's name (`hello.in_review`), at most 32
+record's own statuses are stored under its plugin's name (`hello.in_review`), at most 96
 characters. A record changes status only by a named transition:
 `Greetings.transition(ctx, held, .publish)` (a name not in the flow fails the build), which
 answers `.done`, or `.pending` when the caller may only draft: a transition into or out of

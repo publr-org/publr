@@ -414,7 +414,8 @@ fn read_disagreements(context: *const anyopaque) []const LanguageDisagreements {
     return languages.disagreements;
 }
 
-/// Each language's disagreements between the translations installed for it.
+/// Each language's disagreements between the site's own words and a plugin's translation of
+/// the same text: two plugins' translations never disagree, each holding its own words.
 fn disagreements_of(
     arena: std.mem.Allocator,
     translations: []const OwnedTranslation,
@@ -433,14 +434,38 @@ fn disagreements_of(
         try out.append(arena, .{
             .locale = owned.translation.locale,
             .label = owned.translation.label,
-            .conflicts = try model.i18n.conflicts.of(arena, sources),
+            .conflicts = try site_own_conflicts(arena, sources),
         });
     }
 
     return out.items;
 }
 
-/// Every PO file in `locale`, each with who brings it and whether it is first-party.
+/// The conflicts among `sources` one of the site's own files is in.
+fn site_own_conflicts(
+    arena: std.mem.Allocator,
+    sources: []const Source,
+) ![]const model.i18n.conflicts.Conflict {
+    std.debug.assert(sources.len <= 1024);
+
+    const all = try model.i18n.conflicts.of(arena, sources);
+    var kept: std.ArrayList(model.i18n.conflicts.Conflict) = .empty;
+
+    for (all) |conflict| {
+        for (conflict.candidates) |candidate| {
+            if (candidate.first_party) {
+                try kept.append(arena, conflict);
+                break;
+            }
+        }
+    }
+
+    std.debug.assert(kept.items.len <= all.len);
+
+    return kept.items;
+}
+
+/// Every PO file in `locale`, each with who brings it; the site's own words first-party.
 pub fn sources_of(
     arena: std.mem.Allocator,
     translations: []const OwnedTranslation,
@@ -454,7 +479,7 @@ pub fn sources_of(
         if (std.mem.eql(u8, owned.translation.locale, locale)) {
             try sources.append(arena, .{
                 .provider = owned.plugin,
-                .first_party = owned.first_party(),
+                .first_party = owned.site_own,
                 .po = owned.translation.po,
             });
         }
@@ -499,30 +524,29 @@ test "a language's files merged into one catalogue, the first file winning" {
 
     const files = [_]OwnedTranslation{
         .{
-            .plugin = "language_pl",
+            .plugin = "language_publr_pl",
+            .domain = "publr",
             .translation = .{
                 .locale = "pl",
                 .label = "Polski",
-                .domain = "publr",
-                .official = true,
                 .po = "msgid \"Save\"\nmsgstr \"Zapisz\"\n",
             },
         },
         .{
-            .plugin = "language_de",
+            .plugin = "language_publr_de",
+            .domain = "publr",
             .translation = .{
                 .locale = "de",
                 .label = "Deutsch",
-                .domain = "publr",
                 .po = "msgid \"Save\"\nmsgstr \"Speichern\"\n",
             },
         },
         .{
-            .plugin = "pl_extra",
+            .plugin = "language_orders_pl",
+            .domain = "orders",
             .translation = .{
                 .locale = "pl",
                 .label = "Polski",
-                .domain = "publr",
                 .po = "msgid \"Save\"\nmsgstr \"Zachowaj\"\nmsgid \"Trash\"\nmsgstr \"Kosz\"\n",
             },
         },
@@ -570,9 +594,10 @@ test "queued work speaks the language it was queued in: a job about a Polish rec
         .job_owners = &.{"probe"},
     }).jobs;
 
-    // The compiled-in plugin's own words in Polish.
+    // The plugin's words in Polish, from its translation plugin.
     const files = [_]OwnedTranslation{.{
-        .plugin = "probe",
+        .plugin = "language_probe_pl",
+        .domain = "probe",
         .translation = .{
             .locale = "pl",
             .label = "Polski",
@@ -679,7 +704,8 @@ test "queued work tells each in their own words: the admin in English, the visit
     }).jobs;
 
     const files = [_]OwnedTranslation{.{
-        .plugin = "probe",
+        .plugin = "language_probe_pl",
+        .domain = "probe",
         .translation = .{
             .locale = "pl",
             .label = "Polski",
@@ -733,6 +759,8 @@ test "an app's own PO file joins the catalogues, its words its own, gone with th
 
     const words = [_]OwnedTranslation{.{
         .plugin = "shop",
+        .domain = "shop",
+        .site_own = true,
         .translation = .{
             .locale = "pl",
             .label = "pl",
@@ -753,6 +781,60 @@ test "an app's own PO file joins the catalogues, its words its own, gone with th
     const left = languages.find("pl");
 
     try std.testing.expect(left == null or left.?.catalog.lookup("", "Add to bag", null) == null);
+}
+
+test "a plugin's words reach a Polish admin through its translation plugin, counted against them" {
+    var languages: Languages = undefined;
+    try languages.init(std.testing.allocator);
+    defer languages.deinit();
+
+    const brought = [_]OwnedTranslation{ .{
+        .plugin = "language_publr_pl",
+        .domain = "publr",
+        .translation = .{
+            .locale = "pl",
+            .label = "Polski",
+            .po = "msgid \"Save\"\nmsgstr \"Zapisz\"\n",
+        },
+    }, .{
+        .plugin = "language_orders_pl",
+        .domain = "orders",
+        .translation = .{
+            .locale = "pl",
+            .label = "Polski",
+            .po = "msgid \"Paid\"\nmsgstr \"Opłacone\"\nmsgid \"Save\"\nmsgstr \"Zachowaj\"\n",
+        },
+    } };
+    const marked = [_]Marked{.{
+        .plugin = "orders",
+        .messages = &.{ .{ "", "Paid" }, .{ "", "Shipped" } },
+    }};
+
+    try languages.set_installed(&brought, &marked);
+
+    const polish = languages.find("pl").?;
+
+    try std.testing.expectEqualStrings("Opłacone", polish.catalog.lookup("", "Paid", null).?);
+
+    // Two plugins' translations of the same text are each their plugin's: no disagreement.
+    for (languages.disagreements) |language| {
+        try std.testing.expectEqual(@as(usize, 0), language.conflicts.len);
+    }
+
+    var found: ?@import("../sdk/context.zig").Coverage = null;
+
+    for (languages.coverage) |coverage| {
+        if (std.mem.eql(u8, coverage.domain, "orders")) {
+            found = coverage;
+        }
+    }
+
+    const orders = found orelse return error.TestUnexpectedResult;
+
+    try std.testing.expectEqual(@as(u32, 1), orders.translated);
+    try std.testing.expectEqual(@as(u32, 2), orders.total);
+    try std.testing.expectEqualStrings("Shipped", orders.missing[0].id);
+    try std.testing.expectEqualStrings("language_orders_pl", orders.providers[0]);
 }
 
 /// `brought` and every text it holds, in `arena`: the plugins' memory goes with their next load.
@@ -793,12 +875,12 @@ fn deep_copy(
 
         copy.* = .{
             .plugin = try arena.dupe(u8, owned.plugin),
+            .domain = try arena.dupe(u8, owned.domain),
+            .site_own = owned.site_own,
             .translation = .{
                 .locale = try arena.dupe(u8, translation.locale),
                 .label = try arena.dupe(u8, translation.label),
                 .po = try arena.dupe(u8, translation.po),
-                .domain = try arena.dupe(u8, translation.domain),
-                .official = translation.official,
                 .grammar = .{
                     .cases = try words_copy(arena, translation.grammar.cases),
                     .genders = try words_copy(arena, translation.grammar.genders),

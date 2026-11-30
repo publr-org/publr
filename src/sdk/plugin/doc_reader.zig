@@ -51,11 +51,11 @@ pub const PlacedField = struct {
 
 const prepared_queries = @import("prepared_queries.zig");
 
-/// Whether a file is read: Zig, the GROQ files a query embeds, and the views whose marked
-/// messages the docs module lists (`.ptsx`, `.ts`, `.publr`).
+/// Whether a file is read: Zig, the GROQ files a query embeds, the views whose marked
+/// messages the docs module lists (`.ptsx`, `.ts`, `.publr`), and the template (`.pot`).
 pub fn read_file(path: []const u8) bool {
     return std.mem.endsWith(u8, path, ".zig") or std.mem.endsWith(u8, path, ".groq") or
-        marks.wanted(path);
+        std.mem.endsWith(u8, path, ".pot") or marks.wanted(path);
 }
 
 /// Every doc comment in a plugin's files and the secrets its strings write, as the Zig source
@@ -159,27 +159,16 @@ pub fn source_of(arena: std.mem.Allocator, files: []const File) !Source {
 }
 
 /// Every message the plugin marks for translators, `[context, id]` each once: what a
-/// language's coverage of its words is counted against.
+/// language's coverage of its words is counted against, the same its template holds.
 fn messages_source(arena: std.mem.Allocator, files: []const File) ![]const u8 {
     std.debug.assert(files.len <= files_max);
 
-    var found: std.ArrayList(marks.Message) = .empty;
+    const found = try messages_of(arena, files);
     var out: std.ArrayList(u8) = .empty;
-
-    for (files) |file| {
-        if (marks.wanted(file.path)) {
-            try marks.scan(arena, file.path, file.text, "", &found);
-        }
-    }
 
     try out.appendSlice(arena, "\npub const messages = [_][2][]const u8{\n");
 
-    // The plugin's own name for people, the opening of its `main.zig`'s `//!`.
-    if (label_in(files)) |label| {
-        try out.print(arena, "    .{{ \"\", \"{f}\" }},\n", .{std.zig.fmtString(label)});
-    }
-
-    for (found.items) |message| {
+    for (found) |message| {
         try out.print(arena, "    .{{ \"{f}\", \"{f}\" }},\n", .{
             std.zig.fmtString(message.context),
             std.zig.fmtString(message.id),
@@ -191,6 +180,172 @@ fn messages_source(arena: std.mem.Allocator, files: []const File) ![]const u8 {
     std.debug.assert(out.items.len > 0);
 
     return out.items;
+}
+
+/// The plugin's words for translators: its name for people (the opening of its `main.zig`'s
+/// `//!`), every message it marks, and every label, description and noun it declares.
+pub fn messages_of(arena: std.mem.Allocator, files: []const File) ![]const marks.Message {
+    std.debug.assert(files.len <= files_max);
+
+    var found: std.ArrayList(marks.Message) = .empty;
+    // By path: the same words in the same order however the folder was walked.
+    const sorted = try arena.dupe(File, files);
+
+    std.mem.sort(File, sorted, {}, path_less);
+
+    if (label_in(files)) |label| {
+        var named: marks.Message = .{
+            .context = "",
+            .id = label,
+            .plural = "",
+        };
+
+        try named.places.append(arena, "main.zig");
+        try found.append(arena, named);
+    }
+
+    for (sorted) |file| {
+        // A plugin in a folder below (a test's probe) has words of its own.
+        if (nested(files, file.path)) {
+            continue;
+        }
+
+        if (marks.wanted(file.path)) {
+            try marks.scan(arena, file.path, file.text, "", &found);
+        }
+
+        if (std.mem.endsWith(u8, file.path, ".zig")) {
+            try marks.scan_declared(arena, file.path, file.text, "", &found);
+        }
+    }
+
+    return found.items;
+}
+
+fn path_less(_: void, left: File, right: File) bool {
+    return std.mem.lessThan(u8, left.path, right.path);
+}
+
+/// Whether `path` is under a folder below the plugin's own holding a `main.zig`.
+fn nested(files: []const File, path: []const u8) bool {
+    std.debug.assert(path.len > 0);
+
+    for (files) |file| {
+        const parent = std.fs.path.dirname(file.path) orelse continue;
+        const plugin = std.mem.endsWith(u8, file.path, "/main.zig");
+        const under = path.len > parent.len and std.mem.startsWith(u8, path, parent) and
+            path[parent.len] == '/';
+
+        if (plugin and under) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// The plugin's template, `i18n/<plugin>.pot`, as its words are now.
+pub fn template_of(arena: std.mem.Allocator, files: []const File) ![]const u8 {
+    std.debug.assert(files.len <= files_max);
+
+    var out: std.Io.Writer.Allocating = .init(arena);
+
+    try marks.template.write(&out.writer, try messages_of(arena, files), .files);
+
+    return out.written();
+}
+
+/// Whether the plugin is a translation plugin (`.translates` in its manifest): it ships a
+/// PO file, never a template.
+pub fn translates(files: []const File) bool {
+    std.debug.assert(files.len <= files_max);
+
+    for (files) |file| {
+        if (std.mem.eql(u8, file.path, "main.zig")) {
+            return std.mem.indexOf(u8, file.text, ".translates = \"") != null;
+        }
+    }
+
+    return false;
+}
+
+/// A plugin's template as it should be, where it goes, and whether the one in its folder
+/// is that.
+pub const Template = struct {
+    /// `i18n/<plugin>.pot`, in the plugin's folder.
+    path: []const u8,
+    text: []const u8,
+    current: bool,
+    /// There is none in the folder yet: the build writes it and goes on.
+    missing: bool,
+};
+
+/// The template `plugin`'s files make; null for a translation plugin, which has none.
+pub fn template_check(
+    arena: std.mem.Allocator,
+    plugin: []const u8,
+    files: []const File,
+) !?Template {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(files.len <= files_max);
+
+    if (translates(files)) {
+        return null;
+    }
+
+    const path = try std.fmt.allocPrint(arena, "i18n/{s}.pot", .{plugin});
+    const text = try template_of(arena, files);
+    const found: ?File = for (files) |file| {
+        if (std.mem.eql(u8, file.path, path)) {
+            break file;
+        }
+    } else null;
+
+    return .{
+        .path = path,
+        .text = text,
+        .current = found != null and std.mem.eql(u8, found.?.text, text),
+        .missing = found == null,
+    };
+}
+
+test "a plugin's template: current, stale, or none for a translation plugin" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const main_zig = "//! Notes: keeps notes\nconst said = ctx.t(\"Saved\");\n";
+    const missing = [_]File{.{
+        .path = "main.zig",
+        .text = main_zig,
+    }};
+    const made = (try template_check(arena, "notes", &missing)).?;
+
+    try std.testing.expect(!made.current);
+    try std.testing.expectEqualStrings("i18n/notes.pot", made.path);
+    try std.testing.expect(std.mem.indexOf(u8, made.text, "msgid \"Saved\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, made.text, "msgid \"Notes\"") != null);
+
+    const kept = [_]File{ missing[0], .{
+        .path = "i18n/notes.pot",
+        .text = try arena.dupeSentinel(u8, made.text, 0),
+    } };
+
+    try std.testing.expect((try template_check(arena, "notes", &kept)).?.current);
+
+    const stale = [_]File{ .{
+        .path = "main.zig",
+        .text = "//! Notes: keeps notes\nconst said = ctx.t(\"Kept\");\n",
+    }, kept[1] };
+
+    try std.testing.expect(!(try template_check(arena, "notes", &stale)).?.current);
+
+    const translation = [_]File{.{
+        .path = "main.zig",
+        .text = "//! Polski\nconst manifest = .{ .translates = \"notes\" };\n",
+    }};
+
+    try std.testing.expect(try template_check(arena, "language_notes_pl", &translation) == null);
 }
 
 /// The label `main.zig`'s first `//!` line opens with, when it opens with one.

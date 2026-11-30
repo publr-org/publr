@@ -63,7 +63,7 @@ pub const core = [_]Role{
     },
 };
 
-/// A role's name: `[a-z][a-z0-9_]*`, 1 to 32 characters.
+/// A role's name: `[a-z][a-z0-9_]*`, 1 to 96 characters.
 pub fn valid_name(name: []const u8) bool {
     std.debug.assert(name_len_max > 0);
 

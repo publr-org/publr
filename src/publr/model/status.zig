@@ -1,7 +1,7 @@
 //! The statuses a record can be in and the transitions between them, as `status.list`
 //! answers them: core's own and what plugins add.
 
-pub const id_len_max: u32 = 32;
+pub const id_len_max: u32 = 96;
 pub const statuses_max: u32 = 64;
 pub const transitions_max: u32 = 200;
 

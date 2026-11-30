@@ -1,6 +1,6 @@
-//! The admin's messages, by domain, embedded in the binary: what Site Health counts a
-//! language's coverage against. `scripts/i18n.zig --lines` over the core's folders (domain
-//! `publr`) and each compiled-in plugin's folder (its own domain).
+//! The core's messages (domain `publr`), embedded in the binary: what Site Health counts a
+//! language's coverage of core's words against. `scripts/i18n.zig --lines` over the core's
+//! folders. A plugin's are the words its docs module lists, the same its template holds.
 const std = @import("std");
 const repository = @import("repository.zig");
 
@@ -28,14 +28,9 @@ const declared_files = [_][]const u8{
     "src/adapters/admin/setting_types.zig",
 };
 
-pub fn add(
-    builder: *std.Build,
-    module: *std.Build.Module,
-    plugins_dir: []const u8,
-    plugin_names: []const []const u8,
-) void {
-    std.debug.assert(plugins_dir.len > 0);
+pub fn add(builder: *std.Build, module: *std.Build.Module) void {
     std.debug.assert(module.root_source_file != null);
+    std.debug.assert(core_dirs.len > 0);
 
     const marks = builder.createModule(.{
         .root_source_file = builder.path("src/model/i18n/marks.zig"),
@@ -69,13 +64,6 @@ pub fn add(
     for (declared_files) |file| {
         run.addArg(file);
         run.addFileInput(builder.path(file));
-    }
-
-    for (plugin_names) |name| {
-        const dir = builder.pathJoin(&.{ plugins_dir, name });
-
-        run.addArgs(&.{ "--domain", name, dir });
-        declare(builder, run, dir);
     }
 
     const lines = run.captureStdOut(.{});

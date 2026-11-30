@@ -157,16 +157,19 @@ fn marked(host: *Host) ![]const @import("../languages.zig").Marked {
 
     const Marked = @import("../languages.zig").Marked;
     const arena = host.index_arena.allocator();
-    const out = try arena.alloc(Marked, host.loaded.items.len);
+    var out: std.ArrayList(Marked) = .empty;
 
-    for (host.loaded.items, out) |*loaded, *one| {
-        one.* = .{
-            .plugin = loaded.manifest.name,
-            .messages = loaded.manifest.messages,
-        };
+    for (host.loaded.items) |*loaded| {
+        // A translation plugin's words are another plugin's.
+        if (loaded.manifest.translates.len == 0) {
+            try out.append(arena, .{
+                .plugin = loaded.manifest.name,
+                .messages = loaded.manifest.messages,
+            });
+        }
     }
 
-    return out;
+    return out.items;
 }
 
 fn load_one(host: *Host, row: store.sandboxed_plugins.Row) !void {
@@ -203,7 +206,14 @@ fn load_bytes(host: *Host, row: store.sandboxed_plugins.Row, bytes: []u8) !void 
 
     // Read before loading: the runtime rewrites the bytes it loads.
     const arena = host.translations_arena.allocator();
-    const brought = try translations_module.of(arena, row.name, bytes);
+    const Translates = translations_module.Translates;
+    const reading: std.json.ParseOptions = .{
+        .ignore_unknown_fields = true,
+    };
+    // Its manifest was read when it was added; one that no longer reads translates nothing.
+    const said = std.json.parseFromSliceLeaky(Translates, arena, row.manifest, reading) catch
+        Translates{};
+    const brought = try translations_module.of(arena, row.name, said, bytes);
 
     try host.translations.appendSlice(arena, brought);
 

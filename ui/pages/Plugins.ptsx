@@ -2,6 +2,7 @@ import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { UploadPlugin } from "../components/UploadPlugin.ptsx";
+import { InstallingLanguage } from "../components/InstallingLanguage.ptsx";
 import { ConfirmAction } from "../components/ConfirmAction.ptsx";
 import { IndexSection } from "../components/IndexSection.ptsx";
 import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
@@ -27,8 +28,14 @@ import { Text } from "@publr/ui/Text.ptsx";
 
 export type PluginsProps = {
   /** `installed`: the ones loaded at runtime into the sandbox; `built_in`: the ones built
-   * into this binary. */
+   * into this binary; `translations`: each plugin's languages. */
   tab: string;
+  /** On the Translations tab: core's words, then each plugin, with the languages its
+   * translation plugins are in, as one text. */
+  translated: Array<{ name: string; label: string; languages: string }>;
+  /** On the Translations tab: each language of the site some plugin has no translation
+   * into, with the form that installs it for every plugin. */
+  languages: Array<{ locale: string; label: string; lacking: string; action: string }>;
   /** The plugins built into this binary: always there, full access, nothing to decide. */
   /** `href`: the plugin's own page. */
   built_in: Array<{ name: string; version: string; summary: string; brings: string; href: string }>;
@@ -69,7 +76,7 @@ export type PluginsProps = {
 /** Every plugin added, running or not: enable one to review what it asks for, update one
  * a newer module was uploaded for, stop one. Uninstalling one is on its own page; what an
  * uninstalled plugin left is listed last, to purge or bring back. */
-export function Plugins({ tab, built_in, off, plugins, uninstalled, range, previous_href, next_href }: PluginsProps) {
+export function Plugins({ tab, translated, languages, built_in, off, plugins, uninstalled, range, previous_href, next_href }: PluginsProps) {
   return (
     <IndexPage
       title={Publr.t("Plugins")}
@@ -77,7 +84,9 @@ export function Plugins({ tab, built_in, off, plugins, uninstalled, range, previ
       description={
         tab === "installed"
           ? Publr.t("Installed at runtime. Each runs in a sandbox and can do only what you grant it.")
-          : Publr.t("Built into this binary: always running, with full access. A new build changes them.")
+          : tab === "translations"
+            ? Publr.t("Every plugin is written in English. Each language it speaks is a translation plugin of its own.")
+            : Publr.t("Built into this binary: always running, with full access. A new build changes them.")
       }
       actions={tab === "installed" && <UploadPlugin csrf={Publr.request.session.csrf} />}
       notice={
@@ -94,6 +103,9 @@ export function Plugins({ tab, built_in, off, plugins, uninstalled, range, previ
           </TabNavLink>
           <TabNavLink href="/admin/settings/plugins/built-in" active={tab === "built_in"}>
             {Publr.t("Built-in")}
+          </TabNavLink>
+          <TabNavLink href="/admin/settings/plugins/translation-plugins" active={tab === "translations"}>
+            {Publr.t("Translations")}
           </TabNavLink>
         </TabNav>
       }
@@ -112,6 +124,54 @@ export function Plugins({ tab, built_in, off, plugins, uninstalled, range, previ
         ))
       }
     >
+      {tab === "translations" && <InstallingLanguage />}
+      {tab === "translations" && languages.length > 0 && (
+        <div class="flex flex-col gap-3" data-part="install-languages">
+          {languages.map((language) => (
+            <div class="flex flex-wrap items-center justify-between gap-3" data-language={language.locale}>
+              <Text as="p" variant="body-sm" tone="muted">
+                {Publr.t("Without {language}: {plugins}", { language: language.label, plugins: language.lacking })}
+              </Text>
+              <form method="post" action={language.action}>
+                <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                <input type="hidden" name="locale" value={language.locale} />
+                <Button type="submit" size="sm">
+                  {Publr.t("Install {language} for all plugins", { language: language.label })}
+                </Button>
+              </form>
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === "translations" && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{Publr.t("Plugin")}</TableHead>
+              <TableHead>{Publr.t("Languages")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {translated.map((row) => (
+              <TableRow>
+                <TableCell>
+                  <Text as="p" variant="body-sm">
+                    {row.label}
+                  </Text>
+                  <Text as="span" variant="mono-xs" tone="muted">
+                    {row.name}
+                  </Text>
+                </TableCell>
+                <TableCell>
+                  <Text as="span" variant="body-sm" tone="muted">
+                    {row.languages !== "" ? row.languages : Publr.t("English only")}
+                  </Text>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
       {tab === "built_in" && (
         <Table>
           <TableHeader>

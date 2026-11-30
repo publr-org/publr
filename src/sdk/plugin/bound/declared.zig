@@ -39,6 +39,12 @@ fn compatible_with_of(comptime Plugin: type) []const []const u8 {
 fn depends_on_of(comptime Plugin: type) []const []const u8 {
     std.debug.assert(Plugin.manifest.name.len > 0);
 
+    if (Plugin.manifest.translates.len > 0) {
+        const translation_plugin = @import("../translation_plugin.zig");
+
+        return translation_plugin.requires(Plugin.manifest.translates, Plugin.manifest.locale);
+    }
+
     return as_slice([]const u8, Plugin.options.depends_on);
 }
 

@@ -62,6 +62,13 @@ pub fn stage(ctx: *Ctx, file: []const u8, anywhere: bool) Error!Checked {
     const manifest = try state.parse_manifest(ctx.arena, staged.manifest);
 
     try check(ctx, &manifest);
+
+    const translation_plugin = @import("../../sdk/plugin/translation_plugin.zig");
+
+    if (translation_plugin.problem(&manifest, staged.translated)) |found| {
+        return refuse_manifest(ctx, manifest.name, found);
+    }
+
     try @import("fit.zig").check(ctx, &manifest);
     try check_source(ctx, staged.source);
 
@@ -640,7 +647,9 @@ pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
         };
     }
 
-    if (try store.sandboxed_plugins.count(ctx.db) >= sandboxed_plugin.sandboxed_plugins_max) {
+    const installed = try store.sandboxed_plugins.count_all(ctx.db);
+
+    if (installed >= sandboxed_plugin.sandboxed_plugins_max) {
         return error.Invalid;
     }
 

@@ -29,6 +29,7 @@ pub fn register(router: anytype) void {
 
     router.get(back, &list);
     router.get(back ++ "/built-in", &built_in);
+    @import("plugins/translations.zig").register(router);
     router.get(back ++ "/:name", &show);
     router.get(back ++ "/:name/log", &@import("plugins/log.zig").show);
     router.get(back ++ "/:name/webhooks", &webhooks_tab.show);
@@ -53,7 +54,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     var session = try admin.require(request, response, ctx) orelse return;
     const offset = admin.pager.offset_of(&session);
-    const built_ins: u32 = registry.native_plugins.all.len;
+    const built_ins: u32 = registry.listed_native.len;
     // The installed ones come after the built-in ones in the list: the page starts there.
     const listed = registry.SDK.dispatch(&session.ctx, plugin_operations.List, .{
         .offset = built_ins + offset,
@@ -99,6 +100,8 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     try admin.screen(&session, .ok, views.Plugins, .{
         .tab = "installed",
+        .translated = &.{},
+        .languages = &.{},
         .built_in = &.{},
         .off = &.{},
         .uninstalled = if (offset == 0) try uninstalled_of(&session) else &.{},
@@ -121,7 +124,7 @@ pub fn built_in(request: *Request, response: *Response, ctx: *Context) Error!voi
         return admin.fail(&session, error.Denied, "/admin/settings");
     }
 
-    const all = registry.native_plugins.all;
+    const all = registry.listed_native;
     var shown: [all.len]views.Plugins.Built_inItem = undefined;
 
     inline for (all, 0..) |Plugin, index| {
@@ -148,6 +151,8 @@ pub fn built_in(request: *Request, response: *Response, ctx: *Context) Error!voi
 
     try admin.screen(&session, .ok, views.Plugins, .{
         .tab = "built_in",
+        .translated = &.{},
+        .languages = &.{},
         .built_in = &shown,
         .off = off_items,
         .uninstalled = &.{},

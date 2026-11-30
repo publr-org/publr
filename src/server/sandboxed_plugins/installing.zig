@@ -103,6 +103,8 @@ pub fn stage(
         return error.Invalid;
     }) orelse "";
 
+    const translations = wasm.section.find(bytes, plugin_manifest.translations_section_name) catch
+        null;
     const refused = try refusal(host, arena, bytes);
 
     if (refused.len > 0) {
@@ -121,6 +123,7 @@ pub fn stage(
         .hash = arena.dupe(u8, &hash) catch return error.OutOfMemory,
         .manifest = arena.dupe(u8, manifest) catch return error.OutOfMemory,
         .source = arena.dupe(u8, source) catch return error.OutOfMemory,
+        .translated = translations != null,
     };
 }
 

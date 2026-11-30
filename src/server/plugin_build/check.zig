@@ -106,6 +106,44 @@ pub fn reported(dir: []const u8, problems: []const doc_reader.Placed) void {
     }
 }
 
+/// Whether the plugin's template (`i18n/<plugin>.pot`) is as its words are now: when it is
+/// out of date, it is written so and the build stops, to be built again with it; when there
+/// is none yet, it is written and the build goes on. A translation plugin has none.
+pub fn template_current(
+    init: std.process.Init,
+    dir: []const u8,
+    plugin: []const u8,
+    files: []const doc_reader.File,
+) !bool {
+    std.debug.assert(dir.len > 0);
+    std.debug.assert(plugin.len > 0);
+
+    const arena = init.arena.allocator();
+    const made = try doc_reader.template_check(arena, plugin, files) orelse return true;
+
+    if (made.current) {
+        return true;
+    }
+
+    var root = try std.Io.Dir.cwd().openDir(init.io, dir, .{});
+    defer root.close(init.io);
+
+    try root.createDirPath(init.io, "i18n");
+    try root.writeFile(init.io, .{
+        .sub_path = made.path,
+        .data = made.text,
+    });
+    // A plugin's first build writes its template and goes on.
+    if (made.missing) {
+        return true;
+    }
+
+    report.err("{s}/{s} was out of date with the plugin's words: written now; build again " ++
+        "and commit it", .{ dir, made.path });
+
+    return false;
+}
+
 /// Every Zig and GROQ file under `dir`, read.
 pub fn files_in(init: std.process.Init, dir: []const u8) ![]const doc_reader.File {
     std.debug.assert(dir.len > 0);

@@ -61,21 +61,13 @@ pub const Word = @import("../publr/plugin/translation.zig").Word;
 /// A translation and the plugin that brings it.
 pub const OwnedTranslation = struct {
     plugin: []const u8,
+    /// Whose words it translates: the plugin a translation plugin names in `.translates`
+    /// (`publr` for core's), or an app's own.
+    domain: []const u8,
+    /// An app's own words, the site's: they win over a plugin's translation of the same
+    /// text, and where the two differ Site Health lists it.
+    site_own: bool = false,
     translation: Translation,
-
-    /// Whose words it translates, the declaring plugin's when it names none.
-    pub fn domain(owned: OwnedTranslation) []const u8 {
-        return if (owned.translation.domain.len > 0) owned.translation.domain else owned.plugin;
-    }
-
-    /// The words' owner's own translation: a plugin's of its own words, or Publr's official
-    /// one of the core's. It wins over any other plugin's.
-    pub fn first_party(owned: OwnedTranslation) bool {
-        const own = std.mem.eql(u8, owned.domain(), owned.plugin);
-        const core = std.mem.eql(u8, owned.domain(), "publr") and owned.translation.official;
-
-        return own or core;
-    }
 };
 
 pub const RowAction = admin_slots.RowAction;
@@ -101,7 +93,7 @@ pub const Process = state.Process;
 pub const guest = @import("plugin/guest.zig");
 pub const content_types_max: u32 = 64;
 
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 64;
 pub const plugins_max: u32 = 64;
 
 /// Whose admin it is, as a plugin's `admin_brand(ctx)` says: its name in the window's title
@@ -369,7 +361,7 @@ pub fn custom_fields_of(comptime Plugin: type) []const ContentTypeDef {
 pub fn assert_name(comptime name: []const u8, comptime label: []const u8) void {
     comptime {
         if (name.len == 0 or name.len > name_len_max) {
-            @compileError("plugin " ++ label ++ ": `manifest.name` must be 1 to 32 characters");
+            @compileError("plugin " ++ label ++ ": `manifest.name` must be 1 to 64 characters");
         }
 
         for (name, 0..) |char, index| {
@@ -402,7 +394,7 @@ pub fn roles_of(comptime Plugin: type) []const Role {
         for (list) |declared| {
             if (!role.valid_name(declared.name)) {
                 @compileError("plugin " ++ Plugin.manifest.name ++ ": role " ++ declared.name ++
-                    ": a name is [a-z][a-z0-9_]*, 1 to 32 characters");
+                    ": a name is [a-z][a-z0-9_]*, 1 to 96 characters");
             }
         }
 
@@ -824,6 +816,7 @@ pub fn Merged(comptime plugins: anytype) type {
                 for (plugin_define.get(Plugin, "translations")) |translation| {
                     translations = translations ++ &[_]OwnedTranslation{.{
                         .plugin = Plugin.manifest.name,
+                        .domain = Plugin.manifest.translates,
                         .translation = translation,
                     }};
                 }

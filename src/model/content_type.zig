@@ -7,7 +7,7 @@ pub const field = @import("field.zig");
 const kinds = @import("kinds.zig");
 pub const flow = @import("flow.zig");
 
-pub const handle_len_max: u32 = 64;
+pub const handle_len_max: u32 = 128;
 pub const name_len_max: u32 = 50;
 pub const description_len_max: u32 = 500;
 pub const url_len_max: u32 = 128;

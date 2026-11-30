@@ -7,13 +7,22 @@ const doc_reader = @import("../../sdk/plugin/doc_reader.zig");
 pub const Manifest = struct {
     name: []const u8,
     version: []const u8,
+    /// A translation plugin's: the plugin whose words it translates (`orders`, or `publr`
+    /// for core's). Its name is then `language_<translates>_<locale>`, and it brings only
+    /// its `.translations`. Empty for every other plugin.
+    translates: []const u8 = "",
+    /// A translation plugin's language: `pl`, `pt-br`.
+    locale: []const u8 = "",
 };
 
-/// The manifest every reader takes: the name and version, and the description from `//!`.
+/// The manifest every reader takes: the name and version, the description from `//!`, and
+/// what a translation plugin translates.
 pub const Described = struct {
     name: []const u8,
     version: []const u8,
     summary: []const u8,
+    translates: []const u8 = "",
+    locale: []const u8 = "",
 };
 
 pub fn Definition(comptime Options: type) type {

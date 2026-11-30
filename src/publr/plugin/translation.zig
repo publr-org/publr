@@ -1,8 +1,9 @@
-//! The words a plugin brings in other languages: PO files, and what a language pack says of
-//! its grammar.
+//! The words a translation plugin brings: one PO file, and for core's words
+//! (`language_publr_<locale>`) what the language says of its grammar.
 
-/// A PO file a plugin brings: the admin's words in one language. A language pack is a
-/// plugin of these alone; a plugin may bring its own words too.
+/// The PO file a translation plugin brings (`.translations`, one): the words of the plugin
+/// it translates, in its language. Only a translation plugin brings one; every other plugin
+/// ships its words in English and its `i18n/<plugin>.pot`.
 pub const Translation = struct {
     /// `pl`, `pt-br`.
     locale: []const u8,
@@ -10,16 +11,10 @@ pub const Translation = struct {
     label: []const u8,
     /// The PO file, `@embedFile("i18n/pl.po")`.
     po: []const u8,
-    /// Whose words it translates: `publr` for the core's, a plugin's name for that plugin's;
-    /// empty for the declaring plugin's own. A plugin of translations alone may fill or fix
-    /// any domain.
-    domain: []const u8 = "",
-    /// Publr's own translation of the core (`domain = "publr"`): it wins over any other.
-    /// A plugin translating its own words wins for them without saying so.
-    official: bool = false,
-    /// What a language pack says of its grammar: the cases and genders a type's name is
-    /// given in, for messages that decline it (`{type:accusative}`, `{type.gender, select,
-    /// …}`). Empty for a language that does not decline nouns, or a plugin's own words.
+    /// What core's translation (`language_publr_<locale>`) says of the language's grammar:
+    /// the cases and genders a type's name is given in, for messages that decline it
+    /// (`{type:accusative}`, `{type.gender, select, …}`). Empty for a language that does not
+    /// decline nouns; a plugin's translation never carries it.
     grammar: Grammar = .{},
 };
 

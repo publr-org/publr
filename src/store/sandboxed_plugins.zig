@@ -144,12 +144,18 @@ pub fn needs(connection: *db.Db, arena: std.mem.Allocator) Error![]Needs {
     return rows.items;
 }
 
-/// The installed plugins by name, `limit` of them from `offset`.
+/// Plugins that are not translation plugins: a translation plugin's manifest names what it
+/// translates.
+const not_translation = " WHERE COALESCE(json_extract(manifest, '$.translates'), '') = ''";
+
+/// The installed plugins by name, `limit` of them from `offset`, translation plugins left
+/// out: they are listed apart (`translations`).
 pub fn page(connection: *db.Db, arena: std.mem.Allocator, offset: u32, limit: u32) Error![]Row {
     std.debug.assert(limit > 0 and limit <= list_max);
     std.debug.assert(connection.transaction_depth <= 8);
 
-    var select = try connection.prepare(select_row ++ " ORDER BY name LIMIT ?1 OFFSET ?2");
+    var select = try connection.prepare(select_row ++ not_translation ++
+        " ORDER BY name LIMIT ?1 OFFSET ?2");
     defer select.finalize();
 
     try select.bind_int(1, limit);
@@ -165,7 +171,22 @@ pub fn page(connection: *db.Db, arena: std.mem.Allocator, offset: u32, limit: u3
     return rows.items;
 }
 
+/// How many plugins `page` lists: translation plugins left out.
 pub fn count(connection: *db.Db) Error!u32 {
+    std.debug.assert(list_max > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT COUNT(*) FROM sandboxed_plugins" ++
+        not_translation);
+    defer select.finalize();
+
+    std.debug.assert(try select.step());
+
+    return @intCast(@max(0, select.read_int()));
+}
+
+/// How many plugins are installed, translation plugins included.
+pub fn count_all(connection: *db.Db) Error!u32 {
     std.debug.assert(list_max > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 
@@ -175,6 +196,67 @@ pub fn count(connection: *db.Db) Error!u32 {
     std.debug.assert(try select.step());
 
     return @intCast(@max(0, select.read_int()));
+}
+
+/// An installed plugin by name, and the summary its name for people opens.
+pub const Named = struct {
+    name: []const u8,
+    summary: []const u8,
+};
+
+/// Every installed plugin that is not a translation plugin, by name.
+pub fn plugins_named(connection: *db.Db, arena: std.mem.Allocator) Error![]Named {
+    std.debug.assert(list_max > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT name, " ++
+        "COALESCE(json_extract(manifest, '$.summary'), '') FROM sandboxed_plugins" ++
+        not_translation ++ " ORDER BY name LIMIT ?1");
+    defer select.finalize();
+
+    try select.bind_int(1, list_max);
+
+    var rows: std.ArrayList(Named) = .empty;
+
+    while (try select.step()) {
+        std.debug.assert(rows.items.len < list_max);
+        rows.append(arena, try select.read(Named, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+/// An installed translation plugin: what it translates, into what, and whether it runs.
+pub const Translation = struct {
+    name: []const u8,
+    version: []const u8,
+    translates: []const u8,
+    locale: []const u8,
+    enabled: bool,
+};
+
+/// Every installed translation plugin, by name.
+pub fn translations(connection: *db.Db, arena: std.mem.Allocator) Error![]Translation {
+    std.debug.assert(list_max > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT name, version, " ++
+        "json_extract(manifest, '$.translates'), " ++
+        "COALESCE(json_extract(manifest, '$.locale'), ''), enabled FROM sandboxed_plugins " ++
+        "WHERE COALESCE(json_extract(manifest, '$.translates'), '') <> '' " ++
+        "ORDER BY name LIMIT ?1");
+    defer select.finalize();
+
+    try select.bind_int(1, list_max);
+
+    var rows: std.ArrayList(Translation) = .empty;
+
+    while (try select.step()) {
+        std.debug.assert(rows.items.len < list_max);
+        rows.append(arena, try select.read(Translation, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
 }
 
 /// What changes whenever a plugin is added, changed, enabled or removed: for a process that

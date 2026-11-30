@@ -107,7 +107,7 @@ pub fn registered_of(comptime Plugin: type) []const flow_model.Added {
             const id = plugin ++ "." ++ entry.status;
 
             if (id.len > status_module.id_len_max) {
-                @compileError("status " ++ id ++ ": a plugin's name and status come to at most 32");
+                @compileError("status " ++ id ++ ": a plugin's name and status come to at most 96");
             }
 
             var transitions: []const flow_model.Transition = &.{};

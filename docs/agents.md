@@ -306,9 +306,12 @@ pub const plugin = publr.plugin.define(manifest, .{
   `<plugin>` and the others `<plugin>_1`, `<plugin>_2`, by their place in the list, and
   `plugin build` warns about each. It prints each group's name and where it goes. The plugin's code reads and writes an account's group with `publr.fields.get(ctx,
   Menu, user)` and `publr.fields.save`.
-- **Its words in other languages.** Every word a person reads goes through `publr.t("...")`
+- **Its words in other languages.** Write every word in English, through `publr.t("...")`
   (declarations), `ctx.t("...", values)` (code) or `Publr.t('...')` (views and templates).
-  The plugin's translations travel with it:
+  `plugin build` writes the template, `i18n/<plugin>.pot`, and stops when it is out of date:
+  commit it. A plugin never carries a translation. Each language is a translation plugin of
+  its own, `language_<plugin>_<locale>` (`language_notes_pl`), whose manifest says
+  `.translates = "notes"` and `.locale = "pl"` and which brings only
   `.translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }}`,
   a gettext file whose `msgid`s are those English words.
 - **Not built yet.** There is no `register_components` option and no outside search engine
@@ -805,8 +808,9 @@ HTML from a field (`set:html`) is sanitized and never carries a script.
 
 Content languages come from the `languages` plugin. When `publr languages --help` does not
 answer, install it from Publr's marketplace (`publr plugin install --name languages`, then
-`publr job answer --id <asked>` until it is `done`). The admin's own language is separate: a
-language pack such as `language_pl` makes the admin speak Polish. Never stand in for a
+`publr job answer --id <asked>` until it is `done`). The admin's own language is separate:
+`language_publr_pl` makes the admin speak Polish, and `publr plugin install_language --locale
+pl` installs Polish for every plugin the marketplace has it for. Never stand in for a
 language with separate fields or pages per language.
 
 ```sh

@@ -2,7 +2,7 @@
 //! whether a grant lets its holder call an operation.
 const std = @import("std");
 
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 96;
 pub const label_len_max: u32 = 64;
 pub const description_len_max: u32 = 200;
 pub const roles_max: u32 = 64;

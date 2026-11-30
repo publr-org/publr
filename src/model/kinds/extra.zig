@@ -90,6 +90,6 @@ pub fn provider(def: field.Def, value: Value, path: []const u8, problems: *field
     }
 
     if (!@import("../identity.zig").valid_provider(value.string)) {
-        problems.add(path, "name a provider: [a-z][a-z0-9_]*, at most 32 characters");
+        problems.add(path, "name a provider: [a-z][a-z0-9_]*, at most 96 characters");
     }
 }

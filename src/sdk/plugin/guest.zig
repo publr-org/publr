@@ -276,7 +276,7 @@ pub const SandboxApi = struct {
     /// Text for people, each `{name}` filled from `values`. Installed plugins' catalogues
     /// reach the host with the package's files; until then the source text.
     /// Text in the call's language, from the host's catalogues as a compiled-in plugin's
-    /// `ctx.t` reads them; the source text where no language pack has it.
+    /// `ctx.t` reads them; the source text where no translation has it.
     pub fn t(self: *const SandboxApi, comptime text: []const u8, values: anytype) []const u8 {
         comptime std.debug.assert(text.len > 0);
 
@@ -302,7 +302,7 @@ pub const SandboxApi = struct {
 
     /// Words marked where they were written (`publr.t`, `ctx.t`) and kept as written: a
     /// label another plugin registered or stored (a line's work, `To send`), in the
-    /// caller's language when shown. The text itself where no language pack has it.
+    /// caller's language when shown. The text itself where no translation has it.
     pub fn translate(self: *const SandboxApi, text: []const u8) []const u8 {
         std.debug.assert(self.name.len > 0);
 
@@ -774,7 +774,7 @@ pub const SandboxApi = struct {
 extern "env" fn publr_translate(asked: *const wire.Message, result: *wire.Result) u32;
 
 /// One message in the call's language, as the host's catalogues have it; null for English
-/// or a message no language pack has.
+/// or a message no translation has.
 fn translated(
     arena: std.mem.Allocator,
     id: []const u8,

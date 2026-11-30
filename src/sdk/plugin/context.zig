@@ -242,7 +242,7 @@ pub const HostApi = struct {
 
     /// Words marked where they were written (`publr.t`, `ctx.t`) and kept as written: a
     /// label another plugin registered or stored (a line's work, `To send`), in the
-    /// caller's language when shown. The text itself where no language pack has it.
+    /// caller's language when shown. The text itself where no translation has it.
     pub fn translate(self: *const HostApi, text: []const u8) []const u8 {
         std.debug.assert(self.inner.now_ms >= 0);
 

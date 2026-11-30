@@ -6,6 +6,8 @@
 const std = @import("std");
 
 pub const file_bytes_max: u32 = 4 << 20;
+/// The template translators work from, written from what `scan` finds.
+pub const template = @import("template.zig");
 
 const Kind = enum { text, context, plural };
 

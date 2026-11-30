@@ -9,7 +9,7 @@ pub const dir_default = "plugins";
 /// product, the modules the sandbox is tested with.
 pub const fixture_dir = "src/server/sandboxed_plugins/testdata";
 pub const sandboxed_plugins_max: u32 = 64;
-pub const name_len_max: u32 = 32;
+pub const name_len_max: u32 = 64;
 
 /// The root a plugin is built from for the sandbox: its exports, generated from its
 /// declarations, and the plugin itself as `Plugin`, which the SDK checks its calls against.

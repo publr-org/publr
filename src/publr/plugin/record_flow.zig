@@ -186,7 +186,7 @@ pub fn status_id(comptime handle: []const u8, comptime value: []const u8) []cons
         const id = content_type.namespace_of(handle) ++ "." ++ value;
 
         if (id.len > status_module.id_len_max) {
-            @compileError("status " ++ id ++ ": a plugin's name and status come to at most 32");
+            @compileError("status " ++ id ++ ": a plugin's name and status come to at most 96");
         }
 
         return id;

@@ -1,0 +1,94 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: dimensions/editions.zig
+msgid "Web"
+msgstr ""
+
+#: dimensions/editions.zig
+msgid "Print"
+msgstr ""
+
+#: interactive/SamplerTally.ptsx
+msgid "Count"
+msgstr ""
+
+#: main.zig
+msgid "Sample notes"
+msgstr ""
+
+#: main.zig
+msgid "Sampler log"
+msgstr ""
+
+#: main.zig
+msgid "SDK reference"
+msgstr ""
+
+#: main.zig
+msgid "Sampler"
+msgstr ""
+
+#: main.zig
+msgid "Note strength"
+msgstr ""
+
+#: main.zig
+msgid "Open the log"
+msgstr ""
+
+#: main.zig
+msgid "Sampled"
+msgstr ""
+
+#: main.zig
+msgid "Sample it"
+msgstr ""
+
+#: main.zig
+msgid "Release"
+msgstr ""
+
+#: main.zig
+msgid "Sample member"
+msgstr ""
+
+#: main.zig
+msgid "Motto"
+msgstr ""
+
+#: main.zig
+msgid "Notes"
+msgstr ""
+
+#: main.zig
+msgid "Characters"
+msgstr ""
+
+#: main.zig
+msgid "Letters"
+msgstr ""
+
+#: records/reviews.zig
+msgid "Submit for review"
+msgstr ""
+
+#: records/reviews.zig
+msgid "Approve"
+msgstr ""
+
+#: rules/has_motto.zig
+msgid "Has a sampler motto"
+msgstr ""
+
+#: ui/SamplerPrinted.ptsx
+msgid "Per edition"
+msgstr ""
+
+#: ui/SamplerPrintedSwitch.ptsx
+msgid "Its own value in print"
+msgstr ""
+

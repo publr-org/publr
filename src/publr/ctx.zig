@@ -133,7 +133,7 @@ pub const Ctx = opaque {
 
     /// Words marked where they were written (`publr.t`, `ctx.t`) and kept as written: a
     /// label another plugin registered or stored (a line's work, `To send`), in the
-    /// caller's language when shown. The text itself where no language pack has it.
+    /// caller's language when shown. The text itself where no translation has it.
     pub fn translate(ctx: *const Ctx, text: []const u8) []const u8 {
         return behind(ctx).translate(text);
     }

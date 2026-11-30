@@ -122,6 +122,36 @@ pub const bound_plugins = bound: {
 
 pub const native_plugins = contract.Merged(bound_plugins);
 
+/// The compiled-in plugins lists of plugins show: translation plugins are listed apart.
+pub const listed_native = listed: {
+    var kept: []const type = &.{};
+
+    for (bound_plugins) |Plugin| {
+        if (Plugin.manifest.translates.len == 0) {
+            kept = kept ++ &[_]type{Plugin};
+        }
+    }
+
+    const done = kept[0..kept.len].*;
+
+    break :listed done;
+};
+
+/// The compiled-in translation plugins.
+pub const native_translations = listed: {
+    var kept: []const type = &.{};
+
+    for (bound_plugins) |Plugin| {
+        if (Plugin.manifest.translates.len > 0) {
+            kept = kept ++ &[_]type{Plugin};
+        }
+    }
+
+    const done = kept[0..kept.len].*;
+
+    break :listed done;
+};
+
 /// What each compiled-in plugin reads of visitors' requests (`.request`), when it says.
 pub const request_reads: []const RequestDeclaration = reads: {
     var list: []const RequestDeclaration = &.{};

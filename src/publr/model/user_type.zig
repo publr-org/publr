@@ -2,7 +2,7 @@
 /// setting on the type that administrators and agents change (`user_type.set`); `apps` is
 /// where it starts.
 pub const Declared = struct {
-    /// `[a-z][a-z0-9_]*`, 1 to 32 characters, unique on the site: `customer`.
+    /// `[a-z][a-z0-9_]*`, 1 to 96 characters, unique on the site: `customer`.
     name: []const u8,
     /// What people call one: "Customer".
     label: []const u8,

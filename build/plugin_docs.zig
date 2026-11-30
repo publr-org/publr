@@ -7,8 +7,9 @@ const files_max = doc_reader.files_max;
 
 /// Every doc comment in the plugin at `dir`, and the secrets its strings write, as the Zig
 /// source of its docs module; the build stops on any plugin check's problem.
-pub fn source_of(builder: *std.Build, dir: []const u8) []const u8 {
+pub fn source_of(builder: *std.Build, dir: []const u8, name: []const u8) []const u8 {
     std.debug.assert(dir.len > 0);
+    std.debug.assert(name.len > 0);
     std.debug.assert(builder.root.sub_path.len == 0);
 
     const io = builder.graph.io;
@@ -65,8 +66,47 @@ pub fn source_of(builder: *std.Build, dir: []const u8) []const u8 {
     };
 
     fail_on(dir, read.problems);
+    template_current(builder, &root, dir, name, files.items);
 
     return read.source;
+}
+
+/// Stops the build when the plugin's template (`i18n/<name>.pot`) is out of date with its
+/// words, writing it as it is now first, so the next build passes and it can be committed;
+/// a plugin without one yet has it written and goes on.
+fn template_current(
+    builder: *std.Build,
+    root: *std.Io.Dir,
+    dir: []const u8,
+    name: []const u8,
+    files: []const doc_reader.File,
+) void {
+    std.debug.assert(dir.len > 0);
+    std.debug.assert(name.len > 0);
+
+    const io = builder.graph.io;
+    const checked = doc_reader.template_check(builder.allocator, name, files) catch {
+        @panic("OOM");
+    };
+    const made = checked orelse return;
+
+    if (made.current) {
+        return;
+    }
+
+    root.createDirPath(io, "i18n") catch diagnostic.fail("{s}/i18n: not made", .{dir});
+    root.writeFile(io, .{
+        .sub_path = made.path,
+        .data = made.text,
+    }) catch diagnostic.fail("{s}/{s}: not written", .{ dir, made.path });
+
+    // A plugin's first build writes its template and goes on.
+    if (made.missing) {
+        return;
+    }
+
+    diagnostic.fail("{s}/{s} was out of date with the plugin's words: written now; build " ++
+        "again and commit it", .{ dir, made.path });
 }
 
 /// Stops the build when a check found problems, each printed where it is.

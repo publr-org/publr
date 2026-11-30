@@ -46,12 +46,26 @@ pub fn Bind(comptime Module: type, comptime Docs: type) type {
         }
 
         check_options(plugin.manifest.name, @TypeOf(plugin.options));
+        @import("translation_plugin.zig").check(plugin.manifest, @TypeOf(plugin.options));
+
+        if (plugin.manifest.translates.len > 0) {
+            const Translation = @import("../../publr/plugin/translation.zig").Translation;
+            const given = plugin.options.translations;
+            const brought: []const Translation = switch (@typeInfo(@TypeOf(given))) {
+                .array => &given,
+                else => given,
+            };
+
+            @import("translation_plugin.zig").check_translations(plugin.manifest, brought);
+        }
 
         const Bound = struct {
             pub const manifest: Described = .{
                 .name = plugin.manifest.name,
                 .version = plugin.manifest.version,
                 .summary = summary,
+                .translates = plugin.manifest.translates,
+                .locale = plugin.manifest.locale,
             };
             pub const options = plugin.options;
             // Null without `.extend`, and in the sandbox, which has none of the host's seams:
@@ -143,9 +157,12 @@ pub fn has(comptime Plugin: type, comptime name: []const u8) bool {
         std.mem.eql(u8, name, "custom_fields");
 
     const from_words = std.mem.eql(u8, name, "namespaces");
+    // A translation plugin requires what it translates without saying so.
+    const from_translates = std.mem.eql(u8, name, "depends_on") and
+        Plugin.manifest.translates.len > 0;
 
     return @hasField(Options, name) or from_records or from_hooks or from_groups or
-        from_words;
+        from_words or from_translates;
 }
 
 /// The option `name`; a list comes back as a slice either way, empty when the plugin has

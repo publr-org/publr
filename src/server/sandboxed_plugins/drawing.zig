@@ -127,7 +127,7 @@ pub const asked_len_max: u32 = 16 << 10;
 
 /// `publr_translate(asked)`: one message of the plugin's view in the language of whoever is
 /// looking, from the catalogue a compiled-in view reads; nothing for English or a message
-/// no language pack has. `asked` is a `wire.Message`: where each text lies in the plugin.
+/// no translation has. `asked` is a `wire.Message`: where each text lies in the plugin.
 pub fn publr_translate(env: *wasm.Env, asked_ptr: u32, result_ptr: u32) callconv(.c) u32 {
     const invocation = invoke.invocation_of(env) orelse {
         return wire.code_of(error.Unavailable);
@@ -187,7 +187,7 @@ fn asked_text(env: *wasm.Env, ctx: *sdk.Ctx, ptr: u32, len: u32, may_be_empty: b
 
 /// Outside a render (a call, a job, an `on` hook): the message in the call's language, from
 /// the catalogues a compiled-in plugin's `ctx.t` reads; nothing for English or a message no
-/// language pack has.
+/// translation has.
 fn said_in_call(
     env: *wasm.Env,
     ctx: *sdk.Ctx,

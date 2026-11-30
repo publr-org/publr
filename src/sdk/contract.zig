@@ -186,7 +186,7 @@ fn checked(comptime Plugin: type, comptime given: anytype) Registered {
             Contract.contract_name;
 
         if (!@import("../model/identity.zig").valid_provider(given.name)) {
-            @compileError(label ++ ": `.name` is [a-z][a-z0-9_]*, at most 32 characters");
+            @compileError(label ++ ": `.name` is [a-z][a-z0-9_]*, at most 96 characters");
         }
 
         const foreign = Contract.owner.len > 0 and !std.mem.eql(u8, Contract.owner, plugin);

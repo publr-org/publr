@@ -52,6 +52,8 @@ pub const Log = @import("plugin/log.zig").Log;
 pub const Scaffold = @import("plugin/scaffold.zig").Scaffold;
 pub const Find = @import("plugin/market.zig").Find;
 pub const Install = @import("plugin/market.zig").Install;
+pub const Translations = @import("plugin/translations.zig").Translations;
+pub const InstallLanguage = @import("plugin/translations.zig").InstallLanguage;
 
 /// What adding a module did: a plugin new to the list, or a newer version of one there.
 pub const Added = struct {

@@ -225,9 +225,7 @@ pub fn add_module(
     native_plugins.add(builder, module, from.plugins_dir, from.native);
 
     const plugin_ui = native_plugins.ui_dirs(builder, from.plugins_dir, from.native);
-    const plugin_names = native_plugins.names_of(builder, from.plugins_dir, from.native);
-
-    @import("i18n.zig").add(builder, module, from.plugins_dir, plugin_names);
+    @import("i18n.zig").add(builder, module);
     const generated = gen.add(builder, target, optimize, plugin_ui);
     @import("native_interactive.zig").add(
         builder,

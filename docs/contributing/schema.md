@@ -215,7 +215,7 @@ and the ones the site makes. At most 64. `admin` grants `*` and never changes.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `name` | text, primary key | `[a-z][a-z0-9_]*`, 1 to 32 characters |
+| `name` | text, primary key | `[a-z][a-z0-9_]*`, 1 to 96 characters |
 | `label` | text | As the admin names it |
 | `description` | text | One sentence, up to 200 characters |
 | `owner` | text | `core`, the plugin that declared it first, or empty for the site |

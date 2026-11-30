@@ -59,7 +59,7 @@ pub fn main(init: std.process.Init) !void {
     if (lines) {
         try write_lines(&stdout.interface, messages.items);
     } else {
-        try write(&stdout.interface, messages.items);
+        try marks.template.write(&stdout.interface, messages.items, .lines);
     }
 
     try stdout.interface.flush();
@@ -138,74 +138,4 @@ fn walk(
 
 fn less(_: void, left: []const u8, right: []const u8) bool {
     return std.mem.lessThan(u8, left, right);
-}
-
-fn write(out: *std.Io.Writer, messages: []const Message) !void {
-    try out.writeAll(
-        \\msgid ""
-        \\msgstr ""
-        \\"MIME-Version: 1.0\n"
-        \\"Content-Type: text/plain; charset=UTF-8\n"
-        \\"Content-Transfer-Encoding: 8bit\n"
-        \\
-        \\
-    );
-
-    for (messages, 0..) |message, index| {
-        std.debug.assert(message.places.items.len > 0);
-
-        // A template holds each message once, whichever domains share it.
-        if (written_before(messages[0..index], message)) {
-            continue;
-        }
-
-        for (message.places.items) |place| {
-            try out.print("#: {s}\n", .{place});
-        }
-
-        if (message.context.len > 0) {
-            try quoted(out, "msgctxt", message.context);
-        }
-
-        try quoted(out, "msgid", message.id);
-
-        if (message.plural.len > 0) {
-            try quoted(out, "msgid_plural", message.plural);
-            try out.writeAll("msgstr[0] \"\"\nmsgstr[1] \"\"\n\n");
-        } else {
-            try out.writeAll("msgstr \"\"\n\n");
-        }
-    }
-}
-
-fn written_before(earlier: []const Message, message: Message) bool {
-    std.debug.assert(message.places.items.len > 0);
-
-    for (earlier) |known| {
-        const same_context = std.mem.eql(u8, known.context, message.context);
-
-        if (same_context and std.mem.eql(u8, known.id, message.id)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-fn quoted(out: *std.Io.Writer, keyword: []const u8, text: []const u8) !void {
-    std.debug.assert(keyword.len > 0);
-
-    try out.print("{s} \"", .{keyword});
-
-    for (text) |char| {
-        switch (char) {
-            '"' => try out.writeAll("\\\""),
-            '\\' => try out.writeAll("\\\\"),
-            '\n' => try out.writeAll("\\n"),
-            '\t' => try out.writeAll("\\t"),
-            else => try out.writeByte(char),
-        }
-    }
-
-    try out.writeAll("\"\n");
 }

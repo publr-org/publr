@@ -151,7 +151,7 @@ pub const Create = struct {
         },
     };
     pub const field_docs: operation.Docs(In) = .{
-        .name = "[a-z][a-z0-9_]*, 1 to 32 characters",
+        .name = "[a-z][a-z0-9_]*, 1 to 96 characters",
         .label = "As the admin names it, 1 to 64 characters",
         .description = "One sentence, up to 200 characters",
         .grants = "Grants: `record.save`, `record.*`, `!record.purge`",

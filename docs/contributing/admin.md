@@ -91,7 +91,8 @@ publr serve --port 8080      # then open http://admin.localhost:8080/admin
 | `/admin/settings/updates` | Updating this site's Publr, for administrators ([`update`](../cli/update.md)): the release running; Check for updates, listing each newer release with its kind (patch, minor, major) and what it means, and Update, which a major asks twice for; the update's step while it runs, followed to the restart; what the last one did and Go back to the release before; the backups taken before each update. Where Publr Cloud runs the site, a note that it keeps Publr up to date, and no buttons |
 | `/admin/trash` | The trash, in Settings ([`trash`](../cli/trash.md)): everything removed (content types, taxonomies, field groups, plugins, media, users, secrets, app files), with who removed it (a person or an agent), when, and when it goes for good; Restore (back with everything it held), Remove for good and Empty trash (each confirmed first); a link to the records in the trash. A conversation's removals show in it as "… (in the trash)" with Undo, and Undo all removals once the turn is over |
 | `/admin/health` | Site Health, in Settings for administrators, with the number of open cases beside it in the sidebar ([`health`](../cli/health.md)): one row per broken reference, the record pointed at (its title and type, leading to it; "Removed record" when gone for good), why ("Deleted, in the trash", "Deleted for good", "No longer shared with <app>") and the records still pointing at it, each opening in the editor. Per row: Restore (in the trash) or "Share with <app> again" (no longer shared), "Remove the reference" (taken out of every record of the case) and "Keep as is" (out of the list until its reason or the number of records pointing changes; "Show N kept as they are" lists them again); the band's "Keep ticked as they are" and "Remove ticked references" act on the ticked rows. `POST /admin/health/act` takes them all: `one` (`<action>\|<target>\|<app>`) or `bulk` with the ticked `case`s |
-| `/admin/health/translations` | Site Health's Translations tab: where installed translations disagree on a message, each plugin's version with "Use this" (`POST` here with `locale`, `context`, `id`, `provider`), and each language's coverage per domain, the untranslated messages at `/admin/health/translations/missing?locale=&domain=` as a `.pot` |
+| `/admin/settings/plugins/translation-plugins` | Plugins › Translations: each plugin with its languages, and "Install <language> for all plugins" for each language of the site some plugin lacks (`POST …/install` with `locale`) |
+| `/admin/health/translations` | Site Health's Translations tab: where an app's own words and a plugin's translation disagree on a message, each plugin's version with "Use this" (`POST` here with `locale`, `context`, `id`, `provider`), and each language's coverage per domain, the untranslated messages at `/admin/health/translations/missing?locale=&domain=` as a `.pot` |
 | `/admin/removals` | Removal lists, in Settings: what agents asked to remove for good, each waiting for you or done ([`removal`](../cli/removal.md)) |
 | `/admin/removals/<id>` | One list to review, under a red warning that what you remove is gone for good: every item in words (what goes, what goes with it), all ticked; untick what should stay, then Remove ticked for good, Move ticked to the trash instead (when they are records or terms), or Keep everything. The removal is yours, run as you; the agent's conversation, paused meanwhile (Waiting for you, with a Review button), carries on after, told what you removed. What can never go from a list (your own account) is greyed out with how to do it by hand. After confirming, each item says Removed, Kept or why it was not removed. A conversation's "To remove" steps open it in the workspace's preview |
 | `/admin/settings/secrets` | The secrets plugins name but never hold, for administrators ([`secret`](../cli/secret.md)): each secret declared or set, the plugins that declare it (installed and built in), whether its value comes from the environment, is set, or is missing; a field to set or replace it (never shown back) and Remove; a row to add one; and, when values are kept with `secret.key` beside the database, a reminder to back it up with the database |
@@ -301,9 +302,10 @@ folder's delete moves what it held up a level.
 
 ## The admin's language
 
-The admin speaks English, and any language a plugin brings PO files for (a language pack
-such as `language_pl`, or a plugin's own words); people cannot add languages, only
-administrators, by installing them. The first account picks it while setting up the site,
+The admin speaks English, and any language core's words have a translation plugin for
+(`language_publr_pl`); each plugin's words come in that language from its own translation
+plugin (`language_orders_pl`). People cannot add languages, only administrators, by
+installing them. The first account picks it while setting up the site,
 and the choice becomes the site's default too. An invited person picks theirs with their
 password on the welcome screen (the invitation link is `/admin/welcome?token=…`), which
 is written in, and preselects, the browser's language when the admin speaks it. Everyone
@@ -334,27 +336,39 @@ placeholders; counts go through the plural form, whatever English needs.
 
 `zig run --dep i18n_marks -Mroot=scripts/i18n.zig -Mi18n_marks=src/model/i18n/marks.zig --
 ui src/adapters ...` writes the template (`.pot`) of every
-marked message, with where it is written, for any PO editor. A plugin brings translations
-with `pub const translations = [_]publr.plugin.Translation{ .{ .locale = "pl", .label =
-"Polski", .domain = "publr", .po = @embedFile("i18n/publr/pl.po") } }`. `domain` says whose
-words the file translates: `publr` for the core's, a plugin's name for that plugin's (its
-own name when left out). Every file of a language is merged when the server starts. A
-message is keyed by its English text, so an edited message simply stops matching until
-translated again. When files disagree on a message, the first-party one wins: the words'
-owner's own file, or a `publr` file marked `.official = true`. Otherwise the first plugin's
-wins. A file whose `Plural-Forms` disagrees with the language's plural rule stops the
-server, naming it.
+marked message, with where it is written, for any PO editor. A plugin ships its own
+template, `i18n/<plugin>.pot`, which its build keeps current. A translation plugin brings one
+PO file, `.translations = &.{ .{ .locale = "pl", .label = "Polski", .po =
+@embedFile("i18n/pl.po") } }`, and its manifest names whose words it holds (`.translates`:
+`publr` for the core's, a plugin's name for that plugin's) and its language (`.locale`).
+Every file of a language is merged when the server starts. A message is keyed by its English
+text, so an edited message simply stops matching until translated again. An app's own words
+(`<app>/i18n/<locale>.po`) win over a plugin's translation of the same text; otherwise the
+first plugin's wins. A file whose `Plural-Forms` disagrees with the language's plural rule
+stops the server, naming it.
 
-Site Health's Translations tab (`/admin/health/translations`) lists every disagreement,
-each plugin's version side by side, with "Use this" on each. A pick replaces the winner for
-that message from the next page on, and clearing it goes back to the first-party one. The
-tab also shows how much of each domain's messages each language covers, which plugins
-translate them, and "Missing (.pot)": a template of the untranslated ones, ready for a PO
-editor and a plugin of translations. The build embeds every message the core and the
-compiled-in plugins mark (`scripts/i18n.zig --lines`), and an installed plugin's module lists
-its own (its manifest's `messages`, read from its files when it is built), so the count needs
-no source. A plugin marks its words with `ctx.t`, `ctx.tn`, `publr.t` and `Publr.t`; a label
-kept as written (another plugin's, or one it stored) is shown with `ctx.translate(label)`.
+Site Health's Translations tab (`/admin/health/translations`) lists where an app's own words
+and a plugin's translation of the same text differ, each version side by side, with "Use
+this" on each; two plugins' translations never disagree, each holding its own plugin's
+words. A pick replaces the winner for that message from the next page on, and clearing it
+goes back. The tab also shows how much of each domain's messages each language covers,
+counted against that domain's own translation plugins, which plugins those are, and
+"Missing (.pot)": a template of the untranslated ones, ready for a PO editor and a
+translation plugin. The build embeds every message the core marks (`scripts/i18n.zig
+--lines`); a compiled-in plugin's docs module and an installed plugin's manifest
+(`messages`) list its words, the same its template holds, so the count needs no source. A
+plugin marks its words with `ctx.t`, `ctx.tn`, `publr.t` and `Publr.t`; a label kept as
+written (another plugin's, or one it stored) is shown with `ctx.translate(label)`.
+
+Settings › Plugins › Translations (`/admin/settings/plugins/translation-plugins`) lists
+core's words and each plugin with the languages its translation plugins are in; translation
+plugins never show among the plugins, in their counts or pages. For each of the site's
+languages (an admin language or a content language) some plugin lacks, it names those
+plugins and offers "Install Polski for all plugins" (`POST …/install` with `locale`,
+`plugin install_language`): the marketplace's index for the language
+(`translations/<locale>.json`) is read in queued work, every translation plugin it has for a
+plugin here is installed, core's first, and the page, waiting on the work
+(`?installing=<id>`), names the plugins it has none for.
 
 ## Settings and custom fields
 

@@ -199,14 +199,49 @@ fn installed_all(ctx: *Ctx, in: Installing) Error![]const []const u8 {
         try visit(ctx, file, wanted, &order, 0);
     }
 
-    const checked = ctx.arena.alloc(?lifecycle.Checked, order.items.len) catch {
+    var entries: std.ArrayList(catalog.Entry) = .empty;
+
+    for (order.items) |plugin| {
+        entries.append(ctx.arena, entry_of(file, plugin).?) catch return error.OutOfMemory;
+    }
+
+    // Their translations into the site's languages come with them, where the marketplace
+    // has them.
+    const translated = try @import("translations.zig").wanted_with(ctx, order.items);
+
+    entries.appendSlice(ctx.arena, translated) catch return error.OutOfMemory;
+
+    const names = try add_and_enable(ctx, entries.items);
+
+    if (in.providers) {
+        for (order.items) |plugin| {
+            try setup.grant_provider(ctx, plugin);
+        }
+    }
+
+    return names;
+}
+
+/// Each entry's module downloaded first, then all added in one write, so a slow server never
+/// holds the database, and enabled in order; one here already is only enabled. Answers
+/// every name.
+pub fn add_and_enable(ctx: *Ctx, entries: []const catalog.Entry) Error![]const []const u8 {
+    std.debug.assert(entries.len <= 1024);
+
+    if (entries.len == 0) {
+        return &.{};
+    }
+
+    const checked = ctx.arena.alloc(?lifecycle.Checked, entries.len) catch {
         return error.OutOfMemory;
     };
+    const names = ctx.arena.alloc([]const u8, entries.len) catch return error.OutOfMemory;
 
-    for (order.items, checked) |plugin, *one| {
-        const there = try store.sandboxed_plugins.get(ctx.db, ctx.arena, plugin) != null;
+    for (entries, checked, names) |entry, *one, *name| {
+        const there = try store.sandboxed_plugins.get(ctx.db, ctx.arena, entry.name) != null;
 
-        one.* = if (there) null else try catalog.stage(ctx, entry_of(file, plugin).?);
+        one.* = if (there) null else try catalog.stage(ctx, entry);
+        name.* = entry.name;
     }
 
     var transaction = try ctx.db.transaction();
@@ -224,16 +259,10 @@ fn installed_all(ctx: *Ctx, in: Installing) Error![]const []const u8 {
     const SDK = @import("../../server/registry.zig").SDK;
 
     _ = try SDK.dispatch(ctx, @import("../plugin.zig").Enable, .{
-        .names = order.items,
+        .names = names,
     });
 
-    if (in.providers) {
-        for (order.items) |plugin| {
-            try setup.grant_provider(ctx, plugin);
-        }
-    }
-
-    return order.items;
+    return names;
 }
 
 const not_in_catalog: sdk.operation.Failure = .{

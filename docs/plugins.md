@@ -1698,19 +1698,47 @@ beside it; a link in it counts, so one folder can gather plugins kept elsewhere.
 
 ### Translations
 
-A plugin brings the admin's words in other languages as gettext PO files, the
-`.translations` option: `&.{ .{ .locale = "pl", .label = "Polski", .po =
-@embedFile("i18n/publr/pl.po") } }`. `.domain` names whose words a file holds (`publr`,
-or a plugin's name; the plugin's own when left out), so one plugin can translate the core
-and others, and fill in what their authors left out. A plugin translating its own words is
-first-party and wins; a `publr` file wins only when marked `.official`. A language pack is
-a plugin of these alone, named `language_<code>` (`language_pl`). They work the same compiled
-in or installed: an installed plugin's files travel in its module and join the admin's
-catalogues as it loads, leave them when it is disabled or removed, and take effect at once,
-without a restart. An installed plugin's file is never `.official`: it translates, and where
-it disagrees with another the administrator chooses. Site Health shows where translations
-disagree and what each language still misses. See
-[Admin](contributing/admin.md#the-admins-language).
+A plugin is written in English and ships its template for translators,
+`i18n/<plugin>.pot`: its name for people, every message it marks (`ctx.t`, `Publr.t`) and
+every label, description and noun it declares, each with the files it is in. The build
+writes it: a plugin's first build adds it, and a build stops when the one in the folder is
+out of date, writing it as it is now, to be built again and committed. A plugin never
+ships a PO file; `.translations` on a regular plugin fails the build.
+
+Each language of each plugin is a **translation plugin** of its own, named
+`language_<plugin>_<locale>`, the locale in lowercase with `-` as `_`
+(`language_orders_pl`, `language_email_ses_pt_br`). Core's words are the plugin `publr`:
+`language_publr_pl`. Its manifest says what it translates, and it brings one PO file and
+nothing else:
+
+```zig
+const manifest: publr.Manifest = .{
+    .name = "language_orders_pl",
+    .version = "0.1.0",
+    .translates = "orders",
+    .locale = "pl",
+};
+
+pub const plugin = publr.plugin.define(manifest, .{
+    .translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }},
+});
+```
+
+The build and the install refuse a name that is not `language_<translates>_<locale>`, any
+option but `.translations`, more than one file or one in another language. It requires the
+plugin it translates (any version), so removing that plugin removes it too, and every
+translation but core's requires `language_publr_<locale>`, which alone carries the
+language's grammar (`.grammar`: the cases and genders a type's name is declined in). Messages
+are keyed by their English text: a translation behind its plugin shows the new strings in
+English. They work the same compiled in or installed: an installed one's file travels in its
+module and joins the admin's catalogues as it loads, at once, without a restart.
+
+Settings › Plugins › Translations lists each plugin with its languages (translation plugins
+never show among the plugins) and, for each of the site's languages some plugin lacks,
+installs that language for every plugin the marketplace has it for, naming the rest
+(`plugin install_language`). Installing a plugin from the marketplace installs its
+translations into the site's languages with it. Site Health counts what each language still
+misses against each plugin's words. See [Admin](contributing/admin.md#the-admins-language).
 
 ### Copies of a site
 

@@ -1,0 +1,62 @@
+import { Publr } from "publr-jsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { asked_in, landed, reload_without, Waiting } from "./QueuedWork.ptsx";
+
+type Installed = { names?: string[]; lacking?: string[] };
+
+/** A language's translations installing in the background (`?installing=<id>`), then what
+ * the marketplace had none for. */
+export const state = Publr.reactive({
+  installing: false,
+  done: false,
+  installed: 0,
+  lacking: "",
+  problem: "",
+});
+
+Publr.effect(() => {
+  const asked = asked_in("installing");
+  if (asked === "") return;
+  state.installing = true;
+  void landed(asked).then((found) => {
+    state.installing = false;
+    if (found.state !== "done") {
+      state.problem = found.problem ?? "";
+      return;
+    }
+    const answer = (found.answer ?? {}) as Installed;
+    const lacking = answer.lacking ?? [];
+    if (lacking.length === 0) return reload_without("installing");
+    state.done = true;
+    state.installed = (answer.names ?? []).length;
+    state.lacking = lacking.join(", ");
+  });
+});
+
+/** Says how installing a language for every plugin goes, on the Translations tab. */
+export function InstallingLanguage() {
+  return (
+    <div class="flex flex-col gap-4" data-part="installing-language">
+      {state.installing && <Waiting title={Publr.t("Installing the translations…")} />}
+      {state.problem !== "" && (
+        <Callout tone="error" title={Publr.t("The translations could not be installed")}>
+          {state.problem}
+        </Callout>
+      )}
+      {state.done && (
+        <Callout
+          tone="warning"
+          title={Publr.tn("{count} translation installed", "{count} translations installed", state.installed)}
+        >
+          <div class="flex flex-col items-start gap-3">
+            {Publr.t("The marketplace has no translation yet for: {plugins}.", { plugins: state.lacking })}
+            <Button href={Publr.url("/admin/settings/plugins/translation-plugins")} size="sm" hierarchy="secondary">
+              {Publr.t("Show the list")}
+            </Button>
+          </div>
+        </Callout>
+      )}
+    </div>
+  );
+}

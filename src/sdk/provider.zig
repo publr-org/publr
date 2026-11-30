@@ -27,7 +27,7 @@ pub fn problem(provider: SignInProvider) ?[]const u8 {
     comptime std.debug.assert(icon_len_max > 0);
 
     if (!model.valid_provider(provider.name)) {
-        return "`name` is [a-z][a-z0-9_]*, at most 32 characters";
+        return "`name` is [a-z][a-z0-9_]*, at most 96 characters";
     }
 
     if (provider.label.len == 0 or provider.label.len > label_len_max) {

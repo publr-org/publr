@@ -4,7 +4,7 @@
 const std = @import("std");
 const account = @import("account.zig");
 
-pub const provider_len_max: u32 = 32;
+pub const provider_len_max: u32 = 96;
 pub const id_len_max: u32 = 255;
 pub const name_len_max: u32 = account.display_name_len_max;
 pub const avatar_len_max: u32 = 2048;
@@ -23,7 +23,7 @@ pub const Identity = struct {
     avatar: ?[]const u8 = null,
 };
 
-/// `[a-z][a-z0-9_]*`, at most 32 characters: what the routes and the rows use.
+/// `[a-z][a-z0-9_]*`, at most 96 characters: what the routes and the rows use.
 pub fn valid_provider(provider: []const u8) bool {
     comptime std.debug.assert(provider_len_max > 0);
 

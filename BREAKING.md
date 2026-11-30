@@ -14,6 +14,45 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `sdk:publr.plugin.Translation`
+
+A plugin ships its words in English and its template, `i18n/<plugin>.pot`, never a
+translation: `.translations` on a regular plugin fails the build and is refused at install.
+Each language of each plugin is a translation plugin of its own, `language_<plugin>_<locale>`,
+whose manifest names what it translates and its language, and which brings one PO file and
+nothing else. `Translation.domain` and `Translation.official` are gone: what a file
+translates is its plugin's `.translates`.
+
+```zig
+// Before, plugin `orders`
+.translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }},
+// After, plugin `language_orders_pl`, its own folder
+const manifest: publr.Manifest = .{
+    .name = "language_orders_pl",
+    .version = "0.1.0",
+    .translates = "orders",
+    .locale = "pl",
+};
+pub const plugin = publr.plugin.define(manifest, .{
+    .translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }},
+});
+```
+
+### `plugin:language_pl`
+
+The Polish pack is split by whose words it holds: `language_publr_pl` (core's words and the
+Polish grammar) and one `language_<plugin>_pl` for each plugin it translated
+(`language_orders_pl`, `language_tax_pl_pl`, …), each requiring the plugin it translates and
+`language_publr_pl`. Install `language_publr_pl`, then Settings › Plugins › Translations ›
+"Install Polski for all plugins" (`publr plugin install_language --locale pl`), and remove
+`language_pl`.
+
+### `sdk:Manifest.name`
+
+A plugin's name is up to 64 characters (was 32), and the names a plugin owns grow with it:
+roles, types of user, dimensions, sign-in providers, providers, statuses and field kinds up
+to 96, secrets up to 96, operation names up to 113, content type handles up to 128.
+
 ### `sdk:plugin.define`
 
 Every name a plugin registers where the whole site shares names carries the plugin's name:

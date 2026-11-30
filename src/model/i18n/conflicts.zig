@@ -108,7 +108,7 @@ test "a message translated two ways is a conflict; the same way twice is not" {
 
     const found = try of(arena, &.{
         .{
-            .provider = "language_pl",
+            .provider = "shop",
             .first_party = true,
             .po = "msgid \"Save\"\nmsgstr \"Zapisz\"\n" ++
                 "msgid \"Trash\"\nmsgstr \"Kosz\"\n",

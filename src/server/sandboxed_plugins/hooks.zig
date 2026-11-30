@@ -249,10 +249,10 @@ fn changed_plugins(happened: sdk.Event) bool {
     // Listing, reading and adding change nothing that runs: an added module is not active,
     // and a next version waits until it is applied.
     const unchanged = [_][]const u8{
-        "plugin.list", "plugin.get",      "plugin.upload",     "plugin.add",
-        "plugin.find", "plugin.labels",   "plugin.data",       "plugin.left_behind",
-        "plugin.log",  "plugin.scaffold", "plugin.interfaces", "plugin.surface",
-        "plugin.fits", "plugin.module",
+        "plugin.list", "plugin.get",      "plugin.upload",       "plugin.add",
+        "plugin.find", "plugin.labels",   "plugin.data",         "plugin.left_behind",
+        "plugin.log",  "plugin.scaffold", "plugin.interfaces",   "plugin.surface",
+        "plugin.fits", "plugin.module",   "plugin.translations",
     };
 
     for (unchanged) |other| {
