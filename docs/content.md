@@ -172,31 +172,31 @@ via references, pending edits via `changed`).
 ## Languages and other dimensions
 
 A field may hold a value per **combination of dimensions** beside its own: it lists the
-dimensions it varies by (`"dimensions": ["language"]`, or `["*"]` for every one the site
+dimensions it varies by (`"dimensions": ["languages"]`, or `["*"]` for every one the site
 has). A value in a combination is stored under the field's name with the combination
-appended, `name@language=pl` beside `name` (two dimensions: `name@language=pl,variation=b`,
-sorted by name), in the same rows as any value; the plain name holds the main value. A
-nested field carries the combination on its own segment (`faq.question@language=pl`), a
-group or repeater marked as a whole on its own (`sections@language=pl`, its items then a
-structure of their own). A record is one record in every combination: a field that lists
-no dimension holds one value for all of them.
+appended, `name@languages=pl` beside `name` (two dimensions, a language and the A/B test
+`hero`: `name@ab_test-hero=b,languages=pl`, sorted by name), in the same rows as any value;
+the plain name holds the main value. A nested field carries the combination on its own segment
+(`faq.question@languages=pl`), a group or repeater marked as a whole on its own
+(`sections@languages=pl`, its items then a structure of their own). A record is one record
+in every combination: a field that lists no dimension holds one value for all of them.
 
 What a dimension is belongs to the plugin that declares it; the languages plugin declares
-`language`, and labels the field setting Translate. The core stores, validates (a
+`languages`, and labels the field setting Translate. The core stores, validates (a
 combination's value by the field's own rules, never required on a save), reads and picks them:
 
 - Read whole (the admin, the API, `record get`), a document carries every combination
   beside its field.
-- Read in a combination (a flag per dimension: `record get --language pl --variation b`,
-  `record list --language pl`; `"language": "pl"` in JSON; and every page drawn under a
+- Read in a combination (a flag per dimension: `record get --languages pl --ab_test-hero b`,
+  `record list --languages pl`; `"languages": "pl"` in JSON; and every page drawn under a
   language's address, in whatever a request hook chose), each field gives the
   combination's value, else falls back: within a dimension to the code without its region
   (`en-gb` reads `en`), then to its main value, the dimension with the lowest priority
   first, so Polish in variation `b` with no such value reads Polish. The listed title and
-  slug follow. `--slug` with `--language` matches that language's slug first.
+  slug follow. `--slug` with `--languages` matches that language's slug first.
 - Each record says what of it goes live: every combination of the dimensions its fields
   vary by, but the ones it holds back (`record hold_back --id <id> --combinations
-  language=pl`, `held_back` in `record get`; the editor's "Goes live" ticks). A value the
+  languages=pl`, `held_back` in `record get`; the editor's "Goes live" ticks). A value the
   site adds later goes live. Held back where the dimension has pages of its own, the
   record is not at that address (not listed; not found); held back where a visitor is given
   a value (a variation), it reads as if the other dimensions were at their main values.
