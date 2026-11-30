@@ -365,7 +365,9 @@ work for.
   a record with `.internal = true` and `.indexed` for the fields it is found by
   (`publr.record.define(Movement, .{ .name = "stock.movement", .internal = true, .indexed =
   &.{.stock} })`), and use its handle. They never show in the admin's Content, reach only
-  your plugin's records in the request's app, and need no permission.
+  your plugin's records in the request's app, and need no permission. Flows (`.status`,
+  `transition`) are for content only: an internal record changes status with its own write
+  operation and a status enum field.
 - **Use the field kinds.** The Zig type decides the kind: `[]const u8` is `string`, an
   integer `integer`, a float `number`, `bool` `boolean`, an enum `select`, `publr.Time`
   `datetime`, `publr.Decimal(n)` `decimal`, `publr.Money` `money` (`{ "GBP": 850 }`, minor

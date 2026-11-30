@@ -160,6 +160,10 @@ pub const AnyRef = struct {
     }
 };
 
+/// Why an internal record has no flow, as a build error says it.
+const flows_content_only = "an internal record changes status with its own write " ++
+    "operation and a status enum field";
+
 // Options by name: the compiler finds a name among an enum's tags without reading them.
 const Option = enum {
     name,
@@ -220,6 +224,11 @@ pub fn define(comptime Document: type, comptime options: anytype) type {
         if (@hasField(Options, "taxonomies") and internal) {
             @compileError("record " ++ options.name ++ ": `.taxonomies` is for content; an " ++
                 "internal record is bookkeeping, filed by its own fields");
+        }
+
+        if (@hasField(Options, "status") and internal) {
+            @compileError("record " ++ options.name ++ ": `.status` and its flow are for " ++
+                "content records; " ++ flows_content_only);
         }
 
         if (@hasField(Options, "expires") and !internal) {
@@ -501,8 +510,11 @@ pub fn define(comptime Document: type, comptime options: anytype) type {
                 held: Held,
                 comptime named: @TypeOf(.enum_literal),
             ) Error!Transitioned {
+                comptime if (internal) {
+                    @compileError("record " ++ options.name ++ ": flows are for content " ++
+                        "records; " ++ flows_content_only);
+                };
                 comptime record_flow.check_named(options, @tagName(named));
-                comptime std.debug.assert(!internal);
 
                 return transition_of(any_ctx, held.id, @tagName(named), type_name);
             }
@@ -519,8 +531,11 @@ pub fn define(comptime Document: type, comptime options: anytype) type {
             ) Error!void {
                 const ctx = queue.base_of(any_ctx);
 
+                comptime if (internal) {
+                    @compileError("record " ++ options.name ++ ": flows are for content " ++
+                        "records; " ++ flows_content_only);
+                };
                 comptime record_flow.check_named(options, @tagName(named));
-                comptime std.debug.assert(!internal);
                 std.debug.assert(held.id.len > 0);
 
                 _ = try ctx.call(record_operations.TransitionAt, .{
