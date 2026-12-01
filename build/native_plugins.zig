@@ -5,7 +5,8 @@ const plugin_docs = @import("plugin_docs.zig");
 const core = @import("core.zig");
 
 pub const dir_default = "plugins";
-pub const plugins_max: u32 = 64;
+/// Translation plugins count too: a plugin and its languages are several.
+pub const plugins_max: u32 = 128;
 pub const name_len_max: u32 = 64;
 
 /// Which plugins are compiled in: every one (`.native = .all`) or those `publr.zon` names.

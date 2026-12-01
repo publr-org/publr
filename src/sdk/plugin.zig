@@ -94,7 +94,8 @@ pub const guest = @import("plugin/guest.zig");
 pub const content_types_max: u32 = 64;
 
 pub const name_len_max: u32 = 64;
-pub const plugins_max: u32 = 64;
+/// Translation plugins count too: a plugin and its languages are several.
+pub const plugins_max: u32 = 128;
 
 /// Whose admin it is, as a plugin's `admin_brand(ctx)` says: its name in the window's title
 /// and its mark in the rail. Empty is Publr's.

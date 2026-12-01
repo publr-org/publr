@@ -436,7 +436,7 @@ pub fn native_providers(
     const plugins = bound_plugins;
     const list = try arena.alloc(plugin_contracts.Provider, plugins.len);
 
-    std.debug.assert(plugins.len <= 64);
+    std.debug.assert(plugins.len <= contract.plugins_max);
 
     // Unrolled: a few branches a plugin, and a few an operation.
     @setEvalBranchQuota(1000 + plugins.len * 64 + sdk.operations_max * 8);
@@ -478,7 +478,7 @@ pub fn native_providers(
 /// The compiled-in plugins that use others, each as a user: what the server checks against
 /// the installed plugins they name.
 pub fn native_users() []const plugin_contracts.User {
-    comptime std.debug.assert(bound_plugins.len <= 64);
+    comptime std.debug.assert(bound_plugins.len <= contract.plugins_max);
 
     return comptime users: {
         var list: []const plugin_contracts.User = &.{};

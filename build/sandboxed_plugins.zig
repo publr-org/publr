@@ -8,7 +8,8 @@ pub const dir_default = "plugins";
 /// The test inputs core's tests, parity and smoke build and install: not plugins of the
 /// product, the modules the sandbox is tested with.
 pub const fixture_dir = "src/server/sandboxed_plugins/testdata";
-pub const sandboxed_plugins_max: u32 = 64;
+/// The folders a plugins folder holds, translation plugins among them.
+pub const sandboxed_plugins_max: u32 = 128;
 pub const name_len_max: u32 = 64;
 
 /// The root a plugin is built from for the sandbox: its exports, generated from its

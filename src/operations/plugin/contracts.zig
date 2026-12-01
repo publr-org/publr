@@ -30,7 +30,7 @@ pub fn providers(ctx: *Ctx, options: ProvidersOptions) Error![]const fit.Provide
     var list: std.ArrayList(fit.Provider) = .empty;
     const natives = registry.native_providers(ctx.arena) catch return error.OutOfMemory;
 
-    std.debug.assert(natives.len <= 64);
+    std.debug.assert(natives.len <= @import("../../sdk/plugin.zig").plugins_max);
 
     list.appendSlice(ctx.arena, natives) catch return error.OutOfMemory;
 
@@ -228,7 +228,7 @@ pub fn native_off(ctx: *Ctx) Error![]const Off {
     var found: [fit.findings_max]fit.Finding = undefined;
     var off: std.ArrayList(Off) = .empty;
 
-    std.debug.assert(users.len <= 64);
+    std.debug.assert(users.len <= @import("../../sdk/plugin.zig").plugins_max);
 
     for (users) |user| {
         const count = fit.check(user, there, &found);
