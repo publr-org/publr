@@ -9,7 +9,7 @@ pub const dir_default = "plugins";
 /// product, the modules the sandbox is tested with.
 pub const fixture_dir = "src/server/sandboxed_plugins/testdata";
 /// The folders a plugins folder holds, translation plugins among them.
-pub const sandboxed_plugins_max: u32 = 128;
+pub const sandboxed_plugins_max: u32 = 500;
 pub const name_len_max: u32 = 64;
 
 /// The root a plugin is built from for the sandbox: its exports, generated from its
