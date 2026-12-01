@@ -531,6 +531,12 @@ pub fn Of(comptime Domain: type) type {
             else
                 null;
 
+            if (Domain.with_access) {
+                for (span.briefs) |brief| {
+                    try access_read.note_type(ctx, granted, brief.id, brief.public);
+                }
+            }
+
             return .{
                 .type_ids = type_ids,
                 .statuses = if (allowed) |kept|

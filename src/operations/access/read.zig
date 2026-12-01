@@ -74,3 +74,60 @@ pub fn closed(granted: *const Grant) model.access.Closed {
 
     return model.access.closed_reason(reader);
 }
+
+/// While a page for the built site is drawn: notes that what `granted`'s reader read of the
+/// type `type_id` (public or not) may differ for another reader, so the page is drawn for
+/// each visitor instead of written.
+pub fn note_type(
+    ctx: *Ctx,
+    granted: *const Grant,
+    type_id: []const u8,
+    public: bool,
+) Error!void {
+    std.debug.assert(granted.allows());
+    std.debug.assert(type_id.len > 0);
+
+    if (ctx.reads == null or granted.reader == null) {
+        return;
+    }
+
+    const varies = !public or try store.access.type_has_rows(ctx.db, type_id);
+
+    if (varies) {
+        ctx.depends_on(model.access.reader_key);
+    }
+}
+
+/// Who `caller` is to access: nobody, or an account and its roles; null for the system,
+/// which reads everything.
+pub fn reader_of(caller: sdk.Caller) ?model.access.Reader {
+    if (caller == .system) {
+        return null;
+    }
+
+    const user_id = caller.user_id() orelse return .{};
+
+    std.debug.assert(user_id.len > 0);
+
+    return .{
+        .user_id = user_id,
+        .roles = caller.roles() orelse &.{},
+    };
+}
+
+/// Whether the file `id` is open to `reader`.
+pub fn file_opens(ctx: *Ctx, reader: model.access.Reader, id: []const u8) Error!bool {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const keys = try sdk.stringify(ctx.arena, try reader.keys(ctx.arena));
+
+    return store.access.file_opens(ctx.db, id, keys, try live_json(ctx));
+}
+
+/// Whether the file `id` is open to anyone: only such a file is cached for good.
+pub fn file_open_to_anyone(ctx: *Ctx, id: []const u8) Error!bool {
+    std.debug.assert(id.len > 0);
+
+    return file_opens(ctx, .{}, id);
+}

@@ -55,6 +55,21 @@ pub fn write(app: *const App, path: []const u8, data: []const u8) !void {
     });
 }
 
+/// Takes the built file at `path` out of the app's output folder, when it is there.
+pub fn remove(app: *const App, path: []const u8) !void {
+    std.debug.assert(path.len > 0);
+    std.debug.assert(app.output != null);
+
+    if (path.len > path_len_max) {
+        return error.NameTooLong;
+    }
+
+    app.output.?.deleteFile(app.io, path) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+}
+
 /// A built page for `serve`, or null when it was never built.
 pub fn built_page(app: *const App, arena: std.mem.Allocator, path: []const u8) ?[]const u8 {
     std.debug.assert(path.len > 0);

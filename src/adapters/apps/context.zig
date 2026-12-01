@@ -246,6 +246,9 @@ pub const Context = struct {
         /// only its type and why (`access`, `not_shared`, `deleted`).
         restricted: bool = false,
         reason: []const u8 = "",
+        /// What to show in its place for `sign_in` and `access`: the type's own words, else
+        /// the default.
+        message: []const u8 = "",
         /// A term's parent term's id, when this reader reads that term too; null at the root
         /// (and under a term the reader does not read), and for a record.
         parent: ?[]const u8 = null,
@@ -763,10 +766,41 @@ pub const Context = struct {
         };
 
         if (listed.records.len == 0) {
-            return error.EntryNotFound;
+            return ctx.closed_entry(type_id, slug);
         }
 
         return ctx.load(listed.records[0].id);
+    }
+
+    /// The live record of `type_id` at `slug` that access keeps from this reader: what
+    /// stands in its place (its type, why, the message), so the page says "Sign in" rather
+    /// than not found. Not found when there is no such live record at all.
+    fn closed_entry(ctx: *const Context, type_id: []const u8, slug: []const u8) !Entry {
+        std.debug.assert(type_id.len > 0);
+        std.debug.assert(slug.len > 0);
+
+        var system = ctx.sdk_context();
+
+        system.caller = .system;
+        system.reads = null;
+
+        const listed = registry.SDK.dispatch(&system, record_operations.List, .{
+            .type = type_id,
+            .slug = slug,
+            .limit = 1,
+        }) catch return error.EntryNotFound;
+
+        if (listed.records.len == 0) {
+            return error.EntryNotFound;
+        }
+
+        const closed = try ctx.restriction(listed.records[0].id) orelse {
+            return error.EntryNotFound;
+        };
+        const by_access = std.mem.eql(u8, closed.reason, "sign_in") or
+            std.mem.eql(u8, closed.reason, "access");
+
+        return if (by_access) closed else error.EntryNotFound;
     }
 
     /// `getEntry` naming a taxonomy: its live term whose slug is `slug`.
@@ -959,6 +993,7 @@ pub const Context = struct {
             },
             .restricted = true,
             .reason = @tagName(reason),
+            .message = reach.message,
         };
     }
 

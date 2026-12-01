@@ -4,6 +4,7 @@
 //! `rebuild.zig`.
 
 const std = @import("std");
+const access_model = @import("../../model/access.zig");
 const site_dimensions = @import("../../operations/dimensions.zig");
 const report = @import("../../lib/report.zig");
 const sdk = @import("../../sdk.zig");
@@ -392,6 +393,17 @@ pub fn render_url(
 
     try app.index.record(artifact, try recorded.checked());
 
+    // What it read is open to some readers and not others: drawn for each visitor, never
+    // written; its reads stay recorded, so a change draws it again.
+    if (recorded.seen.contains(access_model.reader_key)) {
+        try artifacts.remove(app, try artifacts.page_path(arena, url));
+
+        return .{
+            .bytes = 0,
+            .wrote = false,
+        };
+    }
+
     const unchanged = try app.index.unchanged(artifact, html);
 
     if (unchanged and when == .when_changed) {
@@ -455,6 +467,17 @@ pub fn render_island(
     const artifact = try artifacts.name(arena, app, url);
 
     try app.index.record(artifact, try recorded.checked());
+
+    // What it read is open to some readers and not others: drawn for each visitor, never
+    // written; its reads stay recorded, so a change draws it again.
+    if (recorded.seen.contains(access_model.reader_key)) {
+        try artifacts.remove(app, try artifacts.page_path(arena, url));
+
+        return .{
+            .bytes = 0,
+            .wrote = false,
+        };
+    }
 
     const unchanged = try app.index.unchanged(artifact, html);
 

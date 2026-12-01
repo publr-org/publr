@@ -8,6 +8,7 @@ const model = @import("../../model.zig");
 const term = @import("../term.zig");
 const library = @import("library.zig");
 const edit = @import("edit.zig");
+const access_read = @import("../access/read.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -41,26 +42,52 @@ pub const File = struct {
             return error.NotFound;
         }
 
-        const signed_in = ctx.caller != .anonymous;
-
-        if (row.private and (!signed_in or library.public_only(granted))) {
+        if (!try open_to(ctx, row.record)) {
             return error.NotFound;
         }
 
         const focal = try store.media.focal(ctx.db, ctx.arena, row.record);
+        const anyone = try access_read.file_open_to_anyone(ctx, row.record);
 
         return .{
             .id = row.record,
             .filename = row.filename,
             .mime_type = row.mime_type,
             .size = @intCast(row.size),
-            .private = row.private,
+            .private = !anyone,
             .hash = row.hash,
             .focal_x = @intCast(std.math.clamp(focal.across orelse 50, 0, 100)),
             .focal_y = @intCast(std.math.clamp(focal.down orelse 50, 0, 100)),
         };
     }
 };
+
+/// Whether the caller may download the file `id`: staff whose roles read the library do,
+/// whatever access says; anyone else when access opens the file to them.
+fn open_to(ctx: *Ctx, id: []const u8) Error!bool {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const reader = access_read.reader_of(ctx.caller) orelse return true;
+
+    if (reader.user_id.len > 0) {
+        const staff = registry.SDK.authorize_request(ctx, .{
+            .operation_name = "media.list",
+            .kind = .read,
+        }) catch |err| switch (err) {
+            error.Denied => null,
+            else => return err,
+        };
+
+        if (staff) |granted| {
+            if (granted.allows() and granted.reader == null and !library.public_only(&granted)) {
+                return true;
+            }
+        }
+    }
+
+    return access_read.file_opens(ctx, reader, id);
+}
 
 pub const example_folder_id = public.example_folder_id;
 
@@ -187,3 +214,62 @@ const Progress = struct {
 };
 
 pub const operations = [_]type{ File, FolderDelete };
+
+test "a private file reaches staff and those access opens it to; a file open to anyone is cached" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try registry.SDK.bootstrap(&system);
+    try system.db.exec(
+        \\INSERT INTO records (id, type_id, status, changed, version, created_at, updated_at)
+        \\SELECT 'f_private', id, 'published', 0, 1, 1, 1 FROM content_types WHERE handle = 'media';
+        \\INSERT INTO records (id, type_id, status, changed, version, created_at, updated_at)
+        \\SELECT 'f_open', id, 'published', 0, 1, 1, 1 FROM content_types WHERE handle = 'media';
+        \\INSERT INTO media (record, filename, mime_type, size, storage_key, hash, private,
+        \\    created_at)
+        \\VALUES ('f_private', 'a.pdf', 'application/pdf', 3, 'k_private', 'h1', 1, 1),
+        \\  ('f_open', 'b.pdf', 'application/pdf', 3, 'k_open', 'h2', 0, 1);
+    );
+
+    var visitor = harness.ctx(.anonymous);
+    var ann = harness.ctx(.{
+        .user = .{
+            .id = "u_ann",
+            .roles = &.{"member"},
+        },
+    });
+    var editor = harness.ctx(.{
+        .user = .{
+            .id = "u_ed",
+            .roles = &.{"editor"},
+        },
+    });
+    const private_key: File.In = .{
+        .key = "k_private",
+    };
+
+    try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&visitor, File, private_key));
+    try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&ann, File, private_key));
+    try std.testing.expect((try registry.SDK.dispatch(&editor, File, private_key)).private);
+
+    _ = try store.access.put(system.db, system.arena, .{
+        .id = "acc_ann",
+        .target = "f_private",
+        .who = "person:u_ann",
+        .status = model.access.active,
+        .created_at = 1,
+        .updated_at = 1,
+    });
+
+    try std.testing.expect((try registry.SDK.dispatch(&ann, File, private_key)).private);
+    try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&visitor, File, private_key));
+
+    const open = try registry.SDK.dispatch(&visitor, File, .{
+        .key = "k_open",
+    });
+
+    try std.testing.expect(!open.private);
+}

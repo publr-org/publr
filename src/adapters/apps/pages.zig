@@ -3,6 +3,7 @@
 //! the one render the server, the build and the tests all use.
 
 const std = @import("std");
+const access_model = @import("../../model/access.zig");
 const http = @import("../../lib/http.zig");
 const delivery = @import("delivery.zig");
 const request_hooks = @import("request_hooks.zig");
@@ -398,7 +399,11 @@ fn render(
     }
 
     var redirect_to: ?[]const u8 = null;
-    const html = render_page(ctx.arena, app, route.template, .{
+    var recorded: context_module.Deps = .{
+        .arena = ctx.arena,
+        .app = app.spec.name,
+    };
+    const page_context: Context = .{
         .arena = ctx.arena,
         .project = project,
         .app = app,
@@ -412,7 +417,41 @@ fn render(
         .place = target.place,
         .route = route,
         .redirect_to = if (route.live) &redirect_to else null,
-    }) catch |err| {
+        .deps = if (route.live) null else &recorded,
+    };
+    const drawn = render_page(ctx.arena, app, route.template, page_context);
+    const by_reader = recorded.seen.contains(access_model.reader_key);
+
+    // What a page not built reads may be open to some readers and not others: drawn again
+    // as this visitor, and kept out of every shared cache.
+    if (by_reader) {
+        try keep_to_reader(response);
+
+        const reader = Context.visitor(project, app, ctx.arena, request);
+
+        if (reader != .anonymous) {
+            var as_reader = page_context;
+
+            as_reader.caller = reader;
+            as_reader.live = true;
+            as_reader.deps = null;
+            as_reader.redirect_to = null;
+
+            const html = render_page(ctx.arena, app, route.template, as_reader) catch |err| {
+                if (err == error.EntryNotFound) {
+                    return not_found(project, target, request, response, ctx);
+                }
+
+                return err;
+            };
+
+            try response.set_body(status, "text/html; charset=utf-8", html);
+
+            return;
+        }
+    }
+
+    const html = drawn catch |err| {
         if (err == error.EntryNotFound) {
             return not_found(project, target, request, response, ctx);
         }
@@ -430,8 +469,22 @@ fn render(
         return err;
     };
 
-    try apps_adapter.serve_as(response, app, .render);
+    if (!by_reader) {
+        try apps_adapter.serve_as(response, app, .render);
+    }
+
     try response.set_body(status, "text/html; charset=utf-8", html);
+}
+
+/// A page whose reads depend on who reads it: this visitor's alone, never kept by a cache
+/// shared with anyone else.
+fn keep_to_reader(response: *Response) !void {
+    std.debug.assert(response.body.len == 0);
+    std.debug.assert(access_model.reader_key.len > 0);
+
+    try response.set_header("X-Publr-Served", "render");
+    try response.set_header("Cache-Control", "private, no-store");
+    try response.set_header("Vary", "Cookie");
 }
 
 /// The app's 404 page for a path it has no page for: built when the build wrote it, else

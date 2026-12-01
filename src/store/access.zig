@@ -176,6 +176,52 @@ pub fn clear(connection: *db.Db, target: []const u8) db.Error!u32 {
     return connection.changes();
 }
 
+/// Whether the file `target` (a row of `media`) is open to the reader with `keys_json` when
+/// the statuses in `live_json` are live: by its own rows when it has any, else by its own
+/// flag (not private: anyone), else by its media type's `access` list.
+pub fn file_opens(
+    connection: *db.Db,
+    target: []const u8,
+    keys_json: []const u8,
+    live_json: []const u8,
+) db.Error!bool {
+    std.debug.assert(target.len > 0);
+    std.debug.assert(keys_json.len > 1 and live_json.len > 1);
+
+    var select = try connection.prepare(
+        "SELECT 1 FROM media m JOIN records r ON r.id = m.record WHERE m.record = ?1 AND " ++
+            "(CASE WHEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id) " ++
+            "THEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id " ++
+            "AND a.who IN (SELECT value FROM json_each(?2)) " ++
+            "AND a.status IN (SELECT value FROM json_each(?3))) " ++
+            "ELSE (m.private = 0 OR EXISTS (SELECT 1 FROM content_types d, " ++
+            "json_each(d.definition, '$.access') e WHERE d.id = r.type_id " ++
+            "AND e.value IN (SELECT value FROM json_each(?2)))) END)",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, target);
+    try select.bind_text(2, keys_json);
+    try select.bind_text(3, live_json);
+
+    return try select.step();
+}
+
+/// Whether any record of the type `type_id` has rows of its own: its records may be open to
+/// some readers and not others whatever its default says.
+pub fn type_has_rows(connection: *db.Db, type_id: []const u8) db.Error!bool {
+    std.debug.assert(type_id.len > 0);
+    std.debug.assert(type_id.len <= 128);
+
+    var select = try connection.prepare("SELECT 1 FROM access a JOIN records r " ++
+        "ON r.id = a.target WHERE r.type_id = ?1 LIMIT 1");
+    defer select.finalize();
+
+    try select.bind_text(1, type_id);
+
+    return try select.step();
+}
+
 /// Whether the record `target` is open to the reader with `keys_json` (their who keys)
 /// when the statuses in `live_json` are live.
 pub fn opens(

@@ -15,6 +15,9 @@ pub const statuses_max: u32 = 64;
 pub const keys_max: u32 = 3 + 64;
 
 pub const anyone = "anyone";
+/// What a page drawn for the built site reads when its answer depends on who reads it: such
+/// a page is never written; it is drawn for each visitor.
+pub const reader_key = "reader";
 pub const signed_in = "signed_in";
 const role_prefix = "role:";
 const person_prefix = "person:";
