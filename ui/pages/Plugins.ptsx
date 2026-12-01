@@ -126,6 +126,7 @@ export function Plugins({ tab, translated, languages, built_in, off, plugins, un
     >
       {tab === "translations" && <InstallingLanguage />}
       {tab === "translations" && languages.length > 0 && (
+        <IndexSection padded title={Publr.t("Languages without a translation")}>
         <div class="flex flex-col gap-3" data-part="install-languages">
           {languages.map((language) => (
             <div class="flex flex-wrap items-center justify-between gap-3" data-language={language.locale}>
@@ -142,6 +143,7 @@ export function Plugins({ tab, translated, languages, built_in, off, plugins, un
             </div>
           ))}
         </div>
+        </IndexSection>
       )}
       {tab === "translations" && (
         <Table>
