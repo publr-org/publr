@@ -57,12 +57,17 @@ pub const Def = struct {
     /// Where its records live on the site, `posts` for `/posts/<slug>`; empty for a type
     /// without pages of its own. Public and Private types alike may have one.
     url: []const u8 = "",
-    /// Public: anyone reaching an app the type reaches reads its live records. Private:
-    /// only callers that are signed in, whose roles allow it.
+    /// Public: anyone reaching an app the type reaches reads its live records: its default
+    /// access includes anyone. Private: only those `access` names, and staff.
     public: bool = false,
-    /// Private: the roles that reach it, administrators always; empty: every role whose
-    /// grants reach records. A shop's orders are its administrators', not every editor's.
+    /// Private: the staff roles that reach it in the admin, administrators always; empty:
+    /// every role whose grants reach records. A shop's orders are its administrators', not
+    /// every editor's.
     roles: []const []const u8 = &.{},
+    /// Who else reads its live records without a staff grant, when a record has no access
+    /// rows of its own: `signed_in`, `role:<name>`, `person:<user id>` (`model/access.zig`).
+    /// Empty on a Private type: no one but staff.
+    access: []const []const u8 = &.{},
     /// The app the type lives in (`app.zon`'s `.name`); empty for a Global type.
     app: []const u8 = "",
     /// The other apps that reach it; null for the default of where it lives.

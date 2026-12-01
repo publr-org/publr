@@ -1,0 +1,304 @@
+const std = @import("std");
+const db = @import("../lib/db.zig");
+const access = @import("../model/access.zig");
+
+/// One row: a record or a file (`target`) open to `who` while `status` is live.
+pub const Row = struct {
+    id: []const u8,
+    target: []const u8,
+    who: []const u8,
+    status: []const u8,
+    created_at: i64,
+    updated_at: i64,
+};
+
+/// Whether `r` (a row of `records`) is open to the reader whose who keys are the JSON array
+/// bound at `keys` and whose live statuses are the JSON array bound at `live`: by the
+/// record's own rows when it has any, else by its type's default (`public`, or a who the
+/// definition's `access` lists). `{d}` placeholders: keys, live, keys again.
+pub const open_clause =
+    "(CASE WHEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id) " ++
+    "THEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id " ++
+    "AND a.who IN (SELECT value FROM json_each(?{d})) " ++
+    "AND a.status IN (SELECT value FROM json_each(?{d}))) " ++
+    "ELSE EXISTS (SELECT 1 FROM content_types d WHERE d.id = r.type_id AND (d.public = 1 " ++
+    "OR EXISTS (SELECT 1 FROM json_each(d.definition, '$.access') e " ++
+    "WHERE e.value IN (SELECT value FROM json_each(?{d}))))) END)";
+
+/// Opens `target` to `who` with `status`, or, when a row for them is there, sets its
+/// status. Answers the row's id.
+pub fn put(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    row: Row,
+) db.Error![]const u8 {
+    std.debug.assert(row.id.len > 0 and row.target.len > 0);
+    std.debug.assert(access.valid_who(row.who));
+
+    var upsert = try connection.prepare(
+        "INSERT INTO access (id, target, who, status, created_at, updated_at) " ++
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?5) ON CONFLICT (target, who) DO UPDATE SET " ++
+            "status = excluded.status, updated_at = excluded.updated_at RETURNING id",
+    );
+    defer upsert.finalize();
+
+    try upsert.bind_text(1, row.id);
+    try upsert.bind_text(2, row.target);
+    try upsert.bind_text(3, row.who);
+    try upsert.bind_text(4, row.status);
+    try upsert.bind_int(5, row.updated_at);
+
+    if (!try upsert.step()) {
+        return error.Sqlite;
+    }
+
+    const kept = try upsert.read(struct {
+        id: []const u8,
+    }, arena);
+
+    std.debug.assert(kept.id.len > 0);
+
+    return kept.id;
+}
+
+pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?Row {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(id.len <= 128);
+
+    var select = try connection.prepare(
+        "SELECT id, target, who, status, created_at, updated_at FROM access WHERE id = ?1",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, id);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    return try select.read(Row, arena);
+}
+
+/// The rows of one record or file, oldest first.
+pub fn of(connection: *db.Db, arena: std.mem.Allocator, target: []const u8) db.Error![]Row {
+    std.debug.assert(target.len > 0);
+    std.debug.assert(access.rows_max > 0);
+
+    var select = try connection.prepare(
+        "SELECT id, target, who, status, created_at, updated_at FROM access " ++
+            "WHERE target = ?1 ORDER BY created_at, id LIMIT " ++
+            std.fmt.comptimePrint("{d}", .{access.rows_max}),
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, target);
+
+    var rows: std.ArrayList(Row) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(Row, arena)) catch return error.OutOfMemory;
+    }
+
+    std.debug.assert(rows.items.len <= access.rows_max);
+
+    return rows.items;
+}
+
+pub fn count_of(connection: *db.Db, target: []const u8) db.Error!u32 {
+    std.debug.assert(target.len > 0);
+    std.debug.assert(target.len <= 128);
+
+    var select = try connection.prepare(
+        "SELECT count(*) AS count FROM access WHERE target = ?1",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, target);
+    _ = try select.step();
+
+    var scratch: [64]u8 = undefined;
+    var fixed = std.heap.FixedBufferAllocator.init(&scratch);
+    const row = try select.read(struct {
+        count: i64,
+    }, fixed.allocator());
+
+    std.debug.assert(row.count >= 0);
+
+    return @intCast(row.count);
+}
+
+pub fn set_status(
+    connection: *db.Db,
+    id: []const u8,
+    status: []const u8,
+    now_ms: i64,
+) db.Error!bool {
+    std.debug.assert(id.len > 0 and status.len > 0);
+    std.debug.assert(now_ms >= 0);
+
+    var update = try connection.prepare(
+        "UPDATE access SET status = ?2, updated_at = ?3 WHERE id = ?1",
+    );
+    defer update.finalize();
+
+    try update.bind_text(1, id);
+    try update.bind_text(2, status);
+    try update.bind_int(3, now_ms);
+    try update.exec();
+
+    return connection.changes() == 1;
+}
+
+pub fn remove(connection: *db.Db, id: []const u8) db.Error!bool {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(id.len <= 128);
+
+    var delete = try connection.prepare("DELETE FROM access WHERE id = ?1");
+    defer delete.finalize();
+
+    try delete.bind_text(1, id);
+    try delete.exec();
+
+    return connection.changes() == 1;
+}
+
+/// Every row of `target` gone: it follows its type's default again.
+pub fn clear(connection: *db.Db, target: []const u8) db.Error!u32 {
+    std.debug.assert(target.len > 0);
+    std.debug.assert(target.len <= 128);
+
+    var delete = try connection.prepare("DELETE FROM access WHERE target = ?1");
+    defer delete.finalize();
+
+    try delete.bind_text(1, target);
+    try delete.exec();
+
+    return connection.changes();
+}
+
+/// Whether the record `target` is open to the reader with `keys_json` (their who keys)
+/// when the statuses in `live_json` are live.
+pub fn opens(
+    connection: *db.Db,
+    target: []const u8,
+    keys_json: []const u8,
+    live_json: []const u8,
+) db.Error!bool {
+    std.debug.assert(target.len > 0);
+    std.debug.assert(keys_json.len > 1 and live_json.len > 1);
+
+    const clause = std.fmt.comptimePrint(open_clause, .{ 2, 3, 2 });
+    var select = try connection.prepare("SELECT 1 FROM records r WHERE r.id = ?1 AND " ++
+        clause);
+    defer select.finalize();
+
+    try select.bind_text(1, target);
+    try select.bind_text(2, keys_json);
+    try select.bind_text(3, live_json);
+
+    return try select.step();
+}
+
+const testing_rows = struct {
+    fn seed(connection: *db.Db) !void {
+        std.debug.assert(connection.transaction_depth == 0);
+
+        try connection.exec(
+            \\INSERT INTO content_types (id, handle, name, icon, public, system, editor,
+            \\    editor_config, definition, created_at, updated_at)
+            \\VALUES ('t_post', 'post', 'Post', '', 1, 0, 'form', '{}',
+            \\    '{"handle":"post","name":"Post","public":true,"fields":[]}', 1, 1),
+            \\  ('t_lesson', 'lesson', 'Lesson', '', 0, 0, 'form', '{}',
+            \\    '{"handle":"lesson","name":"Lesson","access":["role:member"],"fields":[]}', 1, 1),
+            \\  ('t_cert', 'cert', 'Cert', '', 0, 0, 'form', '{}',
+            \\    '{"handle":"cert","name":"Cert","fields":[]}', 1, 1);
+            \\INSERT INTO records (id, type_id, status, changed, version, created_at, updated_at)
+            \\VALUES ('p1', 't_post', 'published', 0, 1, 1, 1),
+            \\  ('p2', 't_post', 'published', 0, 1, 1, 1),
+            \\  ('l1', 't_lesson', 'published', 0, 1, 1, 1),
+            \\  ('c1', 't_cert', 'published', 0, 1, 1, 1);
+        );
+    }
+};
+
+test "a record without rows follows its type; with rows, only a live row matching opens it" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const connection = &fixture.connection;
+    const live = "[\"active\"]";
+    const nobody = "[\"anyone\"]";
+    const member = "[\"anyone\",\"signed_in\",\"person:u1\",\"role:member\"]";
+
+    try testing_rows.seed(connection);
+
+    try std.testing.expect(try opens(connection, "p1", nobody, live));
+    try std.testing.expect(!try opens(connection, "l1", nobody, live));
+    try std.testing.expect(try opens(connection, "l1", member, live));
+    try std.testing.expect(!try opens(connection, "c1", member, live));
+
+    const id = try put(connection, arena, .{
+        .id = "a1",
+        .target = "p2",
+        .who = "role:member",
+        .status = access.scheduled,
+        .created_at = 5,
+        .updated_at = 5,
+    });
+
+    try std.testing.expectEqualStrings("a1", id);
+    try std.testing.expect(!try opens(connection, "p2", nobody, live));
+    try std.testing.expect(!try opens(connection, "p2", member, live));
+    try std.testing.expect(try set_status(connection, "a1", access.active, 6));
+    try std.testing.expect(try opens(connection, "p2", member, live));
+
+    const again = try put(connection, arena, .{
+        .id = "a2",
+        .target = "p2",
+        .who = "role:member",
+        .status = access.revoked,
+        .created_at = 7,
+        .updated_at = 7,
+    });
+
+    try std.testing.expectEqualStrings("a1", again);
+    try std.testing.expect(!try opens(connection, "p2", member, live));
+    try std.testing.expectEqual(@as(u32, 1), try count_of(connection, "p2"));
+    try std.testing.expectEqualStrings("revoked", (try get(connection, arena, "a1")).?.status);
+    try std.testing.expectEqual(@as(u32, 1), try clear(connection, "p2"));
+    try std.testing.expect(try opens(connection, "p2", nobody, live));
+}
+
+test "a person row opens one record to one account; removing it closes it again" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const connection = &fixture.connection;
+    const live = "[\"active\"]";
+
+    try testing_rows.seed(connection);
+
+    _ = try put(connection, arena, .{
+        .id = "a1",
+        .target = "c1",
+        .who = "person:u1",
+        .status = access.active,
+        .created_at = 1,
+        .updated_at = 1,
+    });
+
+    try std.testing.expect(try opens(connection, "c1", "[\"anyone\",\"person:u1\"]", live));
+    try std.testing.expect(!try opens(connection, "c1", "[\"anyone\",\"person:u2\"]", live));
+    try std.testing.expectEqual(@as(usize, 1), (try of(connection, arena, "c1")).len);
+    try std.testing.expect(try remove(connection, "a1"));
+    try std.testing.expect(!try remove(connection, "a1"));
+    try std.testing.expect(!try opens(connection, "c1", "[\"anyone\",\"person:u1\"]", live));
+}

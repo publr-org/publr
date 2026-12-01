@@ -21,6 +21,7 @@ pub const settings = @import("store/settings.zig");
 pub const users = @import("store/users.zig");
 pub const user_roles = @import("store/user_roles.zig");
 pub const user_types = @import("store/user_types.zig");
+pub const access = @import("store/access.zig");
 pub const roles = @import("store/roles.zig");
 pub const role_grants = @import("store/role_grants.zig");
 pub const role_declarations = @import("store/role_declarations.zig");

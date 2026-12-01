@@ -724,6 +724,26 @@ archive and delete leave `changed` and the pending copy alone.
 Indexes: `records_list (type_id, status, updated_at)`; `records_changed
 (type_id, updated_at) WHERE changed = 1`; `records_app (app, updated_at)`.
 
+## `access`
+
+Who a record or a file is open to beyond its type's default, one row per record and who. A
+record with rows of its own is open by those alone; one with none follows its type's default
+(`public`, or the `access` list in its definition). Only a row whose status is live opens
+anything (core's: `active`); time and lifecycle move statuses, the read never looks at a
+clock. Deleting the record removes its rows.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | text | The row's id |
+| `target` | text, references `records` | The record or file; cascades on delete |
+| `who` | text | `anyone`, `signed_in`, `role:<name>` or `person:<user id>` |
+| `status` | text | `scheduled`, `active`, `suspended`, `expired`, `revoked`, or a plugin's |
+| `created_at` | integer | When the row was made, ms |
+| `updated_at` | integer | When its status last moved, ms |
+
+Unique `(target, who)`: one row per record and who, its status changed in place. Index
+`access_who (who, status)`: one person's or role's rows.
+
 ## `record_values`
 
 Every field value of every record, one row per value, under a slot. There is

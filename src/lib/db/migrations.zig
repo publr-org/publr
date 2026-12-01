@@ -20,6 +20,12 @@ pub const core = [_]migration.Migration{
         @import("migrations/0.8.0.zig"),
         @embedFile("migrations/0.8.0.zig"),
     ),
+    .of(
+        "publr",
+        migration.unreleased,
+        @import("migrations/unreleased.zig"),
+        @embedFile("migrations/unreleased.zig"),
+    ),
 };
 
 /// What a database recorded, less core's rows named for a release before the baseline: the

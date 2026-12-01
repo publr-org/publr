@@ -160,6 +160,18 @@ CREATE INDEX IF NOT EXISTS records_list ON records(type_id, status, updated_at);
 CREATE INDEX IF NOT EXISTS records_app ON records(app, updated_at);
 CREATE INDEX IF NOT EXISTS records_changed ON records(type_id, updated_at) WHERE changed = 1;
 
+CREATE TABLE IF NOT EXISTS access (
+    id         TEXT PRIMARY KEY,
+    target     TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    who        TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (target, who)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS access_who ON access(who, status);
+
 CREATE TABLE IF NOT EXISTS record_values (
     record  TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     slot    TEXT NOT NULL,

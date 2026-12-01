@@ -235,6 +235,34 @@ fn validate_taxonomies(def: Def, problems: *field.Problems) void {
     }
 }
 
+/// A type's default access: who besides anyone (that is `public`), each named once.
+fn validate_access(def: Def, problems: *field.Problems) void {
+    std.debug.assert(problems.len <= field.problems_max);
+
+    const access = @import("access.zig");
+
+    if (def.access.len > access.default_max) {
+        problems.add("access", "at most 64 entries");
+        return;
+    }
+
+    for (def.access, 0..) |who, index| {
+        if (!access.valid_who(who) or std.mem.eql(u8, who, access.anyone)) {
+            problems.add("access", "signed_in, role:<name> or person:<user id>; anyone is public");
+            return;
+        }
+
+        for (def.access[0..index]) |earlier| {
+            if (std.mem.eql(u8, earlier, who)) {
+                problems.add("access", "an entry is named twice");
+                return;
+            }
+        }
+    }
+
+    std.debug.assert(def.access.len <= access.default_max);
+}
+
 fn validate_placement(def: Def, problems: *field.Problems) void {
     std.debug.assert(problems.len <= field.problems_max);
     std.debug.assert(shared_apps_max > 0);
@@ -255,6 +283,8 @@ fn validate_placement(def: Def, problems: *field.Problems) void {
             break;
         }
     }
+
+    validate_access(def, problems);
 
     const shared = def.shared orelse return;
 

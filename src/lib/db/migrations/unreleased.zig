@@ -1,0 +1,25 @@
+const std = @import("std");
+const db = @import("../../db.zig");
+
+pub const one_way = false;
+
+/// Who a record or a file is open to beyond its type's default: one row per record and
+/// who, with a status (`model/access.zig`).
+pub fn up(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS access (
+        \\    id         TEXT PRIMARY KEY,
+        \\    target     TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+        \\    who        TEXT NOT NULL,
+        \\    status     TEXT NOT NULL,
+        \\    created_at INTEGER NOT NULL,
+        \\    updated_at INTEGER NOT NULL,
+        \\    UNIQUE (target, who)
+        \\) STRICT
+    );
+    try connection.exec("CREATE INDEX IF NOT EXISTS access_who ON access(who, status)");
+
+    std.debug.assert(try db.schema.has_column(connection, "access", "who"));
+}
