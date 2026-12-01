@@ -445,6 +445,7 @@ pub const operations = struct {
     pub const status = @import("operations/status.zig");
     pub const flow = @import("operations/flow.zig");
     pub const role = @import("operations/role.zig");
+    pub const access = @import("operations/access.zig");
     pub const operation = @import("operations/operation.zig");
     pub const content_type = @import("operations/content_type.zig");
     pub const record = @import("operations/record.zig");

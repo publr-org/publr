@@ -19,6 +19,7 @@ const record_operations = @import("../record.zig");
 const project_put = @import("put.zig");
 const term_operations = @import("../term.zig");
 const terms = @import("../../store/terms.zig");
+const access_operations = @import("../access.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -52,7 +53,53 @@ pub const hooks = [_]type{
     After(term_operations.Transition, term_moved),
     After(term_operations.Delete, term_trashed),
     After(term_operations.Purge, term_purged),
+    After(access_operations.Give, access_given),
+    After(access_operations.Transition, access_moved),
+    After(access_operations.Remove, access_removed),
+    After(access_operations.Reset, access_reset),
 };
+
+/// Who a live record is open to changed: every page that read it, or listed its type, is
+/// drawn again (for each visitor, when it now depends on who reads).
+fn access_given(
+    ctx: *Ctx,
+    _: *const access_operations.Give.In,
+    out: *const access_operations.Give.Out,
+) !void {
+    std.debug.assert(out.access.record.len > 0);
+
+    try raise(ctx, out.access.record, false);
+}
+
+fn access_moved(
+    ctx: *Ctx,
+    _: *const access_operations.Transition.In,
+    out: *const access_operations.Transition.Out,
+) !void {
+    std.debug.assert(out.access.record.len > 0);
+
+    try raise(ctx, out.access.record, false);
+}
+
+fn access_removed(
+    ctx: *Ctx,
+    _: *const access_operations.Remove.In,
+    out: *const access_operations.Remove.Out,
+) !void {
+    std.debug.assert(out.record.len > 0);
+
+    try raise(ctx, out.record, false);
+}
+
+fn access_reset(
+    ctx: *Ctx,
+    in: *const access_operations.Reset.In,
+    _: *const access_operations.Reset.Out,
+) !void {
+    std.debug.assert(in.record.len > 0);
+
+    try raise(ctx, in.record, false);
+}
 
 fn Before(comptime Operation: type, comptime raised: anytype) type {
     return struct {

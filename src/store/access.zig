@@ -1,6 +1,8 @@
 const std = @import("std");
 const db = @import("../lib/db.zig");
 const access = @import("../model/access.zig");
+const next_id = @import("next_id.zig");
+const ids = @import("../lib/id.zig");
 
 /// One row: a record or a file (`target`) open to `who` while `status` is live.
 pub const Row = struct {
@@ -24,6 +26,22 @@ pub const open_clause =
     "ELSE EXISTS (SELECT 1 FROM content_types d WHERE d.id = r.type_id AND (d.public = 1 " ++
     "OR EXISTS (SELECT 1 FROM json_each(d.definition, '$.access') e " ++
     "WHERE e.value IN (SELECT value FROM json_each(?{d}))))) END)";
+
+/// A new row's id, after the latest made in the same millisecond.
+pub fn new_id(
+    connection: *db.Db,
+    io: std.Io,
+    arena: std.mem.Allocator,
+    now_ms: i64,
+) db.Error![]const u8 {
+    std.debug.assert(now_ms >= 0);
+    std.debug.assert(ids.len > 0);
+
+    var buffer: [ids.len]u8 = undefined;
+    const made = try next_id.next("access", connection, io, now_ms, &buffer);
+
+    return arena.dupe(u8, made) catch error.OutOfMemory;
+}
 
 /// Opens `target` to `who` with `status`, or, when a row for them is there, sets its
 /// status. Answers the row's id.

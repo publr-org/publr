@@ -164,6 +164,28 @@ const private_flag = [_]Flag{.private};
 /// it takes.
 pub const core = [_]Permission{
     .{
+        .key = "access.read",
+        .sentence = "See who your content is open to",
+        .tier = .low,
+        .narrowing = .records,
+        .operations = &.{ "access.list", "access.statuses" },
+    },
+    .{
+        .key = "access.write",
+        .sentence = "Choose who can see your content",
+        .tier = .medium,
+        .wide_tier = .high,
+        .narrowing = .records,
+        .operations = &.{
+            "access.give",
+            "access.transition",
+            "access.remove",
+            "access.reset",
+            "access.list",
+            "access.statuses",
+        },
+    },
+    .{
         .key = "records.read",
         .sentence = "Read what visitors see on your site",
         .tier = .low,

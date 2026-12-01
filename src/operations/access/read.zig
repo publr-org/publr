@@ -56,6 +56,14 @@ pub fn statuses(ctx: *const Ctx) []const model.access.Status {
     return &model.access.core_statuses;
 }
 
+/// Every move rows may make: core's, then what plugins add.
+pub fn transitions(ctx: *const Ctx) Error![]const model.access.Transition {
+    std.debug.assert(ctx.now_ms >= 0);
+    std.debug.assert(model.access.core_transitions.len > 0);
+
+    return &model.access.core_transitions;
+}
+
 /// Whether the record `id` is open to the reader of `granted`; always for a staff read.
 pub fn opens(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!bool {
     std.debug.assert(granted.allows());

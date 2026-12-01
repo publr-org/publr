@@ -293,6 +293,7 @@ runnable example.
 | [`project`](cli/project.md) | The installation itself: `project init`, what a change rebuilds, and a test site's clock |
 | [`user`](cli/user.md) | Accounts, roles, passwords and signing in |
 | [`role`](cli/role.md) | The roles, what each lets its accounts call, and changing them |
+| [`access`](cli/access.md) | Who a record or a file is open to beyond its type's default |
 | [`user_type`](cli/user_type.md) | Types of user plugins register, and the apps each may sign in to |
 | [`identity`](cli/identity.md) | Signing in with a provider: which accounts, and whether sign-up is open |
 | [`device`](cli/device.md) | Agents and tools acting for an account, signed in by link |
