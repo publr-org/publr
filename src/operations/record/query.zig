@@ -238,7 +238,9 @@ fn source_of(
             const in_reach = granted.allows_type(brief.handle) and
                 granted.allows_owner(brief.owner) and
                 granted.allows_placement(brief.app, shared);
-            const visible = !public_only or brief.public or !(visitor or
+            // A reader's records are each open or not by access: a record type is no gate.
+            const by_access = granted.reader != null and brief.kind == .record;
+            const visible = by_access or !public_only or brief.public or !(visitor or
                 granted.public_only_on(brief.handle));
             const handle = try arena.dupe(u8, brief.handle);
             // A compiled-in plugin's code reads its own types whoever it runs for, as its

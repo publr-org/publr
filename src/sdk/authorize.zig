@@ -6,6 +6,7 @@ const Harness = @import("../sdk.zig").testing.Harness;
 const grant = @import("grant.zig");
 const role = @import("../model/role.zig");
 const plugin_access = @import("plugin_access.zig");
+const access_model = @import("../model/access.zig");
 
 const Grant = grant.Grant;
 const Role = role.Role;
@@ -109,8 +110,8 @@ pub fn core_policy(ctx: *const Ctx, request: Request, roles: []const Role) opera
     }
 
     return switch (ctx.caller) {
-        .anonymous => anonymous_grant(request),
-        .user => |user| role_grant(roles, user.roles, request),
+        .anonymous => anonymous_grant(request, .{}),
+        .user => |user| role_grant(roles, user.roles, request, user.id),
         .token => |token| device_grant(roles, token, request),
         .plugin => |plugin| if (plugin.for_person)
             try person_grant(ctx, request, roles)
@@ -146,7 +147,9 @@ fn person_grant(ctx: *const Ctx, request: Request, roles: []const Role) operatio
         return granted;
     }
 
-    return role_grant(roles, plugin.roles orelse &.{}, request);
+    const person = plugin.on_behalf_of orelse "";
+
+    return role_grant(roles, plugin.roles orelse &.{}, request, person);
 }
 
 fn own_data(operation_name: []const u8) bool {
@@ -164,7 +167,12 @@ fn own_data(operation_name: []const u8) bool {
 /// Everything one of the account's roles grants, and the doors open to everyone. Short of
 /// a grant, a signed-in account gets what an anonymous visitor gets: live records of public
 /// types, so an app's pages read those for its visitors whatever their roles.
-fn role_grant(roles: []const Role, held: []const []const u8, request: Request) Grant {
+fn role_grant(
+    roles: []const Role,
+    held: []const []const u8,
+    request: Request,
+    user_id: []const u8,
+) Grant {
     std.debug.assert(request.operation_name.len > 0);
     std.debug.assert(held.len <= role.user_roles_max);
 
@@ -185,7 +193,10 @@ fn role_grant(roles: []const Role, held: []const []const u8, request: Request) G
         };
     }
 
-    return anonymous_grant(request);
+    return anonymous_grant(request, .{
+        .user_id = user_id,
+        .roles = held,
+    });
 }
 
 pub fn is_public_read_namespace(operation_name: []const u8) bool {
@@ -214,7 +225,8 @@ fn is_admin_namespace(operation_name: []const u8) bool {
     return false;
 }
 
-fn anonymous_grant(request: Request) Grant {
+/// A visitor's read: live records, by what access opens to `reader`.
+fn anonymous_grant(request: Request, reader: access_model.Reader) Grant {
     if (request.open) {
         return Grant.allow_all;
     }
@@ -235,6 +247,7 @@ fn anonymous_grant(request: Request) Grant {
                 .public_types_only = true,
             },
         },
+        .reader = reader,
     };
 
     std.debug.assert(granted.allows());
@@ -250,7 +263,7 @@ fn device_grant(roles: []const Role, token: caller_module.Caller.Token, request:
     std.debug.assert(request.operation_name.len > 0);
     std.debug.assert(token.user_id.len > 0);
 
-    var granted = role_grant(roles, token.roles, request);
+    var granted = role_grant(roles, token.roles, request, token.user_id);
 
     if (token.scope == .read and granted.allows()) {
         granted.read_only = true;
@@ -279,7 +292,9 @@ fn plugin_grant(ctx: *const Ctx, request: Request, roles: []const Role) operatio
         return granted;
     }
 
-    const narrowed = try Grant.intersect(granted, role_grant(roles, held, request), ctx.arena);
+    const person = plugin.on_behalf_of orelse "";
+    const as_person = role_grant(roles, held, request, person);
+    const narrowed = try Grant.intersect(granted, as_person, ctx.arena);
 
     // A query names no type ahead: what the account may not read, the plugin still reads of
     // its own types (an order it just placed for a customer) and of the types its own

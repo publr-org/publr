@@ -3,6 +3,7 @@ const Ctx = @import("context.zig").Ctx;
 const operation = @import("operation.zig");
 const content_type = @import("../model/content_type.zig");
 const plugin_contracts = @import("../model/plugin_contracts.zig");
+const access_model = @import("../model/access.zig");
 
 pub const list_len_max: u32 = 64;
 
@@ -68,6 +69,9 @@ pub const Grant = struct {
     /// `publr.remote.record` answers only the fields listed, and `Unavailable` while off.
     remote_user: []const u8 = "",
     remotes: []const plugin_contracts.Used = &.{},
+    /// Set for a caller reading without a staff grant (a visitor, a member): records are in
+    /// reach only where access opens them to this reader, whatever their type's kind.
+    reader: ?access_model.Reader = null,
 
     pub const deny: Grant = .{
         .decision = .deny,
@@ -191,6 +195,7 @@ pub const Grant = struct {
             .drafts_public = drafts_public_of(left, right),
             .remote_user = if (left.remote_user.len > 0) left.remote_user else right.remote_user,
             .remotes = if (left.remotes.len > 0) left.remotes else right.remotes,
+            .reader = left.reader orelse right.reader,
         };
     }
 

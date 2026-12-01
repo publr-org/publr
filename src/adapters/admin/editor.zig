@@ -3039,7 +3039,7 @@ fn restricted_card(
             try session.translated("Deleted for good", .{})
         else
             try session.translated("Deleted, in the trash", .{}),
-        .access => try session.translated("Not readable here", .{}),
+        .access, .sign_in => try session.translated("Not readable here", .{}),
         .not_shared => try session.translated("Not shared with this app", .{}),
     };
 

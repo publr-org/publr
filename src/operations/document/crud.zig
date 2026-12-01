@@ -9,6 +9,7 @@ const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const provider_values = @import("provider_values.zig");
 const access_module = @import("access.zig");
+const access_read = @import("../access/read.zig");
 const document_module = @import("document.zig");
 const statuses = @import("../status.zig");
 const public = @import("../../publr/model/record.zig");
@@ -525,6 +526,10 @@ pub fn Of(comptime Domain: type) type {
             const status = constraints.status;
             const exclude = constraints.status_exclude;
             const allowed = access.allowed_statuses(granted, status, exclude, listed);
+            const reader = if (Domain.with_access)
+                try access_read.filter_of(ctx, granted)
+            else
+                null;
 
             return .{
                 .type_ids = type_ids,
@@ -562,6 +567,8 @@ pub fn Of(comptime Domain: type) type {
                 // A type the grant reads live only keeps the whole list to live copies.
                 .latest = reads_latest(ctx) and !split.live_only and split.type_ids.len == 0,
                 .order = in.order,
+                .reader_keys = if (reader) |filter| filter.keys_json else null,
+                .access_live = if (reader) |filter| filter.live_json else "[]",
                 .limit = in.limit,
                 .offset = in.offset,
             };

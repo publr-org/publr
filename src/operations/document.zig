@@ -42,6 +42,8 @@ pub fn Domain(comptime domain_config: Config) type {
         pub const values = config.values;
         pub const definitions = config.definitions;
         pub const namespace = config.namespace;
+        /// Records are open to readers by access; terms are not.
+        pub const with_access = std.mem.eql(u8, config.namespace, "record");
 
         pub const access = @import("document/access.zig").Of(@This());
         pub const document = @import("document/document.zig").Of(@This());

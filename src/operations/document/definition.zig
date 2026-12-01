@@ -290,7 +290,11 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(granted.allows());
             std.debug.assert(brief.handle.len > 0);
 
-            if (granted.public_only_on(brief.handle) and !brief.public) {
+            // A reader's records are each open or not by access; a type is no gate.
+            const by_access = Domain.with_access and granted.reader != null and
+                brief.kind == .record;
+
+            if (granted.public_only_on(brief.handle) and !brief.public and !by_access) {
                 return false;
             }
 

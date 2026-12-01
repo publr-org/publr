@@ -638,6 +638,7 @@ test {
     _ = @import("record/flow_tests.zig");
     _ = @import("record/requests_tests.zig");
     _ = @import("record/grant_tests.zig");
+    _ = @import("record/access_tests.zig");
     _ = remote_view;
 }
 
@@ -1002,7 +1003,7 @@ test "a slug field that refuses taken slugs: a given one conflicts, a derived on
     try std.testing.expectError(error.Invalid, typed_kept);
 }
 
-test "anonymous callers see live records of public types only; private types are invisible" {
+test "anonymous callers see live records access opens to them; a private type's are closed" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -1054,9 +1055,9 @@ test "anonymous callers see live records of public types only; private types are
         .type = "post",
     });
     try std.testing.expectEqual(@as(usize, 1), listed.records.len);
-    try std.testing.expectError(error.NotFound, SDK.dispatch(&anon, List, .{
+    try std.testing.expectEqual(@as(usize, 0), (try SDK.dispatch(&anon, List, .{
         .type = "note",
-    }));
+    })).records.len);
     try std.testing.expectError(
         error.Denied,
         SDK.dispatch(&anon, Create, .{
@@ -1156,12 +1157,9 @@ test "list across types: every readable type, the ones named, exclusions, one-ty
         .types = &.{ "post", "note" },
     });
     try std.testing.expectEqual(@as(usize, 4), named.records.len);
-    try std.testing.expectError(
-        error.NotFound,
-        SDK.dispatch(&anon, List, .{
-            .types = &.{ "post", "note" },
-        }),
-    );
+    try std.testing.expectEqual(@as(usize, 1), (try SDK.dispatch(&anon, List, .{
+        .types = &.{ "post", "note" },
+    })).records.len);
     try std.testing.expectError(
         error.Invalid,
         SDK.dispatch(&editor, List, .{

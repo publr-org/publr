@@ -8,6 +8,7 @@ const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const record_operations = @import("../record.zig");
+const access_read = @import("../access/read.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -56,9 +57,32 @@ pub fn explain(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!Reach.Out
     };
     const def = (type_row orelse return gone).def;
 
+    const reason = try reason_of(ctx, granted, def, found);
+
     return .{
-        .reason = try reason_of(ctx, granted, def, found),
+        .reason = reason,
         .type = def.handle,
+        .message = message_of(def, reason),
+    };
+}
+
+/// What to show in place of a record closed to the reader: the type's own message, else
+/// the default.
+pub fn message_of(def: model.content_type.Def, reason: ?Reason) []const u8 {
+    std.debug.assert(def.handle.len > 0);
+
+    const why = reason orelse return "";
+
+    return switch (why) {
+        .sign_in => if (def.sign_in_message.len > 0)
+            def.sign_in_message
+        else
+            model.access.sign_in_message,
+        .access => if (def.access_message.len > 0)
+            def.access_message
+        else
+            model.access.access_message,
+        .not_shared, .deleted => "",
     };
 }
 
@@ -160,6 +184,12 @@ pub fn payload(arena: std.mem.Allocator, out: Reach.Out) error{OutOfMemory}!std.
         .string = @tagName(out.reason.?),
     });
 
+    if (out.message.len > 0) {
+        try object.put(arena, "message", .{
+            .string = out.message,
+        });
+    }
+
     return .{
         .object = object,
     };
@@ -194,6 +224,13 @@ fn reason_of(
 
     if (live_only and !try @import("../status.zig").is_live(ctx, found.status)) {
         return null;
+    }
+
+    if (granted.reader != null) {
+        return switch (access_read.closed(granted)) {
+            .sign_in => .sign_in,
+            .access => .access,
+        };
     }
 
     return .access;
@@ -419,7 +456,7 @@ test "reach: why a reference stands restricted, and when nothing stands in the w
             .type = "supplier",
         },
         .{
-            .reason = .access,
+            .reason = .sign_in,
             .type = "assessment",
         },
         .{

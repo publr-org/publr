@@ -6,6 +6,7 @@ const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
+const access_read = @import("../access/read.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -68,6 +69,10 @@ pub fn Of(comptime Domain: type) type {
             }
 
             if (!granted.record_filter.accepts(ctx, found.created_by)) {
+                return null;
+            }
+
+            if (Domain.with_access and !try access_read.opens(ctx, granted, found.id)) {
                 return null;
             }
 

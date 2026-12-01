@@ -68,6 +68,12 @@ pub const Def = struct {
     /// rows of its own: `signed_in`, `role:<name>`, `person:<user id>` (`model/access.zig`).
     /// Empty on a Private type: no one but staff.
     access: []const []const u8 = &.{},
+    /// Shown in place of a record not open to someone not signed in; empty: "Sign in to see
+    /// this content".
+    sign_in_message: []const u8 = "",
+    /// Shown in place of a record not open to someone signed in; empty: "You don't have
+    /// access to see this content".
+    access_message: []const u8 = "",
     /// The app the type lives in (`app.zon`'s `.name`); empty for a Global type.
     app: []const u8 = "",
     /// The other apps that reach it; null for the default of where it lives.

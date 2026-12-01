@@ -241,7 +241,9 @@ test "query: a visitor reads live public records, a draft reference is null with
     try std.testing.expectEqualStrings(
         \\{"name":"Ada","books":[{"title":"First"},{"title":"Second"}]}
     , nested.result.text);
-    try std.testing.expectError(error.Denied, ask(&visitor, "*[_type == \"ledger\"]"));
+    const ledgers = try ask(&visitor, "*[_type == \"ledger\"]");
+
+    try std.testing.expectEqualStrings("[]", ledgers.result.text);
 
     const perspective = SDK.dispatch(&visitor, Query, .{
         .query = "*[_type == \"book\"]{ title }",
@@ -521,8 +523,10 @@ test "query: a reference into a Private type stands in place, saying its type an
     );
 
     try std.testing.expectEqualStrings(
-        \\[{"title":"Kept","by":{"restricted":true,"type":"ledger","reason":"access"}}]
-    , kept.result.text);
+        "[{\"title\":\"Kept\",\"by\":{\"restricted\":true,\"type\":\"ledger\"," ++
+            "\"reason\":\"sign_in\",\"message\":\"Sign in to see this content\"}}]",
+        kept.result.text,
+    );
 
     const seen = try ask(&admin,
         \\*[_type == "book" && title == "Kept"] { "by": author->title }

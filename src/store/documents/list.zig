@@ -6,6 +6,7 @@ const std = @import("std");
 const db = @import("../../lib/db.zig");
 const tables_module = @import("../tables.zig");
 const list_filters = @import("list_filters.zig");
+const access_store = @import("../access.zig");
 
 pub const list_max: u32 = 200;
 pub const statuses_filter_max: u32 = 64;
@@ -113,6 +114,10 @@ pub const Query = struct {
     /// read. A page drawn for a visitor reads live copies only.
     latest: bool = false,
     order: Order = .updated_desc,
+    /// Read without a staff grant: only records access opens to the reader, whose who keys
+    /// (`model/access.zig`) this JSON array lists, by rows whose status is in `access_live`.
+    reader_keys: ?[]const u8 = null,
+    access_live: []const u8 = "[\"active\"]",
     /// Ordered by a field instead of `order`.
     sort: ?Sort = null,
     limit: u32 = 50,
@@ -491,6 +496,16 @@ pub fn List(comptime tables: tables_module.Tables) type {
                 }
             }
 
+            if (query.reader_keys != null) {
+                const keys = bind_index;
+                const live = bind_index + 1;
+
+                writer.print(" AND " ++ access_store.open_clause, .{ keys, live, keys }) catch {
+                    return error.OutOfMemory;
+                };
+                bind_index += 2;
+            }
+
             return bind_index;
         }
     };
@@ -627,6 +642,12 @@ fn bind_query(select: *db.Statement, query: Query) Error!u31 {
             try select.bind_text(bind_index, app.name);
             bind_index += 1;
         }
+    }
+
+    if (query.reader_keys) |keys| {
+        try select.bind_text(bind_index, keys);
+        try select.bind_text(bind_index + 1, query.access_live);
+        bind_index += 2;
     }
 
     return bind_index;
