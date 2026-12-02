@@ -168,7 +168,7 @@
         const [verb, id] = String(event.data).split(' ');
         const watch = watches.get(id);
         // The server says it changed: fetched past every cache, a built file's 60 s included.
-        if (verb === 'changed' && watch) redraw(watch.root, true);
+        if (verb === 'changed' && watch) when_settled(watch.root);
       });
       socket.addEventListener('close', () => {
         socket = null;
@@ -212,6 +212,20 @@
     for (const root of roots) redraw(root, true);
   };
 
+  // While a page's own calls are on their way, what they and the server say changed waits,
+  // then is drawn again once, after the last: an optimistic guess on the page is replaced
+  // only by the server's view of every call, never half of them.
+  let in_flight = 0;
+  const held = new Set();
+  const when_settled = (root) => {
+    if (in_flight > 0) held.add(root);
+    else redraw(root, true);
+  };
+  const settle = () => {
+    for (const root of held) redraw(root, true);
+    held.clear();
+  };
+
   // `Publr.call('cart.add', input)`: one of the app's operations, as the visitor
   // (`<mount>/_actions/app.<plugin>.<verb>`). Its answer comes back; a refusal throws, with
   // the plugin's `error`, `message` and `problems`. Once it wrote, every dynamic island on
@@ -219,6 +233,15 @@
   const mount = new URL(import.meta.url).pathname.replace(/\/_app\/[^/]*$/, '');
   const call = async (name, input = {}) => {
     const operation = name.startsWith('app.') ? name : 'app.' + name;
+    in_flight += 1;
+    try {
+      return await call_once(operation, input);
+    } finally {
+      in_flight -= 1;
+      if (in_flight === 0) settle();
+    }
+  };
+  const call_once = async (operation, input) => {
     const response = await fetch(`${mount}/_actions/${operation}`, {
       method: 'POST',
       credentials: 'same-origin',
@@ -234,7 +257,7 @@
       const keys = new Set(changed.split(' '));
       for (const root of document.querySelectorAll('[data-island-kind="dynamic"]')) {
         const reads = (root.dataset.islandReads ?? '').split(' ');
-        if (keys.has('*') || reads.some((key) => keys.has(key))) redraw(root, true);
+        if (keys.has('*') || reads.some((key) => keys.has(key))) held.add(root);
       }
     }
     return answer;
