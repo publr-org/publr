@@ -221,6 +221,20 @@ pub const HeldKeys = struct {
     keys: ?[]const []const u8 = null,
 };
 
+/// What tests give in place of plugins' access keys and rules (none compile into tests): the
+/// rules and keys operations they declare, and what those answer.
+pub const AccessStandIn = struct {
+    rules: []const @import("../model/access.zig").Rule = &.{},
+    keys: []const @import("../model/access.zig").KeysBy = &.{},
+    context: *anyopaque,
+    answer: *const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        operation: []const u8,
+        input: []const u8,
+    ) anyerror![]const u8,
+};
+
 pub const Ctx = struct {
     dependency_failure: bool = false,
 
@@ -253,6 +267,8 @@ pub const Ctx = struct {
     /// Where a render keeps them for every context it makes: each plugin is asked once a
     /// page. Null: `access_held`.
     held_keys: ?*HeldKeys = null,
+    /// Tests only: plugins' access keys and rules stood in for. Null everywhere else.
+    access_stand_in: ?*const AccessStandIn = null,
     /// A page for a visitor is being drawn by the server (not an island, not a build): a
     /// rule that calls out is not asked now, and what it gates is left to an island.
     drawing_page: bool = false,

@@ -3,7 +3,6 @@
 //! SQL filter takes them, and one record's answer.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
@@ -117,8 +116,7 @@ pub fn transitions(ctx: *const Ctx) Error![]const access.Transition {
 pub fn rules(ctx: *const Ctx) Error![]const access.Rule {
     std.debug.assert(ctx.now_ms >= 0);
 
-    const by_tests = builtin.is_test and testing.declared_rules.len > 0;
-    const fixed = if (by_tests) testing.declared_rules else registry.access_rules;
+    const fixed = if (ctx.access_stand_in) |stand_in| stand_in.rules else registry.access_rules;
     const sandboxed = ctx.sandboxed_plugins orelse return fixed;
     var list: std.ArrayList(access.Rule) = .empty;
 
@@ -163,8 +161,7 @@ pub fn find_rule(known: []const access.Rule, name: []const u8) ?access.Rule {
 fn keys_by(ctx: *const Ctx) Error![]const access.KeysBy {
     std.debug.assert(ctx.now_ms >= 0);
 
-    const by_tests = builtin.is_test and testing.declared_keys.len > 0;
-    const fixed = if (by_tests) testing.declared_keys else registry.access_keys;
+    const fixed = if (ctx.access_stand_in) |stand_in| stand_in.keys else registry.access_keys;
     const sandboxed = ctx.sandboxed_plugins orelse return fixed;
     var list: std.ArrayList(access.KeysBy) = .empty;
 
@@ -290,10 +287,8 @@ fn call_as_plugin(
     std.debug.assert(plugin.len > 0);
     std.debug.assert(operation.len > plugin.len);
 
-    if (builtin.is_test) {
-        if (testing.answer) |answer| {
-            return answer(ctx.arena, operation, input);
-        }
+    if (ctx.access_stand_in) |stand_in| {
+        return stand_in.answer(stand_in.context, ctx.arena, operation, input);
     }
 
     var system = ctx.*;
@@ -630,21 +625,3 @@ pub fn file_open_to_anyone(ctx: *Ctx, id: []const u8) Error!bool {
 
     return store.access.file_opens(ctx.db, id, "[\"anyone\"]", try live_json(ctx), "[]");
 }
-
-/// Tests stand in for plugins (none compile into them): the rules and keys operations they
-/// declare, and what those answer.
-pub const testing = struct {
-    pub var declared_rules: []const access.Rule = &.{};
-    pub var declared_keys: []const access.KeysBy = &.{};
-    pub var answer: ?*const fn (
-        arena: std.mem.Allocator,
-        operation: []const u8,
-        input: []const u8,
-    ) anyerror![]const u8 = null;
-
-    pub fn reset() void {
-        declared_rules = &.{};
-        declared_keys = &.{};
-        answer = null;
-    }
-};

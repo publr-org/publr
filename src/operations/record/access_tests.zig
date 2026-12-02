@@ -279,17 +279,25 @@ test "a field key names a field of the type holding a person's id" {
     try std.testing.expectError(error.Invalid, owned_type(&system, "order", &.{"field:buyer"}));
 }
 
-const stand_in = struct {
-    var asked: u32 = 0;
+/// Plugins stood in for: `crm.keys` says Ann holds `gold`; `crm.vip` opens to Ann alone;
+/// `catalog.listed` opens everything it is asked about. Counts what it was asked.
+const StandIn = struct {
+    asked: u32 = 0,
 
-    fn answer(arena: std.mem.Allocator, operation: []const u8, input: []const u8) ![]const u8 {
+    fn answer(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        operation: []const u8,
+        input: []const u8,
+    ) anyerror![]const u8 {
         std.debug.assert(operation.len > 0);
 
+        const self: *StandIn = @ptrCast(@alignCast(context));
         const in = try std.json.parseFromSliceLeaky(model.access.Asked, arena, input, .{
             .ignore_unknown_fields = true,
         });
 
-        asked += 1;
+        self.asked += 1;
 
         if (std.mem.eql(u8, operation, "crm.keys")) {
             const keys: []const []const u8 = if (std.mem.eql(u8, in.user, "u_ann"))
@@ -302,7 +310,6 @@ const stand_in = struct {
             }, .{});
         }
 
-        // `crm.vip` opens to Ann alone; `catalog.listed` opens everything it is asked about.
         const opens_all = std.mem.eql(u8, operation, "catalog.listed") or
             std.mem.eql(u8, in.user, "u_ann");
 
@@ -310,20 +317,33 @@ const stand_in = struct {
             .open = if (opens_all) in.ids else &.{},
         }, .{});
     }
+
+    fn on(
+        self: *StandIn,
+        rules: []const model.access.Rule,
+        keys: []const model.access.KeysBy,
+    ) sdk.AccessStandIn {
+        std.debug.assert(rules.len + keys.len > 0);
+
+        return .{
+            .rules = rules,
+            .keys = keys,
+            .context = self,
+            .answer = answer,
+        };
+    }
 };
 
 test "reader keys: a plugin says who someone counts as, rows and defaults name the key" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
-    defer access_read.testing.reset();
 
-    access_read.testing.declared_keys = &.{.{
+    var stand_in: StandIn = .{};
+    const plugins = stand_in.on(&.{}, &.{.{
         .plugin = "crm",
         .operation = "crm.keys",
-    }};
-    access_read.testing.answer = stand_in.answer;
-
+    }});
     var system = harness.ctx(.system);
 
     try SDK.bootstrap(&system);
@@ -333,34 +353,38 @@ test "reader keys: a plugin says who someone counts as, rows and defaults name t
     var ann = reader(&harness, "u_ann");
     var ben = reader(&harness, "u_ben");
 
+    ann.access_stand_in = &plugins;
+    ben.access_stand_in = &plugins;
+
     try std.testing.expectEqual(@as(u32, 1), try titles(&ann, "lesson"));
     try std.testing.expectEqual(@as(u32, 0), try titles(&ben, "lesson"));
 }
+
+const rules_stood_in = [_]model.access.Rule{
+    .{
+        .name = "crm.vip",
+        .plugin = "crm",
+        .kind = .dynamic,
+        .operation = "crm.vip",
+    },
+    .{
+        .name = "catalog.listed",
+        .plugin = "catalog",
+        .kind = .static,
+        .operation = "catalog.listed",
+    },
+};
 
 test "rules: a dynamic one asked each read; a static one kept until it changed" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
-    defer access_read.testing.reset();
 
-    access_read.testing.declared_rules = &.{
-        .{
-            .name = "crm.vip",
-            .plugin = "crm",
-            .kind = .dynamic,
-            .operation = "crm.vip",
-        },
-        .{
-            .name = "catalog.listed",
-            .plugin = "catalog",
-            .kind = .static,
-            .operation = "catalog.listed",
-        },
-    };
-    access_read.testing.answer = stand_in.answer;
-    stand_in.asked = 0;
-
+    var stand_in: StandIn = .{};
+    const plugins = stand_in.on(&rules_stood_in, &.{});
     var system = harness.ctx(.system);
+
+    system.access_stand_in = &plugins;
 
     try SDK.bootstrap(&system);
     try owned_type(&system, "deal", &.{"rule:crm.vip"});
@@ -371,6 +395,10 @@ test "rules: a dynamic one asked each read; a static one kept until it changed" 
     var ann = reader(&harness, "u_ann");
     var ben = reader(&harness, "u_ben");
     var visitor = harness.ctx(.anonymous);
+
+    ann.access_stand_in = &plugins;
+    ben.access_stand_in = &plugins;
+    visitor.access_stand_in = &plugins;
 
     try std.testing.expectEqual(@as(u32, 1), try titles(&ann, "deal"));
     try std.testing.expectEqual(@as(u32, 0), try titles(&ben, "deal"));
@@ -389,6 +417,7 @@ test "rules: a dynamic one asked each read; a static one kept until it changed" 
     try std.testing.expectEqual(@as(u32, 1), changed.forgotten);
     try std.testing.expectEqual(@as(u32, 1), try titles(&visitor, "item"));
     try std.testing.expectEqual(@as(u32, 2), stand_in.asked);
+
     const gone = SDK.dispatch(&system, access_operations.RuleChanged, .{
         .rule = "catalog.gone",
     });
@@ -400,17 +429,15 @@ test "a rule that calls out is not asked while a page is drawn: an island asks i
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
-    defer access_read.testing.reset();
 
-    access_read.testing.declared_rules = &.{.{
+    var stand_in: StandIn = .{};
+    const plugins = stand_in.on(&.{.{
         .name = "crm.vip",
         .plugin = "crm",
         .kind = .dynamic,
         .calls_out = true,
         .operation = "crm.vip",
-    }};
-    access_read.testing.answer = stand_in.answer;
-
+    }}, &.{});
     var system = harness.ctx(.system);
 
     try SDK.bootstrap(&system);
@@ -420,7 +447,9 @@ test "a rule that calls out is not asked while a page is drawn: an island asks i
     var on_page = reader(&harness, "u_ann");
     var in_island = reader(&harness, "u_ann");
 
+    on_page.access_stand_in = &plugins;
     on_page.drawing_page = true;
+    in_island.access_stand_in = &plugins;
 
     try std.testing.expectEqual(@as(u32, 0), try titles(&on_page, "deal"));
     try std.testing.expectEqual(@as(u32, 1), try titles(&in_island, "deal"));

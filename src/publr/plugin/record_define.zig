@@ -185,6 +185,9 @@ const Option = enum {
     expires,
     roles,
     taxonomies,
+    access,
+    sign_in_message,
+    access_message,
 };
 
 const record_flow = @import("record_flow.zig");
