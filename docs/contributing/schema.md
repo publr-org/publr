@@ -1055,11 +1055,13 @@ due_at)`, the read each pass makes.
 ## `job_answers`
 
 What an `.ephemeral` job answered someone waiting for it: a template's `call` in a dynamic
-island. One row per `ticket` (a hash of the app, the visitor, the job and its input), so a
-repeated call finds the same run. `state` is `pending` until the job runs, then `answered`
+island. One row per `ticket` (a hash of the app, the visitor, the page `view`, the job and
+its input), so the island drawn again in the same view finds the same run, and a reload,
+a new view, asks again. `state` is `pending` until the job runs, then `answered`
 with `answer` (JSON) or `failed` with `error`. `asked_at` is when it was asked,
-`timeout_at` when an unfinished one fails, `delivered_at` when the island first drew it.
-Removed a minute after delivery, or a minute after `timeout_at`.
+`timeout_at` when an unfinished one fails, `view` the page view it was asked for (empty
+without one). A view's answers are removed together a minute after its last one is past
+its `timeout_at`; one without a view a minute after its own.
 
 ## `job_due`
 

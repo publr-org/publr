@@ -639,8 +639,8 @@ CREATE TABLE IF NOT EXISTS job_queue (
 CREATE INDEX IF NOT EXISTS job_queue_due ON job_queue (state, due_at);
 
 -- What an `.ephemeral` job answered someone waiting for it (a template's `call` in a dynamic
--- island), by ticket: one per visitor, app, job and input. Kept until delivered, then a
--- minute more; cleared after its time runs out.
+-- island), by ticket: one per app, visitor, page view, job and input. Kept while the view
+-- may still draw it: cleared a minute after its view's last part is past its time.
 CREATE TABLE IF NOT EXISTS job_answers (
     ticket       TEXT PRIMARY KEY,
     plugin       TEXT NOT NULL,
@@ -650,7 +650,7 @@ CREATE TABLE IF NOT EXISTS job_answers (
     error        TEXT NOT NULL DEFAULT '',
     asked_at     INTEGER NOT NULL,
     timeout_at   INTEGER NOT NULL,
-    delivered_at INTEGER NOT NULL DEFAULT 0
+    view         TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 -- The moment each `.due` job last queued for a record's datetime field: each value runs once

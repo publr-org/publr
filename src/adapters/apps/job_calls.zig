@@ -1,7 +1,8 @@
 //! `call(name, input)` naming a plugin's `.ephemeral` job that answers (its `run` returns a
 //! value): the first draw of a dynamic island queues it for this visitor and reads
 //! `pending`; the island follows the answer and is drawn again when it arrives, reading
-//! `answered` or `failed`. The same app, visitor, job and input find the same run.
+//! `answered` or `failed`. The same app, visitor, page view, job and input find the same
+//! run: drawn again in that view it reuses what came, a reload asks again.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
@@ -83,7 +84,14 @@ pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
 
     const full = try std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{ found.plugin, found.name });
     var buffer: [job_answer.ticket_len]u8 = undefined;
-    const ticket = job_answer.ticket_of(&buffer, ctx.app.spec.name, ctx.visitor_id, full, input);
+    const ticket = job_answer.ticket_of(
+        &buffer,
+        ctx.app.spec.name,
+        ctx.visitor_id,
+        ctx.view_id,
+        full,
+        input,
+    );
     const connection = ctx.project.connection;
     const now_ms = sdk.context.wall_clock_ms(ctx.project.io);
     const kept = try store.job_answers.find(connection, ctx.arena, ticket);
@@ -129,13 +137,9 @@ fn read(
             return entry;
         },
         .failed => {
-            try store.job_answers.delivered(ctx.project.connection, ticket, now_ms);
-
             return failed(entry, if (answer.@"error".len > 0) answer.@"error" else timed_out);
         },
         .answered => {
-            try store.job_answers.delivered(ctx.project.connection, ticket, now_ms);
-
             const document = json.parse(std.json.Value, ctx.arena, answer.answer, .{}) catch {
                 return failed(entry, "Its answer no longer reads");
             };
@@ -188,6 +192,7 @@ fn ask(
         .name = found.name,
         .now_ms = now_ms,
         .timeout_at_ms = timeout_at_ms,
+        .view = ctx.view_id,
     });
 
     if (new) {

@@ -1,11 +1,10 @@
 //! The `job_answers` table: what an `.ephemeral` job answered someone waiting for it, by
-//! ticket, until delivered.
+//! ticket, while the page view that asked may still draw it.
 
 const std = @import("std");
 const db = @import("../lib/db.zig");
 
-/// How long an answer stays once delivered, or once its time ran out: a page drawn again
-/// meanwhile finds it.
+/// How long a view's answers stay once its last one is past its time.
 pub const kept_ms: i64 = 60 * 1000;
 /// What an answer keeps of why its job failed.
 pub const error_len_max: u32 = 1024;
@@ -16,6 +15,8 @@ pub const Asked = struct {
     name: []const u8,
     now_ms: i64,
     timeout_at_ms: i64,
+    /// The page view that asked; empty without one.
+    view: []const u8 = "",
 };
 
 pub const Answer = struct {
@@ -23,7 +24,6 @@ pub const Answer = struct {
     answer: []const u8,
     @"error": []const u8,
     timeout_at: i64,
-    delivered_at: i64,
 };
 
 /// `asked` waiting for its job, unless it was asked already. Whether it is new: only then
@@ -33,8 +33,8 @@ pub fn ask(connection: *db.Db, asked: Asked) db.Error!bool {
     std.debug.assert(asked.timeout_at_ms > asked.now_ms);
 
     var insert = try connection.prepare(
-        "INSERT OR IGNORE INTO job_answers (ticket, plugin, name, state, asked_at, timeout_at) " ++
-            "VALUES (?1, ?2, ?3, 'pending', ?4, ?5)",
+        "INSERT OR IGNORE INTO job_answers (ticket, plugin, name, state, asked_at, timeout_at, " ++
+            "view) VALUES (?1, ?2, ?3, 'pending', ?4, ?5, ?6)",
     );
     defer insert.finalize();
 
@@ -43,6 +43,7 @@ pub fn ask(connection: *db.Db, asked: Asked) db.Error!bool {
     try insert.bind_text(3, asked.name);
     try insert.bind_int(4, asked.now_ms);
     try insert.bind_int(5, asked.timeout_at_ms);
+    try insert.bind_text(6, asked.view);
     try insert.exec();
 
     return connection.changes() > 0;
@@ -54,8 +55,7 @@ pub fn find(connection: *db.Db, arena: std.mem.Allocator, ticket: []const u8) db
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT state, answer, error, timeout_at, delivered_at FROM job_answers " ++
-            "WHERE ticket = ?1",
+        "SELECT state, answer, error, timeout_at FROM job_answers WHERE ticket = ?1",
     );
     defer select.finalize();
 
@@ -106,30 +106,16 @@ fn settle(
     try update.exec();
 }
 
-/// The first time a page drew what `ticket` answered.
-pub fn delivered(connection: *db.Db, ticket: []const u8, now_ms: i64) db.Error!void {
-    std.debug.assert(ticket.len > 0);
-    std.debug.assert(now_ms > 0);
-
-    var update = try connection.prepare(
-        "UPDATE job_answers SET delivered_at = ?2 WHERE ticket = ?1 AND delivered_at = 0 " ++
-            "AND state <> 'pending'",
-    );
-    defer update.finalize();
-
-    try update.bind_text(1, ticket);
-    try update.bind_int(2, now_ms);
-    try update.exec();
-}
-
-/// Answers delivered, or past their time, longer than `kept_ms` ago: gone.
+/// A view's answers once its last is past its time by `kept_ms`, and those asked without a
+/// view once each is: gone.
 pub fn sweep(connection: *db.Db, now_ms: i64) db.Error!void {
     std.debug.assert(now_ms >= 0);
     std.debug.assert(kept_ms > 0);
 
     var delete = try connection.prepare(
-        "DELETE FROM job_answers WHERE (delivered_at > 0 AND delivered_at + ?2 < ?1) " ++
-            "OR timeout_at + ?2 < ?1",
+        "DELETE FROM job_answers WHERE (view = '' AND timeout_at + ?2 < ?1) OR view IN " ++
+            "(SELECT view FROM job_answers WHERE view <> '' GROUP BY view " ++
+            "HAVING max(timeout_at) + ?2 < ?1)",
     );
     defer delete.finalize();
 
@@ -138,7 +124,7 @@ pub fn sweep(connection: *db.Db, now_ms: i64) db.Error!void {
     try delete.exec();
 }
 
-test "an answer is asked once, settled once, and gone a minute after delivery" {
+test "an answer is asked once, settled once, and kept while its view may draw it" {
     var fixture: db.testing.Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
@@ -153,6 +139,7 @@ test "an answer is asked once, settled once, and gone a minute after delivery" {
         .name = "rates",
         .now_ms = 1_000,
         .timeout_at_ms = 31_000,
+        .view = "v1",
     };
 
     try std.testing.expect(try ask(connection, asked));
@@ -168,9 +155,18 @@ test "an answer is asked once, settled once, and gone a minute after delivery" {
     try std.testing.expectEqualStrings("answered", found.state);
     try std.testing.expectEqualStrings("{\"price\":12}", found.answer);
 
-    try delivered(connection, "t1", 2_000);
-    try sweep(connection, 2_000 + kept_ms - 1);
+    // Another part of the same view, slower: the first answer stays as long as it may wait.
+    _ = try ask(connection, .{
+        .ticket = "t2",
+        .plugin = "courier",
+        .name = "rates",
+        .now_ms = 1_000,
+        .timeout_at_ms = 121_000,
+        .view = "v1",
+    });
+    try sweep(connection, 31_000 + kept_ms + 1);
     try std.testing.expect(try find(connection, arena, "t1") != null);
-    try sweep(connection, 2_000 + kept_ms + 1);
+    try sweep(connection, 121_000 + kept_ms + 1);
     try std.testing.expect(try find(connection, arena, "t1") == null);
+    try std.testing.expect(try find(connection, arena, "t2") == null);
 }

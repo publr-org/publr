@@ -52,7 +52,7 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\    error        TEXT NOT NULL DEFAULT '',
         \\    asked_at     INTEGER NOT NULL,
         \\    timeout_at   INTEGER NOT NULL,
-        \\    delivered_at INTEGER NOT NULL DEFAULT 0
+        \\    view         TEXT NOT NULL DEFAULT ''
         \\) STRICT
     );
 

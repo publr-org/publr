@@ -176,6 +176,7 @@ fn dynamic_island(
         .live = true,
         .caller = Context.visitor(project, app, ctx.arena, request),
         .visitor_id = try visitor.ensure(project, request, response, ctx.arena),
+        .view_id = view_of(ctx.arena, request),
     });
 
     return response.set_body(.ok, "text/html; charset=utf-8", html);
@@ -256,6 +257,7 @@ fn batch(
             .live = found.dynamic,
             .caller = if (found.dynamic) caller else .anonymous,
             .visitor_id = if (found.dynamic) visitor_id else "",
+            .view_id = if (found.dynamic) view_of(ctx.arena, request) else "",
         });
 
         try out.writer.writeAll(html);
@@ -308,6 +310,30 @@ fn private_island(
 
     try delivery.keep_private(response);
     try response.set_body(.ok, "text/html; charset=utf-8", html);
+}
+
+/// The longest view id kept: what `islands.js` sends is 24 hex digits.
+const view_len_max: u32 = 64;
+
+/// The page view a dynamic island is fetched for (`?view=`, hex the loader picked); empty
+/// for none, or anything else sent.
+fn view_of(arena: std.mem.Allocator, request: *const Request) []const u8 {
+    std.debug.assert(request.path().len > 0);
+    std.debug.assert(view_len_max > 0);
+
+    const view = http.Form.query_param(arena, request.query(), "view") orelse return "";
+
+    if (view.len == 0 or view.len > view_len_max) {
+        return "";
+    }
+
+    for (view) |char| {
+        if (!std.ascii.isHex(char)) {
+            return "";
+        }
+    }
+
+    return view;
 }
 
 fn cross_site(request: *const Request) bool {

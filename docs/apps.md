@@ -660,8 +660,9 @@ reads `pending`; the island follows the answer and is drawn again when it comes,
 `answered` (its answer as `data`) or `failed` (`error` says why: its own words, or
 "Timed out" past its time). Each call is its own part: an island over ten sources shows each
 as it answers, never waiting for the slowest. While something in it waits, the page asks
-every second; once nothing does, it stops, unless the island also says `follow`. The same
-visitor, input and job find the same run, so a reload never queues it twice.
+every second; once nothing does, it stops, unless the island also says `follow`. Answers
+belong to one view of the page: the island drawn again while it fills in reuses what came,
+and a reload, of any kind, asks again.
 
 Only a dynamic island waits: in a dynamic page, a job's `call` reads `failed` (put the part
 in a component placed with `dynamic`), and built pages and static islands never call.

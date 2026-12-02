@@ -61,6 +61,13 @@
   const reloaded = nav?.type === 'reload' && nav.responseStatus !== 304;
   const cache = reloaded ? 'no-cache' : 'default';
 
+  // This view of the page: sent with every dynamic island fetch, so what a `call` waits
+  // for is asked once per view. Islands drawn again while it fills in reuse what came;
+  // a reload, any kind, is a new view and asks again.
+  const view = Array.from(crypto.getRandomValues(new Uint8Array(12)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const with_view = (url) => url + (url.includes('?') ? '&' : '?') + 'view=' + view;
+
   const src_of = (element) => element.getAttribute('src');
   const key_of = (element) => {
     const src = src_of(element);
@@ -218,13 +225,13 @@
       else load(src_of(element), 'same-origin', [element]);
     }
     if (dynamic.length === 1) {
-      load(src_of(dynamic[0]), 'include', dynamic);
+      load(with_view(src_of(dynamic[0])), 'include', dynamic);
     } else if (dynamic.length > 1) {
       // Sorted so the URL is the one the build could have predicted.
       // Every island on a page is its app's: the batch is asked of the same app.
       const keys = [...new Set(dynamic.map(key_of))].sort();
       const base = src_of(dynamic[0]).slice(0, src_of(dynamic[0]).indexOf('/_islands/'));
-      load(base + '/_islands/?keys=' + keys.join(','), 'include', dynamic);
+      load(with_view(base + '/_islands/?keys=' + keys.join(',')), 'include', dynamic);
     }
   };
 

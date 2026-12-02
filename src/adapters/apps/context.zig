@@ -423,6 +423,9 @@ pub const Context = struct {
     live: bool = false,
     /// The visitor's id (`visitor.zig`) on a per-request render; empty in a build.
     visitor_id: []const u8 = "",
+    /// The view of the page a dynamic island is drawn for (`islands.js` picks one per page
+    /// load): what a `call` waits for is asked once per view. Empty when none came.
+    view_id: []const u8 = "",
     /// Who the records are read as in a per-request render (`visitor`); anything else is
     /// shared by every visitor and reads as nobody.
     caller: sdk.Caller = .anonymous,
