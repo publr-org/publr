@@ -661,8 +661,12 @@ The answer comes back as the operation gave it; a refusal throws an error carryi
 plugin's `error`, `message` and `problems`. The server says which change keys the write
 touched (`Publr-Changed`), and the islands that read one are fetched again: the cart badge,
 the mini cart and the cart page's totals, whichever the page holds, with no island named.
-An interactive component can show the change at once and let that redraw settle it: if the
-call is refused, it puts back what it showed.
+While the page's calls are on their way, every redraw they cause, and every one the server
+pushes to a `live` island meanwhile, waits; once the last call settles, each island is
+drawn again once. So a page can show the result at once (an optimistic update: the line,
+the count and the total as the server will make them, not a "loading" line), and the
+server's view replaces it only when it includes every call, matching what was shown. If a
+call is refused, the page puts back its own change.
 
 ### Islands that wait
 
