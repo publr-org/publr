@@ -4,6 +4,7 @@ const public = @import("../publr/operations/access.zig");
 const model = @import("../model.zig");
 const store = @import("../store.zig");
 const read = @import("access/read.zig");
+const deps = @import("../lib/deps.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -318,7 +319,66 @@ pub fn site_of(ctx: *Ctx) Error!model.access.Site {
     return std.json.parseFromSliceLeaky(model.access.Site, ctx.arena, text, options) catch .{};
 }
 
-pub const operations = [_]type{ Give, Transition, Remove, Reset, List, Statuses, Site, SetSite };
+pub const RuleChanged = struct {
+    pub const shape = public.RuleChanged;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const rule = read.find_rule(try read.rules(ctx), in.rule) orelse return error.NotFound;
+
+        // A plugin says so for its own rules only.
+        if (ctx.plugin.len > 0 and !std.mem.eql(u8, ctx.plugin, rule.plugin)) {
+            return error.Denied;
+        }
+
+        if (granted.reader != null) {
+            return error.Denied;
+        }
+
+        const forgotten = try store.access.forget_answers(ctx.db, rule.name);
+        const key = try std.mem.concat(ctx.arena, u8, &.{ model.access.rule_prefix, rule.name });
+        var index: deps.Index = .{
+            .db = ctx.db,
+            .options = .{
+                .quiet_ms = deps.quiet_ms,
+            },
+        };
+
+        // As any change's keys: a page left unmarked is caught by the next full build.
+        index.invalidate(&.{key}, ctx.now_ms) catch |err| {
+            ctx.dependency_failure = true;
+            std.log.warn("access rule {s}: pages not marked: {t}", .{ rule.name, err });
+        };
+
+        return .{
+            .forgotten = forgotten,
+        };
+    }
+};
+
+pub const operations = [_]type{
+    Give,
+    Transition,
+    Remove,
+    Reset,
+    List,
+    Statuses,
+    Site,
+    SetSite,
+    RuleChanged,
+};
 
 /// Every move rows may make: core's, then what plugins add.
 pub fn transitions(ctx: *Ctx) Error![]const model.access.Transition {

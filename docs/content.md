@@ -178,6 +178,26 @@ own instead, each a who (`anyone`, `signed_in`, a role, a person) and a status. 
 with rows is open by those alone; with none, by its type's default. Publishing a record
 that follows its type writes no row.
 
+Three more kinds of who come from the record itself or from plugins, named the same way in
+rows and type defaults, and checked by core in the same query:
+
+- **The person a record names**, `field:<name>` in a type's default (`field:buyer`): each
+  record is open to the person whose id its field holds, whatever its rows say; rows only
+  add others (an order shared with an accountant). The field holds text or a reference.
+  "My orders" is then a plain list of orders: each reader gets their own.
+- **A key a plugin says the reader holds**, `<plugin>:<key>` (`subscriptions:gold`,
+  `geo:eu`): the plugin's `.access_keys` operation is asked once per request, with the
+  reader and their request, and answers the keys on any condition of its own.
+- **A plugin's rule**, `rule:<plugin>.<rule>`: its operation is asked about the records
+  that name it, up to 256 at a time, and answers which it opens. A **static** rule answers
+  every visitor alike (a launch switch, an outside catalog): it is asked once per record,
+  its answers kept and built into pages, until its plugin calls `access.rule_changed`, when
+  every page and static island that read such a record is drawn again. A **dynamic** rule
+  is told the reader and the request and asked on every read; one that calls an outside
+  service is never asked while the server draws a page, so content it gates goes in an
+  island (`<X dynamic />`), which asks it once the page is shown. A rule that fails or does
+  not answer opens nothing. A count over a rule asks it about every candidate.
+
 Only a live status opens anything. Core's statuses are `scheduled`, `active` (live),
 `suspended`, `expired` and `revoked`; plugins add their own (`.access_statuses`), with the
 moves between them. Reads never look at a clock: time is the job queue's (a drip writes a

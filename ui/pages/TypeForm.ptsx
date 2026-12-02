@@ -78,6 +78,8 @@ export type TypeFormProps = {
    * `none`; the roles ticked for `roles`; the two messages shown in place of a record. */
   access: string;
   access_roles: Array<{ value: string; label: string; checked: boolean }>;
+  access_fields: Array<{ value: string; label: string; selected: boolean }>;
+  access_kept: string;
   sign_in_message: string;
   access_message: string;
   /** The name for more than one, and the name declined in the admin's other languages. */
@@ -137,6 +139,8 @@ export function TypeForm({
   is_public,
   access,
   access_roles,
+  access_fields,
+  access_kept,
   sign_in_message,
   access_message,
   has_apps,
@@ -240,6 +244,8 @@ export function TypeForm({
             by_reader={!is_taxonomy}
             access={access}
             access_roles={access_roles}
+            access_fields={access_fields}
+            access_kept={access_kept}
             sign_in_message={sign_in_message}
             access_message={access_message}
           />

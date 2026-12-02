@@ -736,13 +736,29 @@ clock. Deleting the record removes its rows.
 |---|---|---|
 | `id` | text | The row's id |
 | `target` | text, references `records` | The record or file; cascades on delete |
-| `who` | text | `anyone`, `signed_in`, `role:<name>` or `person:<user id>` |
+| `who` | text | `anyone`, `signed_in`, `role:<name>`, `person:<user id>`, `rule:<plugin>.<rule>` or a plugin's key `<plugin>:<key>` |
 | `status` | text | `scheduled`, `active`, `suspended`, `expired`, `revoked`, or a plugin's |
 | `created_at` | integer | When the row was made, ms |
 | `updated_at` | integer | When its status last moved, ms |
 
 Unique `(target, who)`: one row per record and who, its status changed in place. Index
 `access_who (who, status)`: one person's or role's rows.
+
+## `access_answers`
+
+What a plugin's static rule answered about a record: whether it opens it to every visitor.
+Kept so reads and builds ask the plugin only about records it has not answered; all of a
+rule's answers go when its plugin says they changed (`access.rule_changed`), and the pages
+that read records it opens are drawn again. Deleting the record removes its answers.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `rule` | text | The rule, `<plugin>.<rule>` |
+| `target` | text, references `records` | The record or file; cascades on delete |
+| `open` | integer | 1: the rule opens it; 0: it does not |
+| `answered_at` | integer | When the plugin answered, ms |
+
+Primary key `(rule, target)`.
 
 ## `record_values`
 

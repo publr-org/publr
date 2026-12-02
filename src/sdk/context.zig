@@ -216,6 +216,11 @@ pub const View = struct {
     };
 };
 
+/// The keys plugins said a reader holds, once asked.
+pub const HeldKeys = struct {
+    keys: ?[]const []const u8 = null,
+};
+
 pub const Ctx = struct {
     dependency_failure: bool = false,
 
@@ -242,6 +247,15 @@ pub const Ctx = struct {
     /// person): records are narrowed to what access opens to them, on top of the caller's
     /// own grants. Only ever narrows.
     view_as: ?@import("../model/access.zig").Reader = null,
+    /// The keys plugins said this reader holds (`<plugin>:<key>`), once asked: each plugin's
+    /// keys operation runs once per context.
+    access_held: HeldKeys = .{},
+    /// Where a render keeps them for every context it makes: each plugin is asked once a
+    /// page. Null: `access_held`.
+    held_keys: ?*HeldKeys = null,
+    /// A page for a visitor is being drawn by the server (not an island, not a build): a
+    /// rule that calls out is not asked now, and what it gates is left to an island.
+    drawing_page: bool = false,
     /// The code a page for a visitor or a preview is at in the dimension with pages of its
     /// own (its language), from the address; empty: the main one.
     address_code: []const u8 = "",

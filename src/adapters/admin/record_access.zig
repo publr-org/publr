@@ -212,6 +212,11 @@ fn add_once(
 ) Error!void {
     std.debug.assert(who.len > 0);
 
+    // A field or a rule opens per record: no one to view the page as.
+    if (std.mem.startsWith(u8, who, "field:") or std.mem.startsWith(u8, who, "rule:")) {
+        return;
+    }
+
     for (list.items) |kept| {
         if (std.mem.eql(u8, kept, who)) {
             return;
@@ -307,6 +312,24 @@ fn who_label(
 
     if (std.mem.startsWith(u8, who, "person:")) {
         return label_in(people, who["person:".len..]);
+    }
+
+    if (std.mem.startsWith(u8, who, "field:")) {
+        return session.translated("The person in {field}", .{
+            .values = &.{.{
+                .name = "field",
+                .value = who["field:".len..],
+            }},
+        });
+    }
+
+    if (std.mem.startsWith(u8, who, "rule:")) {
+        return session.translated("Those the rule {rule} opens to", .{
+            .values = &.{.{
+                .name = "rule",
+                .value = who["rule:".len..],
+            }},
+        });
     }
 
     return who;

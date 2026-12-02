@@ -15,17 +15,169 @@ pub const Row = struct {
 };
 
 /// Whether `r` (a row of `records`) is open to the reader whose who keys are the JSON array
-/// bound at `keys` and whose live statuses are the JSON array bound at `live`: by the
-/// record's own rows when it has any, else by its type's default (`public`, or a who the
-/// definition's `access` lists). `{d}` placeholders: keys, live, keys again.
+/// bound at the first placeholder, the live statuses the JSON array at the second, and what
+/// plugins' rules opened the JSON array at the third (`rule:<name> <record id>` each).
+/// Open when its type's default names a field holding the reader's id (`field:<name>`: the
+/// record names its reader, whatever its rows say), else by the record's own rows when it
+/// has any, else by its type's default (`public`, or a who the definition's `access` lists).
+/// Placeholders are positional: `.{ keys, live, opened }`.
 pub const open_clause =
-    "(CASE WHEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id) " ++
+    "(EXISTS (SELECT 1 FROM content_types fd, json_each(fd.definition, '$.access') fe, " ++
+    "record_values v WHERE fd.id = r.type_id AND fe.value LIKE 'field:%' " ++
+    "AND v.record = r.id AND v.slot = 'live' AND v.field = substr(fe.value, 7) " ++
+    "AND ('person:' || v.value) IN (SELECT value FROM json_each(?{0d}))) " ++
+    "OR CASE WHEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id) " ++
     "THEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id " ++
-    "AND a.who IN (SELECT value FROM json_each(?{d})) " ++
-    "AND a.status IN (SELECT value FROM json_each(?{d}))) " ++
+    "AND a.status IN (SELECT value FROM json_each(?{1d})) " ++
+    "AND (a.who IN (SELECT value FROM json_each(?{0d})) " ++
+    "OR (a.who || ' ' || r.id) IN (SELECT value FROM json_each(?{2d})))) " ++
     "ELSE EXISTS (SELECT 1 FROM content_types d WHERE d.id = r.type_id AND (d.public = 1 " ++
     "OR EXISTS (SELECT 1 FROM json_each(d.definition, '$.access') e " ++
-    "WHERE e.value IN (SELECT value FROM json_each(?{d}))))) END)";
+    "WHERE e.value IN (SELECT value FROM json_each(?{0d})) " ++
+    "OR (e.value || ' ' || r.id) IN (SELECT value FROM json_each(?{2d}))))) END)";
+
+/// The pairs a rule's answers bind into `open_clause`: `rule:<name> <record id>`.
+pub fn opened_pair(
+    arena: std.mem.Allocator,
+    rule: []const u8,
+    id: []const u8,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(rule.len > 0);
+    std.debug.assert(id.len > 0);
+
+    return std.mem.concat(arena, u8, &.{ access.rule_prefix, rule, " ", id });
+}
+
+/// The records of the types in `types_json` (or the one record `id`) whose rows or type
+/// default name a rule, with the rule's name: what the reader's rules are asked about
+/// before a read. Rows only when live; a record with rows of its own leaves its type's
+/// default aside.
+pub const Named = struct {
+    rule: []const u8,
+    id: []const u8,
+};
+
+pub fn named_rules(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    types_json: ?[]const u8,
+    id: ?[]const u8,
+    live_json: []const u8,
+) db.Error![]Named {
+    std.debug.assert(types_json != null or id != null);
+    std.debug.assert(live_json.len > 1);
+
+    const of_types = "r.type_id IN (SELECT value FROM json_each(?1))";
+    var select = if (id != null)
+        try connection.prepare(comptime named_sql("r.id = ?1"))
+    else
+        try connection.prepare(comptime named_sql(of_types));
+    defer select.finalize();
+
+    try select.bind_text(1, types_json orelse id.?);
+    try select.bind_text(2, live_json);
+
+    var found: std.ArrayList(Named) = .empty;
+
+    while (try select.step()) {
+        found.append(arena, try select.read(Named, arena)) catch return error.OutOfMemory;
+    }
+
+    return found.items;
+}
+
+fn named_sql(comptime which: []const u8) []const u8 {
+    comptime std.debug.assert(which.len > 0);
+
+    return "SELECT substr(a.who, 6) AS rule, r.id AS id FROM access a JOIN records r " ++
+        "ON r.id = a.target WHERE a.who LIKE 'rule:%' " ++
+        "AND a.status IN (SELECT value FROM json_each(?2)) AND " ++ which ++
+        " UNION SELECT substr(e.value, 6), r.id FROM records r JOIN content_types d " ++
+        "ON d.id = r.type_id, json_each(d.definition, '$.access') e " ++
+        "WHERE e.value LIKE 'rule:%' AND " ++ which ++
+        " AND NOT EXISTS (SELECT 1 FROM access a WHERE a.target = r.id)";
+}
+
+/// A static rule's kept answers about `ids`: those it opened and those it closed, so a read
+/// asks the plugin only about the rest. Kept until the plugin says its answers changed.
+pub fn kept_answers(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    rule: []const u8,
+    ids_json: []const u8,
+) db.Error![]Answer {
+    std.debug.assert(rule.len > 0);
+    std.debug.assert(ids_json.len > 1);
+
+    var select = try connection.prepare(
+        "SELECT target AS id, open FROM access_answers WHERE rule = ?1 " ++
+            "AND target IN (SELECT value FROM json_each(?2))",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, rule);
+    try select.bind_text(2, ids_json);
+
+    var found: std.ArrayList(Answer) = .empty;
+
+    while (try select.step()) {
+        const raw = try select.read(struct {
+            id: []const u8,
+            open: i64,
+        }, arena);
+
+        found.append(arena, .{
+            .id = raw.id,
+            .open = raw.open != 0,
+        }) catch return error.OutOfMemory;
+    }
+
+    return found.items;
+}
+
+pub const Answer = struct {
+    id: []const u8,
+    open: bool,
+};
+
+/// Keeps a static rule's answer about one record.
+pub fn keep_answer(
+    connection: *db.Db,
+    rule: []const u8,
+    id: []const u8,
+    open: bool,
+    now_ms: i64,
+) db.Error!void {
+    std.debug.assert(rule.len > 0 and id.len > 0);
+    std.debug.assert(now_ms >= 0);
+
+    var upsert = try connection.prepare(
+        "INSERT INTO access_answers (rule, target, open, answered_at) VALUES (?1, ?2, ?3, ?4) " ++
+            "ON CONFLICT (rule, target) DO UPDATE SET open = excluded.open, " ++
+            "answered_at = excluded.answered_at",
+    );
+    defer upsert.finalize();
+
+    try upsert.bind_text(1, rule);
+    try upsert.bind_text(2, id);
+    try upsert.bind_int(3, @intFromBool(open));
+    try upsert.bind_int(4, now_ms);
+    try upsert.exec();
+}
+
+/// A static rule's kept answers gone: it is asked again on the next read.
+pub fn forget_answers(connection: *db.Db, rule: []const u8) db.Error!u32 {
+    std.debug.assert(rule.len > 0);
+    std.debug.assert(rule.len <= access.who_len_max);
+
+    var delete = try connection.prepare("DELETE FROM access_answers WHERE rule = ?1");
+    defer delete.finalize();
+
+    try delete.bind_text(1, rule);
+    try delete.exec();
+
+    return connection.changes();
+}
 
 /// A new row's id, after the latest made in the same millisecond.
 pub fn new_id(
@@ -202,25 +354,29 @@ pub fn file_opens(
     target: []const u8,
     keys_json: []const u8,
     live_json: []const u8,
+    opened_json: []const u8,
 ) db.Error!bool {
     std.debug.assert(target.len > 0);
-    std.debug.assert(keys_json.len > 1 and live_json.len > 1);
+    std.debug.assert(keys_json.len > 1 and live_json.len > 1 and opened_json.len > 1);
 
     var select = try connection.prepare(
         "SELECT 1 FROM media m JOIN records r ON r.id = m.record WHERE m.record = ?1 AND " ++
             "(CASE WHEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id) " ++
             "THEN EXISTS (SELECT 1 FROM access a WHERE a.target = r.id " ++
-            "AND a.who IN (SELECT value FROM json_each(?2)) " ++
-            "AND a.status IN (SELECT value FROM json_each(?3))) " ++
+            "AND a.status IN (SELECT value FROM json_each(?3)) " ++
+            "AND (a.who IN (SELECT value FROM json_each(?2)) " ++
+            "OR (a.who || ' ' || r.id) IN (SELECT value FROM json_each(?4)))) " ++
             "ELSE (m.private = 0 OR EXISTS (SELECT 1 FROM content_types d, " ++
             "json_each(d.definition, '$.access') e WHERE d.id = r.type_id " ++
-            "AND e.value IN (SELECT value FROM json_each(?2)))) END)",
+            "AND (e.value IN (SELECT value FROM json_each(?2)) " ++
+            "OR (e.value || ' ' || r.id) IN (SELECT value FROM json_each(?4))))) END)",
     );
     defer select.finalize();
 
     try select.bind_text(1, target);
     try select.bind_text(2, keys_json);
     try select.bind_text(3, live_json);
+    try select.bind_text(4, opened_json);
 
     return try select.step();
 }
@@ -240,6 +396,67 @@ pub fn type_has_rows(connection: *db.Db, type_id: []const u8) db.Error!bool {
     return try select.step();
 }
 
+/// Every who the type `type_id` names: its default's and its records' rows', each once.
+/// A page reading the type depends on who reads it unless these are rules answering every
+/// visitor the same.
+pub fn named_by_type(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    type_id: []const u8,
+) db.Error![]const []const u8 {
+    std.debug.assert(type_id.len > 0);
+    std.debug.assert(type_id.len <= 128);
+
+    var select = try connection.prepare(
+        "SELECT e.value AS who FROM content_types d, json_each(d.definition, '$.access') e " ++
+            "WHERE d.id = ?1 UNION SELECT a.who FROM access a JOIN records r " ++
+            "ON r.id = a.target WHERE r.type_id = ?1",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, type_id);
+
+    return whos_of(&select, arena);
+}
+
+/// Every who one record is open to by: its own rows', else its type's default.
+pub fn named_by_record(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    id: []const u8,
+) db.Error![]const []const u8 {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(id.len <= 128);
+
+    var select = try connection.prepare(
+        "SELECT a.who AS who FROM access a WHERE a.target = ?1 UNION " ++
+            "SELECT e.value FROM records r JOIN content_types d ON d.id = r.type_id, " ++
+            "json_each(d.definition, '$.access') e WHERE r.id = ?1 " ++
+            "AND NOT EXISTS (SELECT 1 FROM access a WHERE a.target = r.id)",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, id);
+
+    return whos_of(&select, arena);
+}
+
+fn whos_of(select: *db.Statement, arena: std.mem.Allocator) db.Error![]const []const u8 {
+    std.debug.assert(access.rows_max > 0);
+
+    var found: std.ArrayList([]const u8) = .empty;
+
+    while (try select.step()) {
+        const row = try select.read(struct {
+            who: []const u8,
+        }, arena);
+
+        found.append(arena, row.who) catch return error.OutOfMemory;
+    }
+
+    return found.items;
+}
+
 /// Whether the record `target` is open to the reader with `keys_json` (their who keys)
 /// when the statuses in `live_json` are live.
 pub fn opens(
@@ -247,11 +464,12 @@ pub fn opens(
     target: []const u8,
     keys_json: []const u8,
     live_json: []const u8,
+    opened_json: []const u8,
 ) db.Error!bool {
     std.debug.assert(target.len > 0);
-    std.debug.assert(keys_json.len > 1 and live_json.len > 1);
+    std.debug.assert(keys_json.len > 1 and live_json.len > 1 and opened_json.len > 1);
 
-    const clause = std.fmt.comptimePrint(open_clause, .{ 2, 3, 2 });
+    const clause = std.fmt.comptimePrint(open_clause, .{ 2, 3, 4 });
     var select = try connection.prepare("SELECT 1 FROM records r WHERE r.id = ?1 AND " ++
         clause);
     defer select.finalize();
@@ -259,6 +477,7 @@ pub fn opens(
     try select.bind_text(1, target);
     try select.bind_text(2, keys_json);
     try select.bind_text(3, live_json);
+    try select.bind_text(4, opened_json);
 
     return try select.step();
 }
@@ -300,10 +519,10 @@ test "a record without rows follows its type; with rows, only a live row matchin
 
     try testing_rows.seed(connection);
 
-    try std.testing.expect(try opens(connection, "p1", nobody, live));
-    try std.testing.expect(!try opens(connection, "l1", nobody, live));
-    try std.testing.expect(try opens(connection, "l1", member, live));
-    try std.testing.expect(!try opens(connection, "c1", member, live));
+    try std.testing.expect(try opens(connection, "p1", nobody, live, "[]"));
+    try std.testing.expect(!try opens(connection, "l1", nobody, live, "[]"));
+    try std.testing.expect(try opens(connection, "l1", member, live, "[]"));
+    try std.testing.expect(!try opens(connection, "c1", member, live, "[]"));
 
     const id = try put(connection, arena, .{
         .id = "a1",
@@ -315,10 +534,10 @@ test "a record without rows follows its type; with rows, only a live row matchin
     });
 
     try std.testing.expectEqualStrings("a1", id);
-    try std.testing.expect(!try opens(connection, "p2", nobody, live));
-    try std.testing.expect(!try opens(connection, "p2", member, live));
+    try std.testing.expect(!try opens(connection, "p2", nobody, live, "[]"));
+    try std.testing.expect(!try opens(connection, "p2", member, live, "[]"));
     try std.testing.expect(try set_status(connection, "a1", access.active, 6));
-    try std.testing.expect(try opens(connection, "p2", member, live));
+    try std.testing.expect(try opens(connection, "p2", member, live, "[]"));
 
     const again = try put(connection, arena, .{
         .id = "a2",
@@ -330,11 +549,11 @@ test "a record without rows follows its type; with rows, only a live row matchin
     });
 
     try std.testing.expectEqualStrings("a1", again);
-    try std.testing.expect(!try opens(connection, "p2", member, live));
+    try std.testing.expect(!try opens(connection, "p2", member, live, "[]"));
     try std.testing.expectEqual(@as(u32, 1), try count_of(connection, "p2"));
     try std.testing.expectEqualStrings("revoked", (try get(connection, arena, "a1")).?.status);
     try std.testing.expectEqual(@as(u32, 1), try clear(connection, "p2"));
-    try std.testing.expect(try opens(connection, "p2", nobody, live));
+    try std.testing.expect(try opens(connection, "p2", nobody, live, "[]"));
 }
 
 test "a person row opens one record to one account; removing it closes it again" {
@@ -359,10 +578,10 @@ test "a person row opens one record to one account; removing it closes it again"
         .updated_at = 1,
     });
 
-    try std.testing.expect(try opens(connection, "c1", "[\"anyone\",\"person:u1\"]", live));
-    try std.testing.expect(!try opens(connection, "c1", "[\"anyone\",\"person:u2\"]", live));
+    try std.testing.expect(try opens(connection, "c1", "[\"anyone\",\"person:u1\"]", live, "[]"));
+    try std.testing.expect(!try opens(connection, "c1", "[\"anyone\",\"person:u2\"]", live, "[]"));
     try std.testing.expectEqual(@as(usize, 1), (try of(connection, arena, "c1")).len);
     try std.testing.expect(try remove(connection, "a1"));
     try std.testing.expect(!try remove(connection, "a1"));
-    try std.testing.expect(!try opens(connection, "c1", "[\"anyone\",\"person:u1\"]", live));
+    try std.testing.expect(!try opens(connection, "c1", "[\"anyone\",\"person:u1\"]", live, "[]"));
 }

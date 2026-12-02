@@ -47,6 +47,7 @@ pub const operations = @import("operations.zig");
 
 pub const Caller = caller.Caller;
 pub const Ctx = context.Ctx;
+pub const HeldKeys = context.HeldKeys;
 
 /// What the operation about to run may move of another plugin's ledger: a plugin's operation
 /// the accounts of the plugin whose code called it directly (compiled in: `code`, else the

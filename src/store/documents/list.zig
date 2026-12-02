@@ -120,6 +120,8 @@ pub const Query = struct {
     /// (`model/access.zig`) this JSON array lists, by rows whose status is in `access_live`.
     reader_keys: ?[]const u8 = null,
     access_live: []const u8 = "[\"active\"]",
+    /// What plugins' rules opened to the reader, `rule:<name> <record id>` each, a JSON array.
+    access_opened: []const u8 = "[]",
     /// Ordered by a field instead of `order`.
     sort: ?Sort = null,
     limit: u32 = 50,
@@ -524,10 +526,10 @@ fn write_access(writer: *std.Io.Writer, query: Query, bind_index: *u32) Error!vo
         const keys = bind_index.*;
         const live = keys + 1;
 
-        writer.print(" AND " ++ access_store.open_clause, .{ keys, live, keys }) catch {
+        writer.print(" AND " ++ access_store.open_clause, .{ keys, live, keys + 2 }) catch {
             return error.OutOfMemory;
         };
-        bind_index.* += 2;
+        bind_index.* += 3;
     }
 }
 
@@ -667,7 +669,8 @@ fn bind_query(select: *db.Statement, query: Query) Error!u31 {
     if (query.reader_keys) |keys| {
         try select.bind_text(bind_index, keys);
         try select.bind_text(bind_index + 1, query.access_live);
-        bind_index += 2;
+        try select.bind_text(bind_index + 2, query.access_opened);
+        bind_index += 3;
     }
 
     return bind_index;

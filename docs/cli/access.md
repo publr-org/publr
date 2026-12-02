@@ -2,8 +2,9 @@
 
 Who a record or a file is open to beyond its type's default. A type's default says who
 reads its live records: Public is anyone; otherwise the `access` list in its definition
-(`signed_in`, `role:<name>`, `person:<user id>`), and no one else but staff. A record or a
-file may have rows of its own instead: who (`anyone`, `signed_in`, a role, a person) and a
+(`signed_in`, `role:<name>`, `person:<user id>`, `field:<name>`, a plugin's key or rule),
+and no one else but staff. A record or a file may have rows of its own instead: who
+(`anyone`, `signed_in`, a role, a person, a key or a rule) and a
 status. A record with rows is open by those alone; with none, by its type's default. Only
 a live status opens anything: core's are `scheduled`, `active` (live), `suspended`,
 `expired` and `revoked`, and plugins add their own. Reads never look at a clock: a drip is
@@ -45,3 +46,10 @@ default opens it to.
 ## `statuses`
 
 Every status rows take, with whether it opens anything (`live`), and every transition.
+
+## `rule_changed --rule <plugin>.<rule>`
+
+A static rule's kept answers go: it is asked again on the next read, and every page and
+static island that read a record it opens is drawn again. A plugin calls it for its own
+rules without asking; staff with `access.*` for any. Output: `{ "forgotten" }`, how many
+kept answers went.

@@ -207,6 +207,8 @@ pub const Memo = struct {
     fields: std.StringHashMapUnmanaged([]const model_field.Def) = .empty,
     /// Where media addresses start (`Context.media_base`), read once a render.
     media_base: ?[]const u8 = null,
+    /// The keys plugins said the reader holds, asked once a render.
+    held: sdk.HeldKeys = .{},
 };
 
 const model_field = @import("../../model/field.zig");
@@ -1417,6 +1419,9 @@ pub const Context = struct {
             sdk_ctx.reads = deps.reads();
         }
 
+        sdk_ctx.drawing_page = ctx.request != null and ctx.page != null;
+        sdk_ctx.held_keys = if (ctx.memo) |memo| &memo.held else null;
+
         const out = registry.SDK.dispatch(&sdk_ctx, Operation, in) catch return blank;
         const text = try std.json.Stringify.valueAlloc(ctx.arena, out, .{});
         const document = json.parse(std.json.Value, ctx.arena, text, .{}) catch return blank;
@@ -1503,8 +1508,25 @@ pub const Context = struct {
         sdk_ctx.delivery = !ctx.preview;
         sdk_ctx.preview = ctx.preview;
         sdk_ctx.view_as = ctx.view_as;
+        // A page drawn for a request, not an island and not a build: no access rule that
+        // calls out is asked now; an island asks it once the page is shown.
+        sdk_ctx.drawing_page = ctx.request != null and ctx.page != null;
+        sdk_ctx.held_keys = if (ctx.memo) |memo| &memo.held else null;
         sdk_ctx.visitor = ctx.visitor_id;
         sdk_ctx.referer = if (ctx.request) |request| identity_module.referer_of(request) else "";
+
+        // What a dynamic access rule and a plugin's reader keys are told about the request.
+        if (ctx.request) |request| {
+            if (ctx.live) {
+                sdk_ctx.cookies = request.header("cookie") orelse "";
+                sdk_ctx.address = sdk.limits.address_of(
+                    ctx.arena,
+                    request.peer(),
+                    request.header("x-forwarded-for"),
+                );
+            }
+        }
+
         sdk_ctx.app = ctx.app.spec.name;
         sdk_ctx.app_plugins = ctx.app.spec.plugins;
         sdk_ctx.app_reach = ctx.app.spec.name;

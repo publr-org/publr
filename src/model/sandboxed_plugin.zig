@@ -117,6 +117,10 @@ pub const Manifest = struct {
     /// and the moves between them and core's.
     access_statuses: []const @import("access.zig").Status = &.{},
     access_transitions: []const @import("access.zig").Transition = &.{},
+    /// Its own operation saying which keys a reader holds (`.access_keys`); empty without.
+    access_keys: []const u8 = "",
+    /// Its rules (`.access_rules`), each `<plugin>.<rule>` with its own operation.
+    access_rules: []const @import("access.zig").DeclaredRule = &.{},
     internal_records: []const internal_record.Collection = &.{},
     /// Its ledger (`.ledger`): account names, reasons and units; null without one.
     ledger: ?@import("ledger.zig").Declaration = null,

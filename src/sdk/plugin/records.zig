@@ -114,10 +114,11 @@ fn access_of(comptime name: []const u8, options: anytype) []const []const u8 {
         const access_model = @import("../../model/access.zig");
 
         for (options.access) |who| {
-            if (!access_model.valid_who(who) or std.mem.eql(u8, who, access_model.anyone)) {
+            if (!access_model.valid_default(who)) {
                 @compileError("record " ++ name ++ ": `.access` lists `signed_in`, " ++
-                    "`role:<name>` or `person:<user id>` (anyone is `.public = true`), not `" ++
-                    who ++ "`");
+                    "`role:<name>`, `person:<user id>`, `field:<name>`, " ++
+                    "`rule:<plugin>.<rule>` or `<plugin>:<key>` (anyone is `.public = true`), " ++
+                    "not `" ++ who ++ "`");
             }
         }
 

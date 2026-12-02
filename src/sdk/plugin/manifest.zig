@@ -81,6 +81,8 @@ pub fn of(comptime Plugin: type) Manifest {
             .statuses = @import("flows.zig").registered_of(Plugin),
             .access_statuses = @import("access_define.zig").statuses_of(Plugin),
             .access_transitions = @import("access_define.zig").transitions_of(Plugin),
+            .access_keys = @import("access_define.zig").keys_of(Plugin),
+            .access_rules = @import("access_define.zig").rules_of(Plugin),
             .internal_records = plugin_define.get(Plugin, "internal_records"),
             .ledger = @import("../../publr/plugin/ledger_define.zig").declared_of(Plugin),
             .remotes = @import("remote_contract.zig").uses_of(Plugin),

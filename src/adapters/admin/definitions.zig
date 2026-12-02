@@ -484,6 +484,8 @@ pub fn Pages(comptime domain: Domain) type {
                 .roles = placement.roles,
                 .access = placement.access,
                 .access_roles = placement.access_roles,
+                .access_fields = placement.access_fields,
+                .access_kept = placement.access_kept,
                 .sign_in_message = def.sign_in_message,
                 .access_message = def.access_message,
                 .plural_name = def.plural_name,

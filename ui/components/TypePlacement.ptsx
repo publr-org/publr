@@ -55,6 +55,11 @@ export type TypePlacementProps = {
   by_reader?: boolean;
   access?: string;
   access_roles?: Array<{ value: string; label: string; checked: boolean }>;
+  /** The type's fields that can hold a person's id, for "The person it names". */
+  access_fields?: Array<{ value: string; label: string; selected: boolean }>;
+  /** A default the card cannot show (a plugin's rule or key), as people read it: kept as
+   * it is while "As set in code" stays chosen. */
+  access_kept?: string;
   sign_in_message?: string;
   access_message?: string;
 };
@@ -77,6 +82,8 @@ export function TypePlacement({
   by_reader = false,
   access = "anyone",
   access_roles = [],
+  access_fields = [],
+  access_kept = "",
   sign_in_message = "",
   access_message = "",
 }: TypePlacementProps) {
@@ -211,6 +218,38 @@ export function TypePlacement({
               description={Publr.t("Only staff who work on it. Records can still be opened one by one.")}
               onChange={onAccess}
             />
+            {access_fields.length > 0 && (
+              <ChoiceCard
+                name="access"
+                value="field"
+                checked={access === "field"}
+                title={Publr.t("The person it names")}
+                description={Publr.t("Each record is open to the person in one of its fields: an order to its buyer.")}
+                onChange={onAccess}
+              />
+            )}
+            {access === "kept" && (
+              <ChoiceCard
+                name="access"
+                value="kept"
+                checked
+                title={Publr.t("As set in code")}
+                description={access_kept}
+                onChange={onAccess}
+              />
+            )}
+          </div>
+          <div class="hidden" hidden={state.access !== "field"}>
+            <Field>
+              <FieldLabel htmlFor="access_field">{Publr.t("The person in")}</FieldLabel>
+              <NativeSelect id="access_field" name="access_field">
+                {access_fields.map((field) => (
+                  <option value={field.value} selected={field.selected}>
+                    {field.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
           </div>
           <div class="hidden" hidden={state.access !== "roles"}>
             <div class="space-y-2 pt-2" data-part="type-access-roles">

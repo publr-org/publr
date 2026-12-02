@@ -191,3 +191,237 @@ test "staff read every record whatever access says" {
     try std.testing.expectEqual(@as(u32, 1), try titles(&editor, "post"));
     try std.testing.expectEqual(@as(u32, 1), try titles(&editor, "cert"));
 }
+
+const access_read = @import("../access/read.zig");
+const access_operations = @import("../access.zig");
+
+/// A private type `name` whose records carry an `owner` field, open by `access` alone.
+fn owned_type(system: *sdk.Ctx, name: []const u8, access: []const []const u8) !void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(access.len > 0);
+
+    const Field = @TypeOf(model.content_type.test_post.fields[0]);
+    const fields = try system.arena.dupe(Field, &.{
+        model.content_type.test_post.fields[0],
+        .{
+            .name = "owner",
+            .label = "Owner",
+            .kind = "string",
+        },
+    });
+    var def = model.content_type.test_post;
+
+    def.handle = name;
+    def.name = name;
+    def.public = false;
+    def.fields = fields;
+    def.access = access;
+
+    _ = try SDK.dispatch(system, types.Create, .{
+        .definition = def,
+    });
+}
+
+fn reader(harness: *sdk.testing.Harness, id: []const u8) sdk.Ctx {
+    std.debug.assert(id.len > 0);
+
+    return harness.ctx(.{
+        .user = .{
+            .id = id,
+            .roles = &.{},
+        },
+    });
+}
+
+test "a field key: each order is open to the person it names, rows add to it" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try owned_type(&system, "order", &.{"field:owner"});
+
+    const ann_order = try fixture.published(
+        &system,
+        "order",
+        "{\"title\":\"#1\",\"owner\":\"u_ann\"}",
+    );
+    _ = try fixture.published(&system, "order", "{\"title\":\"#2\",\"owner\":\"u_ben\"}");
+
+    var visitor = harness.ctx(.anonymous);
+    var ann = reader(&harness, "u_ann");
+    var cy = reader(&harness, "u_cy");
+
+    try std.testing.expectEqual(@as(u32, 0), try titles(&visitor, "order"));
+    try std.testing.expectEqual(@as(u32, 1), try titles(&ann, "order"));
+    try std.testing.expectEqual(@as(u32, 0), try titles(&cy, "order"));
+    _ = try SDK.dispatch(&ann, record.Get, .{
+        .id = ann_order.id,
+    });
+
+    // Shared with an accountant: the owner still reads it.
+    _ = try open(&system, ann_order.id, "person:u_cy", model.access.active);
+
+    try std.testing.expectEqual(@as(u32, 1), try titles(&ann, "order"));
+    try std.testing.expectEqual(@as(u32, 1), try titles(&cy, "order"));
+}
+
+test "a field key names a field of the type holding a person's id" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try std.testing.expectError(error.Invalid, owned_type(&system, "order", &.{"field:buyer"}));
+}
+
+const stand_in = struct {
+    var asked: u32 = 0;
+
+    fn answer(arena: std.mem.Allocator, operation: []const u8, input: []const u8) ![]const u8 {
+        std.debug.assert(operation.len > 0);
+
+        const in = try std.json.parseFromSliceLeaky(model.access.Asked, arena, input, .{
+            .ignore_unknown_fields = true,
+        });
+
+        asked += 1;
+
+        if (std.mem.eql(u8, operation, "crm.keys")) {
+            const keys: []const []const u8 = if (std.mem.eql(u8, in.user, "u_ann"))
+                &.{"gold"}
+            else
+                &.{};
+
+            return std.json.Stringify.valueAlloc(arena, model.access.Keys{
+                .keys = keys,
+            }, .{});
+        }
+
+        // `crm.vip` opens to Ann alone; `catalog.listed` opens everything it is asked about.
+        const opens_all = std.mem.eql(u8, operation, "catalog.listed") or
+            std.mem.eql(u8, in.user, "u_ann");
+
+        return std.json.Stringify.valueAlloc(arena, model.access.Opened{
+            .open = if (opens_all) in.ids else &.{},
+        }, .{});
+    }
+};
+
+test "reader keys: a plugin says who someone counts as, rows and defaults name the key" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    defer access_read.testing.reset();
+
+    access_read.testing.declared_keys = &.{.{
+        .plugin = "crm",
+        .operation = "crm.keys",
+    }};
+    access_read.testing.answer = stand_in.answer;
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try owned_type(&system, "lesson", &.{"crm:gold"});
+    _ = try fixture.published(&system, "lesson", "{\"title\":\"Gold\",\"owner\":\"\"}");
+
+    var ann = reader(&harness, "u_ann");
+    var ben = reader(&harness, "u_ben");
+
+    try std.testing.expectEqual(@as(u32, 1), try titles(&ann, "lesson"));
+    try std.testing.expectEqual(@as(u32, 0), try titles(&ben, "lesson"));
+}
+
+test "rules: a dynamic one asked each read; a static one kept until it changed" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    defer access_read.testing.reset();
+
+    access_read.testing.declared_rules = &.{
+        .{
+            .name = "crm.vip",
+            .plugin = "crm",
+            .kind = .dynamic,
+            .operation = "crm.vip",
+        },
+        .{
+            .name = "catalog.listed",
+            .plugin = "catalog",
+            .kind = .static,
+            .operation = "catalog.listed",
+        },
+    };
+    access_read.testing.answer = stand_in.answer;
+    stand_in.asked = 0;
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try owned_type(&system, "deal", &.{"rule:crm.vip"});
+    try owned_type(&system, "item", &.{"rule:catalog.listed"});
+    _ = try fixture.published(&system, "deal", "{\"title\":\"VIP\",\"owner\":\"\"}");
+    _ = try fixture.published(&system, "item", "{\"title\":\"Kettle\",\"owner\":\"\"}");
+
+    var ann = reader(&harness, "u_ann");
+    var ben = reader(&harness, "u_ben");
+    var visitor = harness.ctx(.anonymous);
+
+    try std.testing.expectEqual(@as(u32, 1), try titles(&ann, "deal"));
+    try std.testing.expectEqual(@as(u32, 0), try titles(&ben, "deal"));
+
+    stand_in.asked = 0;
+
+    try std.testing.expectEqual(@as(u32, 1), try titles(&visitor, "item"));
+    try std.testing.expectEqual(@as(u32, 1), try titles(&ben, "item"));
+    // Asked once, kept for the second read.
+    try std.testing.expectEqual(@as(u32, 1), stand_in.asked);
+
+    const changed = try SDK.dispatch(&system, access_operations.RuleChanged, .{
+        .rule = "catalog.listed",
+    });
+
+    try std.testing.expectEqual(@as(u32, 1), changed.forgotten);
+    try std.testing.expectEqual(@as(u32, 1), try titles(&visitor, "item"));
+    try std.testing.expectEqual(@as(u32, 2), stand_in.asked);
+    const gone = SDK.dispatch(&system, access_operations.RuleChanged, .{
+        .rule = "catalog.gone",
+    });
+
+    try std.testing.expectError(error.NotFound, gone);
+}
+
+test "a rule that calls out is not asked while a page is drawn: an island asks it" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    defer access_read.testing.reset();
+
+    access_read.testing.declared_rules = &.{.{
+        .name = "crm.vip",
+        .plugin = "crm",
+        .kind = .dynamic,
+        .calls_out = true,
+        .operation = "crm.vip",
+    }};
+    access_read.testing.answer = stand_in.answer;
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try owned_type(&system, "deal", &.{"rule:crm.vip"});
+    _ = try fixture.published(&system, "deal", "{\"title\":\"VIP\",\"owner\":\"\"}");
+
+    var on_page = reader(&harness, "u_ann");
+    var in_island = reader(&harness, "u_ann");
+
+    on_page.drawing_page = true;
+
+    try std.testing.expectEqual(@as(u32, 0), try titles(&on_page, "deal"));
+    try std.testing.expectEqual(@as(u32, 1), try titles(&in_island, "deal"));
+}

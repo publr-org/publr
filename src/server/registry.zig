@@ -792,6 +792,47 @@ pub const access_statuses = merged: {
     break :merged done;
 };
 
+/// The compiled-in plugins' keys operations, by full name.
+pub const access_keys = merged: {
+    var list: []const @import("../model/access.zig").KeysBy = &.{};
+
+    for (bound_plugins) |Plugin| {
+        const operation = @import("../sdk/plugin/access_define.zig").keys_of(Plugin);
+
+        if (operation.len > 0) {
+            list = list ++ &[_]@import("../model/access.zig").KeysBy{.{
+                .plugin = Plugin.manifest.name,
+                .operation = Plugin.manifest.name ++ "." ++ operation,
+            }};
+        }
+    }
+
+    const done = list;
+
+    break :merged done;
+};
+
+/// The compiled-in plugins' rules, each with its operation by full name.
+pub const access_rules = merged: {
+    var list: []const @import("../model/access.zig").Rule = &.{};
+
+    for (bound_plugins) |Plugin| {
+        for (@import("../sdk/plugin/access_define.zig").rules_of(Plugin)) |declared| {
+            list = list ++ &[_]@import("../model/access.zig").Rule{.{
+                .name = declared.name,
+                .plugin = Plugin.manifest.name,
+                .kind = declared.kind,
+                .calls_out = declared.calls_out,
+                .operation = Plugin.manifest.name ++ "." ++ declared.operation,
+            }};
+        }
+    }
+
+    const done = list;
+
+    break :merged done;
+};
+
 pub const access_transitions = merged: {
     var list: []const @import("../model/access.zig").Transition = &.{};
 

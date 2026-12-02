@@ -382,6 +382,15 @@ pub const testing = @import("testing.zig");
 /// An app loaded from the folder, as the server started or the folder changed:
 /// `publr.after(publr.AppsLoaded, run)`.
 pub const AppsLoaded = @import("apps_loaded.zig").AppsLoaded;
+/// What a plugin's keys and rules operations take and answer (`.access_keys`,
+/// `.access_rules` on `plugin.define`): `Asked` in, `Keys` or `Opened` out.
+pub const access = struct {
+    pub const Asked = @import("operations/access.zig").Asked;
+    pub const Keys = @import("operations/access.zig").Keys;
+    pub const Opened = @import("operations/access.zig").Opened;
+    pub const RuleKind = @import("operations/access.zig").RuleKind;
+};
+
 /// The double-entry ledger: `pub const Ledger = publr.ledger.define(struct { ... }, .{
 /// .reasons = Reason })`, listed in `define` as `.ledger`, used as `Ledger.transfer(ctx, ...)`;
 /// reads as `publr.ledger.balance(ctx, account)` and the rest.

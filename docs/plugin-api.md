@@ -380,7 +380,7 @@ mistake: the admin's editor never runs it.
 | `.indexed` | an internal record's fields it is found by, named: `&.{.page}` |
 | `.scope` | `.project` (default) or `.app`, for an internal record kept per app |
 | `.public` | apps' built pages may read its live records |
-| `.access` | who else reads its live records by default: `&.{ "signed_in" }`, `"role:<name>"`, `"person:<id>"`; anyone is `.public`. A record is opened or closed one by one with `publr.operations.access.Give` and moved with `access.Transition` ([Access](content.md#access)) |
+| `.access` | who else reads its live records by default: `&.{ "signed_in" }`, `"role:<name>"`, `"person:<id>"`, `"field:<name>"` (the person the record's field holds), a plugin's key `"<plugin>:<key>"` or rule `"rule:<plugin>.<rule>"` ([Access keys and rules](#access-keys-and-rules)); anyone is `.public`. A record is opened or closed one by one with `publr.operations.access.Give` and moved with `access.Transition` ([Access](content.md#access)) |
 | `.sign_in_message`, `.access_message` | what stands in place of a record closed to someone not signed in, or signed in without access |
 | `.url` | records get pages at `/<url>/<slug>` |
 | `.title_field` | the field a record is listed by, named: `.title`; the first text field when left out, none for `.settings` or `.none` |
@@ -1244,6 +1244,38 @@ when not signed in) and `roles`, and answers `verdict`: `open`, `private` (deliv
 of shared caches), `refuse` (with `status` and plain `body`) or `redirect` (with `to`, a
 path on the site). It reads only and never calls out. A gate that fails refuses: a page it
 cannot decide stays closed. Who reads a record is access, not a gate ([Access](content.md#access)).
+
+### Access keys and rules
+
+Who reads a record is decided by core in one query; a plugin takes part through operations
+of its own, compiled in or installed, named in `define`:
+
+```zig
+.access_keys = "keys",
+.access_rules = .{
+    .{ .name = "vip", .kind = .dynamic, .operation = "vip" },
+    .{ .name = "in_stock", .kind = .static, .calls_out = true, .operation = "in_stock" },
+},
+```
+
+- `.access_keys`: the operation saying which keys a reader holds. It takes
+  `publr.access.Asked` (`user`, `roles`, `visitor`, `address`, `referer`, `cookies`, `app`)
+  and answers `publr.access.Keys` (`.keys = &.{"gold"}`), on any condition of its own. Rows
+  and type defaults name them `<plugin>:gold`. Asked once per request, and only when a read
+  meets access; a failure counts as no keys.
+- `.access_rules`: each rule a row or type default names `rule:<plugin>.<name>`. Its
+  operation takes `publr.access.Asked` with `rule` and up to 256 `ids`, and answers
+  `publr.access.Opened` (`.open`, those of the ids it opens; others are ignored). A
+  `.static` rule is told no reader or request: its answers are kept and built into pages,
+  and when what it decides on changes (a webhook, a job) the plugin calls
+  `publr.operations.access.RuleChanged` (`.{ .rule = "<plugin>.in_stock" }`), allowed for
+  its own rules without asking; every page that read a record it opens is drawn again. A
+  `.dynamic` rule is told the reader and the request on every read. `.calls_out = true`
+  says it asks an outside service: a dynamic one is then never asked while the server
+  draws a page, and what it gates is shown in an island. A rule that fails opens nothing.
+
+A record whose type default names `field:<name>` is open to the person that field holds
+(`.access = &.{"field:owner"}`): no operation at all.
 
 ### Request hooks
 

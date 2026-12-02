@@ -142,6 +142,12 @@ fn view_as_of(
         .person => |id| .{
             .user_id = id,
         },
+        // Someone holding a plugin's key (`subscriptions:gold`), not signed in.
+        .held => .{
+            .held = arena.dupe([]const u8, &.{asked}) catch return null,
+        },
+        // Who a field or a rule opens to is decided per record: view as the person instead.
+        .field, .rule => null,
     };
 }
 

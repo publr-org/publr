@@ -16,6 +16,7 @@ const AppItem = admin.views.TypeForm.AppsItem;
 const ShareItem = admin.views.TypeForm.SharesItem;
 const RoleItem = admin.views.TypeForm.RolesItem;
 const AccessRoleItem = admin.views.TypeForm.Access_rolesItem;
+const AccessFieldItem = admin.views.TypeForm.Access_fieldsItem;
 
 pub const Props = struct {
     has_apps: bool,
@@ -30,6 +31,10 @@ pub const Props = struct {
     /// `none`; the roles ticked for `roles`.
     access: []const u8,
     access_roles: []const AccessRoleItem,
+    /// The type's fields that can hold a person's id, the one its default names selected.
+    access_fields: []const AccessFieldItem,
+    /// A default the card cannot show, as people read it; empty when it can.
+    access_kept: []const u8,
 };
 
 /// A new type lives in the app the admin is narrowed to, else it is Global.
@@ -81,10 +86,17 @@ pub fn props_of(session: *Session, def: Def) Error!Props {
         .roles = try roles_of(session, def),
         .access = access_choice(def),
         .access_roles = try access_roles_of(session, def),
+        .access_fields = try access_fields_of(arena, def),
+        .access_kept = if (std.mem.eql(u8, access_choice(def), "kept"))
+            try std.mem.join(arena, ", ", def.access)
+        else
+            "",
     };
 }
 
-/// The type's default as the Access card's four choices.
+/// The type's default as the Access card's choices: anyone, signed in, roles, no one, the
+/// person a field names, or as set in code when it names what the card cannot (a plugin's
+/// rule or key, or more than one kind of who).
 fn access_choice(def: Def) []const u8 {
     std.debug.assert(def.access.len <= model.access.default_max);
 
@@ -92,13 +104,64 @@ fn access_choice(def: Def) []const u8 {
         return "anyone";
     }
 
+    var roles: u32 = 0;
+    var signed_in = false;
+    var field = false;
+
     for (def.access) |who| {
         if (std.mem.eql(u8, who, model.access.signed_in)) {
-            return "signed_in";
+            signed_in = true;
+        } else if (std.mem.startsWith(u8, who, "role:")) {
+            roles += 1;
+        } else if (std.mem.startsWith(u8, who, model.access.field_prefix)) {
+            field = true;
+        } else {
+            return "kept";
         }
     }
 
-    return if (def.access.len > 0) "roles" else "none";
+    const kinds = @as(u32, @intFromBool(signed_in)) + @intFromBool(field) +
+        @intFromBool(roles > 0);
+
+    if (kinds > 1 or (field and def.access.len > 1)) {
+        return "kept";
+    }
+
+    if (signed_in) {
+        return "signed_in";
+    }
+
+    if (field) {
+        return "field";
+    }
+
+    return if (roles > 0) "roles" else "none";
+}
+
+/// The type's fields that can hold a person's id (text or a reference).
+fn access_fields_of(arena: std.mem.Allocator, def: Def) Error![]const AccessFieldItem {
+    std.debug.assert(def.fields.len <= 1 << 16);
+
+    const kinds = @import("../../model/kinds.zig");
+    var items: std.ArrayList(AccessFieldItem) = .empty;
+
+    for (def.fields) |field| {
+        const kind = kinds.find(&kinds.core, field.kind) orelse continue;
+
+        if (kind.storage != .text and kind.storage != .ref) {
+            continue;
+        }
+
+        const key = try std.mem.concat(arena, u8, &.{ model.access.field_prefix, field.name });
+
+        try items.append(arena, .{
+            .value = field.name,
+            .label = if (field.label.len > 0) field.label else field.name,
+            .selected = listed(def.access, key),
+        });
+    }
+
+    return items.items;
 }
 
 fn access_roles_of(session: *Session, def: Def) Error![]const AccessRoleItem {
@@ -133,10 +196,23 @@ fn read_access(
     std.debug.assert(form.len <= admin.form_pairs_max);
     std.debug.assert(choice.len > 0);
 
+    // A default set in code stays as it is: the card cannot say it.
+    if (std.mem.eql(u8, choice, "kept")) {
+        return read_messages(form, def);
+    }
+
     def.public = std.mem.eql(u8, choice, "anyone") or std.mem.eql(u8, choice, "public");
     def.access = &.{};
 
-    if (std.mem.eql(u8, choice, "signed_in")) {
+    if (std.mem.eql(u8, choice, "field")) {
+        const name = form.text("access_field") orelse "";
+
+        if (name.len > 0) {
+            const key = try std.mem.concat(arena, u8, &.{ model.access.field_prefix, name });
+
+            def.access = try arena.dupe([]const u8, &.{key});
+        }
+    } else if (std.mem.eql(u8, choice, "signed_in")) {
         def.access = &.{model.access.signed_in};
     } else if (std.mem.eql(u8, choice, "roles")) {
         var keys: std.ArrayList([]const u8) = .empty;
@@ -147,6 +223,12 @@ fn read_access(
 
         def.access = keys.items;
     }
+
+    read_messages(form, def);
+}
+
+fn read_messages(form: *const Form, def: *Def) void {
+    std.debug.assert(form.len <= admin.form_pairs_max);
 
     if (form.get("sign_in_message")) |text| {
         def.sign_in_message = text;

@@ -247,9 +247,18 @@ fn validate_access(def: Def, problems: *field.Problems) void {
     }
 
     for (def.access, 0..) |who, index| {
-        if (!access.valid_who(who) or std.mem.eql(u8, who, access.anyone)) {
-            problems.add("access", "signed_in, role:<name> or person:<user id>; anyone is public");
+        if (!access.valid_default(who)) {
+            problems.add("access", "signed_in, role:<name>, person:<user id>, field:<name>, " ++
+                "rule:<plugin>.<rule> or <plugin>:<key>; anyone is public");
             return;
+        }
+
+        if (std.mem.startsWith(u8, who, access.field_prefix)) {
+            if (!names_person(def, who[access.field_prefix.len..])) {
+                problems.add("access", "field:<name> names a field of the type holding a " ++
+                    "person's id: text or a reference");
+                return;
+            }
         }
 
         for (def.access[0..index]) |earlier| {
@@ -261,6 +270,25 @@ fn validate_access(def: Def, problems: *field.Problems) void {
     }
 
     std.debug.assert(def.access.len <= access.default_max);
+}
+
+/// Whether the type has a field `name` whose value can be a person's id: a core kind kept
+/// as text or a reference, or a plugin's kind (core can't tell, the read decides).
+fn names_person(def: Def, name: []const u8) bool {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(def.fields.len <= 1 << 16);
+
+    for (def.fields) |each| {
+        if (!std.mem.eql(u8, each.name, name)) {
+            continue;
+        }
+
+        const kind = kinds.find(&kinds.core, each.kind) orelse return true;
+
+        return kind.storage == .text or kind.storage == .ref;
+    }
+
+    return false;
 }
 
 fn validate_placement(def: Def, problems: *field.Problems) void {

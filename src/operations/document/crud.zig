@@ -527,7 +527,9 @@ pub fn Of(comptime Domain: type) type {
             const exclude = constraints.status_exclude;
             const allowed = access.allowed_statuses(granted, status, exclude, listed);
             const reader = if (Domain.with_access)
-                try access_read.filter_of(ctx, granted)
+                try access_read.filter_of(ctx, granted, .{
+                    .types = type_ids,
+                })
             else
                 null;
 
@@ -576,6 +578,7 @@ pub fn Of(comptime Domain: type) type {
                 .order = in.order,
                 .reader_keys = if (reader) |filter| filter.keys_json else null,
                 .access_live = if (reader) |filter| filter.live_json else "[]",
+                .access_opened = if (reader) |filter| filter.opened_json else "[]",
                 .limit = in.limit,
                 .offset = in.offset,
             };

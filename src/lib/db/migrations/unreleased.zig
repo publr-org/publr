@@ -20,6 +20,17 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\) STRICT
     );
     try connection.exec("CREATE INDEX IF NOT EXISTS access_who ON access(who, status)");
+    // A static rule's answers, kept until its plugin says they changed.
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS access_answers (
+        \\    rule        TEXT NOT NULL,
+        \\    target      TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+        \\    open        INTEGER NOT NULL,
+        \\    answered_at INTEGER NOT NULL,
+        \\    PRIMARY KEY (rule, target)
+        \\) STRICT
+    );
 
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
+    std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
 }

@@ -327,3 +327,41 @@ pub const SetSite = struct {
         .roles = "As set",
     };
 };
+
+pub const RuleChanged = struct {
+    pub const name = "access.rule_changed";
+    pub const description = "Say a static access rule's answers changed";
+    pub const details =
+        \\A static rule (`.access_rules`, `.kind = .static`) is asked once per record and its
+        \\answers kept: built pages show what it opened. When what it decides on changes (a
+        \\webhook from an outside service, a job, a write of the plugin's own), its plugin
+        \\calls this: the kept answers go, the rule is asked again on the next read, and
+        \\every page and static island that read a record the rule opens is drawn again.
+        \\A plugin calls it for its own rules without asking; staff with `access.*` for any.
+        \\Fails as not found for a rule no plugin declares.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const In = struct {
+        rule: []const u8,
+    };
+    pub const Out = struct {
+        forgotten: u32,
+    };
+    pub const example: In = .{
+        .rule = "catalog.in_stock",
+    };
+    pub const example_out: Out = .{
+        .forgotten = 12,
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .rule = "The rule, `<plugin>.<rule>`",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .forgotten = "How many kept answers went",
+    };
+};
+
+pub const Asked = @import("../model/access.zig").Asked;
+pub const Keys = @import("../model/access.zig").Keys;
+pub const Opened = @import("../model/access.zig").Opened;
+pub const RuleKind = @import("../model/access.zig").RuleKind;

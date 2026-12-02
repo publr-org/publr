@@ -172,6 +172,14 @@ CREATE TABLE IF NOT EXISTS access (
 
 CREATE INDEX IF NOT EXISTS access_who ON access(who, status);
 
+CREATE TABLE IF NOT EXISTS access_answers (
+    rule        TEXT NOT NULL,
+    target      TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    open        INTEGER NOT NULL,
+    answered_at INTEGER NOT NULL,
+    PRIMARY KEY (rule, target)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS record_values (
     record  TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     slot    TEXT NOT NULL,
