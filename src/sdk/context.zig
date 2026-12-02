@@ -269,9 +269,10 @@ pub const Ctx = struct {
     held_keys: ?*HeldKeys = null,
     /// Tests only: plugins' access keys and rules stood in for. Null everywhere else.
     access_stand_in: ?*const AccessStandIn = null,
-    /// A page for a visitor is being drawn by the server (not an island, not a build): a
-    /// rule that calls out is not asked now, and what it gates is left to an island.
-    drawing_page: bool = false,
+    /// The page the server draws for a request now, its file in the app
+    /// (`content/account/deals.publr`); empty for an island, a build and anything else.
+    /// An outside call made meanwhile makes the page wait: Site Health notes it.
+    drawing_page: []const u8 = "",
     /// The code a page for a visitor or a preview is at in the dimension with pages of its
     /// own (its language), from the address; empty: the main one.
     address_code: []const u8 = "",
@@ -338,6 +339,8 @@ pub const Ctx = struct {
     /// accounts it handed over by calling, which that operation may move for it. Empty in
     /// hooks and when no plugin called.
     handed_by: []const u8 = "",
+    /// The operation that called the one running now; empty for a call no operation made.
+    outer: []const u8 = "",
     /// Whether that plugin's operation running now is `.destructive`: only then may the core
     /// operations it calls destroy.
     destructive: bool = false,

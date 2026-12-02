@@ -10,6 +10,8 @@ const record_operations = @import("../../operations/record.zig");
 const types = @import("../../operations/content_type.zig");
 const values_of = @import("type_fields/settings.zig").values_of;
 const translations_tab = @import("health/translations.zig");
+const waits = @import("../../operations/health/waits.zig");
+const waits_tab = @import("health/waits.zig");
 const translations = @import("../../operations/health/translations.zig");
 
 const Request = admin.Request;
@@ -22,7 +24,7 @@ const Item = views.Health.CasesItem;
 const HolderItem = views.Health.HoldersItem;
 
 pub const back = "/admin/health";
-pub const routes_count: u32 = 5;
+pub const routes_count: u32 = 7;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
@@ -32,6 +34,8 @@ pub fn register(router: anytype) void {
     router.get(back ++ "/translations", &translations_tab.page);
     router.post(back ++ "/translations", &translations_tab.choose);
     router.get(back ++ "/translations/missing", &translations_tab.missing);
+    router.get(back ++ "/waits", &waits_tab.page);
+    router.post(back ++ "/waits", &waits_tab.keep);
 }
 
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -89,6 +93,7 @@ fn screen(session: *Session, notice: []const u8, problem: []const u8) Error!void
     try admin.screen(session, .ok, views.Health, .{
         .translations_open = @floatFromInt(disagreeing.open),
         .cases = items,
+        .waits_open = @floatFromInt(waits.open(&session.ctx, "", "") catch 0),
         .kept = @floatFromInt(listed.kept),
         .show_kept = show_kept,
         .next_href = next_href,

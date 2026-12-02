@@ -425,7 +425,7 @@ test "rules: a dynamic one asked each read; a static one kept until it changed" 
     try std.testing.expectError(error.NotFound, gone);
 }
 
-test "a rule that calls out is not asked while a page is drawn: an island asks it" {
+test "a dynamic rule answers the same on a full page as in an island" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -435,7 +435,6 @@ test "a rule that calls out is not asked while a page is drawn: an island asks i
         .name = "crm.vip",
         .plugin = "crm",
         .kind = .dynamic,
-        .calls_out = true,
         .operation = "crm.vip",
     }}, &.{});
     var system = harness.ctx(.system);
@@ -448,9 +447,9 @@ test "a rule that calls out is not asked while a page is drawn: an island asks i
     var in_island = reader(&harness, "u_ann");
 
     on_page.access_stand_in = &plugins;
-    on_page.drawing_page = true;
+    on_page.drawing_page = "content/deals.publr";
     in_island.access_stand_in = &plugins;
 
-    try std.testing.expectEqual(@as(u32, 0), try titles(&on_page, "deal"));
+    try std.testing.expectEqual(@as(u32, 1), try titles(&on_page, "deal"));
     try std.testing.expectEqual(@as(u32, 1), try titles(&in_island, "deal"));
 }

@@ -132,7 +132,6 @@ pub fn rules(ctx: *const Ctx) Error![]const access.Rule {
                 .name = declared.name,
                 .plugin = manifest.name,
                 .kind = declared.kind,
-                .calls_out = declared.calls_out,
                 .operation = try std.mem.concat(ctx.arena, u8, &.{
                     manifest.name,
                     ".",
@@ -358,8 +357,7 @@ fn opened_json(
 }
 
 /// The ids among `ids` that `rule` opens to `reader`. A static rule's kept answers first,
-/// the rest asked and kept; a dynamic rule asked each time, but never one that calls out
-/// while the server draws a page (an island asks it after).
+/// the rest asked and kept; a dynamic rule asked each time.
 fn answers(
     ctx: *Ctx,
     reader: access.Reader,
@@ -368,12 +366,6 @@ fn answers(
 ) Error![]const []const u8 {
     std.debug.assert(ids.len > 0);
     std.debug.assert(rule.name.len > 0);
-
-    if (rule.kind == .dynamic and rule.calls_out and ctx.drawing_page) {
-        ctx.depends_on(access.reader_key);
-
-        return &.{};
-    }
 
     if (rule.kind == .dynamic) {
         return ask_rule(ctx, reader, rule, ids);

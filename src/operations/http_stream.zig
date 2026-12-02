@@ -91,13 +91,10 @@ pub const Stream = struct {
 
         const fetcher = http.fetcher_of(ctx) orelse return error.Denied;
 
-        // Nothing a request waits on reaches another server.
-        if (ctx.job.len == 0) {
-            return ctx.fail(http.not_queued);
-        }
+        try http.going_out(ctx);
 
-        // Never inside a write: what the run wrote so far commits first.
-        try @import("../sdk/job_write.zig").before_outside_call(ctx);
+        const started = std.Io.Clock.awake.now(ctx.io);
+        defer http.waited(ctx, fetcher, started);
 
         const Method = std.http.Method;
         const method = std.meta.stringToEnum(Method, in.method) orelse return error.Invalid;

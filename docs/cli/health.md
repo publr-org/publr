@@ -1,7 +1,10 @@
-# `health`
+| `health waits` | Pages the server drew while a plugin's call to another server made them wait: one case per `app`, `page` (its file), `plugin` and `operation`, with `times`, `longest_ms`, `last_at` and whether it is `kept`; seen in the last week or kept, open ones first, up to 200, and how many are `open` |
+| `health keep_wait --app <name> --page <file> --plugin <name> [--operation <name>] [--kept false]` | Keep a wait as it is when it is needed there: it stays listed as kept, no longer counts or shows on the page under `serve --dev`; `--kept false` makes it count again |
+| `health count` | The cases not kept as they are, plus the translation disagreements not picked yet and the outside waits not kept: what the Settings sidebar shows beside Site Health |# `health`
 
 Site Health: what is quietly wrong in the project, listed so it never spreads unseen, each
-case decided on its own, in two sections: broken references and translations. A broken
+case decided on its own, in three sections: broken references, translations, and pages that
+waited on an outside server while drawn. A broken
 reference is a record pointing at one in the trash (`deleted`), one gone for good (`gone`),
 or one whose type is no longer shared with the app their own type lives in (`not_shared`). The cases are worked out from
 the references themselves; only "keep as is" is stored. A reference to a Private record is

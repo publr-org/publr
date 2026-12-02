@@ -204,8 +204,6 @@ pub const Rule = struct {
     name: []const u8,
     plugin: []const u8,
     kind: RuleKind,
-    /// It asks an outside service: never while the server draws a page for a visitor.
-    calls_out: bool = false,
     /// Its plugin's operation answering it, by full name.
     operation: []const u8,
 };
@@ -215,7 +213,6 @@ pub const Rule = struct {
 pub const DeclaredRule = struct {
     name: []const u8,
     kind: RuleKind,
-    calls_out: bool = false,
     operation: []const u8,
 };
 

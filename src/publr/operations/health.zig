@@ -9,6 +9,9 @@ pub const ChooseTranslation = translations.ChooseTranslation;
 pub const Candidate = translations.Candidate;
 pub const Disagreement = translations.Disagreement;
 pub const Coverage = coverage.Coverage;
+pub const Waits = waits.Waits;
+pub const KeepWait = waits.KeepWait;
+pub const Wait = waits.Wait;
 pub const Covered = coverage.Covered;
 
 pub const namespace: operation.Namespace = .{
@@ -23,12 +26,14 @@ pub const namespace: operation.Namespace = .{
     \\keep` leaves one as it is until something about it changes, `health unlink` takes
     \\the pointers out of the records that hold them. Restoring the record (`record
     \\transition --to draft`) or sharing its type again also settle a case. Administrators
-    \\only.
+    \\only. Pages that waited on an outside server while drawn: `health waits`, each kept
+    \\as it is with `health keep_wait` when the wait is needed there.
     ,
 };
 
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
+pub const waits = @import("health/waits.zig");
 
 pub const Reason = enum { deleted, gone, not_shared };
 
@@ -100,10 +105,10 @@ pub const List = struct {
 
 pub const Count = struct {
     pub const name = "health.count";
-    pub const description = "Count the broken references not kept as they are";
+    pub const description = "Count the Site Health cases not kept as they are";
     pub const details =
-        \\What the Settings sidebar shows beside Site Health: the cases `health list`
-        \\answers, without them.
+        \\What the Settings sidebar shows beside Site Health: the broken references,
+        \\translations not picked and pages that waited on an outside server, not kept.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {};

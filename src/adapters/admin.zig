@@ -778,6 +778,43 @@ pub fn message(
     });
 }
 
+/// How long ago, in words for the first week, then the date.
+pub fn ago_of(session: *const Session, at: i64) Error![]const u8 {
+    std.debug.assert(at >= 0);
+
+    const minutes = @divFloor(session.ctx.now_ms - at, std.time.ms_per_min);
+
+    if (minutes < 1) {
+        return session.translated("Just now", .{});
+    }
+
+    if (minutes < 60) {
+        return session.translated_count(
+            "{count} minute ago",
+            "{count} minutes ago",
+            @intCast(minutes),
+        );
+    }
+
+    if (minutes < 24 * 60) {
+        return session.translated_count(
+            "{count} hour ago",
+            "{count} hours ago",
+            @intCast(@divFloor(minutes, 60)),
+        );
+    }
+
+    if (minutes < 7 * 24 * 60) {
+        return session.translated_count(
+            "{count} day ago",
+            "{count} days ago",
+            @intCast(@divFloor(minutes, 24 * 60)),
+        );
+    }
+
+    return time_text(session.arena, session.local_ms(at))[0.."YYYY-MM-DD".len];
+}
+
 /// Unix milliseconds as `YYYY-MM-DD HH:MM`, UTC.
 pub fn time_text(arena: std.mem.Allocator, ms: i64) []const u8 {
     std.debug.assert(ms >= 0);

@@ -822,7 +822,6 @@ pub const access_rules = merged: {
                 .name = declared.name,
                 .plugin = Plugin.manifest.name,
                 .kind = declared.kind,
-                .calls_out = declared.calls_out,
                 .operation = Plugin.manifest.name ++ "." ++ declared.operation,
             }};
         }

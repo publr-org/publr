@@ -1254,7 +1254,7 @@ of its own, compiled in or installed, named in `define`:
 .access_keys = "keys",
 .access_rules = .{
     .{ .name = "vip", .kind = .dynamic, .operation = "vip" },
-    .{ .name = "in_stock", .kind = .static, .calls_out = true, .operation = "in_stock" },
+    .{ .name = "in_stock", .kind = .static, .operation = "in_stock" },
 },
 ```
 
@@ -1270,9 +1270,11 @@ of its own, compiled in or installed, named in `define`:
   and when what it decides on changes (a webhook, a job) the plugin calls
   `publr.operations.access.RuleChanged` (`.{ .rule = "<plugin>.in_stock" }`), allowed for
   its own rules without asking; every page that read a record it opens is drawn again. A
-  `.dynamic` rule is told the reader and the request on every read. `.calls_out = true`
-  says it asks an outside service: a dynamic one is then never asked while the server
-  draws a page, and what it gates is shown in an island. A rule that fails opens nothing.
+  `.dynamic` rule is told the reader and the request on every read. A rule may ask an
+  outside service through the plugin's `http.fetch` grant, live on every ask; when it does
+  while the server draws a full page, the page waits and Site Health notes it
+  ([Pages waiting on outside servers](#pages-waiting-on-outside-servers)): show what it
+  gates in an island instead. A rule that fails opens nothing.
 
 A record whose type default names `field:<name>` is open to the person that field holds
 (`.access = &.{"field:owner"}`): no operation at all.
@@ -1630,13 +1632,25 @@ const signed = try ctx.call(publr.operations.secret.Digest, .{
 Any of the plugin's code may call it, queued or not. Each secret named must be declared
 and set.
 
-A request's `publr.Ctx` still reaches `publr.operations.http.Fetch` through `ctx.call`, for
-the model providers and the plugins that call out from their operations today; it goes once
-they run as queued work. Hooks never call out (`before`, `after`, `.authorize`, validation,
-modifiers): queue a job from the hook instead. The one place a request waits on another
-server is a sign-in provider's `exchange` (`publr.ExchangeCtx`: `fetch` to the plugin's own
+Where a call may go out from: queued work (a job, an `on` hook), and a request outside any
+write: a sign-in's step, an island, an API read, an action's read, an access rule. Never
+inside a write (`InWrite`, 409): nothing undoes a call on rollback, so a write that needs
+an outside answer queues a job and answers at once. Hooks never call out (`before`,
+`after`, `.authorize`, validation, modifiers): queue a job from the hook instead. A
+sign-in provider's `exchange` runs with `publr.ExchangeCtx` (`fetch` to the plugin's own
 domains, 10 seconds in all), a step of the provider, not a hook
 ([Plugins](plugins.md#writing-a-built-in-plugin)).
+
+### Pages waiting on outside servers
+
+A page the server draws for a request should never wait on another server: show what
+needs one in an island, read it in a build, or fetch it from the queue. When a plugin's
+call does make such a page wait, the page still waits and works, and Site Health notes it
+(Settings › Site Health › Outside waits; `health waits`): one case per page, plugin and
+operation, with how often and the longest wait. Under `serve --dev` the page says so in its
+corner. A case not seen for a week closes by itself; when the wait is needed there, keep it
+as it is (`health keep_wait`) and it no longer counts or shows. Islands, builds and API
+calls are never noted: they may wait.
 
 ## Building on other plugins
 

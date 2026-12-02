@@ -35,6 +35,8 @@ export type HealthTranslationsProps = {
   }>;
   /** How many are not picked yet. */
   open: number;
+  /** Pages that waited on an outside server, not kept as they are. */
+  waits_open: number;
   notice: string;
   /** Each language over each domain's messages (the core's, each plugin's). */
   coverage: Array<{
@@ -54,7 +56,7 @@ export type HealthTranslationsProps = {
 
 /** Site Health › Translations: where installed translations disagree on a message, every
  * plugin's version side by side; the words' owner's own shows until another is picked. */
-export function HealthTranslations({ disagreements, open, notice, coverage }: HealthTranslationsProps) {
+export function HealthTranslations({ disagreements, open, waits_open, notice, coverage }: HealthTranslationsProps) {
   return (
     <IndexPage
       title={Publr.t("Site Health")}
@@ -64,6 +66,9 @@ export function HealthTranslations({ disagreements, open, notice, coverage }: He
           <TabNavLink href="/admin/health" active={false}>{Publr.t("Broken references")}</TabNavLink>
           <TabNavLink href="/admin/health/translations" active={true}>
             {open > 0 ? Publr.t("Translations ({count})", { count: open }) : Publr.t("Translations")}
+          </TabNavLink>
+          <TabNavLink href="/admin/health/waits" active={false}>
+            {waits_open > 0 ? Publr.t("Outside waits ({count})", { count: waits_open }) : Publr.t("Outside waits")}
           </TabNavLink>
         </TabNav>
       }

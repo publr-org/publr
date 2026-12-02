@@ -30,7 +30,22 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\    PRIMARY KEY (rule, target)
         \\) STRICT
     );
+    // Pages the server drew while an outside call made them wait, for Site Health.
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS outside_waits (
+        \\    app        TEXT NOT NULL,
+        \\    page       TEXT NOT NULL,
+        \\    plugin     TEXT NOT NULL,
+        \\    operation  TEXT NOT NULL,
+        \\    times      INTEGER NOT NULL,
+        \\    longest_ms INTEGER NOT NULL,
+        \\    last_at    INTEGER NOT NULL,
+        \\    kept_at    INTEGER NOT NULL DEFAULT 0,
+        \\    PRIMARY KEY (app, page, plugin, operation)
+        \\) STRICT
+    );
 
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+    std.debug.assert(try db.schema.has_column(connection, "outside_waits", "kept_at"));
 }

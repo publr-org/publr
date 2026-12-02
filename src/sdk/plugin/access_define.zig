@@ -152,7 +152,6 @@ pub fn rules_of(comptime Plugin: type) []const access.DeclaredRule {
 
         for (Plugin.options.access_rules) |declared| {
             const name = plugin ++ "." ++ declared.name;
-            const calls_out = @hasField(@TypeOf(declared), "calls_out") and declared.calls_out;
 
             if (declared.name.len == 0 or name.len + access.rule_prefix.len > access.who_len_max) {
                 @compileError("plugin " ++ plugin ++ ": access rule `" ++ declared.name ++
@@ -162,7 +161,6 @@ pub fn rules_of(comptime Plugin: type) []const access.DeclaredRule {
             list = list ++ &[_]access.DeclaredRule{.{
                 .name = name,
                 .kind = declared.kind,
-                .calls_out = calls_out,
                 .operation = declared.operation,
             }};
         }
@@ -189,7 +187,6 @@ test "a plugin's rules go under its name; its keys operation is its own" {
                 .{
                     .name = "launched",
                     .kind = access.RuleKind.static,
-                    .calls_out = true,
                     .operation = "launched",
                 },
             },
@@ -200,7 +197,5 @@ test "a plugin's rules go under its name; its keys operation is its own" {
     try std.testing.expectEqualStrings("keys", comptime keys_of(Crm));
     try std.testing.expectEqual(@as(usize, 2), rules.len);
     try std.testing.expectEqualStrings("crm.vip", rules[0].name);
-    try std.testing.expect(!rules[0].calls_out);
-    try std.testing.expect(rules[1].calls_out);
     try std.testing.expectEqual(access.RuleKind.static, rules[1].kind);
 }
