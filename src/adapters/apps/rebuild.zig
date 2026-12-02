@@ -16,6 +16,9 @@ const App = state.App;
 
 /// The file a full build leaves in an app's output folder: the stamp that built it.
 pub const marker_path = ".publr-build";
+/// The marker of a folder prepared for pages built on their first visit (`Options.on_demand`):
+/// its assets and public files current, its pages built as they are asked for.
+pub const on_demand_marker_path = ".publr-on-demand";
 pub const marker_len_max: u32 = state.version_len + 1;
 const batches_per_flush_max: u32 = 16;
 /// How many batches a startup replays before giving up on the queue and building whole.
@@ -59,7 +62,7 @@ pub fn refresh(project: *const Project) !Refreshed {
             app.open_existing_output();
         }
 
-        if (app.output == null or !marker_matches(app)) {
+        if (app.output == null or !current(app)) {
             add(&result.full, build.build_or_fail(app, project));
             stale += 1;
         } else {
@@ -145,12 +148,25 @@ fn replay(project: *const Project) !Replayed {
 
 /// Whether the app's output folder was built by this app, at this address.
 pub fn marker_matches(app: *const App) bool {
+    return marker_matches_at(app, marker_path);
+}
+
+/// Whether the folder is current for how the app is served: built whole, or, served on
+/// demand, prepared for it.
+pub fn current(app: *const App) bool {
+    std.debug.assert(app.output != null);
+
+    return marker_matches(app) or
+        (app.options.on_demand and marker_matches_at(app, on_demand_marker_path));
+}
+
+fn marker_matches_at(app: *const App, path: []const u8) bool {
     std.debug.assert(app.output != null);
     std.debug.assert(app.program != null);
 
     var buffer: [marker_len_max]u8 = undefined;
     const out = app.output.?;
-    const read = out.readFile(app.io, marker_path, &buffer) catch return false;
+    const read = out.readFile(app.io, path, &buffer) catch return false;
     const found = std.mem.trimEnd(u8, read, "\r\n");
 
     std.debug.assert(read.len <= marker_len_max);
@@ -158,9 +174,19 @@ pub fn marker_matches(app: *const App) bool {
     return std.mem.eql(u8, found, &app.build_stamp);
 }
 
+/// The folder's marker: built whole, or prepared for pages built on their first visit; the
+/// other one goes, so a folder is never taken for what it is not.
 pub fn write_marker(app: *const App) !void {
     std.debug.assert(app.output != null);
     std.debug.assert(app.program != null);
+
+    const written = if (app.options.on_demand) on_demand_marker_path else marker_path;
+    const other = if (app.options.on_demand) marker_path else on_demand_marker_path;
+
+    app.output.?.deleteFile(app.io, other) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
 
     var buffer: [marker_len_max]u8 = undefined;
     const line = try std.fmt.bufPrint(&buffer, "{s}\n", .{&app.build_stamp});
@@ -168,7 +194,7 @@ pub fn write_marker(app: *const App) !void {
     std.debug.assert(line.len == marker_len_max);
 
     try app.output.?.writeFile(app.io, .{
-        .sub_path = marker_path,
+        .sub_path = written,
         .data = line,
     });
 }

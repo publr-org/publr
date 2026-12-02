@@ -40,7 +40,7 @@ the Publr release it pins: [The publr command](#the-publr-command).
 ## Serving
 
 ```
-publr [--db <path>] serve [--port <n>] [--static [--full]] [--dev] [--out <dir>] [--url <base>]
+publr [--db <path>] serve [--port <n>] [--build-all] [--dev] [--out <dir>] [--url <base>]
                           [--admin-url <url>] [--sync-url <url>] [--apps <dir>] [--idle-stop <s>]
 ```
 
@@ -53,8 +53,7 @@ the next free one (at most 20 tries) and prints the port it took. With
 
 | Flag | Meaning |
 |---|---|
-| `--static` | Bring every app's build under `--out` up to date at startup, then serve the files: nothing when nothing changed, the changed pages when some did, the whole app when there is no build or another version of it made it (see [`build`](cli/build.md)). |
-| `--full` | With `--static`: build every page again. |
+| `--build-all` | Build every app's pages under `--out` ahead of time at startup, then serve the files: nothing when nothing changed, the changed pages when some did, the whole app when there is no build or another version of it made it (see [`build`](cli/build.md)); `.isr` pages are still built on their first visit. Without it each page is built on its first visit, nothing up front. |
 | `--dev` | Render every page on request, cache nothing, tint every island. |
 | `--out <dir>` | The built apps to serve when they exist, one folder each (default `output`). |
 | `--idle-stop <s>` | Stop after this many seconds without a request (default: never): a server started on demand that goes away when nobody uses it. |

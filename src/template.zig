@@ -336,6 +336,7 @@ fn route_table(arena: std.mem.Allocator, templates: []const Template) LoadError!
             .kind = route_kind(pattern),
             .template = @intCast(index),
             .live = template.dynamic,
+            .isr = template.isr,
         });
     }
 
@@ -3138,4 +3139,34 @@ test "Publr.build.base() starts an app's own links from its mount, whatever it i
 inline fn repeated(comptime count: u32, comptime text: []const u8) *const [count * text.len]u8 {
     const copies: [count][text.len]u8 = @splat(text[0..text.len].*);
     return @ptrCast(&copies);
+}
+
+test "a page named .isr is routed as its stem, built on its first visit" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const program = try load_test(&.{
+        source("content/blog/[slug].isr.publr",
+            \\---
+            \\const post = Publr.build.getEntry();
+            \\---
+            \\<h1>{post.title}</h1>
+        ),
+        source("content/index.publr", "<p>Home</p>"),
+    }, .{});
+    defer destroy(program);
+
+    var isr_routes: u32 = 0;
+
+    for (program.routes) |route| {
+        if (std.mem.eql(u8, route.pattern, "/blog/:slug")) {
+            try testing.expect(route.isr);
+            try testing.expect(!route.live);
+            isr_routes += 1;
+        } else {
+            try testing.expect(!route.isr);
+        }
+    }
+
+    try testing.expectEqual(@as(u32, 1), isr_routes);
 }

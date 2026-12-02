@@ -13,6 +13,8 @@ pub const Route = struct {
     template: u32,
     /// The page reads `Publr.request`: rendered per request, never built.
     live: bool,
+    /// `.isr.publr`: built on its first visit; dropped when what it read changes.
+    isr: bool = false,
 };
 
 /// A route matched against a path: the route and its `:slug`.

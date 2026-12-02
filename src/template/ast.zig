@@ -398,6 +398,9 @@ pub const Template = struct {
     /// Whether the frontmatter reads `Publr.request` (or the name, or the whole site,
     /// says so): rendered per request, never built.
     dynamic: bool = false,
+    /// The name says `.isr`: built on its first visit, not with the site's build; a change to
+    /// what it read drops the file, and the next visit builds it again.
+    isr: bool = false,
     uses_build: bool = false,
     reads_request: bool = false,
     has_static_islands: bool = false,

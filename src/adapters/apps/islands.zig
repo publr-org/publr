@@ -105,7 +105,19 @@ fn static_island(
 
     try response.set_header("Access-Control-Allow-Origin", "*");
 
-    const built = if (place.code.len == 0) build.built_island(app, ctx.arena, key) else null;
+    const main = place.code.len == 0;
+    var built = if (main) build.built_island(app, ctx.arena, key) else null;
+
+    // Not built yet (served on demand, or dropped after a change): built on this fetch.
+    if (built == null and main and app.output != null) {
+        app.built_at = sdk.context.wall_clock_ms(project.io);
+
+        if (build.render_island(app, project, found, .always)) |made| {
+            if (made.wrote) built = build.built_island(app, ctx.arena, key);
+        } else |err| {
+            std.log.warn("island {s}: not built on its fetch: {t}", .{ key, err });
+        }
+    }
 
     if (built) |html| {
         const cache: apps_adapter.Cache = .{

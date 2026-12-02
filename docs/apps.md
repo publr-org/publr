@@ -452,7 +452,7 @@ currencies, so changing them rebuilds it.
 A page that follows a tree of references costs one `record.get` per record it
 reaches, and each of those is tens of kilobytes of arena: a page reaching five
 hundred records needs more memory than a live request has. Such an app is
-built (`publr build`, or `serve --static`) and its pages served as files; the
+built (`publr build`, `serve --build-all`, or on its first visit) and its pages served as files; the
 shared chrome (a header and footer read from the app's settings) is a static
 island, built once. Rendering the same page live, under `--dev` or before a
 build, fails with an out-of-memory response.
@@ -565,8 +565,9 @@ code, such as docs or a changelog.
 
 | | HTML is made | reaches the visitor |
 |---|---|---|
-| static page | at build, to a file | the file |
-| dynamic page | per request | the response, rendered now |
+| static page (`name.publr`) | at build, to a file | the file |
+| on-demand page (`name.isr.publr`) | on its first visit, to a file | the file, from the second visit |
+| dynamic page (`name.dynamic.publr`) | per request | the response, rendered now |
 | static island | at build, to a file | fetched by the page on every view, kept 60 s |
 | dynamic island | per request | fetched by the page on every view, never kept |
 
@@ -577,6 +578,14 @@ that names it. `<X dynamic />` places a dynamic component as a fragment
 rendered per request; a dynamic component is always placed with `dynamic`
 (embedding it in a static page is refused), and on a dynamic page it is
 rendered straight into the response. Islands nest without limit.
+
+A page named `.isr.publr` (incremental static regeneration) is built on its first visit
+instead of with the site's build: `content/blog/[slug].isr.publr` keeps a blog of thousands
+of posts out of the build, and each post is a file from the moment someone opens it. It
+records what it read like any built page; when one of those changes, its file is dropped,
+and the next visit builds it again. Under plain `publr serve` every page that is not dynamic
+is built this way (see [Building and serving](#building-and-serving)); `--build-all` builds
+the rest ahead of time and leaves `.isr` pages to their first visit.
 
 What is between an island's tags is its fallback, shown until the fragment
 arrives. `prerender` makes the placeholder the build's own render of the
@@ -867,8 +876,10 @@ switches.
 publr build [--out <dir>] [--url <base>]     every app as files, one folder each (default:
                                              ./output/<app>/): only what changed since the last
                                              build; --full for everything
-publr serve                                  serves ./output where it exists, renders the rest
-publr serve --static                         brings every app's build up to date, then serves
+publr serve                                  builds each page on its first visit into ./output,
+                                             then serves the file; nothing built up front
+publr serve --build-all                      builds every page ahead of time (`.isr` pages on
+                                             their first visit), then serves the files
 publr serve --dev                            renders everything live, caches nothing, tints islands
 publr serve --edge-max-age <s>               built files may stay at a CDN for <s> seconds
 publr check-apps                             compiles every app; exits 1 naming the app and why
@@ -943,11 +954,13 @@ page change; no other post page is touched.
 
 The queue lives in the database, so a change made while no server ran (a CLI
 publish, a migration script) waits there. The next `publr build` or
-`serve --static` replays it and builds nothing more; when the queue is empty and
+`serve` replays it and builds nothing more; when the queue is empty and
 an app's folder's marker (`.publr-build`) carries the stamp of the app in the binary, it
 does nothing for that app. A folder another version of the app built, or one built for
 another `--url`, is built whole, and so is every app when the queue is too wide to plan.
-`--full` forces that.
+`publr build --full` forces that. Served on demand, a change drops the files it affects
+instead of rebuilding them, and their next visit builds them again; a page whose file is
+missing, for whatever reason, is built on its visit in any mode but `--dev`.
 
 `publr project impact --type <handle> [--id <record>]` reads the index back: the
 keys a change raises and every artifact that recorded one of them. The admin

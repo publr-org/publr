@@ -50,6 +50,13 @@ pub fn artifact(
         return report(app, batch, url, .removed, "rendered per request");
     }
 
+    // Built on its first visit: dropped now, built again when it is next asked for.
+    if (matched.route.isr or app.options.on_demand) {
+        remove_url(app, arena, url);
+
+        return report(app, batch, url, .removed, "built again on its next visit");
+    }
+
     // Only a `[slug]` page has a record to lose; anywhere else "not found" is a failed
     // render, and the file it had stays.
     const params: context_module.Params = .{
@@ -84,7 +91,7 @@ fn island(
     const key = url[islands_prefix.len..];
 
     if (app.pages().find_island(key)) |found| {
-        if (!found.dynamic) {
+        if (!found.dynamic and !app.options.on_demand) {
             const rendered = build.render_island(app, project, found, .when_changed);
             const result = rendered catch |err| {
                 return report(app, batch, url, .failed, @errorName(err));
@@ -240,7 +247,8 @@ fn routes_of(
     var written: u32 = 0;
 
     for (app.pages().routes) |*route| {
-        if (route.kind != .dynamic or route.live) {
+        // A new record's page is built now only where pages are built ahead of time.
+        if (route.kind != .dynamic or route.live or route.isr or app.options.on_demand) {
             continue;
         }
 

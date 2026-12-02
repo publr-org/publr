@@ -12,6 +12,7 @@ const edge = @import("edge.zig");
 const engine = @import("../../template.zig");
 const apps_adapter = @import("../apps.zig");
 const context_module = @import("context.zig");
+const sdk = @import("../../sdk.zig");
 const Memo = @import("context.zig").Memo;
 const build = @import("build.zig");
 const visitor = @import("visitor.zig");
@@ -371,18 +372,42 @@ fn render(
     const full_path = try model_dimension.under(ctx.arena, target.place.address, target.path);
 
     // A value a request hook chose is read live: the built page is the main one's.
-    if (!route.live and target.place.chosen.len == 0) {
+    const buildable = !route.live and target.place.chosen.len == 0;
+
+    if (buildable) {
         if (build.built_page(app, ctx.arena, full_path)) |html| {
-            // An app's middleware may answer a page differently for each visitor (sign in
-            // first, onboarding done): every use asks again, so its answer is never skipped.
-            const cache: apps_adapter.Cache = if (app.middleware != null) .{} else .{
-                .max_age = page_max_age,
-                .stale = page_stale,
-            };
+            return serve_built(app, request, response, ctx, status, full_path, html);
+        }
+    }
 
-            try edge.tag(response, app, ctx.arena, full_path);
+    // Not built yet (`.isr`, served on demand, or dropped after a change): built now, on its
+    // first visit, as the build builds it, and served as the file. A page that reads what is
+    // open to some readers only, or that fails, is drawn live below.
+    const first_visit = buildable and app.output != null and route.kind != .catch_all and
+        !build.per_reader(app, ctx.arena, full_path);
 
-            return apps_adapter.serve_file(request, response, app, status, html, cache);
+    if (first_visit) {
+        const params: context_module.Params = .{
+            .slug = matched.slug,
+        };
+        // Its build is now: `Publr.build.now()` reads this visit's time.
+        app.built_at = sdk.context.wall_clock_ms(project.io);
+
+        const place = target.place;
+        const rendered = build.render_url(app, project, route, full_path, params, place, .always);
+
+        if (rendered) |made| {
+            if (made.wrote) {
+                if (build.built_page(app, ctx.arena, full_path)) |html| {
+                    try response.set_header("X-Publr-Built", "on-visit");
+
+                    return serve_built(app, request, response, ctx, status, full_path, html);
+                }
+            }
+        } else |err| {
+            if (err != error.EntryNotFound) {
+                std.log.warn("page {s}: not built on its visit: {t}", .{ full_path, err });
+            }
         }
     }
 
@@ -480,6 +505,30 @@ fn render(
     }
 
     try response.set_body(status, "text/html; charset=utf-8", html);
+}
+
+/// A built page answered as its file: kept a minute and stale for a day, unless the app's
+/// middleware may answer each visitor differently (sign in first, onboarding done).
+fn serve_built(
+    app: *App,
+    request: *Request,
+    response: *Response,
+    ctx: *HttpContext,
+    status: http.Status,
+    full_path: []const u8,
+    html: []const u8,
+) !void {
+    std.debug.assert(full_path.len > 0);
+    std.debug.assert(html.len > 0);
+
+    const cache: apps_adapter.Cache = if (app.middleware != null) .{} else .{
+        .max_age = page_max_age,
+        .stale = page_stale,
+    };
+
+    try edge.tag(response, app, ctx.arena, full_path);
+
+    return apps_adapter.serve_file(request, response, app, status, html, cache);
 }
 
 /// A page whose reads depend on who reads it: this visitor's alone, never kept by a cache

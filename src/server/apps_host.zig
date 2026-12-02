@@ -17,11 +17,11 @@ const addresses = model_app.addresses;
 const outside = @import("../model/outside.zig");
 const site_moves = @import("site_moves.zig");
 
-/// How the apps are served: their options, and `--static` (with `--full`).
+/// How the apps are served: their options (`on_demand` without `--build-all`), and
+/// `--build-all`.
 pub const Mode = struct {
     options: apps_adapter.Options,
-    static: bool = false,
-    full: bool = false,
+    build_all: bool = false,
 };
 
 pub const AppsHost = struct {
@@ -245,9 +245,9 @@ pub const AppsHost = struct {
         return host.base_buffer[0..host.base_len];
     }
 
-    /// Every app loaded and validated, then: `--static` brings each app's build up to date
-    /// now (or builds it whole under `--full`), `--dev` serves nothing from a build, and
-    /// otherwise an existing build under `--out` is what is served.
+    /// Every app loaded and validated, then each app's folder under `--out` brought up to
+    /// date: its pages built ahead of time under `--build-all`, else only made ready for
+    /// pages built on their first visit; `--dev` serves nothing from a build.
     fn open(host: *AppsHost) !void {
         std.debug.assert(host.apps.len == 0);
 
@@ -314,27 +314,19 @@ pub const AppsHost = struct {
     fn serve_builds(host: *AppsHost) !void {
         std.debug.assert(host.project.apps.len == host.apps.len);
 
-        if (host.mode.static) {
-            const refreshed = try build_command.bring_up_to_date(host.project, host.mode.full);
-
-            build_command.announce(refreshed, host.mode.options.output_dir);
-        } else if (host.mode.options.dev) {
+        if (host.mode.options.dev) {
             std.debug.print("publr: --dev: rendering every page live, nothing cached\n", .{});
+
+            return;
+        }
+
+        const refreshed = try build_command.bring_up_to_date(host.project, false);
+
+        if (host.mode.build_all) {
+            build_command.announce(refreshed, host.mode.options.output_dir);
         } else {
-            var served: u32 = 0;
-
-            for (host.project.apps) |*app| {
-                app.open_existing_output();
-
-                if (app.output != null) {
-                    served += 1;
-                }
-            }
-
-            if (served == 0) {
-                std.debug.print("publr: no ./{s}/, rendering the apps on request; " ++
-                    "`publr build` makes them static\n", .{host.mode.options.output_dir});
-            }
+            std.debug.print("publr: building each page on its first visit into ./{s}/ " ++
+                "(--build-all builds them now)\n", .{host.mode.options.output_dir});
         }
     }
 

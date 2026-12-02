@@ -155,6 +155,12 @@ pub fn named_dynamic(rel: []const u8) bool {
     return std.mem.endsWith(u8, rel, ".dynamic.publr");
 }
 
+/// Whether this page's name declares it built on its first visit (`[slug].isr.publr`), not with
+/// the site's build.
+pub fn named_isr(rel: []const u8) bool {
+    return std.mem.endsWith(u8, rel, ".isr.publr");
+}
+
 fn basename_of(rel: []const u8) []const u8 {
     std.debug.assert(rel.len > 0);
 
@@ -194,7 +200,8 @@ pub fn is_markdown_page(rel: []const u8) bool {
     return std.mem.startsWith(u8, rel, "content/") and std.mem.endsWith(u8, rel, ".md");
 }
 
-/// The path without `.publr` (or a Markdown page's `.md`), and without a `.dynamic` marker.
+/// The path without `.publr` (or a Markdown page's `.md`), and without a `.dynamic` or `.isr`
+/// marker.
 pub fn stem_of(rel: []const u8) []const u8 {
     const extension = if (is_markdown_page(rel)) ".md" else ".publr";
 
@@ -204,6 +211,10 @@ pub fn stem_of(rel: []const u8) []const u8 {
 
     if (std.mem.endsWith(u8, without, ".dynamic")) {
         return without[0 .. without.len - ".dynamic".len];
+    }
+
+    if (std.mem.endsWith(u8, without, ".isr")) {
+        return without[0 .. without.len - ".isr".len];
     }
 
     return without;
@@ -379,6 +390,10 @@ pub const Compiler = struct {
 
         if (compiler.context.forced_dynamic(template.rel)) {
             template.dynamic = true;
+        }
+
+        if (named_isr(template.rel)) {
+            template.isr = true;
         }
 
         var body: std.ArrayList(Node) = .empty;

@@ -116,6 +116,11 @@ pub fn build(app: *App, project: *const Project) !Summary {
         try app.open_output();
     }
 
+    // Built on first visit: only the folder is made ready, what another build left gone.
+    if (app.options.on_demand) {
+        try app.clear_output();
+    }
+
     var summary: Summary = .{};
 
     app.built_at = sdk.context.wall_clock_ms(project.io);
@@ -129,7 +134,9 @@ pub fn build(app: *App, project: *const Project) !Summary {
 
     for (all) |place| {
         for (program.routes) |*route| {
-            if (route.live) {
+            // Drawn per request, or built on its first visit (`.isr`, or the whole app on
+            // demand): nothing to build now.
+            if (route.live or route.isr or app.options.on_demand) {
                 continue;
             }
 
@@ -143,7 +150,7 @@ pub fn build(app: *App, project: *const Project) !Summary {
     }
 
     for (program.islands) |*island| {
-        if (!island.dynamic) {
+        if (!island.dynamic and !app.options.on_demand) {
             summary.bytes += (try render_island(app, project, island, .always)).bytes;
             summary.islands += 1;
         }
@@ -590,4 +597,22 @@ fn sitemap_url(
         path,
         priority,
     });
+}
+
+/// Whether the page at `url` was found to depend on who reads it when it was last drawn
+/// for the build: drawn for each visitor, never a file, so a first visit never tries to
+/// build it again.
+pub fn per_reader(app: *App, arena: std.mem.Allocator, url: []const u8) bool {
+    std.debug.assert(url.len > 0);
+
+    const artifact = artifacts.name(arena, app, url) catch return false;
+    const keys = app.index.keys_of(arena, artifact) catch return false;
+
+    for (keys) |key| {
+        if (std.mem.eql(u8, key, access_model.reader_key)) {
+            return true;
+        }
+    }
+
+    return false;
 }

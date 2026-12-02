@@ -33,12 +33,11 @@ const Flags = struct {
     port: ?u16 = null,
     browser_dir: ?[]const u8 = null,
     apps: apps_adapter.Options = .{},
-    /// Bring every app's build up to date at startup and serve it.
-    static: bool = false,
+    /// Build every page ahead of time at startup (an `.isr` page still on its first visit);
+    /// without it pages are built on their first visit.
+    build_all: bool = false,
     /// Stop after this long without a request; 0 never.
     idle_stop_s: u32 = 0,
-    /// With `--static`: build everything again, whatever the marker and the queue say.
-    full: bool = false,
     /// `--url` was given; without it the apps' address is this server's own.
     url_given: bool = false,
     /// `--admin-url`: the admin's own origin, away from the site's; empty: `/admin` beside it.
@@ -552,14 +551,16 @@ fn apps_mode(arena: std.mem.Allocator, flags: Flags, bound: u16) !apps_host.Mode
 
     var options = flags.apps;
 
+    // Without `--build-all` (and outside `--dev`), every page is built on its first visit.
+    options.on_demand = !flags.build_all and !options.dev;
+
     if (!flags.url_given) {
         options.base_url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{bound});
     }
 
     return .{
         .options = options,
-        .static = flags.static,
-        .full = flags.full,
+        .build_all = flags.build_all,
     };
 }
 
@@ -914,15 +915,15 @@ fn server_options(first_port: u16, browser: bool) http.Options {
 }
 
 const help =
-    \\Usage: publr [--db <path>] serve [--port <n>] [--static [--full]] [--dev] [--out <dir>]
+    \\Usage: publr [--db <path>] serve [--port <n>] [--build-all] [--dev] [--out <dir>]
     \\                                  [--url <base>] [--admin-url <url>] [--apps <dir>]
     \\       publr [--db <path>] serve --browser [<dir>]
     \\
     \\  --port <n>        Listen on this exact port (default: 8080, or 8081 with --browser;
     \\                    without --port the next free port up to +20 is used)
-    \\  --static          Bring every app's build up to date at startup, then serve the files:
-    \\                    nothing when no change waits, the changed pages when some do
-    \\  --full            With --static: build every page again
+    \\  --build-all       Build every page ahead of time at startup, then serve the files;
+    \\                    without it each page is built on its first visit (an `.isr`
+    \\                    page always is). `publr build --full` builds everything again
     \\  --dev             Render every page live, cache nothing, tint the islands
     \\  --out <dir>       The built apps to serve from, one folder each (default: output)
     \\  --admin-url <url> The admin's own address, another host or port than the site's
@@ -999,10 +1000,8 @@ fn parse_flags(args: []const []const u8) Flags {
             index += 1;
             flags.auto_update = index < args.len and std.mem.eql(u8, args[index], "patch");
             flags.refused = if (flags.auto_update) flags.refused else auto_update_refused;
-        } else if (std.mem.eql(u8, arg, "--static")) {
-            flags.static = true;
-        } else if (std.mem.eql(u8, arg, "--full")) {
-            flags.full = true;
+        } else if (std.mem.eql(u8, arg, "--build-all")) {
+            flags.build_all = true;
         } else if (std.mem.eql(u8, arg, "--dev")) {
             flags.apps.dev = true;
         } else if (text_option(&flags, arg)) |option| {
@@ -1249,7 +1248,7 @@ test "a failed static build keeps the apps for recovery and releases them on shu
         .index = &index,
         .project = &project,
         .mode = .{
-            .static = true,
+            .build_all = true,
             .options = .{
                 .output_dir = path,
                 .apps_dir = "fixtures/apps",
@@ -1285,7 +1284,7 @@ test "the binary is named from the project's folder when it lies inside" {
 }
 
 test "serve flags validate counts and paths before startup" {
-    const many = @as([64][]const u8, @splat("--static"));
+    const many = @as([64][]const u8, @splat("--build-all"));
     try std.testing.expect(parse_flags(&many).refused.len > 0);
     try std.testing.expect(parse_flags(&.{ "--out", "" }).refused.len > 0);
     try std.testing.expect(parse_flags(&.{ "--url", "///" }).refused.len > 0);

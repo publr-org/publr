@@ -28,6 +28,9 @@ pub const Options = struct {
     apps_dir: []const u8 = apps_dir_default,
     /// Nothing cached anywhere, every placed island tinted, nothing served from a build.
     dev: bool = false,
+    /// Pages and static islands built on their first visit, none up front: `serve` without
+    /// `--build-all`. A page whose name says `.isr` is built so in any case.
+    on_demand: bool = false,
     /// How long a CDN in front may keep a built page or static island
     /// (`CDN-Cache-Control`), when it purges them as they change; 0 for no CDN, so they
     /// are kept no longer than a browser keeps them.
@@ -325,6 +328,25 @@ pub const App = struct {
         const path = try app.output_path(&buffer);
 
         app.output = try std.Io.Dir.cwd().createDirPathOpen(app.io, path, .{});
+    }
+
+    /// `<output>/<app>/` emptied and opened again: what another version of the app built is
+    /// gone before pages are built on their first visit.
+    pub fn clear_output(app: *App) !void {
+        std.debug.assert(app.options.output_dir.len > 0);
+
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const path = try app.output_path(&buffer);
+
+        if (app.output) |*dir| {
+            dir.close(app.io);
+            app.output = null;
+        }
+
+        try std.Io.Dir.cwd().deleteTree(app.io, path);
+        try app.open_output();
+
+        std.debug.assert(app.output != null);
     }
 
     /// Opens `<output>/<app>/` only when a build already exists there.
