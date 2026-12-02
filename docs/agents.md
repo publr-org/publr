@@ -719,8 +719,33 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   frontmatter, named, and the body uses the names; only `Publr.t('...')` works in the body
   too. `??` is for a value that may be missing and takes a text fallback (`?? ""`); compare
   a value that may be missing with `null`, any other with a value of its kind.
-- **What a page can read.** Built pages see live records of **public** types only: give
-  the plugin's record `.public = true`, and for pages per record a slug field,
+- **Content not everyone may read.** Who reads a record is its access: a type's default
+  (`.public = true` for anyone, or
+  `.access`: `signed_in`, `role:<name>`, `field:<name>` for the person the record names, a
+  plugin's key `<plugin>:<key>` or rule `rule:<plugin>.<rule>`), and rows on single
+  records. Reads always answer only what the reader may read; how a page shows it is the
+  template's choice, and each choice costs something:
+  - A plain page (`<name>.publr`) is built once and served to everyone from a file. When a
+    read meets content not open to everyone, Publr does not build it: it draws it for each
+    visitor on each request, kept out of shared caches. Correct, but no longer a file: one
+    members-only record in a listed type makes every page listing that type per visitor.
+  - So keep what everyone sees apart from what depends on the reader: the page built, the
+    reader's part in an island (`<Part dynamic />`), loaded after the page is shown, drawn
+    for that visitor. "My orders" on an account page, a lesson's body behind a sign-in, a
+    price for a customer group: an island on a built page.
+  - A dynamic page (`<name>.dynamic.publr`) is drawn for each request anyway; reader-
+    dependent reads cost nothing more there.
+  - A static rule (a launch switch, an outside catalog's say) answers every visitor alike:
+    pages reading it stay built and are rebuilt when its plugin says it changed. Put a part
+    it gates in a static island (`<Part island />`) and only that file is rebuilt.
+  - A dynamic rule that asks another server is never asked while a page is drawn: what it
+    gates shows closed there. Put that content in a dynamic island, which asks it after the
+    page is shown and may wait on that server without holding the page.
+  - A closed record reads as a restricted entry (`entry.restricted`, `entry.message`: "Sign
+    in to see this content" or the type's own); lists leave it out. Draw the message, or a
+    sign-in link, where the content would be.
+- **What a page can read.** Built pages see live records open to anyone: give the plugin's
+  record `.public = true` (or access as above), and for pages per record a slug field,
   `slug: ?[]const u8 = null` with `.fields = .{ .slug = .{ .kind = "slug", .options =
   .{ .source = "title" } } }`. An entry is `id`, `type`, `slug`, `title`, `created_at`,
   `updated_at` and `data`, its fields (`lesson.data.body`).
