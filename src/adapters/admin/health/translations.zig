@@ -6,7 +6,6 @@ const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
 const translations = @import("../../../operations/health/translations.zig");
 const coverage = @import("../../../operations/health/coverage.zig");
-const waits = @import("../../../operations/health/waits.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -54,7 +53,6 @@ pub fn page(request: *Request, response: *Response, ctx: *Context) Error!void {
         .coverage = try coverage_of(&session, covered.items),
         .disagreements = items,
         .open = @floatFromInt(listed.open),
-        .waits_open = @floatFromInt(waits.open(&session.ctx, "", "") catch 0),
         .notice = if (admin.query_param(&session, "picked") != null)
             try session.translated("Picked: the admin shows it from the next page on.", .{})
         else

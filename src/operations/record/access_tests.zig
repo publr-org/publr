@@ -424,32 +424,3 @@ test "rules: a dynamic one asked each read; a static one kept until it changed" 
 
     try std.testing.expectError(error.NotFound, gone);
 }
-
-test "a dynamic rule answers the same on a full page as in an island" {
-    var harness: sdk.testing.Harness = undefined;
-    try harness.init();
-    defer harness.deinit();
-
-    var stand_in: StandIn = .{};
-    const plugins = stand_in.on(&.{.{
-        .name = "crm.vip",
-        .plugin = "crm",
-        .kind = .dynamic,
-        .operation = "crm.vip",
-    }}, &.{});
-    var system = harness.ctx(.system);
-
-    try SDK.bootstrap(&system);
-    try owned_type(&system, "deal", &.{"rule:crm.vip"});
-    _ = try fixture.published(&system, "deal", "{\"title\":\"VIP\",\"owner\":\"\"}");
-
-    var on_page = reader(&harness, "u_ann");
-    var in_island = reader(&harness, "u_ann");
-
-    on_page.access_stand_in = &plugins;
-    on_page.drawing_page = "content/deals.publr";
-    in_island.access_stand_in = &plugins;
-
-    try std.testing.expectEqual(@as(u32, 1), try titles(&on_page, "deal"));
-    try std.testing.expectEqual(@as(u32, 1), try titles(&in_island, "deal"));
-}

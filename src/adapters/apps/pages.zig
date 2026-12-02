@@ -17,7 +17,6 @@ const build = @import("build.zig");
 const visitor = @import("visitor.zig");
 const public = @import("public.zig");
 const block_css = @import("block_css.zig");
-const waits_notice = @import("waits_notice.zig");
 const shell = @import("shell.zig");
 const framed = @import("framed.zig");
 const ids = @import("../../lib/id.zig");
@@ -421,7 +420,6 @@ fn render(
         .deps = if (route.live) null else &recorded,
     };
     const drawn = render_page(ctx.arena, app, route.template, page_context);
-    const rel = app.pages().templates[route.template].rel;
     const by_reader = recorded.seen.contains(access_model.reader_key);
 
     // What a page not built reads may be open to some readers and not others: drawn again
@@ -447,9 +445,7 @@ fn render(
                 return err;
             };
 
-            const shown = waits_notice.with_notice(ctx.arena, project, app, rel, html);
-
-            try response.set_body(status, "text/html; charset=utf-8", shown);
+            try response.set_body(status, "text/html; charset=utf-8", html);
 
             return;
         }
@@ -477,9 +473,7 @@ fn render(
         try apps_adapter.serve_as(response, app, .render);
     }
 
-    const shown = waits_notice.with_notice(ctx.arena, project, app, rel, html);
-
-    try response.set_body(status, "text/html; charset=utf-8", shown);
+    try response.set_body(status, "text/html; charset=utf-8", html);
 }
 
 /// A page whose reads depend on who reads it: this visitor's alone, never kept by a cache

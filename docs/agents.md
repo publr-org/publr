@@ -252,12 +252,6 @@ pub const plugin = publr.plugin.define(manifest, .{
   `publr.job.define_recurring(.{ .name, .run, .every = .day, .at = .{ .hour = 3 } })`. What
   another server sends comes in through `publr.webhook.define` in `.webhooks`; to test one
   on your machine, expose the site with a tunnel (ngrok) and give the sender that address.
-- **Pages never wait on another server.** A request may call out (`http.fetch` from an
-  island, an API read, a sign-in, an access rule), never inside a write (`InWrite`: queue a
-  job). A page the server draws should not: when one waits on a plugin's call, it still
-  works, and Site Health lists it under Outside waits (`publr --as-admin health waits`;
-  `serve --dev` says so on the page). Fix it with an island, a build or a job; keep a case
-  as it is (`health keep_wait`) only when the person says the wait is needed there.
 - **Time.** `ctx.now()` is a `publr.Time`; `try ctx.time_zone()` the site's zone, for
   `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`. A new site's zone
   is UTC; set the one its people live in with
@@ -744,10 +738,9 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   - A static rule (a launch switch, an outside catalog's say) answers every visitor alike:
     pages reading it stay built and are rebuilt when its plugin says it changed. Put a part
     it gates in a static island (`<Part island />`) and only that file is rebuilt.
-  - A rule that asks another server (its operation calls `http.fetch`) answers live on every
-    ask. On a page the server draws, the page waits for it and Site Health notes it as an
-    outside wait; put what it gates in a dynamic island, which asks it after the page is
-    shown and may wait on that server without holding the page.
+  - A rule never asks another server: requests never call out (the server answers on one
+    thread; a wait would hold every visitor). What depends on an outside service reaches
+    the site through queued work.
   - A closed record reads as a restricted entry (`entry.restricted`, `entry.message`: "Sign
     in to see this content" or the type's own); lists leave it out. Draw the message, or a
     sign-in link, where the content would be.

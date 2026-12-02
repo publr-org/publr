@@ -20,7 +20,6 @@ pub const Case = cases_module.Case;
 pub const namespace = public.namespace;
 
 pub const translations = @import("health/translations.zig");
-pub const waits = @import("health/waits.zig");
 pub const coverage = @import("health/coverage.zig");
 pub const operations = [_]type{
     List,
@@ -31,8 +30,6 @@ pub const operations = [_]type{
     coverage.Coverage,
     translations.ChooseTranslation,
     translations.MissingTranslations,
-    waits.Waits,
-    waits.KeepWait,
 };
 
 const page_default = public.page_default;
@@ -148,7 +145,7 @@ pub const Count = struct {
         const disagreeing = try translations.listed(ctx, 0);
 
         return .{
-            .count = counting.count + disagreeing.open + try waits.open(ctx, "", ""),
+            .count = counting.count + disagreeing.open,
         };
     }
 };

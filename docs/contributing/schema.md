@@ -519,26 +519,6 @@ of the list until something about it changes (the reason, or how many records po
 
 Primary key `(target, app)`.
 
-## `outside_waits`
-
-Pages the server drew for a request while an outside call (`http.fetch`, `http.stream`)
-made them wait: one row per page, plugin and operation, never one per request. Site Health
-lists the rows seen in the last week, and those its people kept as they are; a row not seen
-for a week closes by itself.
-
-| Column | Type | Meaning |
-|---|---|---|
-| `app` | text | The app the page belongs to |
-| `page` | text | The page's file in the app (`content/account/deals.publr`) |
-| `plugin` | text | The plugin whose call went out |
-| `operation` | text | Its operation that called out (`crm.vip`); empty when none |
-| `times` | integer | How often the page waited on it |
-| `longest_ms` | integer | The longest wait, ms |
-| `last_at` | integer | When it last happened, ms |
-| `kept_at` | integer | When someone kept it as it is, ms; 0 while it counts as a problem |
-
-Primary key `(app, page, plugin, operation)`.
-
 ## `secrets`
 
 Values plugins name but never hold (API keys and the like), pasted under Settings ›

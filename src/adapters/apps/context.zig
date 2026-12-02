@@ -1419,7 +1419,6 @@ pub const Context = struct {
             sdk_ctx.reads = deps.reads();
         }
 
-        sdk_ctx.drawing_page = ctx.drawn_page();
         sdk_ctx.held_keys = if (ctx.memo) |memo| &memo.held else null;
 
         const out = registry.SDK.dispatch(&sdk_ctx, Operation, in) catch return blank;
@@ -1497,20 +1496,6 @@ pub const Context = struct {
         }
     }
 
-    /// The page the server draws for a request now, its file in the app: an outside call
-    /// made meanwhile makes it wait. Empty for an island, a build and anything else.
-    pub fn drawn_page(ctx: *const Context) []const u8 {
-        const page = ctx.page orelse return "";
-
-        if (ctx.request == null) {
-            return "";
-        }
-
-        std.debug.assert(page.rel.len > 0);
-
-        return page.rel;
-    }
-
     pub fn sdk_context(ctx: *const Context) sdk.Ctx {
         std.debug.assert(ctx.project.connection.transaction_depth == 0);
         std.debug.assert(ctx.live or ctx.preview or ctx.caller == .anonymous);
@@ -1522,7 +1507,6 @@ pub const Context = struct {
         sdk_ctx.delivery = !ctx.preview;
         sdk_ctx.preview = ctx.preview;
         sdk_ctx.view_as = ctx.view_as;
-        sdk_ctx.drawing_page = ctx.drawn_page();
         sdk_ctx.held_keys = if (ctx.memo) |memo| &memo.held else null;
         sdk_ctx.visitor = ctx.visitor_id;
         sdk_ctx.referer = if (ctx.request) |request| identity_module.referer_of(request) else "";

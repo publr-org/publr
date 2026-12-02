@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const sdk = @import("../sdk.zig");
 const model = @import("../model.zig");
-const store = @import("../store.zig");
 const secret = @import("secret.zig");
 
 const Ctx = sdk.Ctx;
@@ -54,10 +53,13 @@ pub const Fetch = struct {
 
         const fetcher = fetcher_of(ctx) orelse return error.Denied;
 
-        try going_out(ctx);
+        // Nothing a request waits on reaches another server.
+        if (ctx.job.len == 0) {
+            return ctx.fail(not_queued);
+        }
 
-        const started = std.Io.Clock.awake.now(ctx.io);
-        defer waited(ctx, fetcher, started);
+        // Never inside a write: what the run wrote so far commits first.
+        try @import("../sdk/job_write.zig").before_outside_call(ctx);
 
         return fetch_as(ctx, fetcher, in, timed.timeout_ms);
     }
@@ -152,50 +154,6 @@ pub const not_allowed: sdk.operation.Failure = .{
     .status = 403,
     .message = "Not a domain on the plugin's http.fetch grant, or an address refused here",
 };
-
-pub const in_write: sdk.operation.Failure = .{
-    .name = "InWrite",
-    .status = 409,
-    .message = "Outside calls never run inside a write, which cannot undo them: queue a job",
-};
-
-/// Whether an outside call may leave now. Queued work may, once what it wrote so far
-/// commits; a request may outside any write (a sign-in, an island, an API read), never
-/// inside one, which could not undo it on rollback.
-pub fn going_out(ctx: *Ctx) Error!void {
-    std.debug.assert(ctx.now_ms >= 0);
-
-    if (ctx.job.len > 0) {
-        return @import("../sdk/job_write.zig").before_outside_call(ctx);
-    }
-
-    if (ctx.db.transaction_depth > 0) {
-        return ctx.fail(in_write);
-    }
-}
-
-/// While the server draws a page for a request, an outside call makes the page wait: one
-/// more wait of the page on `fetcher`'s operation for Site Health (`outside_waits`). A
-/// failure to note it never fails the call.
-pub fn waited(ctx: *Ctx, fetcher: Fetcher, started: std.Io.Timestamp) void {
-    std.debug.assert(fetcher.name.len > 0);
-
-    if (ctx.drawing_page.len == 0 or ctx.job.len > 0) {
-        return;
-    }
-
-    const took = started.durationTo(std.Io.Clock.awake.now(ctx.io)).toMilliseconds();
-    const key: store.outside_waits.Key = .{
-        .app = ctx.app,
-        .page = ctx.drawing_page,
-        .plugin = fetcher.name,
-        .operation = ctx.outer,
-    };
-
-    store.outside_waits.note(ctx.db, key, @max(took, 0), ctx.now_ms) catch |err| {
-        std.log.warn("outside wait on {s} not noted: {s}", .{ ctx.drawing_page, @errorName(err) });
-    };
-}
 
 pub const not_queued: sdk.operation.Failure = .{
     .name = "NotQueued",
@@ -454,7 +412,7 @@ pub const download = downloads.download;
 pub const public_host = downloads.public_host;
 pub const not_public = downloads.not_public;
 
-test "http.fetch is refused inside a request's write, whatever the plugin is granted" {
+test "http.fetch is refused outside queued work, whatever the plugin is granted" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -476,56 +434,12 @@ test "http.fetch is refused inside a request's write, whatever the plugin is gra
             .access = &access,
         },
     });
-    var transaction = try plugin.db.transaction();
-    defer transaction.rollback();
-
     const sent = registry.SDK.dispatch(&plugin, Fetch, .{
         .url = "https://api.example.com/quote",
     });
 
     try std.testing.expectError(error.Failed, sent);
-    try std.testing.expectEqualStrings("InWrite", plugin.failure.?.name);
-}
-
-test "a page the server draws while a plugin calls out is noted for Site Health" {
-    var harness: sdk.testing.Harness = undefined;
-    try harness.init();
-    defer harness.deinit();
-
-    var system = harness.ctx(.system);
-    try registry.SDK.bootstrap(&system);
-
-    const held = [_]model.permission.Held{.{
-        .key = "http.fetch",
-        .domains = &.{"api.example.com"},
-    }};
-    const access: plugin_access.Access = .{
-        .held = &held,
-        .own_types = &.{},
-    };
-    var plugin = harness.ctx(.{
-        .plugin = .{
-            .name = "courier",
-            .access = &access,
-        },
-    });
-
-    plugin.app = "www";
-    plugin.drawing_page = "content/quote.publr";
-
-    // Refused at the guard, so nothing leaves the test; the page asked all the same.
-    const sent = registry.SDK.dispatch(&plugin, Fetch, .{
-        .url = "https://elsewhere.example.org/quote",
-    });
-
-    try std.testing.expectError(error.Failed, sent);
-
-    const cases = try store.outside_waits.list(plugin.db, plugin.arena, 0);
-
-    try std.testing.expectEqual(@as(usize, 1), cases.len);
-    try std.testing.expectEqualStrings("www", cases[0].app);
-    try std.testing.expectEqualStrings("content/quote.publr", cases[0].page);
-    try std.testing.expectEqualStrings("courier", cases[0].plugin);
+    try std.testing.expectEqualStrings("NotQueued", plugin.failure.?.name);
 }
 
 test "a compiled-in plugin is held to its http.fetch domains, as an installed one is" {

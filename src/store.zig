@@ -46,7 +46,6 @@ pub const trash_copy = @import("store/trash_copy.zig");
 pub const stored_rows = @import("store/stored_rows.zig");
 pub const trash = @import("store/trash.zig");
 pub const health_kept = @import("store/health_kept.zig");
-pub const outside_waits = @import("store/outside_waits.zig");
 pub const secrets = @import("store/secrets.zig");
 pub const internal_records = @import("store/internal_records.zig");
 pub const activity = @import("store/activity.zig");

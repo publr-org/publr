@@ -491,18 +491,6 @@ CREATE TABLE IF NOT EXISTS health_kept (
     PRIMARY KEY (target, app)
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS outside_waits (
-    app        TEXT NOT NULL,
-    page       TEXT NOT NULL,
-    plugin     TEXT NOT NULL,
-    operation  TEXT NOT NULL,
-    times      INTEGER NOT NULL,
-    longest_ms INTEGER NOT NULL,
-    last_at    INTEGER NOT NULL,
-    kept_at    INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (app, page, plugin, operation)
-) STRICT;
-
 CREATE TABLE IF NOT EXISTS internal_records (
     id         TEXT PRIMARY KEY,
     plugin     TEXT NOT NULL,

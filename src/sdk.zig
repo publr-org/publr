@@ -50,34 +50,6 @@ pub const Ctx = context.Ctx;
 pub const HeldKeys = context.HeldKeys;
 pub const AccessStandIn = context.AccessStandIn;
 
-/// The operation running and the one that called it, before another runs.
-const Entered = struct {
-    within: []const u8,
-    outer: []const u8,
-};
-
-/// `name` runs now, called by the one running before it.
-fn enter(ctx: *Ctx, name: []const u8) Entered {
-    std.debug.assert(name.len > 0);
-
-    const was: Entered = .{
-        .within = ctx.within,
-        .outer = ctx.outer,
-    };
-
-    ctx.outer = ctx.within;
-    ctx.within = name;
-
-    return was;
-}
-
-fn leave(ctx: *Ctx, was: Entered) void {
-    std.debug.assert(ctx.within.len > 0);
-
-    ctx.within = was.within;
-    ctx.outer = was.outer;
-}
-
 /// What the operation about to run may move of another plugin's ledger: a plugin's operation
 /// the accounts of the plugin whose code called it directly (compiled in: `code`, else the
 /// installed caller); core's own operations keep what the plugin running was handed.
@@ -325,10 +297,12 @@ pub fn SDK(comptime registry: Registry) type {
                 return err;
             };
 
+            const within = ctx.within;
             const running = ctx.plugin;
             const owner = body.owner();
-            const entered = enter(ctx, name);
-            defer leave(ctx, entered);
+
+            ctx.within = name;
+            defer ctx.within = within;
 
             if (owner.len > 0) {
                 ctx.plugin = owner;

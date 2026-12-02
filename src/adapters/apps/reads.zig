@@ -152,7 +152,6 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
     sdk_ctx.app_plugins = ctx.app.spec.plugins;
     sdk_ctx.app_reach = ctx.app.spec.name;
     sdk_ctx.visitor = ctx.visitor_id;
-    sdk_ctx.drawing_page = ctx.drawn_page();
 
     // What the operation reads is what the render read: a followed island is drawn again
     // when it changes.
