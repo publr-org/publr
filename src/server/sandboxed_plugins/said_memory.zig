@@ -112,7 +112,10 @@ fn cause(
     std.debug.assert(largest.name_len <= counted.name_bytes_max);
 
     if (largest.kib == 0) {
-        return writer.writeAll("; " ++ who ++ " made no SDK collection that grew");
+        return writer.writeAll("; " ++ who ++ " made no SDK collection that grew. If it " ++
+            "walks many records (`where`, `all`), what its loop allocates stays until the " ++
+            "operation ends: `.per_row()` gives each row's back at the next, or a job " ++
+            "works through them a page at a time");
     }
 
     try writer.print("; the largest collection " ++ who ++ " made, {s}, held {d} KiB", .{
@@ -161,7 +164,9 @@ test "a line names the largest collection, or says none grew" {
 
     try std.testing.expectEqualStrings(
         "post_/cart left 9000 KiB held of the 16384 it may hold; " ++
-            "it made no SDK collection that grew",
+            "it made no SDK collection that grew. If it walks many records (`where`, " ++
+            "`all`), what its loop allocates stays until the operation ends: `.per_row()` " ++
+            "gives each row's back at the next, or a job works through them a page at a time",
         none,
     );
 

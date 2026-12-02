@@ -1,8 +1,10 @@
 //! `publr.Rows`: many internal records read as a walk. The plugin asks for all of them and
 //! loops; underneath, a page of them is read at a time, each from where the last ended,
-//! and given back before the next is read. What the plugin allocates for one row (`ctx.arena()`
-//! inside the loop, a record it reads for it) is the row's turn, given back at the next row.
-//! At any moment the plugin holds one page, whatever the number of rows.
+//! and given back before the next is read: at any moment the walk holds one page, whatever
+//! the number of rows. What the plugin allocates in the loop (`ctx.arena()`, a list it grows,
+//! a record it reads for a row) stays until the operation ends, as anywhere else: the code
+//! written first is right. A walk over very many rows that does much for each can ask for
+//! `.per_row()`: what the loop allocates for a row is then given back at the next row.
 //!
 //!     var lines = try Lines.where(ctx, .order, order.id);
 //!
@@ -11,7 +13,7 @@
 //!     }
 //!
 //! A row is good until the next `next`. A number, an enum or a flag copied out of it stays
-//! good; text and lists are kept with `keep` into memory made before the loop. A walk left
+//! good; its text is kept with `keep`, a whole row with `kept`. A walk left
 //! early (`break`, `return`) holds its page until the work around it ends; `end` gives it
 //! back at once.
 const std = @import("std");
@@ -68,6 +70,8 @@ pub fn Rows(comptime Document: type, comptime kind: []const u8, comptime Wanted:
         done: bool = false,
         /// Every page read into the memory the walk began in and kept there (`lasting`).
         lasting_rows: bool = false,
+        /// What the loop allocates for a row given back at the next (`per_row`).
+        per_row_turns: bool = false,
         held: Row = undefined,
 
         const Self = @This();
@@ -90,8 +94,8 @@ pub fn Rows(comptime Document: type, comptime kind: []const u8, comptime Wanted:
                 return error.Invalid;
             }
 
-            // A lasting walk keeps everything: its rows and what each turn made.
-            if (!self.lasting_rows) {
+            // Only a `per_row` walk gives back what the loop made for the row before.
+            if (self.per_row_turns and !self.lasting_rows) {
                 walks.turn_end(self.ctx, handle);
             }
 
@@ -105,12 +109,12 @@ pub fn Rows(comptime Document: type, comptime kind: []const u8, comptime Wanted:
 
             self.index += 1;
 
-            if (!self.lasting_rows) {
+            if (self.per_row_turns and !self.lasting_rows) {
                 walks.turn_begin(self.ctx, handle);
             }
 
             if (comptime rows_poisoned and moved.plain(Row)) {
-                if (!self.lasting_rows) {
+                if (self.per_row_turns and !self.lasting_rows) {
                     self.held = try moved.copy(Row, self.ctx.arena(), row.*);
 
                     return &self.held;
@@ -168,6 +172,20 @@ pub fn Rows(comptime Document: type, comptime kind: []const u8, comptime Wanted:
         /// row outlives the loop: for the few reads that must hold all of them at once, which
         /// then hold all of their memory. Nothing is copied, and what the loop allocates stays
         /// too; a walk that looks at each row once leaves this out.
+        /// The same rows, what the loop allocates for a row given back at the next row: for a
+        /// walk over very many rows that reads or builds much for each. Anything that must
+        /// outlive the loop is then kept with `keep`, `kept`, or a `publr.List` or
+        /// `publr.IdMap` made before it.
+        pub fn per_row(self: Self) Self {
+            std.debug.assert(self.walk == null);
+
+            var turned = self;
+
+            turned.per_row_turns = true;
+
+            return turned;
+        }
+
         pub fn lasting(self: Self) Self {
             std.debug.assert(self.walk == null);
 

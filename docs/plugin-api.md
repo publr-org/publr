@@ -299,11 +299,11 @@ What must outlive a loop or a scope goes in the SDK's own collections: `publr.Li
 `publr.IdMap(V)` (keyed by text that is mostly ids) and `publr.IdList(V)` (one that keeps the
 order keys were put in). Each is made with `init(ctx)` and remembers the memory it was made
 in: `var at = publr.IdMap(u32).init(ctx);` before a walk, then `try at.put(id, 1)` inside it
-keeps what each row puts there, while the row's own memory goes. None takes an allocator:
+keeps what each row puts there, even in a `.per_row()` walk. None takes an allocator:
 `put`, `get`, `get_ptr`, `get_or_put`, `contains`, `count`, `reserve`; a list `append`,
 `append_slice`, `items()`, `len()`; an `IdList` `keys()` and `values()` in order. A standard
 library container takes an allocator on each call and grows in whatever memory is open, so
-inside a walk it grows in the row's. Each collection tells how much it holds as it grows: a
+inside a `.per_row()` walk it grows in the row's. Each collection tells how much it holds as it grows: a
 plugin that runs out of memory, or that a request leaves holding more than half of what it
 may, is named in the log with the largest collection it made ([plugins.md](plugins.md#limits)).
 The maps hash eight bytes at a time in 64 bits; the standard text map hashes with 128-bit
@@ -451,8 +451,9 @@ id are one call too: `Lines.many(ctx, ids)`, and `Lines.many_of(ctx, Shown, ids)
 the fields `Shown` names (up to 200 ids; one that is not there is left out).
 Many internal records are walked, found by an indexed field: `var lines =
 Lines.where(ctx, .order, id);` then `while (try lines.next()) |line|`, a page of 200 held at a
-time and each row's own memory given back at the next (`Lines.all(ctx)` for every record;
-`.newest()`, `.first(n)`, `.as(Shown)` before the first row; `.count()`, `.any()`, `.one()`
+time, what the loop allocates kept until the operation ends (`Lines.all(ctx)` for every
+record; `.newest()`, `.first(n)`, `.as(Shown)`, `.per_row()` before the first row, the last
+giving back what the loop allocated for a row at the next; `.count()`, `.any()`, `.one()`
 without walking; `lines.keep(text)` and `lines.kept(line)` for what outlives the loop;
 [Reads are walks and pages](plugins.md#reads-are-walks-and-pages)). A screen reads a page:
 `Lines.page(ctx, .order, id, .{ .limit = 10, .offset = 0, .oldest = true })` (50 rows unless

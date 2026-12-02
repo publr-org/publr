@@ -61,7 +61,8 @@ fn run(ctx: *publr.Ctx, in: In) publr.Error!Out {
     var last_len: u32 = 0;
     var in_order = true;
     var walked: u32 = 0;
-    var all = Tallies.record.where(ctx, .word, in.word);
+    // `per_row`: each row's memory given back at the next, never piled up.
+    var all = Tallies.record.where(ctx, .word, in.word).per_row();
     // Made before the walk: what each turn puts in them stays.
     var ids = publr.List([]const u8).init(ctx);
     var places = publr.IdMap(u32).init(ctx);

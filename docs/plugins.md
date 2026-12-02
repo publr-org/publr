@@ -539,10 +539,13 @@ while (try lines.next()) |line| {
 ```
 
 Underneath, 200 records are read at a time, each page from where the last ended, and given
-back before the next is read. What the loop allocates for one row (`ctx.arena()`, a record
-it reads for it) is given back at the next row. So a row is good until the next `next`: a
-number or an enum copied out of it stays good, text is kept with `lines.keep(text)` and a
-whole row with `lines.kept(line)`, both into the memory the walk began in. A walk the loop
+back before the next is read. What the loop allocates (`ctx.arena()`, a list it grows, a
+record it reads for a row) stays until the operation ends, as anywhere else. A row itself is
+good until the next `next`: a number or an enum copied out of it stays good, text is kept
+with `lines.keep(text)` and a whole row with `lines.kept(line)`. A walk over very many rows
+that reads or builds much for each asks for `.per_row()`: what the loop allocates for a row
+is then given back at the next row, and what must outlive the loop goes in `keep`, `kept`, or
+a `publr.List` or `publr.IdMap` made before it. A walk the loop
 leaves early (`break`, `return`) holds its page until the operation or scope around it
 ends; `lines.end()` gives it back at once. In a debug build each row is a copy given back
 and overwritten at the next, so a row kept past `next` shows in the first test that does it.
