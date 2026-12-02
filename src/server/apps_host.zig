@@ -17,11 +17,9 @@ const addresses = model_app.addresses;
 const outside = @import("../model/outside.zig");
 const site_moves = @import("site_moves.zig");
 
-/// How the apps are served: their options (`on_demand` without `--build-all`), and
-/// `--build-all`.
+/// How the apps are served: their options (`on_demand` under `--dev`).
 pub const Mode = struct {
     options: apps_adapter.Options,
-    build_all: bool = false,
 };
 
 pub const AppsHost = struct {
@@ -246,8 +244,9 @@ pub const AppsHost = struct {
     }
 
     /// Every app loaded and validated, then each app's folder under `--out` brought up to
-    /// date: its pages built ahead of time under `--build-all`, else only made ready for
-    /// pages built on their first visit; `--dev` serves nothing from a build.
+    /// date: its pages built ahead of time (`.isr` pages on their first visit), or under
+    /// `--dev` only made ready for pages built on their first visit; under `--dynamic` none
+    /// is opened, and nothing is built or served from a build.
     fn open(host: *AppsHost) !void {
         std.debug.assert(host.apps.len == 0);
 
@@ -314,19 +313,20 @@ pub const AppsHost = struct {
     fn serve_builds(host: *AppsHost) !void {
         std.debug.assert(host.project.apps.len == host.apps.len);
 
-        if (host.mode.options.dev) {
-            std.debug.print("publr: --dev: rendering every page live, nothing cached\n", .{});
+        if (host.mode.options.dynamic) {
+            std.debug.print("publr: --dynamic: every page drawn per request, nothing built\n", .{});
 
             return;
         }
 
         const refreshed = try build_command.bring_up_to_date(host.project, false);
 
-        if (host.mode.build_all) {
-            build_command.announce(refreshed, host.mode.options.output_dir);
+        if (host.mode.options.dev) {
+            std.debug.print("publr: --dev: building each page on its first visit into ./{s}/\n", .{
+                host.mode.options.output_dir,
+            });
         } else {
-            std.debug.print("publr: building each page on its first visit into ./{s}/ " ++
-                "(--build-all builds them now)\n", .{host.mode.options.output_dir});
+            build_command.announce(refreshed, host.mode.options.output_dir);
         }
     }
 

@@ -40,7 +40,7 @@ the Publr release it pins: [The publr command](#the-publr-command).
 ## Serving
 
 ```
-publr [--db <path>] serve [--port <n>] [--build-all] [--dev] [--out <dir>] [--url <base>]
+publr [--db <path>] serve [--port <n>] [--dev | --dynamic] [--out <dir>] [--url <base>]
                           [--admin-url <url>] [--sync-url <url>] [--apps <dir>] [--idle-stop <s>]
 ```
 
@@ -53,8 +53,8 @@ the next free one (at most 20 tries) and prints the port it took. With
 
 | Flag | Meaning |
 |---|---|
-| `--build-all` | Build every app's pages under `--out` ahead of time at startup, then serve the files: nothing when nothing changed, the changed pages when some did, the whole app when there is no build or another version of it made it (see [`build`](cli/build.md)); `.isr` pages are still built on their first visit. Without it each page is built on its first visit, nothing up front. |
-| `--dev` | Render every page on request, cache nothing, tint every island. |
+| `--dev` | Build each page on its first visit instead of at startup, so a big site starts at once; cache nothing in browsers, tint every island. Without it, every app's pages under `--out` are brought up to date at startup: nothing when nothing changed, the changed pages when some did, the whole app when there is no build or another version of it made it (see [`build`](cli/build.md)); `.isr` pages are built on their first visit. |
+| `--dynamic` | As `--dev`, but nothing is built: every page and static island is drawn per request, for telling a build problem from a page's own. Large pages may run out of a request's memory this way. |
 | `--out <dir>` | The built apps to serve when they exist, one folder each (default `output`). |
 | `--idle-stop <s>` | Stop after this many seconds without a request (default: never): a server started on demand that goes away when nobody uses it. |
 | `--admin-url <url>` | The admin's own address, on another host or port than the site's; by default `admin.<the site's host>` on its port (`http://admin.localhost:8080` for a site on this machine), and a site on a bare IP address must name one. A path under it (`https://cloud.publr.app/spaces/ada/shop`) is for a host shared by several admins: the proxy in front takes the path off, and every address and cookie the admin sends back carries it. The site's host then sends `/admin` there, the admin's host sends the site's pages back, and a signed-in administrator sees the site as it is, with no frame ([apps.md](apps.md#the-toolbar)). |

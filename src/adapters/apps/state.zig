@@ -26,11 +26,15 @@ pub const Options = struct {
     base_url: []const u8 = base_url_default,
     /// Where each app's `public/` files are read from, `<apps_dir>/<folder>/public`.
     apps_dir: []const u8 = apps_dir_default,
-    /// Nothing cached anywhere, every placed island tinted, nothing served from a build.
+    /// Nothing kept by browsers or a CDN, every placed island tinted, pages built on their
+    /// first visit (`on_demand`).
     dev: bool = false,
-    /// Pages and static islands built on their first visit, none up front: `serve` without
-    /// `--build-all`. A page whose name says `.isr` is built so in any case.
+    /// Pages and static islands built on their first visit, none up front: `serve --dev`.
+    /// A page whose name says `.isr` is built so in any case.
     on_demand: bool = false,
+    /// Nothing built or served from a build: every page and static island drawn per request,
+    /// as `--dev` otherwise: `serve --dynamic`, for telling a build problem from a page's own.
+    dynamic: bool = false,
     /// How long a CDN in front may keep a built page or static island
     /// (`CDN-Cache-Control`), when it purges them as they change; 0 for no CDN, so they
     /// are kept no longer than a browser keeps them.
