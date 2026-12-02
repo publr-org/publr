@@ -1047,8 +1047,19 @@ page. Each `on` hook's run is a job too, queued in the write that emitted the ev
 its plugin's (`core` for core's own) under `on:<event>` (`#2` for the plugin's second hook
 on it), the event's payload as `input`; one whose payload is over 64 KiB is kept failed
 without a run. `claimed_until` holds a job while it runs: a run lost to a crash is taken up again
-once it passes. `queued_at` is when it was queued. Indexed on `(state, due_at)`, the read
-each pass makes.
+once it passes. `queued_at` is when it was queued. `timeout_at` is when the job is cancelled
+unfinished, retries included (its `.timeout_ms`; 0 for never). `ticket` names the
+`job_answers` row an `.ephemeral` job answers; empty otherwise. Indexed on `(state,
+due_at)`, the read each pass makes.
+
+## `job_answers`
+
+What an `.ephemeral` job answered someone waiting for it: a template's `call` in a dynamic
+island. One row per `ticket` (a hash of the app, the visitor, the job and its input), so a
+repeated call finds the same run. `state` is `pending` until the job runs, then `answered`
+with `answer` (JSON) or `failed` with `error`. `asked_at` is when it was asked,
+`timeout_at` when an unfinished one fails, `delivered_at` when the island first drew it.
+Removed a minute after delivery, or a minute after `timeout_at`.
 
 ## `job_due`
 

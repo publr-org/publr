@@ -31,6 +31,32 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\) STRICT
     );
 
+    // A job's time limit, and the answer an `.ephemeral` job gives whoever waits for it.
+    if (!try db.schema.has_column(connection, "job_queue", "timeout_at")) {
+        try connection.exec(
+            "ALTER TABLE job_queue ADD COLUMN timeout_at INTEGER NOT NULL DEFAULT 0",
+        );
+    }
+
+    if (!try db.schema.has_column(connection, "job_queue", "ticket")) {
+        try connection.exec("ALTER TABLE job_queue ADD COLUMN ticket TEXT NOT NULL DEFAULT ''");
+    }
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS job_answers (
+        \\    ticket       TEXT PRIMARY KEY,
+        \\    plugin       TEXT NOT NULL,
+        \\    name         TEXT NOT NULL,
+        \\    state        TEXT NOT NULL CHECK (state IN ('pending', 'answered', 'failed')),
+        \\    answer       TEXT NOT NULL DEFAULT '',
+        \\    error        TEXT NOT NULL DEFAULT '',
+        \\    asked_at     INTEGER NOT NULL,
+        \\    timeout_at   INTEGER NOT NULL,
+        \\    delivered_at INTEGER NOT NULL DEFAULT 0
+        \\) STRICT
+    );
+
+    std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
 }

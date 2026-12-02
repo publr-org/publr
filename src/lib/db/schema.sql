@@ -630,9 +630,28 @@ CREATE TABLE IF NOT EXISTS job_queue (
     state         TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'failed')),
     problem       TEXT NOT NULL DEFAULT '',
     queued_at     INTEGER NOT NULL,
-    language      TEXT NOT NULL DEFAULT ''
+    language      TEXT NOT NULL DEFAULT '',
+    -- When it is cancelled unfinished, retries included; 0 for never.
+    timeout_at    INTEGER NOT NULL DEFAULT 0,
+    -- The `job_answers` row an `.ephemeral` job answers; empty for a job no one waits for.
+    ticket        TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE INDEX IF NOT EXISTS job_queue_due ON job_queue (state, due_at);
+
+-- What an `.ephemeral` job answered someone waiting for it (a template's `call` in a dynamic
+-- island), by ticket: one per visitor, app, job and input. Kept until delivered, then a
+-- minute more; cleared after its time runs out.
+CREATE TABLE IF NOT EXISTS job_answers (
+    ticket       TEXT PRIMARY KEY,
+    plugin       TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    state        TEXT NOT NULL CHECK (state IN ('pending', 'answered', 'failed')),
+    answer       TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    asked_at     INTEGER NOT NULL,
+    timeout_at   INTEGER NOT NULL,
+    delivered_at INTEGER NOT NULL DEFAULT 0
+) STRICT;
 
 -- The moment each `.due` job last queued for a record's datetime field: each value runs once
 -- per job; an edit moving it queues the job again for the new one.

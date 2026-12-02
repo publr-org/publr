@@ -11,6 +11,7 @@ const json = @import("../../lib/json.zig");
 const context_module = @import("context.zig");
 const changes = @import("../../operations/project/changes.zig");
 const media_view = @import("../../operations/media/view.zig");
+const job_calls = @import("job_calls.zig");
 
 const Context = context_module.Context;
 const Entry = Context.Entry;
@@ -127,8 +128,9 @@ pub fn media(ctx: *const Context, id: []const u8) !?[]const u8 {
 }
 
 /// `call(name, input)`: a plugin's read made with `publr.operation.define`, installed or built
-/// in, as the visitor for the app; or a built-in operation that allows frontmatter calls. Its
-/// output is the entry's `data`; a refusal is a blank entry.
+/// in, as the visitor for the app; a built-in operation that allows frontmatter calls; or a
+/// plugin's job that answers (`job_calls.zig`). Its output is the entry's `data`, `state`
+/// `answered`; a refusal reads `failed` with its words; a job not answered yet `pending`.
 pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) !Entry {
     std.debug.assert(operation.len > 0);
     std.debug.assert(ctx.project.connection.transaction_depth == 0);
@@ -140,6 +142,12 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
     }
 
     const name = resolved(ctx, operation);
+    const given = if (input.len > 0) input else "{}";
+
+    // A job that answers: queued for this visitor, its answer followed until it comes.
+    if (job_calls.find(ctx, name)) |found| {
+        return job_calls.wait(ctx, found, given);
+    }
 
     if (!try callable(ctx, name)) {
         return error.FrontmatterCallRefused;
@@ -159,9 +167,14 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
         sdk_ctx.reads = deps.reads();
     }
 
-    const given = if (input.len > 0) input else "{}";
-    const output = registry.SDK.call_json(&sdk_ctx, name, given) catch {
-        return blank;
+    var result = blank;
+
+    // A refusal reads as `failed`, its words as `error`.
+    const output = registry.SDK.call_json(&sdk_ctx, name, given) catch |err| {
+        result.state = "failed";
+        result.failure = if (sdk_ctx.failure) |failure| failure.message else @errorName(err);
+
+        return result;
     };
     const document = json.parse(std.json.Value, ctx.arena, output, .{}) catch return blank;
 
@@ -169,12 +182,11 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
         return blank;
     }
 
-    var result = blank;
-
     result.data = .{
         .arena = ctx.arena,
         .document = document,
     };
+    result.state = "answered";
 
     return result;
 }

@@ -343,6 +343,8 @@ pub const Ctx = struct {
     job: []const u8 = "",
     /// The queued run's write (`sdk/job_write.zig`), while a job or an `on` hook runs.
     job_write: ?*@import("job_write.zig").JobWrite = null,
+    /// What the `.ephemeral` job that just ran answered, as JSON; empty for none.
+    job_answer: []const u8 = "",
     /// The parsed query `publr.query.prepare` keeps, handed to the `record.query` call it
     /// makes with the same text, which then runs it without parsing again.
     prepared: ?*const @import("../lib/groq.zig").Prepared = null,

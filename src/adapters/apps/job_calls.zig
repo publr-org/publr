@@ -1,0 +1,255 @@
+//! `call(name, input)` naming a plugin's `.ephemeral` job that answers (its `run` returns a
+//! value): the first draw of a dynamic island queues it for this visitor and reads
+//! `pending`; the island follows the answer and is drawn again when it arrives, reading
+//! `answered` or `failed`. The same app, visitor, job and input find the same run.
+const std = @import("std");
+const sdk = @import("../../sdk.zig");
+const registry = @import("../../server/registry.zig");
+const job_define = @import("../../publr/plugin/job_define.zig");
+const job_answer = @import("../../model/job_answer.zig");
+const store = @import("../../store.zig");
+const json = @import("../../lib/json.zig");
+const context_module = @import("context.zig");
+
+const Context = context_module.Context;
+const Entry = Context.Entry;
+
+/// A plugin's job that answers whoever waits for it.
+pub const Found = struct {
+    plugin: []const u8,
+    name: []const u8,
+    timeout_ms: u32,
+};
+
+const only_dynamic_islands = "Only a dynamic island waits for a job's answer: " ++
+    "put this call in a component drawn with `dynamic`";
+const not_in_app = "This app does not use the plugin that answers it";
+const too_many = "Too many calls: try again in a minute";
+const timed_out = "Timed out";
+
+/// The answering job `name` (`<plugin>.<job>`) names, compiled in or installed; null when it
+/// names none, an operation perhaps.
+pub fn find(ctx: *const Context, name: []const u8) ?Found {
+    std.debug.assert(name.len > 0);
+
+    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return null;
+    const plugin = name[0..dot];
+    const verb = name[dot + 1 ..];
+
+    if (plugin.len == 0 or verb.len == 0) {
+        return null;
+    }
+
+    const compiled = registry.native_plugins;
+
+    inline for (compiled.merged_jobs, compiled.merged_job_owners) |Job, owner| {
+        if (comptime job_define.OutOf(Job) != void) {
+            if (std.mem.eql(u8, plugin, owner) and std.mem.eql(u8, verb, Job.verb)) {
+                return .{
+                    .plugin = owner,
+                    .name = Job.verb,
+                    .timeout_ms = Job.timeout_ms,
+                };
+            }
+        }
+    }
+
+    const sandboxed = ctx.project.sandboxed_plugins orelse return null;
+    const declared = sandboxed.job_of(plugin, verb) orelse return null;
+
+    if (!declared.ephemeral or !declared.answers) {
+        return null;
+    }
+
+    return .{
+        .plugin = plugin,
+        .name = declared.name,
+        .timeout_ms = declared.timeout_ms,
+    };
+}
+
+/// What the job answered this visitor for `input`, queued on the first draw: `pending`
+/// until it comes, then `answered` (its answer as `data`) or `failed`.
+pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
+    std.debug.assert(found.plugin.len > 0);
+    std.debug.assert(input.len > 0);
+
+    var entry = try ctx.reference(&.{});
+    const follows = ctx.follows orelse return failed(entry, only_dynamic_islands);
+
+    if (!uses(ctx, found.plugin)) {
+        return failed(entry, not_in_app);
+    }
+
+    const full = try std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{ found.plugin, found.name });
+    var buffer: [job_answer.ticket_len]u8 = undefined;
+    const ticket = job_answer.ticket_of(&buffer, ctx.app.spec.name, ctx.visitor_id, full, input);
+    const connection = ctx.project.connection;
+    const now_ms = sdk.context.wall_clock_ms(ctx.project.io);
+    const kept = try store.job_answers.find(connection, ctx.arena, ticket);
+
+    if (kept) |answer| {
+        return read(ctx, follows, entry, ticket, answer, now_ms);
+    }
+
+    if (!allowed(ctx, full, now_ms)) {
+        return failed(entry, too_many);
+    }
+
+    try ask(ctx, found, ticket, input, now_ms);
+    follow(follows, ticket);
+    entry.state = @tagName(job_answer.State.pending);
+
+    return entry;
+}
+
+/// A kept answer as the island reads it now; a pending one past its time has failed.
+fn read(
+    ctx: *const Context,
+    follows: *context_module.Follows,
+    blank: Entry,
+    ticket: []const u8,
+    answer: store.job_answers.Answer,
+    now_ms: i64,
+) !Entry {
+    std.debug.assert(ticket.len > 0);
+
+    var entry = blank;
+    const state = std.meta.stringToEnum(job_answer.State, answer.state) orelse .failed;
+
+    switch (state) {
+        .pending => {
+            if (now_ms >= answer.timeout_at) {
+                return failed(entry, timed_out);
+            }
+
+            follow(follows, ticket);
+            entry.state = @tagName(job_answer.State.pending);
+
+            return entry;
+        },
+        .failed => {
+            try store.job_answers.delivered(ctx.project.connection, ticket, now_ms);
+
+            return failed(entry, if (answer.@"error".len > 0) answer.@"error" else timed_out);
+        },
+        .answered => {
+            try store.job_answers.delivered(ctx.project.connection, ticket, now_ms);
+
+            const document = json.parse(std.json.Value, ctx.arena, answer.answer, .{}) catch {
+                return failed(entry, "Its answer no longer reads");
+            };
+
+            // An answer that is not an object reads as `{ value: <it> }`.
+            entry.data = .{
+                .arena = ctx.arena,
+                .document = if (document == .object) document else try wrapped(ctx, document),
+            };
+            entry.state = @tagName(job_answer.State.answered);
+
+            return entry;
+        },
+    }
+}
+
+fn wrapped(ctx: *const Context, value: std.json.Value) !std.json.Value {
+    var object: std.json.ObjectMap = .empty;
+
+    try object.put(ctx.arena, "value", value);
+
+    return .{
+        .object = object,
+    };
+}
+
+/// The answer waited for, and its job queued, together: one run per ticket.
+fn ask(
+    ctx: *const Context,
+    found: Found,
+    ticket: []const u8,
+    input: []const u8,
+    now_ms: i64,
+) !void {
+    std.debug.assert(ticket.len == job_answer.ticket_len);
+    std.debug.assert(input.len <= store.job_queue.input_bytes_max);
+
+    const connection = ctx.project.connection;
+    const timeout_ms: i64 = if (found.timeout_ms > 0)
+        found.timeout_ms
+    else
+        job_define.ephemeral_timeout_ms_default;
+    const timeout_at_ms = now_ms + timeout_ms;
+    var transaction = try connection.transaction();
+    errdefer transaction.rollback();
+
+    const new = try store.job_answers.ask(connection, .{
+        .ticket = ticket,
+        .plugin = found.plugin,
+        .name = found.name,
+        .now_ms = now_ms,
+        .timeout_at_ms = timeout_at_ms,
+    });
+
+    if (new) {
+        try store.job_queue.push(connection, .{
+            .plugin = found.plugin,
+            .name = found.name,
+            .input = input,
+            .due_at_ms = now_ms,
+            .now_ms = now_ms,
+            .timeout_at_ms = timeout_at_ms,
+            .ticket = ticket,
+        });
+    }
+
+    try transaction.commit();
+}
+
+/// The island follows the answer: it is drawn again when it arrives.
+fn follow(follows: *context_module.Follows, ticket: []const u8) void {
+    std.debug.assert(ticket.len == job_answer.ticket_len);
+
+    var buffer: [job_answer.key_prefix.len + job_answer.ticket_len]u8 = undefined;
+    const key = std.fmt.bufPrint(&buffer, "{s}{s}", .{ job_answer.key_prefix, ticket }) catch {
+        unreachable;
+    };
+
+    follows.deps.record_key(key);
+    follows.waiting = true;
+}
+
+/// Whether the app may start `plugin`'s jobs: every plugin when it lists none.
+fn uses(ctx: *const Context, plugin: []const u8) bool {
+    std.debug.assert(plugin.len > 0);
+
+    const listed = ctx.app.spec.plugins orelse return true;
+
+    for (listed) |name| {
+        if (std.mem.eql(u8, name, plugin)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// A new wait counts against the visitor's limit for the job.
+fn allowed(ctx: *const Context, job: []const u8, now_ms: i64) bool {
+    std.debug.assert(job.len > 0);
+
+    const limits = ctx.project.limits orelse return true;
+    const subject = if (ctx.visitor_id.len > 0) ctx.visitor_id else return true;
+
+    return limits.take(subject, job, sdk.limits.general_per_minute, now_ms).allowed;
+}
+
+fn failed(blank: Entry, why: []const u8) Entry {
+    std.debug.assert(why.len > 0);
+
+    var entry = blank;
+
+    entry.state = @tagName(job_answer.State.failed);
+    entry.failure = why;
+
+    return entry;
+}

@@ -1225,6 +1225,12 @@ pub fn Renderer(comptime Ctx: type) type {
                 .entry_parent => .{
                     .opt_string = object.entry.parent,
                 },
+                .entry_state => .{
+                    .string = object.entry.state,
+                },
+                .entry_error => .{
+                    .string = object.entry.failure,
+                },
                 .data_text => |key| .{
                     .opt_string = object.data.getText(key),
                 },

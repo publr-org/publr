@@ -171,6 +171,11 @@ pub const HostApi = struct {
                 "`.due` jobs are not queued by code");
         }
 
+        if (comptime job_define.ephemeral_of(Job)) {
+            @compileError("job " ++ Job.verb ++ " is `.ephemeral`: a template's `call` in a " ++
+                "dynamic island queues it for whoever waits, never code");
+        }
+
         const memory = self.inner.arena;
         const input = std.json.Stringify.valueAlloc(memory, in, .{}) catch return error.OutOfMemory;
 
@@ -178,13 +183,18 @@ pub const HostApi = struct {
             return error.Invalid;
         }
 
+        const due_at_ms = @max(at.ms, self.inner.now_ms);
+        const timeout_ms = job_define.timeout_of(Job);
+
         try job_queue.push(self.inner.db, .{
             .plugin = self.inner.plugin,
             .name = Job.verb,
             .input = input,
-            .due_at_ms = @max(at.ms, self.inner.now_ms),
+            .due_at_ms = due_at_ms,
             .now_ms = self.inner.now_ms,
             .language = self.inner.language_queued(),
+            // Its time runs from when it is due.
+            .timeout_at_ms = if (timeout_ms > 0) due_at_ms + timeout_ms else 0,
         });
     }
 

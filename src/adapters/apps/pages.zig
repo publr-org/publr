@@ -193,6 +193,10 @@ pub fn render_fragment(
         }
 
         try out.writer.writeAll("\"");
+
+        if (follows.waiting) {
+            try out.writer.writeAll(" data-waiting");
+        }
     }
 
     try out.writer.print(">{s}</template>\n", .{body.written()});

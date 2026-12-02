@@ -311,7 +311,7 @@ pub const SandboxedPlugins = struct {
             name: []const u8,
             input: []const u8,
             last: bool,
-        ) Error!void,
+        ) Error!Passed,
         /// `before`, and `after`, over many inputs at once: each plugin's hook is entered
         /// once for all of them, and `outcomes` takes how each input ended.
         before_many: *const fn (
@@ -643,7 +643,7 @@ pub const SandboxedPlugins = struct {
         name: []const u8,
         input: []const u8,
         last: bool,
-    ) Error!void {
+    ) Error!Passed {
         std.debug.assert(plugin.len > 0);
         std.debug.assert(name.len > 0);
 

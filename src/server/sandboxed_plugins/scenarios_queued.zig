@@ -151,3 +151,73 @@ fn send(
 
     return app.handle(arena, &request);
 }
+
+/// One wait for sampler's `quote`, as a template's `call` queues it.
+fn asked(worker: *sdk.Ctx, ticket: []const u8, item: []const u8) !i64 {
+    std.debug.assert(ticket.len > 0);
+
+    const timeout_at = worker.now_ms + 10_000;
+    const input = try std.fmt.allocPrint(worker.arena, "{{\"item\":\"{s}\"}}", .{item});
+
+    _ = try store.job_answers.ask(worker.db, .{
+        .ticket = ticket,
+        .plugin = "sampler",
+        .name = "quote",
+        .now_ms = worker.now_ms,
+        .timeout_at_ms = timeout_at,
+    });
+    try job_queue.push(worker.db, .{
+        .plugin = "sampler",
+        .name = "quote",
+        .input = input,
+        .due_at_ms = worker.now_ms,
+        .now_ms = worker.now_ms,
+        .timeout_at_ms = timeout_at,
+        .ticket = ticket,
+    });
+
+    return timeout_at;
+}
+
+test "an installed plugin's .ephemeral job answers whoever waits, or fails once its time is up" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    try install(&scenario);
+
+    var worker = scenario.ctx(.system);
+
+    _ = try asked(&worker, "t_tea", "tea");
+    try std.testing.expectEqual(1, try registry.SDK.jobs.drain(&worker, 8));
+
+    const answered = (try store.job_answers.find(worker.db, worker.arena, "t_tea")).?;
+
+    try std.testing.expectEqualStrings("answered", answered.state);
+    try std.testing.expectEqualStrings("{\"item\":\"tea\",\"cents\":300}", answered.answer);
+    try std.testing.expectEqual(0, (try job_queue.list(worker.db, worker.arena, 8)).len);
+
+    // A run that fails tries again within a second, never past its time; then it fails.
+    const timeout_at = try asked(&worker, "t_none", "none");
+
+    try std.testing.expectEqual(1, try registry.SDK.jobs.drain(&worker, 8));
+    try std.testing.expectEqualStrings(
+        "pending",
+        (try store.job_answers.find(worker.db, worker.arena, "t_none")).?.state,
+    );
+
+    const waiting = try job_queue.list(worker.db, worker.arena, 8);
+
+    try std.testing.expectEqual(1, waiting.len);
+    try std.testing.expectEqual(worker.now_ms + 1000, waiting[0].due_at);
+
+    worker.now_ms = timeout_at;
+    try std.testing.expectEqual(1, try registry.SDK.jobs.drain(&worker, 8));
+
+    const failed = (try store.job_answers.find(worker.db, worker.arena, "t_none")).?;
+
+    try std.testing.expectEqualStrings("failed", failed.state);
+    try std.testing.expectEqualStrings("Timed out", failed.@"error");
+    // Nothing of an `.ephemeral` job is kept failed in the queue.
+    try std.testing.expectEqual(0, (try job_queue.list(worker.db, worker.arena, 8)).len);
+}

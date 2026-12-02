@@ -800,6 +800,8 @@ pub const TestContext = struct {
         reason: []const u8 = "",
         message: []const u8 = "",
         parent: ?[]const u8 = null,
+        state: []const u8 = "",
+        failure: []const u8 = "",
     };
     pub const Data = struct {
         content: []const u8,
@@ -1182,6 +1184,17 @@ pub const TestContext = struct {
     pub fn call_with(ctx: *const TestContext, operation: []const u8, input: []const u8) !Entry {
         std.debug.assert(operation.len > 0);
         std.debug.assert(input.len <= 1 << 20);
+
+        // A plugin's answer and its words for a failure, as hostile as they come: the page
+        // prints them escaped.
+        if (std.mem.eql(u8, operation, "test.hostile")) {
+            var hostile = try ctx.call(operation);
+
+            hostile.state = "failed";
+            hostile.failure = "<script>alert(1)</script>\" onmouseover=\"x";
+
+            return hostile;
+        }
 
         return ctx.call(operation);
     }
@@ -1937,6 +1950,34 @@ test "queries: a GROQ answer is plain JSON; param reads the address's query stri
     const live = try render_test(arena, program, live_page, &ctx);
 
     try testing.expect(contains(live, "<p>NotEnoughStock</p>"));
+}
+
+test "a call's state and error print escaped, in text and in attributes" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const program = try load_test(&.{
+        source("content/live.dynamic.publr",
+            \\---
+            \\const quote = Publr.request.call('test.hostile', { item: 'tea' });
+            \\---
+            \\<p data-state={quote.state} title={quote.error}>{quote.error}</p>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+        .live = true,
+    };
+    const live_page = program.find("content/live.dynamic.publr").?;
+    const page = try render_test(arena, program, live_page, &ctx);
+    const words = "&lt;script&gt;alert(1)&lt;/script&gt;&quot; onmouseover=&quot;x";
+
+    try testing.expect(contains(page, "data-state=\"failed\""));
+    try testing.expect(contains(page, "title=\"" ++ words ++ "\">" ++ words ++ "</p>"));
+    try testing.expect(!contains(page, "<script>"));
 }
 
 test "reads: get, findOne and find by one field run as script; more than one field is refused" {

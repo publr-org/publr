@@ -481,6 +481,13 @@ pub const Job = struct {
     minute: u8 = 0,
     /// The record's datetime field it follows (`.due`); null for one queued or repeating.
     due: ?Due = null,
+    /// Run once for someone waiting (a template's `call` in a dynamic island), never queued
+    /// by code.
+    ephemeral: bool = false,
+    /// How long from due to finished, retries included, before it is cancelled; 0 for none.
+    timeout_ms: u32 = 0,
+    /// Its `run` returns an answer for whoever waits.
+    answers: bool = false,
 };
 
 /// A plugin's webhook, at `/_webhooks/<plugin>.<name>`.

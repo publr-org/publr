@@ -81,6 +81,17 @@
   // which is all a polyfill for a platform feature should do.
   const patch = (element, content, template) => {
     if (!element.isConnected) return;
+    // Followed when the template says `follow`, or while a `call` in it waits for a job's
+    // answer (`data-waiting`): until that comes, then no more. A followed island is drawn
+    // again in one piece, so several top-level elements are held in one that adds no box.
+    const chosen = element.hasAttribute('follow');
+    const followed = template && (chosen || template.hasAttribute('data-waiting'));
+    if (followed && content.children.length !== 1) {
+      const holder = document.createElement('div');
+      holder.style.display = 'contents';
+      holder.append(...content.childNodes);
+      content.append(holder);
+    }
     const roots = Array.from(content.children);
     if (roots.length === 1) {
       roots[0].dataset.island = key_of(element);
@@ -88,8 +99,8 @@
       roots[0].dataset.islandKind = element.hasAttribute('credentials') ? 'dynamic' : 'static';
     }
     element.replaceWith(content);
-    if (roots.length === 1 && template && element.hasAttribute('follow')) {
-      follow(roots[0], src_of(element), template);
+    if (roots.length === 1 && followed) {
+      follow(roots[0], src_of(element), template, chosen);
     }
   };
 
@@ -98,8 +109,13 @@
   // while it is shown the page asks `/_live` whether any of it changed since. When it did,
   // the island is fetched again, as the visitor; what it showed stays until the new one
   // arrives.
+  //
+  // An island waiting for a job's answer asks every second, so each answer shows as it
+  // arrives; it stops once nothing in it waits.
   const follow_every_ms = 3000;
-  const follow = (root, src, template) => {
+  const waiting_every_ms = 1000;
+  const follow = (root, src, template, chosen) => {
+    const every_ms = template.hasAttribute('data-waiting') ? waiting_every_ms : follow_every_ms;
     const keys = (template.getAttribute('data-follows') ?? '').split(' ').filter(Boolean);
     let since = template.getAttribute('data-revision');
     if (!keys.length || !since) return;
@@ -107,7 +123,7 @@
     const ask = async () => {
       if (!root.isConnected) return;
       if (document.hidden) {
-        setTimeout(ask, follow_every_ms);
+        setTimeout(ask, every_ms);
         return;
       }
       let answer = null;
@@ -122,15 +138,15 @@
         const placeholder = document.createElement('publr-island');
         placeholder.setAttribute('src', src);
         placeholder.setAttribute('credentials', '');
-        placeholder.setAttribute('follow', '');
+        if (chosen) placeholder.setAttribute('follow', '');
         placeholder.append(root.cloneNode(true));
         root.replaceWith(placeholder);
         return;
       }
       if (answer) since = String(answer.revision);
-      setTimeout(ask, follow_every_ms);
+      setTimeout(ask, every_ms);
     };
-    setTimeout(ask, follow_every_ms);
+    setTimeout(ask, every_ms);
   };
 
   // One request, then every placeholder it answers. A response carries one

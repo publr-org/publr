@@ -38,6 +38,8 @@ pub const DueInput = struct {
 const minute_ms: i64 = 60 * 1000;
 const hour_ms: i64 = 60 * minute_ms;
 const day_ms: i64 = 24 * hour_ms;
+/// How long an `.ephemeral` job has from queued to finished unless it says.
+pub const ephemeral_timeout_ms_default: u32 = 30_000;
 const year_ms: i64 = 365 * day_ms;
 
 /// A job code queues with `ctx.enqueue(Job, in)`: `publr.job.define(In, .{ .name, .run,
@@ -87,16 +89,38 @@ fn Defined(comptime In: type, comptime options: anytype) type {
             const known = std.mem.eql(u8, field, "name") or std.mem.eql(u8, field, "run") or
                 std.mem.eql(u8, field, "on_failure") or std.mem.eql(u8, field, "every") or
                 std.mem.eql(u8, field, "at") or std.mem.eql(u8, field, "on_conflict") or
-                std.mem.eql(u8, field, "due");
+                std.mem.eql(u8, field, "due") or std.mem.eql(u8, field, "ephemeral") or
+                std.mem.eql(u8, field, "timeout_ms");
 
             if (!known) {
                 @compileError("a job takes `.name`, `.run`, `.on_failure`, `.on_conflict`, " ++
-                    "`.every`, `.at` and `.due`, not `." ++ field ++ "`");
+                    "`.every`, `.at`, `.due`, `.ephemeral` and `.timeout_ms`, not `." ++ field ++
+                    "`");
             }
         }
     }
 
     const due: ?Due = if (@hasField(Options, "due")) due_of(In, options.due) else null;
+    const ephemeral = @hasField(Options, "ephemeral") and options.ephemeral;
+    const Answer = answer_of(@TypeOf(options.run));
+    const timeout: u32 = if (@hasField(Options, "timeout_ms"))
+        options.timeout_ms
+    else if (ephemeral)
+        ephemeral_timeout_ms_default
+    else
+        0;
+
+    comptime {
+        if (Answer != void and !ephemeral) {
+            @compileError("job `" ++ options.name ++ "` answers (its `run` returns a value): " ++
+                "only an `.ephemeral = true` job has someone waiting for an answer");
+        }
+
+        if (ephemeral and (due != null or @hasField(Options, "every"))) {
+            @compileError("job `" ++ options.name ++ "` is `.ephemeral`: it runs once when " ++
+                "asked, never on a record's date or a schedule");
+        }
+    }
 
     return struct {
         pub const is_job = true;
@@ -119,6 +143,40 @@ fn Defined(comptime In: type, comptime options: anytype) type {
         else
             null;
         pub const at: At = if (@hasField(Options, "at")) at_of(options.at) else .{};
+        /// Run once for someone waiting (a template's `call` in a dynamic island): cancelled
+        /// and cleared once `timeout_ms` passes, its answer kept only until delivered.
+        pub const is_ephemeral: bool = ephemeral;
+        /// How long from queued to finished, retries included, before it is cancelled; 0 for
+        /// no limit.
+        pub const timeout_ms: u32 = timeout;
+        /// What `run` gives back to whoever waits for it; void for a job that only works.
+        pub const Out = Answer;
+    };
+}
+
+/// What `Job` answers whoever waits for it; void for a job that only works, a webhook's run
+/// among them.
+pub fn OutOf(comptime Job: type) type {
+    return if (@hasDecl(Job, "Out")) Job.Out else void;
+}
+
+/// Whether `Job` is `.ephemeral`; a webhook's run never is.
+pub fn ephemeral_of(comptime Job: type) bool {
+    return @hasDecl(Job, "is_ephemeral") and Job.is_ephemeral;
+}
+
+/// `Job`'s `.timeout_ms`; 0 for none, a webhook's run's among them.
+pub fn timeout_of(comptime Job: type) u32 {
+    return if (@hasDecl(Job, "timeout_ms")) Job.timeout_ms else 0;
+}
+
+/// The answer `run` returns, from its return type: `publr.Error!Out`; void for `!void`.
+fn answer_of(comptime Run: type) type {
+    const returned = @typeInfo(Run).@"fn".return_type orelse void;
+
+    return switch (@typeInfo(returned)) {
+        .error_union => |union_info| union_info.payload,
+        else => returned,
     };
 }
 
@@ -316,4 +374,28 @@ test "a job's waits double from a minute and stop at a day" {
     }, .{}, now_ms));
     try std.testing.expect(!is_job(Hold));
     try std.testing.expectEqualStrings("release_hold", Release.verb);
+}
+
+/// A template's `call` names an operation or a job that answers alike (`<plugin>.<name>`): a
+/// plugin never has both under one name.
+pub fn names_apart(
+    comptime plugin: []const u8,
+    comptime operations: anytype,
+    comptime jobs: []const type,
+) void {
+    comptime {
+        for (jobs) |Job| {
+            if (OutOf(Job) == void) {
+                continue;
+            }
+
+            for (operations) |Operation| {
+                if (std.mem.eql(u8, Operation.name, plugin ++ "." ++ Job.verb)) {
+                    @compileError("plugin " ++ plugin ++ ": job `" ++ Job.verb ++ "` answers, " ++
+                        "and so does operation `" ++ Operation.name ++ "`: a template's " ++
+                        "`call` could not tell them apart; name one differently");
+                }
+            }
+        }
+    }
 }

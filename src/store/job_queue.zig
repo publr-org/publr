@@ -24,6 +24,10 @@ pub const Claimed = struct {
     attempts: i64,
     /// What its `ctx.t` speaks (`Queued.language`).
     language: []const u8,
+    /// When it is cancelled unfinished; 0 for never.
+    timeout_at: i64,
+    /// The `job_answers` row it answers; empty for a job no one waits for.
+    ticket: []const u8,
 };
 
 pub const Queued = struct {
@@ -35,6 +39,10 @@ pub const Queued = struct {
     /// The language its `ctx.t` speaks: the record's or the person's in the call that queued
     /// it (`Ctx.language_queued`); empty, the site's.
     language: []const u8 = "",
+    /// When it is cancelled unfinished, retries included (its `.timeout_ms`); 0 for never.
+    timeout_at_ms: i64 = 0,
+    /// The `job_answers` row an `.ephemeral` job answers.
+    ticket: []const u8 = "",
 };
 
 pub fn push(connection: *db.Db, job: Queued) db.Error!void {
@@ -42,8 +50,8 @@ pub fn push(connection: *db.Db, job: Queued) db.Error!void {
     std.debug.assert(job.input.len > 0 and job.input.len <= input_bytes_max);
 
     var insert = try connection.prepare(
-        "INSERT INTO job_queue (plugin, name, input, due_at, queued_at, language) " ++
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO job_queue (plugin, name, input, due_at, queued_at, language, timeout_at, " ++
+            "ticket) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     );
     defer insert.finalize();
 
@@ -53,6 +61,8 @@ pub fn push(connection: *db.Db, job: Queued) db.Error!void {
     try insert.bind_int(4, job.due_at_ms);
     try insert.bind_int(5, job.now_ms);
     try insert.bind_text(6, job.language);
+    try insert.bind_int(7, job.timeout_at_ms);
+    try insert.bind_text(8, job.ticket);
     try insert.exec();
 }
 
@@ -93,7 +103,8 @@ pub fn claim(
     var update = try connection.prepare(
         "UPDATE job_queue SET claimed_until = ?1 + ?2 WHERE id IN (SELECT id FROM job_queue " ++
             "WHERE state = 'waiting' AND due_at <= ?1 AND claimed_until <= ?1 " ++
-            "ORDER BY due_at, id LIMIT ?3) RETURNING id, plugin, name, input, attempts, language",
+            "ORDER BY due_at, id LIMIT ?3) " ++
+            "RETURNING id, plugin, name, input, attempts, language, timeout_at, ticket",
     );
     defer update.finalize();
 

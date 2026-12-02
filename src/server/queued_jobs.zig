@@ -3,6 +3,7 @@
 const std = @import("std");
 const registry = @import("registry.zig");
 const job_queue = @import("../store/job_queue.zig");
+const job_answers = @import("../store/job_answers.zig");
 const identity = @import("../adapters/rest/identity.zig");
 const sdk = @import("../sdk.zig");
 const store = @import("../store.zig");
@@ -42,6 +43,11 @@ pub fn tick(project: *const Project, gpa: std.mem.Allocator, clock: *Clock, now_
     if (now_ms >= clock.repeat_next_ms) {
         clock.repeat_next_ms = now_ms + repeat_ms;
         repeat(project, gpa);
+
+        // Answers delivered or past their time a minute ago: gone.
+        job_answers.sweep(project.connection, now_ms) catch |err| {
+            std.log.warn("jobs: old answers not cleared: {t}", .{err});
+        };
     }
 
     transitions(project, gpa, now_ms);

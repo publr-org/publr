@@ -1349,33 +1349,50 @@ pub fn Exports(comptime Plugin: type) type {
             else
                 Job.run(&ctx, in);
 
-            ran catch |err| {
-                // A conflict ends the job: `.on_conflict` hears it now, the host keeps it.
-                if (err == error.Conflict and comptime @TypeOf(Job.on_conflict) != @TypeOf(null)) {
-                    // What the run wrote is undone; what `.on_conflict` writes is kept.
-                    publr_undo();
+            // An `.ephemeral` job's answer goes to the host, for whoever waits for it.
+            if (comptime job_define.OutOf(Job) != void) {
+                const answer = ran catch |err| return failed_job(Job, &ctx, in, envelope.last, err);
 
-                    if (comptime Job.Input == void) {
-                        Job.on_conflict(&ctx);
-                    } else {
-                        Job.on_conflict(&ctx, in);
-                    }
+                return hand_back(job_define.OutOf(Job), arena, &answer);
+            }
 
-                    return err;
-                }
+            ran catch |err| return failed_job(Job, &ctx, in, envelope.last, err);
+        }
 
-                if (envelope.last and comptime @TypeOf(Job.on_failure) != @TypeOf(null)) {
-                    publr_undo();
+        /// A queued job that failed: `.on_conflict` or, on its last attempt, `.on_failure`
+        /// hears it.
+        fn failed_job(
+            comptime Job: type,
+            ctx: *queue.QueueCtx,
+            in: Job.Input,
+            last: bool,
+            err: Error,
+        ) Error!void {
+            // A conflict ends the job: `.on_conflict` hears it now, the host keeps it.
+            if (err == error.Conflict and comptime @TypeOf(Job.on_conflict) != @TypeOf(null)) {
+                // What the run wrote is undone; what `.on_conflict` writes is kept.
+                publr_undo();
 
-                    if (comptime Job.Input == void) {
-                        Job.on_failure(&ctx, err);
-                    } else {
-                        Job.on_failure(&ctx, in, err);
-                    }
+                if (comptime Job.Input == void) {
+                    Job.on_conflict(ctx);
+                } else {
+                    Job.on_conflict(ctx, in);
                 }
 
                 return err;
-            };
+            }
+
+            if (last and comptime @TypeOf(Job.on_failure) != @TypeOf(null)) {
+                publr_undo();
+
+                if (comptime Job.Input == void) {
+                    Job.on_failure(ctx, err);
+                } else {
+                    Job.on_failure(ctx, in, err);
+                }
+            }
+
+            return err;
         }
     };
 }

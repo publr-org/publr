@@ -252,6 +252,16 @@ pub const plugin = publr.plugin.define(manifest, .{
   `publr.job.define_recurring(.{ .name, .run, .every = .day, .at = .{ .hour = 3 } })`. What
   another server sends comes in through `publr.webhook.define` in `.webhooks`; to test one
   on your machine, expose the site with a tunnel (ngrok) and give the sender that address.
+  `.timeout_ms` caps how long a job has, retries included.
+- **Another server's answer on a visitor's page.** A request never waits on another
+  server: the server answers on one thread, so one waiting request holds every visitor. A
+  plugin answers through a job whose `run` returns a value, marked `.ephemeral = true`
+  (`fn (ctx: *publr.QueueCtx, in: In) publr.Error!Out`, calling `ctx.fetch`). The page
+  shows it in a dynamic island with `Publr.request.call('<plugin>.<job>', input)`, which
+  reads `{ state, data, error }`: `pending` until the queue answers, then `answered` or
+  `failed`; the island is drawn again by itself as each answer arrives. Draw all three
+  states. Never keep a copy of the other server's data to avoid this: read it live this
+  way.
 - **Time.** `ctx.now()` is a `publr.Time`; `try ctx.time_zone()` the site's zone, for
   `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`. A new site's zone
   is UTC; set the one its people live in with

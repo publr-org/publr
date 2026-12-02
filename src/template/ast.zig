@@ -98,6 +98,10 @@ pub const Expr = struct {
             entry_message,
             /// `entry.parent`: a term's parent term's id; null at the root and for a record.
             entry_parent,
+            /// `entry.state`: what `call` came back with (`pending`, `answered`, `failed`).
+            entry_state,
+            /// `entry.error`: why a `call` failed.
+            entry_error,
             /// `<entry>.data.<name>`
             data_text: []const u8,
             session_email,

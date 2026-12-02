@@ -49,6 +49,9 @@ pub const stylesheet = engine.compile.stylesheet;
 pub const Follows = struct {
     deps: Deps,
     revision: u64,
+    /// A `call` in it waits for a job's answer: the page follows it until that comes, even
+    /// without `follow`.
+    waiting: bool = false,
 };
 
 /// What a render read, as the index's keys. Bounded: a render past `keys_max` distinct
@@ -254,6 +257,11 @@ pub const Context = struct {
         /// A term's parent term's id, when this reader reads that term too; null at the root
         /// (and under a term the reader does not read), and for a record.
         parent: ?[]const u8 = null,
+        /// What `call` came back with: `pending` (a job asked, not answered yet), `answered`
+        /// or `failed`; empty for a record.
+        state: []const u8 = "",
+        /// Why a `call` failed, as `error` reads it; empty otherwise.
+        failure: []const u8 = "",
     };
 
     /// The record's document: a field's value as text, or null when it is not a scalar.
@@ -1421,7 +1429,14 @@ pub const Context = struct {
 
         sdk_ctx.held_keys = if (ctx.memo) |memo| &memo.held else null;
 
-        const out = registry.SDK.dispatch(&sdk_ctx, Operation, in) catch return blank;
+        var result = blank;
+        // A refusal reads as `failed`, its words as `error`.
+        const out = registry.SDK.dispatch(&sdk_ctx, Operation, in) catch |err| {
+            result.state = "failed";
+            result.failure = if (sdk_ctx.failure) |failure| failure.message else @errorName(err);
+
+            return result;
+        };
         const text = try std.json.Stringify.valueAlloc(ctx.arena, out, .{});
         const document = json.parse(std.json.Value, ctx.arena, text, .{}) catch return blank;
 
@@ -1429,11 +1444,11 @@ pub const Context = struct {
             return blank;
         }
 
-        var result = blank;
         result.data = .{
             .arena = ctx.arena,
             .document = document,
         };
+        result.state = "answered";
 
         return result;
     }

@@ -7,6 +7,7 @@ const plugin_define = @import("bound.zig");
 const runtime = @import("sandboxed.zig");
 const sdk_operation = @import("../operation.zig");
 const sandboxed_plugin = @import("../../model/sandboxed_plugin.zig");
+const job_define = @import("../../publr/plugin/job_define.zig");
 const help = @import("../help.zig");
 const find_hint = @import("../../publr/hint.zig");
 const shapes = @import("../../model/contract.zig");
@@ -461,6 +462,15 @@ fn jobs_of(comptime Plugin: type) []const sandboxed_plugin.Job {
         std.debug.assert(Plugin.manifest.name.len > 0);
 
         var list: []const sandboxed_plugin.Job = &.{};
+        var jobs: []const type = &.{};
+
+        for (runtime.runtime_entries(Plugin)) |entry| {
+            if (entry.stage == .job) {
+                jobs = jobs ++ &[_]type{entry.declaration};
+            }
+        }
+
+        job_define.names_apart(Plugin.manifest.name, plugin_define.get(Plugin, "operations"), jobs);
 
         for (runtime.runtime_entries(Plugin)) |entry| {
             if (entry.stage != .job) {
@@ -480,6 +490,9 @@ fn jobs_of(comptime Plugin: type) []const sandboxed_plugin.Job {
                 .hour = Job.at.hour,
                 .minute = Job.at.minute,
                 .due = Job.due_on,
+                .ephemeral = job_define.ephemeral_of(Job),
+                .timeout_ms = job_define.timeout_of(Job),
+                .answers = job_define.OutOf(Job) != void,
             }};
         }
 

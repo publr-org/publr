@@ -54,6 +54,7 @@ pub const tables = [_][]const u8{
     "errors",
     "plugin_log",
     "job_queue",
+    "job_answers",
     "job_due",
     "job_due_internal",
     "scheduled_changes",

@@ -22,7 +22,7 @@ const access_of = interface.access_of;
 const targets_of = @import("hooks.zig").targets_of;
 
 /// Runs installed plugin `plugin`'s job `name` as the plugin; `last` lets its `.on_failure`
-/// hear a failure that ends it.
+/// hear a failure that ends it. An `.ephemeral` job that answers hands back its answer.
 pub fn job(
     context: *anyopaque,
     ctx: *sdk.Ctx,
@@ -30,7 +30,7 @@ pub fn job(
     name: []const u8,
     input: []const u8,
     last: bool,
-) sdk.Error!void {
+) sdk.Error!Passed {
     const host = host_of(context);
     const loaded = host.find_loaded(plugin) orelse return error.NotFound;
     const manifest = loaded.manifest;
@@ -58,12 +58,12 @@ pub fn job(
     defer host.request_end();
     defer run_told(host, ctx, name);
 
-    return queued_run(loaded, ctx, &access, @intCast(entry), .{
+    return working_run(loaded, ctx, &access, @intCast(entry), .{
         .in = .{
             .json = input,
         },
         .last = last,
-    });
+    }, manifest.jobs[position].answers);
 }
 
 /// A queued run (a job, an `on` hook) of entry `entry`, in the request's working memory:

@@ -95,38 +95,43 @@ pub fn publr_enqueue(env: *wasm.Env, sent_ptr: u32) callconv(.c) u32 {
 
     std.debug.assert(loaded.name().len > 0);
 
-    if (!queues(loaded.manifest, asked.name)) {
+    const declared = queues(loaded.manifest, asked.name) orelse {
         return wire.code_of(error.Denied);
-    }
+    };
 
     if (input.len > job_queue.input_bytes_max) {
         return wire.code_of(error.Invalid);
     }
 
+    const due_at_ms = @max(asked.due_ms, ctx.now_ms);
+
     job_queue.push(ctx.db, .{
         .plugin = loaded.name(),
         .name = asked.name,
         .input = input,
-        .due_at_ms = @max(asked.due_ms, ctx.now_ms),
+        .due_at_ms = due_at_ms,
         .now_ms = ctx.now_ms,
         .language = ctx.language_queued(),
+        // Its time runs from when it is due.
+        .timeout_at_ms = if (declared.timeout_ms > 0) due_at_ms + declared.timeout_ms else 0,
     }) catch return wire.code_of(error.Unavailable);
 
     return wire.ok;
 }
 
-/// Whether the manifest declares `name` as a job code queues (not a repeating one).
-fn queues(manifest: model.sandboxed_plugin.Manifest, name: []const u8) bool {
+/// The job the manifest declares as `name` when code may queue it: not a repeating one, not
+/// an `.ephemeral` one (a template's `call` queues that for whoever waits).
+fn queues(manifest: model.sandboxed_plugin.Manifest, name: []const u8) ?model.sandboxed_plugin.Job {
     std.debug.assert(manifest.name.len > 0);
     std.debug.assert(manifest.jobs.len <= 256);
 
     for (manifest.jobs) |job| {
         if (std.mem.eql(u8, job.name, name)) {
-            return job.every.len == 0;
+            return if (job.every.len == 0 and !job.ephemeral) job else null;
         }
     }
 
-    return false;
+    return null;
 }
 
 pub fn publr_emit(env: *wasm.Env, sent_ptr: u32) callconv(.c) void {

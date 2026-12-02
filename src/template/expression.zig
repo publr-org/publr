@@ -1082,9 +1082,19 @@ fn entry_member(compiler: *Compiler, boxed: *const Expr, name: []const u8) Error
             .type = .opt_string,
             .access = .entry_parent,
         },
+        .{
+            .name = "state",
+            .type = .string,
+            .access = .entry_state,
+        },
+        .{
+            .name = "error",
+            .type = .string,
+            .access = .entry_error,
+        },
     };
 
-    std.debug.assert(members.len == 11);
+    std.debug.assert(members.len == 13);
 
     for (members) |candidate| {
         if (std.mem.eql(u8, candidate.name, name)) {

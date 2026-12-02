@@ -117,6 +117,10 @@ pub fn validate(comptime Plugin: type) void {
             }
         }
 
+        const operations = plugin_define.get(Plugin, "operations");
+
+        job_define.names_apart(manifest.name, operations, jobs_of(Plugin));
+
         for (plugin_define.get(Plugin, "middleware")) |Middleware| {
             sdk.hooks.validate(Middleware);
         }

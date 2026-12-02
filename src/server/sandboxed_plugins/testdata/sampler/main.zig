@@ -66,6 +66,7 @@ const BasketBonus = @import("hooks/basket_bonus.zig");
 const WriteNote = @import("jobs/write_note.zig");
 const Tick = @import("jobs/tick.zig");
 const Remind = @import("jobs/remind.zig");
+const Quote = @import("jobs/quote.zig");
 
 const Ping = @import("webhooks/ping.zig");
 
@@ -203,7 +204,7 @@ const records = [_]type{
     Visits.record,
     Baskets.record,
 };
-const jobs = [_]type{ WriteNote.job, Tick.job, Remind.job };
+const jobs = [_]type{ WriteNote.job, Tick.job, Remind.job, Quote.job };
 const taxonomies = [_]type{ Shelves.taxonomy, Flags.taxonomy };
 
 /// Shelves on every one of greeter's types, when greeter is there.

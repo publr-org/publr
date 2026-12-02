@@ -420,8 +420,9 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
         }
 
-        /// An operation's answer as the page reads it: `{ data: <the answer> }`, the answer
-        /// plain JSON as the operation returned it; its lists are not records.
+        /// A `call` as the page reads it: `{ state, data, error }`. `state` is `answered`
+        /// (`data` the answer, plain JSON as returned; its lists are not records), `pending`
+        /// (a job asked, not answered yet; `data` empty) or `failed` (`error` says why).
         fn answer(vm: *VM, value: Ctx.Entry) !Value {
             const object = try vm.check(api.JS_NewObject(vm.context));
             errdefer vm.free(object);
@@ -429,7 +430,9 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
 
             std.debug.assert(document == .object);
 
+            try vm.set(object, "state", try vm.string(value.state));
             try vm.set(object, "data", try json(vm, document));
+            try vm.set(object, "error", try vm.string(value.failure));
 
             return object;
         }

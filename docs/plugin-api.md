@@ -1372,8 +1372,59 @@ try ctx.enqueue_at(Show, .{ .greeting = .{ .id = id } }, ctx.now().add_minutes(1
 - `publr.QueueCtx` has every call `publr.Ctx` has, and `ctx.fetch`: queued work alone calls
   other servers. Record handles and queries take either. An `on` hook whose `run` takes
   `*publr.QueueCtx` gets one too.
+- `.timeout_ms` (any job) is how long it has from when it is due to finished, retries
+  included. Past it, it is not run again: it is kept as failed ("Timed out"), and a
+  compiled-in plugin's `.on_failure` hears `Unavailable` (an installed plugin's is not
+  told yet). A run under way is not stopped; the limit is checked
+  when a run would start. Without one, a job keeps the tries above.
 - Installed plugins queue and run jobs as compiled-in ones do; their manifest lists them.
   `publr job list` shows what waits and what failed for good, `on` hooks' runs among them.
+
+### Jobs that answer someone waiting
+
+A job whose `run` returns a value answers whoever waits for it: a template's `call` in a
+dynamic island. It is `.ephemeral = true`, and nothing else queues it.
+
+```zig
+pub const RatesIn = struct {
+    /// The cart to price
+    cart: []const u8,
+};
+
+pub const RatesOut = struct {
+    /// Each way to ship it, with its price
+    options: []const Option,
+};
+
+/// Asks the carrier for live rates for a cart.
+pub const Rates = publr.job.define(RatesIn, .{
+    .name = "rates",
+    .ephemeral = true,
+    .timeout_ms = 10_000,
+    .run = rates,
+});
+
+fn rates(ctx: *publr.QueueCtx, in: RatesIn) publr.Error!RatesOut {
+    const answer = try ctx.fetch(.{ .url = "https://api.carrier.example/rates" });
+    // read the answer, then
+    return .{ .options = ... };
+}
+```
+
+- The answer is what `run` returns; core reads it from the return type. A `run` returning
+  a value on a job that is not `.ephemeral` does not compile: no one waits for it.
+- `.ephemeral` jobs are queued only by a template's `call` (`ctx.enqueue` of one does not
+  compile; an installed plugin's is refused): one run per app, visitor, job and input, so a
+  page drawn again finds the same run. The app must use the plugin (`.plugins` in
+  `app.zon`, or none listed), and each visitor's new runs count against the rate limit.
+- `.timeout_ms` defaults to 30 seconds. A run that fails tries again after a second,
+  doubling, never past its time; then the waiting page reads `failed` with the run's
+  words. Nothing of the job is kept in the queue.
+- Its answer is kept only until the page has read it, then a minute more.
+- A plugin never names a job and an operation alike: `call` would not tell them apart, and
+  the plugin does not build.
+
+The template side is [Islands that wait](apps.md#islands-that-wait).
 
 ## Webhooks
 

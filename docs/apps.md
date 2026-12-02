@@ -409,13 +409,14 @@ since its name would be missing on the path that skips it. Conditions and templa
 expressions take `!`, `&&` and `||`, which read truthiness and give true or false.
 
 A page can also run a read when it is opened, `Publr.request.call('identity.providers')`;
-name it (`const offered = Publr.request.call(…)`) to read what it returns, as
-`offered.data`. It runs as the visitor, through the same pipeline and policies as the API,
+name it (`const offered = Publr.request.call(…)`) to read what it returns: `offered.state`
+(`answered`, `failed`, or `pending` for a plugin's job still on its way), `offered.data`,
+and `offered.error` when it failed ([Islands that wait](#islands-that-wait)). It runs as the visitor, through the same pipeline and policies as the API,
 so a page can read nothing its visitor could not. A write fails the render: a page's GET
 has no CSRF check and a link from anywhere opens it, so a page view counted or onboarding
 marked seen is an island or a form. A prefetch (`Sec-Purpose: prefetch`) runs nothing:
-opening the page is the event. A call that is refused or fails is a blank entry, and the
-page renders; one placed after a redirect never runs for a visitor sent away.
+opening the page is the event. A call that is refused or fails reads `failed` with empty
+`data`, and the page renders; one placed after a redirect never runs for a visitor sent away.
 
 Records come through the same `record.list` and `record.get` operations the
 API offers, and a template only ever sees live records. Who reads them depends
@@ -633,6 +634,39 @@ checking everything as on the first fetch. What it showed stays until the new on
 A hidden tab does not ask. `follow` without `dynamic` is a build error. What the island read
 includes what the plugin operations it calls read (`Publr.request.call('app.orders.status')`),
 compiled in or installed: an order turning paid redraws it.
+
+### Islands that wait
+
+A dynamic island can show what another server answers (live shipping rates, a search
+through an outside service, fields kept in another system) without anything waiting on
+that server: the plugin answers through a job (see
+[Jobs that answer someone waiting](plugin-api.md#jobs-that-answer-someone-waiting)), and
+the island calls it like any operation.
+
+```astro
+---
+const rates = Publr.request.call('courier.rates', { cart: cart.id });
+const stock = Publr.request.call('supplier.stock', { sku: product.sku });
+---
+{rates.state === 'pending' && <p>Getting rates…</p>}
+{rates.state === 'answered' && <RatesList rates={rates.data.options} />}
+{rates.state === 'failed' && <p>Rates are not available: {rates.error}</p>}
+{stock.state === 'answered' && <p>{stock.data.count} in stock</p>}
+```
+
+`call` always reads `{ state, data, error }`. An operation answers at once: `answered`, or
+`failed` with its words. A job answers later: the first draw queues it for this visitor and
+reads `pending`; the island follows the answer and is drawn again when it comes, reading
+`answered` (its answer as `data`) or `failed` (`error` says why: its own words, or
+"Timed out" past its time). Each call is its own part: an island over ten sources shows each
+as it answers, never waiting for the slowest. While something in it waits, the page asks
+every second; once nothing does, it stops, unless the island also says `follow`. The same
+visitor, input and job find the same run, so a reload never queues it twice.
+
+Only a dynamic island waits: in a dynamic page, a job's `call` reads `failed` (put the part
+in a component placed with `dynamic`), and built pages and static islands never call.
+Everything an island prints is escaped like any other value, the answer and its `error`
+included; `set:html` sanitizes it.
 
 A page carries its stylesheet inline, preloads the static islands it will
 place (nested ones included), and links the island loader and, when it will

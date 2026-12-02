@@ -7,6 +7,9 @@ const public_operation = @import("../publr/operation.zig");
 const host_of = @import("plugin/context.zig").host_of;
 const sdk = @import("../sdk.zig");
 const job_queue = @import("../store/job_queue.zig");
+const job_answers = @import("../store/job_answers.zig");
+const job_answer = @import("../model/job_answer.zig");
+const deps = @import("../lib/deps.zig");
 const job_define = @import("../publr/plugin/job_define.zig");
 const webhook_define = @import("../publr/plugin/webhook_define.zig");
 const hook_runs = @import("hook_runs.zig");
@@ -118,6 +121,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             for (claimed) |job| {
                 _ = ctx.allocate_operation_id();
+                ctx.job_answer = "";
 
                 // The run is the author of what it changes (`job:<plugin>.<name>`).
                 ctx.job = std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{ job.plugin, job.name }) catch
@@ -486,10 +490,24 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return gone;
             }
 
+            // An installed plugin's job past its time is not run again.
+            if (past_time(ctx, job)) {
+                return timed_out_problem;
+            }
+
             return run_installed(ctx, sandboxed, job);
         }
 
         const gone = "no such job: its plugin is gone or no longer has it";
+        const timed_out_problem = "Timed out";
+
+        /// Whether `job` is past its `.timeout_ms`: it is cancelled, not run again.
+        fn past_time(ctx: *const Ctx, job: job_queue.Claimed) bool {
+            std.debug.assert(job.id > 0);
+            std.debug.assert(job.timeout_at >= 0);
+
+            return job.timeout_at > 0 and ctx.now_ms >= job.timeout_at;
+        }
         const conflicted_prefix = "Conflicted: ";
 
         /// A run that ended in `Conflict`: kept as failed, said so.
@@ -516,12 +534,23 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             ctx.failure = null;
 
-            sandboxed.job(ctx, job.plugin, job.name, input, last) catch |err| {
+            const passed = sandboxed.job(ctx, job.plugin, job.name, input, last) catch |err| {
                 const said = if (ctx.failure) |failure| failure.message else "";
                 const problem = if (said.len > 0) said else @errorName(err);
 
                 return if (err == error.Conflict) conflicted(ctx, problem) else problem;
             };
+
+            // What an `.ephemeral` job answers, as JSON for whoever waits.
+            if (job.ticket.len > 0) {
+                const declared = sandboxed.job_of(job.plugin, job.name) orelse return gone;
+
+                if (declared.answers) {
+                    ctx.job_answer = sandboxed.json_of(ctx.arena, passed, .answer) catch |err| {
+                        return @errorName(err);
+                    };
+                }
+            }
 
             if (delivery) |kept| {
                 webhook_define.settled(ctx, kept.id, "ran", "") catch |err| return @errorName(err);
@@ -578,7 +607,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             std.debug.assert(job.input.len > 0);
 
             if (comptime Job.Input == void) {
-                return run_input(ctx, Job, owner, job.attempts, {});
+                return run_input(ctx, Job, owner, job.attempts, {}, past_time(ctx, job));
             }
 
             if (comptime Job.due_on != null) {
@@ -590,7 +619,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 .allocate = .alloc_always,
             }) catch return "its input no longer reads as the job's";
 
-            return run_input(ctx, Job, owner, job.attempts, input);
+            return run_input(ctx, Job, owner, job.attempts, input, past_time(ctx, job));
         }
 
         /// A `.due` job, given its record as it is now; a record gone or in the trash runs
@@ -626,7 +655,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return if (err == error.NotFound) "" else @errorName(err);
             };
 
-            return run_input(ctx, Job, owner, job.attempts, held);
+            return run_input(ctx, Job, owner, job.attempts, held, past_time(ctx, job));
         }
 
         fn run_input(
@@ -635,6 +664,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             comptime owner: []const u8,
             attempts: i64,
             input: Job.Input,
+            timed_out: bool,
         ) []const u8 {
             comptime std.debug.assert(owner.len > 0);
             std.debug.assert(ctx.now_ms >= 0);
@@ -667,7 +697,10 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             work.begin(ctx);
 
-            const ran = if (comptime Job.Input == void)
+            // Past its time: not run again, its failure heard as the last attempt's.
+            const ran: (public_operation.Error!job_define.OutOf(Job)) = if (timed_out)
+                error.Unavailable
+            else if (comptime Job.Input == void)
                 Job.run(&queued)
             else
                 Job.run(&queued, input);
@@ -675,11 +708,16 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             work.leave();
             defer work.end();
 
-            ran catch |err| {
+            const answer = ran catch |err| {
                 const said = if (ctx.failure) |failure| failure.message else "";
-                const words = if (said.len > 0) said else @errorName(err);
+                const words = if (timed_out)
+                    timed_out_problem
+                else if (said.len > 0)
+                    said
+                else
+                    @errorName(err);
                 const problem = if (work.own()) ctx.arena.dupe(u8, words) catch "" else words;
-                const last = attempts + 1 >= job_define.attempts_max;
+                const last = timed_out or attempts + 1 >= job_define.attempts_max;
                 const heard = err == error.Conflict or last;
 
                 // What the run wrote is undone; what `.on_conflict` or `.on_failure` writes
@@ -711,6 +749,12 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return problem;
             };
 
+            // What it answers is copied out of the run's memory before that goes.
+            if (comptime job_define.OutOf(Job) != void) {
+                ctx.job_answer = std.json.Stringify.valueAlloc(ctx.arena, answer, .{}) catch
+                    return "its answer did not fit in memory";
+            }
+
             return "";
         }
 
@@ -719,21 +763,68 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             std.debug.assert(job.attempts >= 0);
 
             if (problem.len == 0) {
+                try deliver(ctx, job, "");
+
                 return job_queue.done(ctx.db, job.id);
             }
 
             const attempts: u32 = @intCast(job.attempts);
-            const ends = ends_after(attempts, problem);
+            const ends = ends_after(attempts, problem) or past_time(ctx, job);
 
             try note_failure(ctx, job.plugin, job.name, attempts + 1, ends, problem);
+
+            // An `.ephemeral` job's failure goes to whoever waits; nothing of it is kept.
+            if (ends and job.ticket.len > 0) {
+                try deliver(ctx, job, problem);
+
+                return job_queue.done(ctx.db, job.id);
+            }
 
             if (ends) {
                 return job_queue.fail(ctx.db, job.id, problem);
             }
 
-            const due_at_ms = ctx.now_ms + job_define.backoff_ms(attempts);
+            const backoff = if (job.ticket.len > 0)
+                job_answer.backoff_ms(attempts)
+            else
+                job_define.backoff_ms(attempts);
+            const later = ctx.now_ms + backoff;
+            // Never past its time: the run then is the one that times out.
+            const due_at_ms = if (job.timeout_at > 0) @min(later, job.timeout_at) else later;
 
             return job_queue.retry(ctx.db, job.id, due_at_ms, problem);
+        }
+
+        /// What an `.ephemeral` job answered (`ctx.job_answer`), or why it failed, for the
+        /// island waiting under its ticket, which hears the change.
+        fn deliver(ctx: *Ctx, job: job_queue.Claimed, problem: []const u8) job_queue.Error!void {
+            std.debug.assert(job.id > 0);
+            std.debug.assert(ctx.db.transaction_depth == 0);
+
+            if (job.ticket.len == 0) {
+                return;
+            }
+
+            if (problem.len > 0) {
+                try job_answers.failed(ctx.db, job.ticket, problem);
+            } else {
+                const given = if (ctx.job_answer.len > 0) ctx.job_answer else "null";
+
+                try job_answers.answered(ctx.db, job.ticket, given);
+            }
+
+            const key = try std.mem.concat(ctx.arena, u8, &.{ job_answer.key_prefix, job.ticket });
+            var index: deps.Index = .{
+                .db = ctx.db,
+                .options = .{
+                    .quiet_ms = deps.quiet_ms,
+                },
+            };
+
+            // The island asks again within seconds anyway; a missed mark only delays it.
+            index.invalidate(&.{key}, ctx.now_ms) catch |err| {
+                std.log.warn("job {s}.{s}: answer not marked: {t}", .{ job.plugin, job.name, err });
+            };
         }
 
         /// Whether a run that failed after `attempts` earlier ones is not run again: a
