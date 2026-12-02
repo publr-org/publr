@@ -842,6 +842,10 @@ export type RecordEditorProps = {
   status_label: string;
   changed: boolean;
   versions_href: string;
+  /** Its Access page, and who it is open to as people read it ("Same as type"); empty for
+   * what has no access (a term, a new record). */
+  access_href?: string;
+  access_summary?: string;
   /** The record's page drawn from its edit copy, for a type an app has a page for; empty
    * otherwise. */
   preview_href: string;
@@ -948,6 +952,8 @@ export function RecordEditor({
   status_label,
   changed,
   versions_href,
+  access_href = "",
+  access_summary = "",
   preview_href,
   problems,
   problems_title = "",
@@ -1234,6 +1240,8 @@ export function RecordEditor({
             expected_version={expected_version}
             id={id}
             versions_href={versions_href}
+            access_href={access_href}
+            access_summary={access_summary}
             preview_href={preview_href}
             aside={aside}
             impact={impact}

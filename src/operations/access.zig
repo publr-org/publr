@@ -231,7 +231,94 @@ pub const Statuses = struct {
     }
 };
 
-pub const operations = [_]type{ Give, Transition, Remove, Reset, List, Statuses };
+pub const Site = struct {
+    pub const shape = public.Site;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, _: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.now_ms >= 0);
+
+        const site = try site_of(ctx);
+
+        return .{
+            .mode = @tagName(site.mode),
+            .roles = site.roles,
+        };
+    }
+};
+
+pub const SetSite = struct {
+    pub const shape = public.SetSite;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const mode = std.meta.stringToEnum(model.access.Site.Mode, in.mode) orelse {
+            return error.Invalid;
+        };
+
+        if (in.roles.len > model.role.roles_max) {
+            return error.Invalid;
+        }
+
+        for (in.roles) |role_name| {
+            if (!model.role.valid_name(role_name)) {
+                return error.Invalid;
+            }
+        }
+
+        const site: model.access.Site = .{
+            .mode = mode,
+            .roles = if (mode == .roles) in.roles else &.{},
+        };
+
+        const text = try sdk.stringify(ctx.arena, site);
+
+        try store.settings.set(ctx.db, model.access.site_key, text, ctx.now_ms);
+
+        return .{
+            .mode = in.mode,
+            .roles = site.roles,
+        };
+    }
+};
+
+/// The site's access as kept; open when never set or unreadable.
+pub fn site_of(ctx: *Ctx) Error!model.access.Site {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const text = try store.settings.get(ctx.db, ctx.arena, model.access.site_key) orelse {
+        return .{};
+    };
+    const options: std.json.ParseOptions = .{
+        .allocate = .alloc_always,
+        .ignore_unknown_fields = true,
+    };
+
+    return std.json.parseFromSliceLeaky(model.access.Site, ctx.arena, text, options) catch .{};
+}
+
+pub const operations = [_]type{ Give, Transition, Remove, Reset, List, Statuses, Site, SetSite };
 
 /// Every move rows may make: core's, then what plugins add.
 pub fn transitions(ctx: *Ctx) Error![]const model.access.Transition {
@@ -423,4 +510,47 @@ test "give, move, list and reset: a record follows its own rows, then its type a
     const known = try SDK.dispatch(&editor, Statuses, .{});
 
     try std.testing.expectEqual(model.access.core_statuses.len, known.statuses.len);
+}
+
+test "site access: open until set; administrators set it, editors may not" {
+    const registry = @import("../server/registry.zig");
+    const SDK = registry.SDK;
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u_admin",
+            .roles = &.{"admin"},
+        },
+    });
+    var editor = harness.ctx(.{
+        .user = .{
+            .id = "u_ed",
+            .roles = &.{"editor"},
+        },
+    });
+
+    try std.testing.expectEqualStrings("open", (try SDK.dispatch(&admin, Site, .{})).mode);
+    try std.testing.expectError(error.Denied, SDK.dispatch(&editor, SetSite, .{
+        .mode = "staff",
+    }));
+    try std.testing.expectError(error.Invalid, SDK.dispatch(&admin, SetSite, .{
+        .mode = "closed",
+    }));
+
+    _ = try SDK.dispatch(&admin, SetSite, .{
+        .mode = "roles",
+        .roles = &.{"tester"},
+    });
+
+    const site = try SDK.dispatch(&admin, Site, .{});
+
+    try std.testing.expectEqualStrings("roles", site.mode);
+    try std.testing.expectEqualStrings("tester", site.roles[0]);
 }

@@ -13,9 +13,9 @@ homepage, the header, general options), created the first time it is opened; a
 type** holds files (below). (The
 `settings` table is something else: the project's own key/value settings.) A
 record type with a `url` (`posts`) must have a slug field, and its records live at
-`/<url>/<slug>` in the apps that route them. A type is Public (any visitor reads its live
-records) or Private (only people signed in, as their roles allow); either may have a URL,
-a Private type's pages being gated. A type lives in one app or is Global, and is shared
+`/<url>/<slug>` in the apps that route them. Who reads a type's live records is its
+access ([below](#access)): Anyone (a Public type), or only people signed in, holding a
+role, or named, or no one but staff; either may have a URL. A type lives in one app or is Global, and is shared
 with other apps or not: an app reaches the types living in it and the ones shared with it
 ([Apps](apps.md#where-a-type-lives)). A
 type may have no fields yet: it is built up one field at a time. Any field but
@@ -168,6 +168,39 @@ is `status = published, changed = true`, and a rule of thumb for plugins: if
 it is about whether or when the record is live, it is a status; if it is a
 grouping or an editing state, it is derived from records (release membership
 via references, pending edits via `changed`).
+
+## Access
+
+Who reads live content without a staff role. A type's default is Anyone (Public), or the
+`access` list in its definition: `signed_in`, `role:<name>`, `person:<user id>`; empty on
+a Private type means no one but staff. A record or a file may have **access rows** of its
+own instead, each a who (`anyone`, `signed_in`, a role, a person) and a status. A record
+with rows is open by those alone; with none, by its type's default. Publishing a record
+that follows its type writes no row.
+
+Only a live status opens anything. Core's statuses are `scheduled`, `active` (live),
+`suspended`, `expired` and `revoked`; plugins add their own (`.access_statuses`), with the
+moves between them. Reads never look at a clock: time is the job queue's (a drip writes a
+`scheduled` row and queues a job that makes it `active`), and lifecycle is transitions (a
+pause is `active` to `suspended`, a refund is `revoked`). Every change is an event under
+its operation's name ([`access`](cli/access.md)).
+
+Staff whose roles reach a type read its records whatever access says. A part of a record
+with readers of its own is a record of its own: a teaser open to anyone references a
+members-only record holding the body. A record or file someone may not open stands in its
+place as a restricted entry: its type, why (`sign_in`, `access`) and the type's message.
+Lists leave such records out, with no placeholders.
+
+A page whose reads depend on who reads them is never built: it is drawn for each visitor,
+kept out of shared caches. A file open to anyone is cached for good; any other is checked
+on every download. A preview can be viewed as anyone, someone signed in, a role or a person
+(`?view_as=`): it shows what both you and they may read, never more.
+
+**Site access** is an environment's own setting, never merged: Anyone, Signed-in people,
+Staff only, or Roles. It is checked before any page, island, action or file; while it is
+not Anyone every answer stays private, and a visitor not signed in is sent to sign in. A
+plugin with `request.gate` decides who may open the pages under the prefixes its
+`.request.gates` names.
 
 ## Languages and other dimensions
 

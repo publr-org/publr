@@ -160,7 +160,7 @@ pub const request_reads: []const RequestDeclaration = reads: {
     for (bound_plugins) |Plugin| {
         const reads = @import("../sdk/plugin/manifest.zig").request_of(Plugin);
 
-        if (reads.query.len + reads.cookies.len + reads.redirects.len > 0) {
+        if (reads.any()) {
             list = list ++ &[_]RequestDeclaration{.{
                 .plugin = Plugin.manifest.name,
                 .reads = reads,

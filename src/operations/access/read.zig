@@ -175,3 +175,25 @@ pub fn file_open_to_anyone(ctx: *Ctx, id: []const u8) Error!bool {
 
     return file_opens(ctx, .{}, id);
 }
+
+/// While a page for the built site is drawn: notes that one record read may read otherwise
+/// for another reader: its type is not open to anyone, or it has rows of its own.
+pub fn note_record(
+    ctx: *Ctx,
+    granted: *const Grant,
+    id: []const u8,
+    public: bool,
+) Error!void {
+    std.debug.assert(granted.allows());
+    std.debug.assert(id.len > 0);
+
+    if (ctx.reads == null or granted.reader == null) {
+        return;
+    }
+
+    const varies = !public or try store.access.count_of(ctx.db, id) > 0;
+
+    if (varies) {
+        ctx.depends_on(model.access.reader_key);
+    }
+}

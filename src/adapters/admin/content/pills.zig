@@ -258,6 +258,9 @@ fn choices_of(
         .requests => out.appendSlice(arena, &model.filter.requests) catch {
             return error.OutOfMemory;
         },
+        .access => out.appendSlice(arena, &model.filter.access_choices) catch {
+            return error.OutOfMemory;
+        },
         .statuses => {
             for (page.statuses) |status| {
                 out.append(arena, .{

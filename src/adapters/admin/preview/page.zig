@@ -40,6 +40,8 @@ pub const Visit = struct {
     base: []const u8,
     /// The editor's form as it stood, posted by the preview's tab.
     form: ?*const admin.Form,
+    /// Viewed as someone else: what both may read.
+    view_as: ?@import("../../../model/access.zig").Reader = null,
 };
 
 pub const Drawn = union(enum) {
@@ -91,6 +93,7 @@ pub fn draw(visit: Visit) !Drawn {
         .live = route.live,
         .caller = visit.caller,
         .preview = true,
+        .view_as = visit.view_as,
         .preview_base = visit.base,
     };
     const slug = matched.slug orelse {
@@ -135,6 +138,7 @@ fn not_found(visit: Visit, app: *const App) !?[]const u8 {
         .live = false,
         .caller = visit.caller,
         .preview = true,
+        .view_as = visit.view_as,
         .preview_base = visit.base,
     };
 

@@ -34,6 +34,17 @@ pub fn register(router: *http.Router) void {
 
 pub const upload = @import("media/upload.zig");
 
+const site_door = @import("apps/site_door.zig");
+
+/// A file of a site not open to everyone: never in a shared cache, whatever it is.
+fn kept_private(response: *http.Response) void {
+    std.debug.assert(response.headers_len <= 64);
+
+    site_door.keep_private(response) catch |err| {
+        std.log.warn("site access: file not kept private: {t}", .{err});
+    };
+}
+
 fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) anyerror!void {
     std.debug.assert(std.mem.startsWith(u8, request.path(), prefix));
     std.debug.assert(ctx.user_data != null);
@@ -44,6 +55,14 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     if (!files_module.valid_key(key)) {
         return response.text(.not_found, "Not Found");
     }
+
+    const door = try site_door.door(project, ctx.arena, request, response);
+
+    if (door == .answered) {
+        return;
+    }
+
+    defer if (door == .private) kept_private(response);
 
     const files = project.files orelse return response.text(.service_unavailable, "No files");
     const who = identity.identify(request, ctx.arena, project);

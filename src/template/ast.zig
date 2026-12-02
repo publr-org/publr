@@ -91,8 +91,11 @@ pub const Expr = struct {
             entry_data,
             /// `entry.restricted`: a reference to a record the reader may not read here.
             entry_restricted,
-            /// `entry.reason`: why (`access`, `not_shared`, `deleted`); empty otherwise.
+            /// `entry.reason`: why (`sign_in`, `access`, `not_shared`, `deleted`); empty
+            /// otherwise.
             entry_reason,
+            /// `entry.message`: what to show in its place for `sign_in` and `access`.
+            entry_message,
             /// `entry.parent`: a term's parent term's id; null at the root and for a record.
             entry_parent,
             /// `<entry>.data.<name>`

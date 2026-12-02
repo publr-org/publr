@@ -89,6 +89,12 @@ fn door(
 
     const referrer = request.header("referer") orelse "";
 
+    if (try request_data.gating(&ctx, target.path)) |found| {
+        if (try gate_by(project, &ctx, found, request, target.path, response)) {
+            return true;
+        }
+    }
+
     if (try request_data.answering(&ctx, target.path)) |found| {
         const visitor_id = try visitor.ensure(project, request, response, arena);
 
@@ -166,6 +172,83 @@ fn redirect_by(
 
     try response.set_header("Cache-Control", "no-store");
     try response.redirect(@fromBackingInt(@intCast(status)), answer.to);
+
+    return true;
+}
+
+/// A plugin's gate over a path prefix: its operation, run as the plugin, is told the path
+/// and who asks (their id and roles, empty when not signed in) and answers `open`,
+/// `private` (deliver, kept out of shared caches), `refuse` (its status and plain words) or
+/// `redirect` (a path on the site, such as a sign-in or age check). One that fails or
+/// answers nothing it knows refuses: a gate that cannot decide keeps the page closed.
+fn gate_by(
+    project: *const Project,
+    ctx: *sdk.Ctx,
+    found: request_data.Answering,
+    request: *Request,
+    path: []const u8,
+    response: *Response,
+) !bool {
+    std.debug.assert(found.operation.len > 0);
+    std.debug.assert(path.len > 0);
+
+    const Answer = struct {
+        verdict: []const u8 = "",
+        status: u16 = 403,
+        body: []const u8 = "",
+        to: []const u8 = "",
+    };
+    const asker = identity_module.identify_on_site(request, ctx.arena, project).caller;
+
+    ctx.plugin = found.plugin;
+
+    const input = try std.json.Stringify.valueAlloc(ctx.arena, .{
+        .path = path,
+        .rest = found.rest,
+        .user = asker.user_id() orelse "",
+        .roles = asker.roles() orelse &.{},
+    }, .{});
+    const output = registry.SDK.call_json(ctx, found.operation, input) catch |err| {
+        std.log.warn("{s} did not decide {s}: {t}", .{ found.operation, path, err });
+
+        return refuse(response, 403, "");
+    };
+    const answer = std.json.parseFromSliceLeaky(Answer, ctx.arena, output, .{
+        .ignore_unknown_fields = true,
+    }) catch return refuse(response, 403, "");
+
+    if (std.mem.eql(u8, answer.verdict, "open")) {
+        return false;
+    }
+
+    if (std.mem.eql(u8, answer.verdict, "private")) {
+        try @import("delivery.zig").keep_private(response);
+
+        return false;
+    }
+
+    const local = answer.to.len > 0 and answer.to[0] == '/' and
+        (answer.to.len == 1 or (answer.to[1] != '/' and answer.to[1] != '\\'));
+
+    if (std.mem.eql(u8, answer.verdict, "redirect") and local) {
+        try response.set_header("Cache-Control", "private, no-store");
+        try response.redirect(.see_other, answer.to);
+
+        return true;
+    }
+
+    const status: u16 = if (answer.status >= 400 and answer.status < 500) answer.status else 403;
+
+    return refuse(response, status, answer.body);
+}
+
+fn refuse(response: *Response, status: u16, body: []const u8) !bool {
+    std.debug.assert(status >= 400 and status < 500);
+
+    const words = if (body.len > 0 and body.len <= 4096) body else "Not open to you.";
+
+    try response.set_header("Cache-Control", "private, no-store");
+    try response.set_body(@fromBackingInt(@intCast(status)), "text/plain; charset=utf-8", words);
 
     return true;
 }

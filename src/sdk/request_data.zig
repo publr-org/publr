@@ -44,6 +44,7 @@ pub const Declared = struct {
     reads: RequestReads,
     may_read: bool,
     may_redirect: bool,
+    may_gate: bool = false,
 };
 
 /// Every plugin that declares `.request`, compiled in or installed.
@@ -66,6 +67,7 @@ pub fn declared(ctx: *const sdk.Ctx) error{OutOfMemory}![]const Declared {
             .reads = one.reads,
             .may_read = holds_read,
             .may_redirect = holds_redirect,
+            .may_gate = if (access) |held| held.held_of("request.gate") != null else false,
         });
     }
 
@@ -74,7 +76,7 @@ pub fn declared(ctx: *const sdk.Ctx) error{OutOfMemory}![]const Declared {
     for (sandboxed.manifests()) |manifest| {
         const reads = manifest.request;
 
-        if (reads.query.len + reads.cookies.len + reads.redirects.len == 0) {
+        if (!reads.any()) {
             continue;
         }
 
@@ -83,6 +85,7 @@ pub fn declared(ctx: *const sdk.Ctx) error{OutOfMemory}![]const Declared {
             .reads = reads,
             .may_read = sandboxed.holds(manifest.name, "request.read"),
             .may_redirect = sandboxed.holds(manifest.name, "request.redirect"),
+            .may_gate = sandboxed.holds(manifest.name, "request.gate"),
         });
     }
 
@@ -192,6 +195,34 @@ pub fn answering(ctx: *const sdk.Ctx, path: []const u8) error{OutOfMemory}!?Answ
                         redirect.operation,
                     }),
                     .rest = path[redirect.prefix.len..],
+                };
+            }
+        }
+    }
+
+    return null;
+}
+
+/// The plugin whose gate covers `path`, and its operation; null when none does.
+pub fn gating(ctx: *const sdk.Ctx, path: []const u8) error{OutOfMemory}!?Answering {
+    std.debug.assert(path.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    for (try declared(ctx)) |one| {
+        if (!one.may_gate) {
+            continue;
+        }
+
+        for (one.reads.gates) |gate| {
+            if (gate.prefix.len > 1 and std.mem.startsWith(u8, path, gate.prefix)) {
+                return .{
+                    .plugin = one.plugin,
+                    .operation = try std.mem.concat(ctx.arena, u8, &.{
+                        one.plugin,
+                        ".",
+                        gate.operation,
+                    }),
+                    .rest = path[gate.prefix.len..],
                 };
             }
         }

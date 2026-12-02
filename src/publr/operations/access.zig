@@ -269,3 +269,61 @@ pub const Statuses = struct {
         .transitions = "from, to, label",
     };
 };
+
+/// Who may enter this copy of the site at all.
+pub const SiteAccess = struct {
+    /// `open`, `signed_in` (anyone signed in), `staff` (only those who reach the admin),
+    /// `roles` (the roles listed, and staff).
+    mode: []const u8,
+    roles: []const []const u8 = &.{},
+};
+
+pub const Site = struct {
+    pub const name = "access.site";
+    pub const description = "Who may enter this copy of the site at all";
+    pub const details =
+        \\This environment's own setting, never carried by a merge: `open`, `signed_in`,
+        \\`staff` or `roles`. Checked before any page, island or file goes out, besides
+        \\each record's access; while not `open` every answer is private and nothing
+        \\reaches a shared cache.
+    ;
+    pub const kind: operation.Kind = .read;
+    pub const In = struct {};
+    pub const Out = SiteAccess;
+    pub const example: In = .{};
+    pub const example_out: Out = .{
+        .mode = "staff",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .mode = "`open`, `signed_in`, `staff` or `roles`",
+        .roles = "For `roles`: the roles let in, staff always",
+    };
+};
+
+pub const SetSite = struct {
+    pub const name = "access.set_site";
+    pub const description = "Set who may enter this copy of the site at all";
+    pub const details =
+        \\Administrators only. A staging copy can be `staff` while production stays
+        \\`open`. Fails as invalid for an unknown mode or a bad role name.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const In = SiteAccess;
+    pub const Out = SiteAccess;
+    pub const example: In = .{
+        .mode = "roles",
+        .roles = &.{"tester"},
+    };
+    pub const example_out: Out = .{
+        .mode = "roles",
+        .roles = &.{"tester"},
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .mode = "`open`, `signed_in`, `staff` or `roles`",
+        .roles = "For `roles`: the roles let in",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .mode = "As set",
+        .roles = "As set",
+    };
+};

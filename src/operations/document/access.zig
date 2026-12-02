@@ -73,7 +73,7 @@ pub fn Of(comptime Domain: type) type {
             }
 
             if (Domain.with_access) {
-                try access_read.note_type(ctx, granted, found.type_id, type_row.def.public);
+                try access_read.note_record(ctx, granted, found.id, type_row.def.public);
 
                 if (!try access_read.opens(ctx, granted, found.id)) {
                     return null;

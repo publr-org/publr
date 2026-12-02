@@ -14,6 +14,44 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:record.reach`
+
+`reason` has a new value, `sign_in`: a live record whose access is closed to someone not
+signed in. `access` now means signed in without access. The answer carries `message`, what
+to show in its place. A `switch` on `Reason` needs a `sign_in` arm; restricted entries in
+GROQ and templates carry `message` too.
+
+```zig
+// Before
+.access => show("Not readable here"),
+// After
+.sign_in, .access => show(reach.message),
+```
+
+### `call:record.list`
+
+A visitor or a member listing a type whose default is not anyone no longer gets `NotFound`:
+the list holds the records access opens to them, none when it opens none. GROQ naming such a
+type answers what is open instead of refusing. Records are kept per record now, by access
+rows and each type's default (`access` in the definition, `.access` on `record.define`).
+
+### `call:media.file`
+
+A private file reaches staff whose roles read the library and whoever access opens it to;
+any other signed-in account no longer downloads it. Only a file open to anyone is answered
+`private: false` and cached for good. To hand a file to one customer, give them access to it.
+
+```zig
+// After
+try ctx.call(publr.operations.access.Give, .{ .record = file_id, .who = "person:u_ann" });
+```
+
+### `config:roles`
+
+Core's `editor` and `contributor` roles grant `access.*` but `access.set_site`. A site that
+copied the editor's grants into a role of its own adds `access.*` by hand to let it change
+who content is open to.
+
 ### `sdk:publr.plugin.Translation`
 
 A plugin ships its words in English and its template, `i18n/<plugin>.pot`, never a

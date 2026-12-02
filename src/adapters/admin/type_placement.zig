@@ -15,6 +15,7 @@ const Shared = model.content_type.Shared;
 const AppItem = admin.views.TypeForm.AppsItem;
 const ShareItem = admin.views.TypeForm.SharesItem;
 const RoleItem = admin.views.TypeForm.RolesItem;
+const AccessRoleItem = admin.views.TypeForm.Access_rolesItem;
 
 pub const Props = struct {
     has_apps: bool,
@@ -23,8 +24,12 @@ pub const Props = struct {
     apps: []const AppItem,
     share_all: bool,
     shares: []const ShareItem,
-    /// The site's roles, those the type keeps to ticked.
+    /// The site's roles, those the type keeps its staff to ticked.
     roles: []const RoleItem,
+    /// Who reads its live records without a staff role: `anyone`, `signed_in`, `roles`,
+    /// `none`; the roles ticked for `roles`.
+    access: []const u8,
+    access_roles: []const AccessRoleItem,
 };
 
 /// A new type lives in the app the admin is narrowed to, else it is Global.
@@ -74,7 +79,82 @@ pub fn props_of(session: *Session, def: Def) Error!Props {
         .share_all = shared.all,
         .shares = shares.items,
         .roles = try roles_of(session, def),
+        .access = access_choice(def),
+        .access_roles = try access_roles_of(session, def),
     };
+}
+
+/// The type's default as the Access card's four choices.
+fn access_choice(def: Def) []const u8 {
+    std.debug.assert(def.access.len <= model.access.default_max);
+
+    if (def.public) {
+        return "anyone";
+    }
+
+    for (def.access) |who| {
+        if (std.mem.eql(u8, who, model.access.signed_in)) {
+            return "signed_in";
+        }
+    }
+
+    return if (def.access.len > 0) "roles" else "none";
+}
+
+fn access_roles_of(session: *Session, def: Def) Error![]const AccessRoleItem {
+    std.debug.assert(def.access.len <= model.access.default_max);
+
+    const role_operations = @import("../../operations/role.zig");
+    const found = registry.SDK.dispatch(&session.ctx, role_operations.List, .{}) catch {
+        return &.{};
+    };
+    var items: std.ArrayList(AccessRoleItem) = .empty;
+
+    for (found.roles) |each| {
+        const key = try std.mem.concat(session.arena, u8, &.{ "role:", each.name });
+
+        try items.append(session.arena, .{
+            .value = each.name,
+            .label = try session.declared(each.label),
+            .checked = listed(def.access, key),
+        });
+    }
+
+    return items.items;
+}
+
+/// The Access card's choice as the type's default: `public` and the `access` list.
+fn read_access(
+    arena: std.mem.Allocator,
+    form: *const Form,
+    def: *Def,
+    choice: []const u8,
+) Error!void {
+    std.debug.assert(form.len <= admin.form_pairs_max);
+    std.debug.assert(choice.len > 0);
+
+    def.public = std.mem.eql(u8, choice, "anyone") or std.mem.eql(u8, choice, "public");
+    def.access = &.{};
+
+    if (std.mem.eql(u8, choice, "signed_in")) {
+        def.access = &.{model.access.signed_in};
+    } else if (std.mem.eql(u8, choice, "roles")) {
+        var keys: std.ArrayList([]const u8) = .empty;
+
+        for (try values_of(arena, form, "access_roles")) |name| {
+            try keys.append(arena, try std.mem.concat(arena, u8, &.{ "role:", name }));
+        }
+
+        def.access = keys.items;
+    }
+
+    if (form.get("sign_in_message")) |text| {
+        def.sign_in_message = text;
+    }
+
+    if (form.get("access_message")) |text| {
+        def.access_message = text;
+    }
 }
 
 fn roles_of(session: *Session, def: Def) Error![]const RoleItem {
@@ -108,7 +188,7 @@ pub fn read(arena: std.mem.Allocator, form: *const Form, base: Def) Error!Def {
     var def = base;
 
     if (form.get("access")) |access| {
-        def.public = std.mem.eql(u8, access, "public");
+        try read_access(arena, form, &def, access);
         def.roles = if (def.public) &.{} else try values_of(arena, form, "roles");
     }
 

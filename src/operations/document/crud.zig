@@ -548,6 +548,7 @@ pub fn Of(comptime Domain: type) type {
                 .ids_json = if (in.ids.len == 0) null else try sdk.stringify(ctx.arena, in.ids),
                 .changed = constraints.changed,
                 .requested = constraints.requested,
+                .own_access = if (Domain.with_access) constraints.own_access else null,
                 .search = in.search,
                 .filters = try field_conditions.filters_of(
                     ctx,

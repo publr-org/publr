@@ -28,6 +28,7 @@ const content_pages = @import("admin/content.zig");
 const media_pages = @import("admin/media.zig");
 const avatar_pages = @import("admin/avatar.zig");
 const revision_pages = @import("admin/revisions.zig");
+const record_access = @import("admin/record_access.zig");
 const device_pages = @import("admin/devices.zig");
 const secret_pages = @import("admin/secrets.zig");
 const provider_pages = @import("admin/providers.zig");
@@ -199,7 +200,7 @@ pub const views = @import("views");
 
 pub const form_pairs_max = Form.pairs_max;
 pub const page_bytes_max: u32 = 4 << 20;
-pub const routes_count: u32 = 170 + assets.routes_count + @import("admin/ledger.zig").routes_count +
+pub const routes_count: u32 = 175 + assets.routes_count + @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
     @import("admin/queue.zig").routes_count +
@@ -211,6 +212,16 @@ pub const assets = @import("admin/assets.zig");
 const store = @import("../store.zig");
 const ai_model = @import("../model/ai.zig");
 
+/// A record's pages beside its editor: its versions and who it is open to.
+fn register_record_pages(router: *http.Router) void {
+    std.debug.assert(router.routes_len + 8 < router.routes.len);
+
+    router.get("/admin/content/:id/revisions", &revision_pages.list);
+    router.get("/admin/content/:id/revisions/:seq", &revision_pages.show);
+    router.post("/admin/content/:id/restore", &revision_pages.restore);
+    record_access.register(router);
+}
+
 pub fn register(router: *http.Router) void {
     std.debug.assert(router.routes_len < router.routes.len - routes_count);
 
@@ -219,6 +230,7 @@ pub fn register(router: *http.Router) void {
     register_overview(router);
     @import("admin/ai.zig").register(router);
     register_assets(router);
+    register_record_pages(router);
 
     router.get("/admin/setup", &auth_pages.setup_page);
     router.post("/admin/setup", &auth_pages.setup);
@@ -276,9 +288,6 @@ pub fn register(router: *http.Router) void {
     router.post("/admin/content/:id/action", &content_pages.action);
     router.post("/admin/app", &app_scope.choose);
     register_views(router);
-    router.get("/admin/content/:id/revisions", &revision_pages.list);
-    router.get("/admin/content/:id/revisions/:seq", &revision_pages.show);
-    router.post("/admin/content/:id/restore", &revision_pages.restore);
 
     std.debug.assert(router.routes_len == before + routes_count);
 }

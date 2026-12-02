@@ -6,6 +6,7 @@ const registry = @import("../../server/registry.zig");
 const frame_pages = @import("frame/pages.zig");
 const language_operations = @import("../../operations/user/language.zig");
 const job_operations = @import("../../operations/job.zig");
+const access_operations = @import("../../operations/access.zig");
 
 const views = admin.views;
 const page_path = "/admin/settings/system";
@@ -68,7 +69,60 @@ pub fn save(
         }) catch |err| return admin.fail(session, err, page_path);
     }
 
+    if (post.form.text("site_access")) |mode| {
+        const roles = @import("type_fields/settings.zig").values_of;
+
+        _ = registry.SDK.dispatch(&session.ctx, access_operations.SetSite, .{
+            .mode = mode,
+            .roles = try roles(session.arena, &post.form, "site_roles"),
+        }) catch |err| return admin.fail(session, err, page_path);
+    }
+
     try response.redirect(.see_other, page_path ++ "?saved=1");
+}
+
+const SiteShown = struct {
+    mode: []const u8 = "",
+    roles: []const views.SettingsSystem.Site_rolesItem = &.{},
+};
+
+/// Who may enter the site, for someone who may change it; nothing for anyone else.
+fn site_access_of(session: *admin.Session) admin.Error!SiteShown {
+    std.debug.assert(session.signed_in());
+
+    if (!registry.SDK.may(&session.ctx, access_operations.SetSite)) {
+        return .{};
+    }
+
+    const site = registry.SDK.dispatch(&session.ctx, access_operations.Site, .{}) catch {
+        return .{};
+    };
+    const role_operations = @import("../../operations/role.zig");
+    const found = registry.SDK.dispatch(&session.ctx, role_operations.List, .{}) catch {
+        return .{
+            .mode = site.mode,
+        };
+    };
+    const items = try session.arena.alloc(views.SettingsSystem.Site_rolesItem, found.roles.len);
+
+    for (found.roles, items) |role, *item| {
+        var checked = false;
+
+        for (site.roles) |name| {
+            checked = checked or std.mem.eql(u8, name, role.name);
+        }
+
+        item.* = .{
+            .value = role.name,
+            .label = try session.declared(role.label),
+            .checked = checked,
+        };
+    }
+
+    return .{
+        .mode = site.mode,
+        .roles = items,
+    };
 }
 
 /// Every time zone for the General tab, the site's selected.
@@ -145,11 +199,15 @@ fn render(session: *admin.Session, status: admin.Status, shown: Shown) admin.Err
     std.debug.assert(shown.notice.len < 1024);
     std.debug.assert(session.signed_in());
 
+    const site = try site_access_of(session);
+
     try admin.screen(session, status, views.SettingsSystem, .{
         .can_logs = registry.SDK.may(&session.ctx, @import("../../operations/activity.zig").List),
         .plugin_tabs = try plugin_tabs_of(session),
         .languages = try languages_of(session),
         .time_zones = try time_zones_of(session),
+        .site_access = site.mode,
+        .site_roles = site.roles,
         .notice = shown.notice,
     }, .{});
 }

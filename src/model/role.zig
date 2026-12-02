@@ -17,20 +17,20 @@ pub const contributor = public.contributor;
 pub const settings_grant = public.settings_grant;
 
 const editor_grants = [_][]const u8{
-    "record.*",          "!record.purge",
-    "term.*",            "!term.purge",
-    "media.*",           "snapshot.*",
-    "access.*",          "view.*",
-    "status.*",          "rail.*",
-    "heartbeat.*",       "content_type.get",
-    "content_type.list", "content_type.validate",
-    "taxonomy.get",      "taxonomy.list",
-    "taxonomy.validate", "user.options",
-    "project.status",    "project.impact",
-    "identity.list",     "identity.unlink",
-    "design.moodboard",  "design.save_moodboard",
-    "ai.ask",            "ai.reply",
-    "ai.transcribe",
+    "record.*",              "!record.purge",
+    "term.*",                "!term.purge",
+    "media.*",               "snapshot.*",
+    "access.*",              "!access.set_site",
+    "view.*",                "status.*",
+    "rail.*",                "heartbeat.*",
+    "content_type.get",      "content_type.list",
+    "content_type.validate", "taxonomy.get",
+    "taxonomy.list",         "taxonomy.validate",
+    "user.options",          "project.status",
+    "project.impact",        "identity.list",
+    "identity.unlink",       "design.moodboard",
+    "design.save_moodboard", "ai.ask",
+    "ai.reply",              "ai.transcribe",
 };
 
 /// An editor's grants without putting anything live: their transitions into and out of live

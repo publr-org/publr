@@ -74,6 +74,12 @@ export type TypeFormProps = {
   share_all: boolean;
   shares: Array<{ value: string; label: string; checked: boolean }>;
   roles: Array<{ value: string; label: string; checked: boolean }>;
+  /** Who reads its live records without a staff role: `anyone`, `signed_in`, `roles` or
+   * `none`; the roles ticked for `roles`; the two messages shown in place of a record. */
+  access: string;
+  access_roles: Array<{ value: string; label: string; checked: boolean }>;
+  sign_in_message: string;
+  access_message: string;
   /** The name for more than one, and the name declined in the admin's other languages. */
   plural_name?: string;
   noun_languages?: Array<{
@@ -129,6 +135,10 @@ export function TypeForm({
   base_url,
   visibility,
   is_public,
+  access,
+  access_roles,
+  sign_in_message,
+  access_message,
   has_apps,
   is_global,
   home,
@@ -227,6 +237,11 @@ export function TypeForm({
             roles={roles}
             show_access={!is_component}
             is_public={is_public}
+            by_reader={!is_taxonomy}
+            access={access}
+            access_roles={access_roles}
+            sign_in_message={sign_in_message}
+            access_message={access_message}
           />
           {!is_taxonomy && is_record && (
             <TypeEditor visual={visual} is_new={is_new} rich_fields={rich_fields} />

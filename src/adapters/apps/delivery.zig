@@ -68,7 +68,7 @@ pub fn door(
 
 /// Who asks: signed in on this host, else, on the site's host of a split project, the
 /// administrator the admin sent here with a staff pass.
-fn visitor_of(
+pub fn visitor_of(
     project: *const Project,
     arena: std.mem.Allocator,
     request: *const Request,

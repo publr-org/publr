@@ -98,6 +98,8 @@ pub const Query = struct {
     changed: ?bool = null,
     /// Only documents with a transition waiting (true), or without one (false).
     requested: ?bool = null,
+    /// Only records with access rows of their own (true), or following their type (false).
+    own_access: ?bool = null,
     search: ?[]const u8 = null,
     /// Conditions on the records' own fields, all of them kept.
     filters: []const Filter = &.{},
@@ -496,19 +498,37 @@ pub fn List(comptime tables: tables_module.Tables) type {
                 }
             }
 
-            if (query.reader_keys != null) {
-                const keys = bind_index;
-                const live = bind_index + 1;
-
-                writer.print(" AND " ++ access_store.open_clause, .{ keys, live, keys }) catch {
-                    return error.OutOfMemory;
-                };
-                bind_index += 2;
-            }
+            try write_access(writer, query, &bind_index);
 
             return bind_index;
         }
     };
+}
+
+/// Access: records with rows of their own or none (`own_access`), and for a reader, only
+/// the records open to them, the two values bound from `bind_index` on.
+fn write_access(writer: *std.Io.Writer, query: Query, bind_index: *u32) Error!void {
+    std.debug.assert(bind_index.* > 0);
+    std.debug.assert(query.access_live.len > 1);
+
+    if (query.own_access) |own| {
+        const clause: []const u8 = if (own)
+            " AND EXISTS (SELECT 1 FROM access a WHERE a.target = r.id)"
+        else
+            " AND NOT EXISTS (SELECT 1 FROM access a WHERE a.target = r.id)";
+
+        writer.writeAll(clause) catch return error.OutOfMemory;
+    }
+
+    if (query.reader_keys != null) {
+        const keys = bind_index.*;
+        const live = keys + 1;
+
+        writer.print(" AND " ++ access_store.open_clause, .{ keys, live, keys }) catch {
+            return error.OutOfMemory;
+        };
+        bind_index.* += 2;
+    }
 }
 
 /// Which app's records: one app's (its name bound at `bind_index`), or the project's own.

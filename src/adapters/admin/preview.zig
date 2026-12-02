@@ -66,9 +66,10 @@ pub fn tab(request: *admin.Request, response: *Response, ctx: *admin.Context) ad
     const asked = admin.query_param(&session, "path");
     const kept = if (asked) |at| if (plain_path(at)) at else null else null;
     // A path may carry a query (`?variation=b&…`): its `&` written into the attribute as such.
-    const path = kept orelse try own_path(&session, id) orelse {
+    const own = kept orelse try own_path(&session, id) orelse {
         return response.text(.not_found, try session.translated("No page shows this record.", .{}));
     };
+    const path = try with_view_as(&session, own);
     const project = session.project;
     const pass = identity_module.preview_pass(project, session.arena, id, user) catch {
         return response.text(.bad_request, try session.translated("No such record.", .{}));
@@ -96,6 +97,52 @@ pub fn tab(request: *admin.Request, response: *Response, ctx: *admin.Context) ad
     try response.set_header("Cache-Control", "no-store");
 
     return response.set_body(.ok, "text/html; charset=utf-8", out.written());
+}
+
+/// The page's address with the tab's `view_as`, when it names a valid who.
+fn with_view_as(session: *Session, path: []const u8) admin.Error![]const u8 {
+    std.debug.assert(path.len > 0);
+
+    const access = @import("../../model/access.zig");
+    const asked = admin.query_param(session, "view_as") orelse return path;
+
+    if (!access.valid_who(asked)) {
+        return path;
+    }
+
+    const mark: []const u8 = if (std.mem.indexOfScalar(u8, path, '?') == null) "?" else "&";
+
+    return std.mem.concat(session.arena, u8, &.{ path, mark, "view_as=", asked }) catch {
+        return error.OutOfMemory;
+    };
+}
+
+/// `?view_as=` on a preview's address: `anyone`, `signed_in` (signed in without access),
+/// `role:<name>` or `person:<user id>`. Unsigned: it only ever narrows what the pass's
+/// holder reads.
+fn view_as_of(
+    arena: std.mem.Allocator,
+    request: *const admin.Request,
+) ?@import("../../model/access.zig").Reader {
+    std.debug.assert(request.path().len > 0);
+
+    const access = @import("../../model/access.zig");
+    const asked = admin.Form.query_param(arena, request.query(), "view_as") orelse return null;
+    const who = access.Who.parse(asked) orelse return null;
+
+    return switch (who) {
+        .anyone => .{},
+        .signed_in => .{
+            .user_id = "view_as",
+        },
+        .role => |name| .{
+            .user_id = "view_as",
+            .roles = &.{name},
+        },
+        .person => |id| .{
+            .user_id = id,
+        },
+    };
 }
 
 /// A page address the tab may put back in its frame: a path (with its query), without anything
@@ -171,6 +218,7 @@ pub fn site(request: *admin.Request, response: *Response, ctx: *admin.Context) a
         .path = if (rest.len == 0) "/" else rest,
         .base = base,
         .form = if (form) |*posted| posted else null,
+        .view_as = view_as_of(arena, request),
     }) catch |err| {
         std.log.debug("preview {s}: {s}", .{ request.path(), @errorName(err) });
 

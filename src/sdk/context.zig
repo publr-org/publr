@@ -238,6 +238,10 @@ pub const Ctx = struct {
     /// edit copy (pending changes, else the record as saved), drafts included, never the
     /// trash, so the site reads as it will once everything edited is published.
     preview: bool = false,
+    /// A preview viewed as someone else (anyone, signed in without access, a role, a
+    /// person): records are narrowed to what access opens to them, on top of the caller's
+    /// own grants. Only ever narrows.
+    view_as: ?@import("../model/access.zig").Reader = null,
     /// The code a page for a visitor or a preview is at in the dimension with pages of its
     /// own (its language), from the address; empty: the main one.
     address_code: []const u8 = "",

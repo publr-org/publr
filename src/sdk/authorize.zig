@@ -375,6 +375,13 @@ pub fn authorize(
         }, ctx.arena);
     }
 
+    // View as: what both the caller and the chosen reader may read, never more.
+    if (ctx.view_as) |reader| {
+        if (result.allows()) {
+            result.reader = reader;
+        }
+    }
+
     // An app reaches the plugins it lists, and the providers of the contracts they own; a
     // plugin's code calling on its way is held to its own grants instead.
     if (ctx.app_plugins) |plugins| {

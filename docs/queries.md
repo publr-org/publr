@@ -63,8 +63,10 @@ every level of nesting:
 - **Own records.** Access limited to one's own records reads only those.
 
 A reference to a record the caller may not read stands in its place as
-`{ "restricted": true, "type": "assessment", "reason": "access" }`: `reason` is `access`
-(a Private type, or roles that do not reach it), `not_shared` (its type is not shared
+`{ "restricted": true, "type": "assessment", "reason": "sign_in", "message": "Sign in to
+see this content" }`: `reason` is `sign_in` (its access is closed to someone not signed
+in), `access` (signed in without access, or roles that do not reach it), `not_shared` (its
+type is not shared
 with the app the query is for) or `deleted` (in the trash or gone for good), `type`
 empty when it is gone. Nothing else of the record is said. A reference to a record not
 published yet, for a caller who reads live records only, is `null`, and the answer's

@@ -380,6 +380,8 @@ mistake: the admin's editor never runs it.
 | `.indexed` | an internal record's fields it is found by, named: `&.{.page}` |
 | `.scope` | `.project` (default) or `.app`, for an internal record kept per app |
 | `.public` | apps' built pages may read its live records |
+| `.access` | who else reads its live records by default: `&.{ "signed_in" }`, `"role:<name>"`, `"person:<id>"`; anyone is `.public`. A record is opened or closed one by one with `publr.operations.access.Give` and moved with `access.Transition` ([Access](content.md#access)) |
+| `.sign_in_message`, `.access_message` | what stands in place of a record closed to someone not signed in, or signed in without access |
 | `.url` | records get pages at `/<url>/<slug>` |
 | `.title_field` | the field a record is listed by, named: `.title`; the first text field when left out, none for `.settings` or `.none` |
 | `.editor`, `.plural_name`, `.app` | as on any content type |
@@ -1233,6 +1235,16 @@ events alike from the queue the server's worker process works through, beside th
 its payload's fields and kinds; `publr event get --name <event>` adds the hooks on it
 ([CLI](cli/event.md)).
 
+### Path gates
+
+A plugin holding `request.gate` decides who may open the pages under the prefixes it names,
+compiled in or installed: `.request = .{ .gates = .{.{ .prefix = "/members/", .operation =
+"gate" }} }`. Before such a page is drawn its operation is told `path`, `rest`, `user` (empty
+when not signed in) and `roles`, and answers `verdict`: `open`, `private` (deliver, kept out
+of shared caches), `refuse` (with `status` and plain `body`) or `redirect` (with `to`, a
+path on the site). It reads only and never calls out. A gate that fails refuses: a page it
+cannot decide stays closed. Who reads a record is access, not a gate ([Access](content.md#access)).
+
 ### Request hooks
 
 `publr.hook.request(run)` sees a page request before the page is drawn. It reads the path,
@@ -1727,6 +1739,7 @@ at enable the same way, each message saying what the name must look like. For pl
 | a record's address | `.url` | `shop`, `shop/<rest>` |
 | a query parameter, a cookie | `.request` | `shop`, `shop_<rest>` |
 | a redirect | `.request.redirects[].prefix` | `/shop/<rest>` |
+| a path gate | `.request.gates[].prefix` | `/shop/<rest>` |
 | a mod it applies | `ctx.mod` | `shop.<rest>`, refused when it runs otherwise |
 | an event it emits | `ctx.emit` | `shop.<event>`, or one a key lets it (`messaging.email`); another is not emitted |
 | a table and its indexes | `host.table` | `shop`, `shop_<rest>` |

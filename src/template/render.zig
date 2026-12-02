@@ -1219,6 +1219,9 @@ pub fn Renderer(comptime Ctx: type) type {
                 .entry_reason => .{
                     .string = object.entry.reason,
                 },
+                .entry_message => .{
+                    .string = object.entry.message,
+                },
                 .entry_parent => .{
                     .opt_string = object.entry.parent,
                 },

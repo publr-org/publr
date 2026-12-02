@@ -433,6 +433,11 @@ pub const core = [_]Permission{
         .tier = .medium,
     },
     .{
+        .key = "request.gate",
+        .sentence = "Decide who may open the site's pages under the prefixes it names",
+        .tier = .high,
+    },
+    .{
         .key = "messaging.send",
         .sentence = "Send emails, text messages and notifications",
         .tier = .medium,

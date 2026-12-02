@@ -38,6 +38,8 @@ pub const Constraints = struct {
     changed: ?bool = null,
     /// Whether a transition someone asked for waits on it.
     requested: ?bool = null,
+    /// Whether it has access rows of its own (true), or follows its type (false).
+    own_access: ?bool = null,
     created_by: ?Author = null,
     updated_by: ?Author = null,
     created_after_ms: ?i64 = null,
@@ -61,7 +63,7 @@ pub const operators_max: u32 = 8;
 pub const Takes = enum { choice, duration, day, nothing };
 
 /// Where a `choice` operator's choices come from.
-pub const Source = enum { none, statuses, users, changes, requests, apps };
+pub const Source = enum { none, statuses, users, changes, requests, apps, access };
 
 pub const Operator = struct {
     id: []const u8,
@@ -174,6 +176,14 @@ pub const core = [_]Definition{
         .apply = &apply_requested,
     },
     .{
+        .key = "access",
+        .label = "Access",
+        .operators = &.{is},
+        .source = .access,
+        .default_value = "own",
+        .apply = &apply_access,
+    },
+    .{
         .key = "created",
         .label = "Created",
         .operators = &.{ by, within, after, before },
@@ -211,6 +221,23 @@ fn apply_status(clause: Clause, context: Context, out: *Constraints) Error!void 
 
     out.status = clause.value;
     out.status_exclude = std.mem.eql(u8, clause.operator, is_not.id);
+}
+
+fn apply_access(clause: Clause, context: Context, out: *Constraints) Error!void {
+    std.debug.assert(std.mem.eql(u8, clause.key, "access"));
+    std.debug.assert(context.now_ms >= 0);
+
+    if (clause.value.len == 0) {
+        return;
+    }
+
+    if (std.mem.eql(u8, clause.value, access_choices[0].id)) {
+        out.own_access = true;
+    } else if (std.mem.eql(u8, clause.value, access_choices[1].id)) {
+        out.own_access = false;
+    } else {
+        return error.Invalid;
+    }
 }
 
 fn apply_changed(clause: Clause, context: Context, out: *Constraints) Error!void {
@@ -398,6 +425,18 @@ pub const changes = [_]Choice{
     .{
         .id = "none",
         .label = "None",
+    },
+};
+
+/// Whether a record is open by access rows of its own or by its type's default.
+pub const access_choices = [_]Choice{
+    .{
+        .id = "own",
+        .label = "Its own",
+    },
+    .{
+        .id = "type",
+        .label = "Same as type",
     },
 };
 

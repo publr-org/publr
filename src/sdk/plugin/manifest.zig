@@ -145,13 +145,27 @@ pub fn request_of(comptime Plugin: type) sandboxed_plugin.RequestReads {
             made.redirects = list;
         }
 
+        if (@hasField(@TypeOf(given), "gates")) {
+            var list: []const sandboxed_plugin.Redirect = &.{};
+
+            for (given.gates) |gate| {
+                list = list ++ &[_]sandboxed_plugin.Redirect{.{
+                    .prefix = gate.prefix,
+                    .operation = gate.operation,
+                }};
+            }
+
+            made.gates = list;
+        }
+
         const RequestReads = sandboxed_plugin.RequestReads;
         const too_many = made.query.len + made.cookies.len > RequestReads.names_max or
-            made.redirects.len > RequestReads.redirects_max;
+            made.redirects.len > RequestReads.redirects_max or
+            made.gates.len > RequestReads.redirects_max;
 
         if (too_many) {
             @compileError("plugin " ++ Plugin.manifest.name ++ ": `.request` names at most 16 " ++
-                "query parameters and cookies and 8 redirects");
+                "query parameters and cookies, 8 redirects and 8 gates");
         }
 
         const done = made;

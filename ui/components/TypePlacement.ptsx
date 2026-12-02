@@ -4,17 +4,22 @@ import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
 import { Field } from "@publr/ui/Field.ptsx";
 import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
 import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
 import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export const state = Publr.reactive({
   share_listed: false,
   private: false,
+  access: "anyone",
   app: "",
 });
 
 export const onAccess = (event: Event) => {
-  state.private = (event.target as HTMLInputElement).value === "private";
+  const value = (event.target as HTMLInputElement).value;
+
+  state.access = value;
+  state.private = value !== "public" && value !== "anyone";
 };
 
 export const onApp = (event: Event) => {
@@ -43,8 +48,15 @@ export type TypePlacementProps = {
   /** Who reads it is asked: not for a component, which has no records. */
   show_access: boolean;
   is_public: boolean;
-  /** The site's roles: a Private type keeps to the ticked ones. */
+  /** The site's roles: a Private type's staff keep to the ticked ones. */
   roles?: Array<{ value: string; label: string; checked: boolean }>;
+  /** A content type: who reads its records is access (anyone, signed in, roles, no one),
+   * not Public or Private. */
+  by_reader?: boolean;
+  access?: string;
+  access_roles?: Array<{ value: string; label: string; checked: boolean }>;
+  sign_in_message?: string;
+  access_message?: string;
 };
 
 /** Where a type lives, which other apps reach it, and who may read it. Posted as `app`
@@ -62,9 +74,15 @@ export function TypePlacement({
   show_access,
   is_public,
   roles = [],
+  by_reader = false,
+  access = "anyone",
+  access_roles = [],
+  sign_in_message = "",
+  access_message = "",
 }: TypePlacementProps) {
   state.share_listed = !share_all;
   state.private = !is_public;
+  state.access = access;
   state.app = home;
 
   return (
@@ -130,7 +148,7 @@ export function TypePlacement({
           </FieldDescription>
         </fieldset>
       )}
-      {show_access && (
+      {show_access && !by_reader && (
         <fieldset class="m-0 min-w-0 border-0 p-0" data-part="type-access">
           <legend class="mb-2 p-0">
             <Text as="span" variant="body-sm">{Publr.t("Access")}</Text>
@@ -153,25 +171,109 @@ export function TypePlacement({
               onChange={onAccess}
             />
           </div>
-          {roles.length > 0 && (
-            <div class="hidden" hidden={!state.private}>
-              <div class="space-y-2 pt-4" data-part="type-roles">
-                {roles.map((role) => (
-                  <CheckboxField
-                    id={`role-${role.value}`}
-                    name="roles"
-                    value={role.value}
-                    checked={role.checked}
-                    label={role.label}
-                  />
-                ))}
-              </div>
-              <FieldDescription>
-                {Publr.t("Only the roles ticked, and administrators always. With none ticked, every role that works on content.")}
-              </FieldDescription>
-            </div>
-          )}
         </fieldset>
+      )}
+      {show_access && by_reader && (
+        <fieldset class="m-0 min-w-0 space-y-3 border-0 p-0" data-part="type-access">
+          <legend class="mb-2 p-0">
+            <Text as="span" variant="body-sm">{Publr.t("Access")}</Text>
+          </legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <ChoiceCard
+              name="access"
+              value="anyone"
+              checked={access === "anyone"}
+              title={Publr.t("Anyone")}
+              description={Publr.t("Every visitor reads what is published.")}
+              onChange={onAccess}
+            />
+            <ChoiceCard
+              name="access"
+              value="signed_in"
+              checked={access === "signed_in"}
+              title={Publr.t("Anyone signed in")}
+              description={Publr.t("Visitors are asked to sign in first.")}
+              onChange={onAccess}
+            />
+            <ChoiceCard
+              name="access"
+              value="roles"
+              checked={access === "roles"}
+              title={Publr.t("Roles")}
+              description={Publr.t("Only people holding one of the roles you pick.")}
+              onChange={onAccess}
+            />
+            <ChoiceCard
+              name="access"
+              value="none"
+              checked={access === "none"}
+              title={Publr.t("No one")}
+              description={Publr.t("Only staff who work on it. Records can still be opened one by one.")}
+              onChange={onAccess}
+            />
+          </div>
+          <div class="hidden" hidden={state.access !== "roles"}>
+            <div class="space-y-2 pt-2" data-part="type-access-roles">
+              {access_roles.map((role) => (
+                <CheckboxField
+                  id={`access-role-${role.value}`}
+                  name="access_roles"
+                  value={role.value}
+                  checked={role.checked}
+                  label={role.label}
+                />
+              ))}
+            </div>
+          </div>
+          <FieldDescription>
+            {Publr.t("Who reads its published records. A record can be opened to other people on its own, in its Access section.")}
+          </FieldDescription>
+          <div class="hidden" hidden={state.access === "anyone"}>
+            <div class="grid gap-4 pt-2 sm:grid-cols-2" data-part="type-access-messages">
+              <Field>
+                <FieldLabel htmlFor="sign_in_message">{Publr.t("Message when not signed in")}</FieldLabel>
+                <Input
+                  id="sign_in_message"
+                  name="sign_in_message"
+                  value={sign_in_message}
+                  placeholder={Publr.t("Sign in to see this content")}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="access_message">{Publr.t("Message without access")}</FieldLabel>
+                <Input
+                  id="access_message"
+                  name="access_message"
+                  value={access_message}
+                  placeholder={Publr.t("You don't have access to see this content")}
+                />
+              </Field>
+            </div>
+          </div>
+        </fieldset>
+      )}
+      {show_access && roles.length > 0 && (
+        <div class="hidden" hidden={!state.private}>
+          <fieldset class="m-0 min-w-0 border-0 p-0" data-part="type-roles">
+            <legend class="mb-2 p-0">
+              <Text as="span" variant="body-sm">{Publr.t("Staff who work on it")}</Text>
+            </legend>
+            <div class="space-y-2">
+              {roles.map((role) => (
+                <CheckboxField
+                  id={`role-${role.value}`}
+                  name="roles"
+                  value={role.value}
+                  checked={role.checked}
+                  label={role.label}
+                />
+              ))}
+            </div>
+            <FieldDescription>
+              {Publr.t("Only the roles ticked, and administrators always. With none ticked, every role that works on content.")}
+            </FieldDescription>
+          </fieldset>
+        </div>
       )}
     </div>
   );

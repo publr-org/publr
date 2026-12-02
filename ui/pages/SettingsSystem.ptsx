@@ -6,6 +6,7 @@ import { Callout } from "@publr/ui/Callout.ptsx";
 import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
+import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
 import { TabNav } from "@publr/ui/TabNav.ptsx";
 import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
@@ -25,6 +26,10 @@ export type SettingsSystemProps = {
   languages?: Array<{ locale: string; label: string; selected: boolean }>;
   /** Every time zone, the site's selected: the admin's times and repeating work follow it. */
   time_zones?: Array<{ name: string; selected: boolean }>;
+  /** Who may enter this copy of the site at all: `open`, `signed_in`, `staff`, `roles`;
+   * the roles let in for `roles`. Empty for someone who may not change it. */
+  site_access?: string;
+  site_roles?: Array<{ value: string; label: string; checked: boolean }>;
   /** Shown after a save. */
   notice?: string;
 };
@@ -36,6 +41,8 @@ export function SettingsSystem({
   plugin_tabs = [],
   languages = [],
   time_zones = [],
+  site_access = "",
+  site_roles = [],
   notice = "",
 }: SettingsSystemProps) {
   return (
@@ -99,6 +106,31 @@ export function SettingsSystem({
                 {Publr.t("Times in the admin and repeating work follow this clock, summer time included.")}
               </FieldDescription>
             </Field>
+            {site_access !== "" && (
+              <Field>
+                <FieldLabel htmlFor="site-access">{Publr.t("Who may enter this site")}</FieldLabel>
+                <NativeSelect id="site-access" name="site_access">
+                  <option value="open" selected={site_access === "open"}>{Publr.t("Anyone")}</option>
+                  <option value="signed_in" selected={site_access === "signed_in"}>{Publr.t("Signed-in people")}</option>
+                  <option value="staff" selected={site_access === "staff"}>{Publr.t("Staff only")}</option>
+                  <option value="roles" selected={site_access === "roles"}>{Publr.t("Roles")}</option>
+                </NativeSelect>
+                <div class="space-y-2 pt-2" data-part="site-roles">
+                  {site_roles.map((role) => (
+                    <CheckboxField
+                      id={`site-role-${role.value}`}
+                      name="site_roles"
+                      value={role.value}
+                      checked={role.checked}
+                      label={role.label}
+                    />
+                  ))}
+                </div>
+                <FieldDescription>
+                  {Publr.t("This copy of the site only: a staging copy can be Staff only while the live site stays open. With Roles, the roles ticked and staff. Visitors who are not let in are asked to sign in; nothing is cached for them.")}
+                </FieldDescription>
+              </Field>
+            )}
             <div>
               <Button type="submit">{Publr.t("Save")}</Button>
             </div>

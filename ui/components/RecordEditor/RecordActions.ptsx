@@ -32,6 +32,9 @@ export type RecordActionsProps = {
   expected_version: string;
   id: string;
   versions_href: string;
+  /** Its Access page and who it is open to; empty for what has none. */
+  access_href?: string;
+  access_summary?: string;
   /** The record's page as it will read once published; empty when no app shows the type. */
   preview_href: string;
   /** Sections the adapter draws for the thing being edited: a record's terms (RecordTerms),
@@ -63,6 +66,8 @@ export function RecordActions({
   expected_version,
   id,
   versions_href,
+  access_href = "",
+  access_summary = "",
   preview_href,
   aside,
   impact,
@@ -226,6 +231,17 @@ export function RecordActions({
 
             </div>
           )}
+        </EditorAsideSection>
+      )}
+      {!is_new && access_href !== "" && (
+        <EditorAsideSection title={Publr.t("Access")}>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1" data-part="record-access">
+            <Text as="span" variant="body-sm" tone="muted">{access_summary}</Text>
+            <Link href={access_href} tone="quiet" classes="inline-flex items-center gap-1.5">
+              <Icon name="lock" size="xs" />
+              {Publr.t("Change")}
+            </Link>
+          </div>
         </EditorAsideSection>
       )}
       {is_new && preview_href !== "" && (

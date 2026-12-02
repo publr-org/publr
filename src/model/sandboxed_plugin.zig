@@ -505,9 +505,16 @@ pub const RequestReads = struct {
     /// Cookies read with a call the visitor makes (`consent`).
     cookies: []const []const u8 = &.{},
     redirects: []const Redirect = &.{},
+    /// Path prefixes whose pages it decides who may open (`/members/`): its operation
+    /// answers `open`, `private`, `refuse` or a redirect, before the page is drawn.
+    gates: []const Redirect = &.{},
 
     pub const names_max: u32 = 16;
     pub const redirects_max: u32 = 8;
+
+    pub fn any(reads: RequestReads) bool {
+        return reads.query.len + reads.cookies.len + reads.redirects.len + reads.gates.len > 0;
+    }
 };
 
 /// A path prefix a plugin answers (`/ref/`): its operation (`follow`) is told the rest of the

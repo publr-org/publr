@@ -798,6 +798,7 @@ pub const TestContext = struct {
         data: Data,
         restricted: bool = false,
         reason: []const u8 = "",
+        message: []const u8 = "",
         parent: ?[]const u8 = null,
     };
     pub const Data = struct {

@@ -3,6 +3,7 @@
 //! and the caching policy every app's response carries.
 
 const std = @import("std");
+const site_door = @import("apps/site_door.zig");
 const jit = @import("publr_jit");
 const http = @import("../lib/http.zig");
 const state = @import("apps/state.zig");
@@ -109,13 +110,28 @@ pub fn dispatch(request: *Request, response: *Response, ctx: *http.Context) anye
     };
     const target = try @import("apps/languages.zig").locate(project, ctx.arena, resolved);
 
+    // The app's own scripts and styles go out to anyone: the sign-in page may need them.
+    if (std.mem.startsWith(u8, target.path, assets.prefix)) {
+        return assets.serve(target.app, target.path, request, response, ctx);
+    }
+
+    const door = try site_door.door(project, ctx.arena, request, response);
+
+    if (door == .answered) {
+        return;
+    }
+
+    // Whatever answers below sets its own cache policy; a site not open keeps every one
+    // private all the same.
+    defer if (door == .private) site_door.keep_private(response) catch |err| {
+        std.log.warn("site access: answer not kept private: {t}", .{err});
+    };
+
     if (std.mem.startsWith(u8, target.path, api.actions_prefix)) {
         return api.call(project, target, request, response, ctx);
     }
 
-    if (std.mem.startsWith(u8, target.path, assets.prefix)) {
-        try assets.serve(target.app, target.path, request, response, ctx);
-    } else if (std.mem.startsWith(u8, target.path, islands.islands_prefix)) {
+    if (std.mem.startsWith(u8, target.path, islands.islands_prefix)) {
         try islands.island(project, target, request, response, ctx);
     } else if (std.mem.eql(u8, target.path, follow_live.prefix)) {
         try follow_live.answer(project, target, request, response, ctx.arena);

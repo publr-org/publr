@@ -482,6 +482,10 @@ pub fn Pages(comptime domain: Domain) type {
                 .share_all = placement.share_all,
                 .shares = placement.shares,
                 .roles = placement.roles,
+                .access = placement.access,
+                .access_roles = placement.access_roles,
+                .sign_in_message = def.sign_in_message,
+                .access_message = def.access_message,
                 .plural_name = def.plural_name,
                 .noun_languages = try type_names.languages_of(
                     views.TypeForm.Noun_languagesItem,

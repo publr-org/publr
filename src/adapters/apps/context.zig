@@ -427,6 +427,8 @@ pub const Context = struct {
     /// An admin's preview (`/admin/preview`): the page alone, without the toolbar, which would
     /// frame it again by its address and lose what was posted.
     preview: bool = false,
+    /// A preview viewed as someone else: see `sdk.Ctx.view_as`.
+    view_as: ?@import("../../model/access.zig").Reader = null,
     /// Where the page's own addresses start in a preview (`/admin/preview/<pass>/site`), so
     /// every link it draws stays in the preview; null outside one.
     preview_base: ?[]const u8 = null,
@@ -1500,6 +1502,7 @@ pub const Context = struct {
         // for a visitor reads live records only.
         sdk_ctx.delivery = !ctx.preview;
         sdk_ctx.preview = ctx.preview;
+        sdk_ctx.view_as = ctx.view_as;
         sdk_ctx.visitor = ctx.visitor_id;
         sdk_ctx.referer = if (ctx.request) |request| identity_module.referer_of(request) else "";
         sdk_ctx.app = ctx.app.spec.name;

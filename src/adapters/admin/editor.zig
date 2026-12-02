@@ -101,6 +101,36 @@ pub const Domain = struct {
     versions: bool,
 };
 
+/// A record's Access page and who it is open to, as the editor's aside says it.
+const Access = struct {
+    href: []const u8 = "",
+    summary: []const u8 = "",
+};
+
+fn access_of(session: *Session, id: []const u8) Error!Access {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(session.ctx.now_ms > 0);
+
+    const access_operations = @import("../../operations/access.zig");
+    const listed = registry.SDK.dispatch(&session.ctx, access_operations.List, .{
+        .record = id,
+    }) catch return .{};
+    const summary = if (listed.same_as_type)
+        try session.translated("Same as its type", .{})
+    else
+        try session.translated("Its own: {count}", .{
+            .values = &.{.{
+                .name = "count",
+                .value = try print(session.arena, "{d}", .{listed.access.len}),
+            }},
+        });
+
+    return .{
+        .href = try print(session.arena, "/admin/content/{s}/access", .{id}),
+        .summary = summary,
+    };
+}
+
 /// The definition's schema page, where its fields are changed: empty for a settings
 /// group, whose line is its description, and for a person who may not change types.
 fn type_href_of(session: *Session, def: Def, taxonomy: bool) Error![]const u8 {
@@ -1491,6 +1521,10 @@ pub fn Editor(comptime domain: Domain) type {
                     try print(arena, "{s}/{s}/revisions", .{ back, row.id })
                 else
                     "";
+                const access = if (domain.versions)
+                    try access_of(session, row.id)
+                else
+                    Access{};
                 const previewed = admin.preview_pages.page_for(session.project, row.app, row.type);
                 const preview_href = if (previewed != null)
                     try print(arena, "/admin/preview/{s}", .{row.id})
@@ -1527,6 +1561,8 @@ pub fn Editor(comptime domain: Domain) type {
                     else
                         row.id,
                     .expected_version = try print(arena, "{d}", .{row.version}),
+                    .access_href = access.href,
+                    .access_summary = access.summary,
                     .status = row.status,
                     .status_label = try status_label_of(session, status, row.status),
                     .changed = if (version > 0) draft else row.changed,

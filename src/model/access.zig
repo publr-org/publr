@@ -327,3 +327,23 @@ test "only active opens; transitions are listed moves" {
     try std.testing.expect(allows_transition(&core_transitions, scheduled, active));
     try std.testing.expect(!allows_transition(&core_transitions, expired, suspended));
 }
+
+/// Who may enter a copy of the site at all, before any page, island or file: an
+/// environment's setting, never merged with another's.
+pub const Site = struct {
+    mode: Mode = .open,
+    /// For `.roles`: the roles let in, staff always.
+    roles: []const []const u8 = &.{},
+
+    pub const Mode = enum { open, signed_in, staff, roles };
+};
+
+/// The settings key the site's access is kept under.
+pub const site_key = "access.site";
+
+test "a site is open unless set otherwise" {
+    const site: Site = .{};
+
+    try std.testing.expectEqual(Site.Mode.open, site.mode);
+    try std.testing.expectEqual(@as(usize, 0), site.roles.len);
+}

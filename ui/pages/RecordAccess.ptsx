@@ -1,0 +1,185 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+/** Who a record or a file is open to: its own rows, or its type's default. */
+export type RecordAccessProps = {
+  title: string;
+  record_title: string;
+  record_href: string;
+  /** Where the forms post: `/admin/content/<id>/access`. */
+  action: string;
+  /** It has no rows: its type's default decides. */
+  same_as_type: boolean;
+  /** Who the type's default opens it to, as people read it: "Anyone", "Members"... */
+  type_default: string;
+  rows: Array<{
+    id: string;
+    who: string;
+    status: string;
+    live: boolean;
+    moves: Array<{ to: string; label: string }>;
+  }>;
+  roles: Array<{ value: string; label: string }>;
+  people: Array<{ value: string; label: string }>;
+  statuses: Array<{ value: string; label: string }>;
+  /** The record's page in a preview, read as each of these: what they would see. Empty when
+   * no page shows the record. */
+  previews: Array<{ label: string; href: string }>;
+};
+
+export function RecordAccess({
+  title,
+  record_title,
+  record_href,
+  action,
+  same_as_type,
+  type_default,
+  rows,
+  roles,
+  people,
+  statuses,
+  previews,
+}: RecordAccessProps) {
+  return (
+    <IndexPage
+      title={title}
+      parents={[{ label: record_title, href: record_href }]}
+      description={
+        same_as_type
+          ? Publr.t("Same as its type: {who}.", { who: type_default })
+          : Publr.t("Open by its own rows below, not its type's default ({who}).", { who: type_default })
+      }
+      footer={
+        !same_as_type && (
+          <form method="post" action={`${action}/reset`}>
+            <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+            <Button type="submit" hierarchy="secondary" size="sm">
+              {Publr.t("Back to the type's default")}
+            </Button>
+          </form>
+        )
+      }
+    >
+      <div class="flex flex-col gap-6">
+      {previews.length > 0 && (
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1" data-part="access-previews">
+          <Text as="span" variant="body-sm" tone="muted">{Publr.t("Preview as")}</Text>
+          {previews.map((preview) => (
+            <Link href={preview.href} tone="quiet" external>{preview.label}</Link>
+          ))}
+        </div>
+      )}
+      {rows.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{Publr.t("Who")}</TableHead>
+              <TableHead>{Publr.t("Status")}</TableHead>
+              <TableHead>{Publr.t("Change")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow>
+                <TableCell>
+                  <Text as="span" variant="body-sm">{row.who}</Text>
+                </TableCell>
+                <TableCell>
+                  {row.live ? (
+                    <Status tone="success">{row.status}</Status>
+                  ) : (
+                    <Status tone="neutral">{row.status}</Status>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <div class="flex flex-wrap items-center gap-2">
+                    {row.moves.map((move) => (
+                      <form method="post" action={`${action}/move`}>
+                        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                        <input type="hidden" name="row" value={row.id} />
+                        <input type="hidden" name="to" value={move.to} />
+                        <Button type="submit" hierarchy="secondary" size="sm">
+                          {move.label}
+                        </Button>
+                      </form>
+                    ))}
+                    <form method="post" action={`${action}/remove`}>
+                      <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                      <input type="hidden" name="row" value={row.id} />
+                      <Button type="submit" hierarchy="tertiary" size="sm">
+                        {Publr.t("Remove")}
+                      </Button>
+                    </form>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <form method="post" action={action} class="grid gap-4 sm:grid-cols-4" data-part="access-give">
+        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+        <Field>
+          <FieldLabel htmlFor="kind">{Publr.t("Give access to")}</FieldLabel>
+          <NativeSelect id="kind" name="kind">
+            {roles.length > 0 && <option value="role" selected>{Publr.t("A role")}</option>}
+            {people.length > 0 && <option value="person">{Publr.t("A person")}</option>}
+            <option value="signed_in">{Publr.t("Anyone signed in")}</option>
+            <option value="anyone">{Publr.t("Anyone")}</option>
+          </NativeSelect>
+        </Field>
+        <div>
+          <Field>
+            <FieldLabel htmlFor="role">{Publr.t("Role")}</FieldLabel>
+            <NativeSelect id="role" name="role">
+              {roles.map((role) => (
+                <option value={role.value}>{role.label}</option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+        <div>
+          <Field>
+            <FieldLabel htmlFor="person">{Publr.t("Person")}</FieldLabel>
+            <NativeSelect id="person" name="person">
+              {people.map((person) => (
+                <option value={person.value}>{person.label}</option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+        <Field>
+          <FieldLabel htmlFor="status">{Publr.t("Status")}</FieldLabel>
+          <NativeSelect id="status" name="status">
+            {statuses.map((status) => (
+              <option value={status.value} selected={status.value === "active"}>
+                {status.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <div class="flex items-end">
+          <Button type="submit" size="sm">{Publr.t("Give access")}</Button>
+        </div>
+        <FieldDescription>
+          {Publr.t("Pick a role or a person when giving access to one. A record with rows of its own is open by those alone. Scheduled rows open when a job or someone moves them to Active.")}
+        </FieldDescription>
+      </form>
+      </div>
+    </IndexPage>
+  );
+}
