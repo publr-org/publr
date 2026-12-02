@@ -75,6 +75,15 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .description = description,
             .public = @hasField(Options, "public") and options.public,
             .roles = if (@hasField(Options, "roles")) options.roles else &.{},
+            .access = access_of(name, options),
+            .sign_in_message = if (@hasField(Options, "sign_in_message"))
+                options.sign_in_message
+            else
+                "",
+            .access_message = if (@hasField(Options, "access_message"))
+                options.access_message
+            else
+                "",
             .url = if (@hasField(Options, "url")) options.url else "",
             .editor = if (@hasField(Options, "editor")) options.editor else "form",
             .plural_name = if (@hasField(Options, "plural_name")) options.plural_name else "",
@@ -89,6 +98,30 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .view = record_menu.view_of(Definition, record_flow.status_id, fields),
             .taxonomies = taxonomies_of(Definition),
         };
+    }
+}
+
+/// `.access = &.{ "signed_in", "role:courses.student" }`: who besides anyone (that is
+/// `.public`) reads the type's live records by default, checked as it compiles.
+fn access_of(comptime name: []const u8, options: anytype) []const []const u8 {
+    comptime {
+        const Options = @TypeOf(options);
+
+        if (!@hasField(Options, "access")) {
+            return &.{};
+        }
+
+        const access_model = @import("../../model/access.zig");
+
+        for (options.access) |who| {
+            if (!access_model.valid_who(who) or std.mem.eql(u8, who, access_model.anyone)) {
+                @compileError("record " ++ name ++ ": `.access` lists `signed_in`, " ++
+                    "`role:<name>` or `person:<user id>` (anyone is `.public = true`), not `" ++
+                    who ++ "`");
+            }
+        }
+
+        return options.access;
     }
 }
 

@@ -5,6 +5,7 @@ const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
+const registry = @import("../../server/registry.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -48,12 +49,35 @@ pub fn live_json(ctx: *Ctx) Error![]const u8 {
     return sdk.stringify(ctx.arena, live.items);
 }
 
-/// Every status rows may take: core's, then what plugins add.
+/// Every status rows may take: core's, the compiled-in plugins', then each installed
+/// plugin's, under its own name.
 pub fn statuses(ctx: *const Ctx) []const model.access.Status {
     std.debug.assert(ctx.now_ms >= 0);
     std.debug.assert(model.access.core_statuses.len > 0);
 
-    return &model.access.core_statuses;
+    const fixed = &model.access.core_statuses ++ registry.access_statuses;
+    const sandboxed = ctx.sandboxed_plugins orelse return fixed;
+    var list: std.ArrayList(model.access.Status) = .empty;
+
+    list.appendSlice(ctx.arena, fixed) catch return fixed;
+
+    for (sandboxed.manifests()) |manifest| {
+        for (manifest.access_statuses) |status| {
+            if (own_name(manifest.name, status.id)) {
+                list.append(ctx.arena, status) catch return fixed;
+            }
+        }
+    }
+
+    return list.items;
+}
+
+/// Whether `id` is under the plugin `plugin`'s name: `<plugin>.<status>`.
+fn own_name(plugin: []const u8, id: []const u8) bool {
+    std.debug.assert(plugin.len > 0);
+
+    return id.len > plugin.len + 1 and std.mem.startsWith(u8, id, plugin) and
+        id[plugin.len] == '.' and id.len <= model.access.status_len_max;
 }
 
 /// Every move rows may make: core's, then what plugins add.
@@ -61,7 +85,19 @@ pub fn transitions(ctx: *const Ctx) Error![]const model.access.Transition {
     std.debug.assert(ctx.now_ms >= 0);
     std.debug.assert(model.access.core_transitions.len > 0);
 
-    return &model.access.core_transitions;
+    const fixed = &model.access.core_transitions ++ registry.access_transitions;
+    const sandboxed = ctx.sandboxed_plugins orelse return fixed;
+    var list: std.ArrayList(model.access.Transition) = .empty;
+
+    list.appendSlice(ctx.arena, fixed) catch return error.OutOfMemory;
+
+    for (sandboxed.manifests()) |manifest| {
+        list.appendSlice(ctx.arena, manifest.access_transitions) catch {
+            return error.OutOfMemory;
+        };
+    }
+
+    return list.items;
 }
 
 /// Whether the record `id` is open to the reader of `granted`; always for a staff read.

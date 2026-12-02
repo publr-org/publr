@@ -1,8 +1,8 @@
 //! `publr.record.define(Document, .{ .name, .internal, .fields, .title_field, .public, .roles,
-//! .url, .indexed, .scope })`: a plugin's record type from its document struct. Content types and
-//! internal records are one list (`.records`); the type says which it is. Its words are its
-//! doc comments: the struct's `///` is the type's name and description, each field's its
-//! label and help.
+//! .access, .sign_in_message, .access_message, .url, .indexed, .scope })`: a plugin's record
+//! type from its document struct. Content types and internal records are one list
+//! (`.records`); the type says which it is. Its words are its doc comments: the struct's `///`
+//! is the type's name and description, each field's its label and help.
 const queue = @import("../../sdk/plugin/queue.zig");
 const guest = @import("../../sdk/plugin/guest.zig");
 const std = @import("std");

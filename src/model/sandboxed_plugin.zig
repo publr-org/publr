@@ -113,6 +113,10 @@ pub const Manifest = struct {
     user_types: []const @import("user_type.zig").Declared = &.{},
     /// The statuses it adds to other plugins' flows (`.register_statuses`), each a request.
     statuses: []const flow.Added = &.{},
+    /// The statuses it adds to access rows (`.access_statuses`), each `<plugin>.<status>`,
+    /// and the moves between them and core's.
+    access_statuses: []const @import("access.zig").Status = &.{},
+    access_transitions: []const @import("access.zig").Transition = &.{},
     internal_records: []const internal_record.Collection = &.{},
     /// Its ledger (`.ledger`): account names, reasons and units; null without one.
     ledger: ?@import("ledger.zig").Declaration = null,

@@ -778,6 +778,31 @@ pub const menu = native_plugins.merged_menu;
 pub const icons = native_plugins.merged_icons;
 pub const panels = native_plugins.merged_panels;
 pub const registered_statuses = native_plugins.merged_registered_statuses;
+
+/// The access statuses and moves compiled-in plugins add, in plugin order.
+pub const access_statuses = merged: {
+    var list: []const @import("../model/access.zig").Status = &.{};
+
+    for (bound_plugins) |Plugin| {
+        list = list ++ @import("../sdk/plugin/access_define.zig").statuses_of(Plugin);
+    }
+
+    const done = list;
+
+    break :merged done;
+};
+
+pub const access_transitions = merged: {
+    var list: []const @import("../model/access.zig").Transition = &.{};
+
+    for (bound_plugins) |Plugin| {
+        list = list ++ @import("../sdk/plugin/access_define.zig").transitions_of(Plugin);
+    }
+
+    const done = list;
+
+    break :merged done;
+};
 pub const sign_in_at = native_plugins.merged_sign_in_at;
 pub const admin_brand = native_plugins.merged_admin_brand;
 pub const app_picker_segment = native_plugins.merged_app_picker_segment;

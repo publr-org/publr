@@ -1413,6 +1413,7 @@ test "the test plugin passes the contract and merges into a registry" {
 test {
     _ = job_define;
     _ = @import("plugin/manifest.zig");
+    _ = @import("plugin/access_define.zig");
     _ = @import("plugin/wire.zig");
     _ = runtime;
     _ = @import("plugin/remote_fields.zig");
