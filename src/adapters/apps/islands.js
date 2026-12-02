@@ -61,13 +61,6 @@
   const reloaded = nav?.type === 'reload' && nav.responseStatus !== 304;
   const cache = reloaded ? 'no-cache' : 'default';
 
-  // This view of the page: sent with every dynamic island fetch, so what a `call` waits
-  // for is asked once per view. Islands drawn again while it fills in reuse what came;
-  // a reload, any kind, is a new view and asks again.
-  const view = Array.from(crypto.getRandomValues(new Uint8Array(12)),
-    (byte) => byte.toString(16).padStart(2, '0')).join('');
-  const with_view = (url) => url + (url.includes('?') ? '&' : '?') + 'view=' + view;
-
   const src_of = (element) => element.getAttribute('src');
   const key_of = (element) => {
     const src = src_of(element);
@@ -88,12 +81,12 @@
   // which is all a polyfill for a platform feature should do.
   const patch = (element, content, template) => {
     if (!element.isConnected) return;
-    // Followed when the template says `follow`, or while a `call` in it waits for a job's
-    // answer (`data-waiting`): until that comes, then no more. A followed island is drawn
-    // again in one piece, so several top-level elements are held in one that adds no box.
-    const chosen = element.hasAttribute('follow');
-    const followed = template && (chosen || template.hasAttribute('data-waiting'));
-    if (followed && content.children.length !== 1) {
+    // A dynamic island can be drawn again (`live`, a job's answer, a write, `refresh`): it
+    // is replaced in one piece, so several top-level elements are held in one that adds no
+    // box.
+    const dynamic = element.hasAttribute('credentials');
+    const live_island = element.hasAttribute('live');
+    if ((dynamic || live_island) && content.children.length !== 1) {
       const holder = document.createElement('div');
       holder.style.display = 'contents';
       holder.append(...content.childNodes);
@@ -101,60 +94,156 @@
     }
     const roots = Array.from(content.children);
     if (roots.length === 1) {
-      roots[0].dataset.island = key_of(element);
-      roots[0].dataset.islandSrc = src_of(element);
-      roots[0].dataset.islandKind = element.hasAttribute('credentials') ? 'dynamic' : 'static';
+      const root = roots[0];
+      root.dataset.island = key_of(element);
+      root.dataset.islandSrc = src_of(element);
+      root.dataset.islandKind = dynamic ? 'dynamic' : 'static';
+      // What it read, for a write's changes (`Publr.call`) to find it.
+      if (template?.hasAttribute('data-reads')) {
+        root.dataset.islandReads = template.getAttribute('data-reads');
+      }
+      if (live_island) root.dataset.islandLive = '';
     }
     element.replaceWith(content);
-    if (roots.length === 1 && followed) {
-      follow(roots[0], src_of(element), template, chosen);
+    // Watched while `live`, or while a `call` in it waits for a job's answer; a static
+    // `live` island, its built file.
+    if (roots.length !== 1) return;
+    if (dynamic && template && (live_island || template.hasAttribute('data-waiting'))) {
+      live.watch(roots[0], template);
+    } else if (!dynamic && live_island) {
+      live.watch_built(roots[0]);
     }
   };
 
-  // A `follow` island is drawn again when something it read changes ("Waiting for
-  // payment…" turning "Paid"): its fragment says what it read and as of which change, and
-  // while it is shown the page asks `/_live` whether any of it changed since. When it did,
-  // the island is fetched again, as the visitor; what it showed stays until the new one
-  // arrives.
-  //
-  // An island waiting for a job's answer asks every second, so each answer shows as it
-  // arrives; it stops once nothing in it waits.
-  const follow_every_ms = 3000;
-  const waiting_every_ms = 1000;
-  const follow = (root, src, template, chosen) => {
-    const every_ms = template.hasAttribute('data-waiting') ? waiting_every_ms : follow_every_ms;
-    const keys = (template.getAttribute('data-follows') ?? '').split(' ').filter(Boolean);
-    let since = template.getAttribute('data-revision');
-    if (!keys.length || !since) return;
-    const live = src.slice(0, src.indexOf('/_islands/')) + '/_live';
-    const ask = async () => {
-      if (!root.isConnected) return;
-      if (document.hidden) {
-        setTimeout(ask, every_ms);
-        return;
-      }
-      let answer = null;
-      try {
-        const query = `?since=${since}&keys=${encodeURIComponent(keys.join(','))}`;
-        const response = await fetch(live + query, { credentials: 'same-origin', cache: 'no-store' });
-        if (response.ok) answer = await response.json();
-      } catch {
-        answer = null;
-      }
-      if (answer?.changed) {
-        const placeholder = document.createElement('publr-island');
-        placeholder.setAttribute('src', src);
-        placeholder.setAttribute('credentials', '');
-        if (chosen) placeholder.setAttribute('follow', '');
-        placeholder.append(root.cloneNode(true));
-        root.replaceWith(placeholder);
-        return;
-      }
-      if (answer) since = String(answer.revision);
-      setTimeout(ask, every_ms);
-    };
-    setTimeout(ask, every_ms);
+  // An island drawn again: a placeholder takes its place, showing what it showed until the
+  // new one arrives, fetched as the visitor through the usual checks. `fresh` asks past
+  // every cache.
+  const redraw = (root, fresh) => {
+    if (!root.isConnected || !root.dataset.islandSrc) return;
+    live.forget(root);
+    const placeholder = document.createElement('publr-island');
+    placeholder.setAttribute('src', root.dataset.islandSrc);
+    if (root.dataset.islandKind === 'dynamic') placeholder.setAttribute('credentials', '');
+    if ('islandLive' in root.dataset) placeholder.setAttribute('live', '');
+    if (fresh) placeholder.setAttribute('fresh', '');
+    placeholder.append(root.cloneNode(true));
+    root.replaceWith(placeholder);
   };
+
+  // One WebSocket per page, `<mount>/_live`, open only while an island is watched: the
+  // page says what each watched island read and as of which change, and the server says
+  // the moment one of those changed. Nothing is asked on a timer. A connection that drops
+  // is opened again, and every watch said again: what changed meanwhile is told at once.
+  const live = (() => {
+    const watches = new Map();
+    let socket = null;
+    let retry_ms = 1000;
+    let next_id = 0;
+    const say = (text) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(text);
+    };
+    const said = (root) => {
+      const watch = watches.get(root.dataset.islandWatch);
+      if (!watch) return;
+      if (watch.built) say(`watch-built ${watch.id} ${watch.built}`);
+      else say(`watch ${watch.id} ${watch.revision} ${watch.reads}`);
+    };
+    const keep = (root, watch) => {
+      root.dataset.islandWatch = watch.id;
+      watches.set(watch.id, watch);
+      if (socket) said(root);
+      else open(root.dataset.islandSrc);
+    };
+    const open = (src) => {
+      if (socket) return;
+      const base = src.slice(0, src.indexOf('/_islands/'));
+      const url = new URL(base + '/_live', location.href);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(url);
+      socket.addEventListener('open', () => {
+        retry_ms = 1000;
+        for (const watch of watches.values()) said(watch.root);
+      });
+      socket.addEventListener('message', (event) => {
+        const [verb, id] = String(event.data).split(' ');
+        const watch = watches.get(id);
+        // The server says it changed: fetched past every cache, a built file's 60 s included.
+        if (verb === 'changed' && watch) redraw(watch.root, true);
+      });
+      socket.addEventListener('close', () => {
+        socket = null;
+        if (!watches.size) return;
+        const src_again = watches.values().next().value.root.dataset.islandSrc;
+        setTimeout(() => { if (watches.size) open(src_again); }, retry_ms);
+        retry_ms = Math.min(retry_ms * 2, 30000);
+      });
+    };
+    return {
+      watch(root, template) {
+        keep(root, {
+          id: String(++next_id),
+          root,
+          revision: template.getAttribute('data-revision') ?? '0',
+          reads: template.getAttribute('data-reads') ?? '',
+        });
+      },
+      // A static island: its key, watched for the server rebuilding its file.
+      watch_built(root) {
+        keep(root, { id: String(++next_id), root, built: root.dataset.island });
+      },
+      forget(root) {
+        const id = root.dataset.islandWatch;
+        if (!id || !watches.delete(id)) return;
+        say(`forget ${id}`);
+        if (!watches.size && socket) {
+          socket.close();
+          socket = null;
+        }
+      },
+    };
+  })();
+
+  // `Publr.islands.refresh(target)`: islands drawn again now, past every cache: those of a
+  // key (`'cart'`), or the island an element sits in.
+  const refresh = (target) => {
+    const roots = typeof target === 'string'
+      ? document.querySelectorAll(`[data-island="${CSS.escape(target)}"]`)
+      : [target?.closest?.('[data-island]')].filter(Boolean);
+    for (const root of roots) redraw(root, true);
+  };
+
+  // `Publr.call('cart.add', input)`: one of the app's operations, as the visitor
+  // (`<mount>/_actions/app.<plugin>.<verb>`). Its answer comes back; a refusal throws, with
+  // the plugin's `error`, `message` and `problems`. Once it wrote, every dynamic island on
+  // the page that read what it changed is drawn again: no island is named.
+  const mount = new URL(import.meta.url).pathname.replace(/\/_app\/[^/]*$/, '');
+  const call = async (name, input = {}) => {
+    const operation = name.startsWith('app.') ? name : 'app.' + name;
+    const response = await fetch(`${mount}/_actions/${operation}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Publr-Request': '1' },
+      body: JSON.stringify(input),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw Object.assign(new Error(answer.message || answer.error || 'Refused'), answer);
+    }
+    const changed = response.headers.get('Publr-Changed') ?? '';
+    if (changed) {
+      const keys = new Set(changed.split(' '));
+      for (const root of document.querySelectorAll('[data-island-kind="dynamic"]')) {
+        const reads = (root.dataset.islandReads ?? '').split(' ');
+        if (keys.has('*') || reads.some((key) => keys.has(key))) redraw(root, true);
+      }
+    }
+    return answer;
+  };
+
+  window.Publr ??= {};
+  window.Publr.islands ??= {};
+  window.Publr.islands.refresh = refresh;
+  window.Publr.call = call;
 
   // One request, then every placeholder it answers. A response carries one
   // `<template patchfor>` per island, so a batch and a single fetch are read
@@ -163,7 +252,9 @@
   const load = async (url, credentials, elements) => {
     let response;
     try {
-      response = await fetch(url, { credentials, cache });
+      // A refresh asks past every cache.
+      const fresh = elements.some((element) => element.hasAttribute('fresh'));
+      response = await fetch(url, { credentials, cache: fresh ? 'no-cache' : cache });
     } catch {
       return;
     }
@@ -225,13 +316,13 @@
       else load(src_of(element), 'same-origin', [element]);
     }
     if (dynamic.length === 1) {
-      load(with_view(src_of(dynamic[0])), 'include', dynamic);
+      load(src_of(dynamic[0]), 'include', dynamic);
     } else if (dynamic.length > 1) {
       // Sorted so the URL is the one the build could have predicted.
       // Every island on a page is its app's: the batch is asked of the same app.
       const keys = [...new Set(dynamic.map(key_of))].sort();
       const base = src_of(dynamic[0]).slice(0, src_of(dynamic[0]).indexOf('/_islands/'));
-      load(with_view(base + '/_islands/?keys=' + keys.join(',')), 'include', dynamic);
+      load(base + '/_islands/?keys=' + keys.join(','), 'include', dynamic);
     }
   };
 

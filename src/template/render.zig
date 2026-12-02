@@ -822,8 +822,8 @@ pub fn Renderer(comptime Ctx: type) type {
                 try writer.writeAll(" defer");
             }
 
-            if (use.follow) {
-                try writer.writeAll(" follow");
+            if (use.live) {
+                try writer.writeAll(" live");
             }
 
             if (use.prerender) {

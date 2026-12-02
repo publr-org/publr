@@ -51,8 +51,7 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\    answer       TEXT NOT NULL DEFAULT '',
         \\    error        TEXT NOT NULL DEFAULT '',
         \\    asked_at     INTEGER NOT NULL,
-        \\    timeout_at   INTEGER NOT NULL,
-        \\    view         TEXT NOT NULL DEFAULT ''
+        \\    timeout_at   INTEGER NOT NULL
         \\) STRICT
     );
 

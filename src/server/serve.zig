@@ -17,6 +17,7 @@ const store = @import("../store.zig");
 const build_command = @import("build.zig");
 const apps_host = @import("apps_host.zig");
 const live = @import("live.zig");
+const site_live = @import("site_live.zig");
 const agent_start = @import("agent_start.zig");
 const update = @import("update.zig");
 
@@ -188,8 +189,8 @@ fn serve_project(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !E
     defer if (session != null) operator.close(init.io, init.arena.allocator(), db_path);
 
     var helpers = helpers_of(init, db_path, flags.auto_update);
-    project.operator_key = if (session) |*owned| &owned.key else null;
-    try helpers.attach(init, &project, session != null);
+    try helpers.attach(init, &project, if (session) |*owned| &owned.key else null);
+    defer helpers.site_hub.deinit();
     announce(bound, browser_dir);
 
     if (browser_dir == null) {
@@ -567,18 +568,30 @@ fn apps_mode(arena: std.mem.Allocator, flags: Flags, bound: u16) !apps_host.Mode
 const Helpers = struct {
     starter: agent_start.Starter = undefined,
     hub: live.Hub = .{},
+    /// The site's pages told when their islands' content changes, over `<mount>/_live`.
+    site_hub: site_live.Hub = .{
+        .gpa = std.heap.page_allocator,
+    },
     updater: update.Updater,
 
     fn attach(
         helpers: *Helpers,
         init: std.process.Init,
         project: *routes.Project,
-        session: bool,
+        /// The operator session's key, when `serve` holds one (`operator.zig`).
+        key: ?[]const u8,
     ) !void {
         std.debug.assert(helpers.updater.db_path.len > 0);
         std.debug.assert(project.agents == null);
 
-        if (!session) {
+        // Every served site's pages may watch their islands, with or without a session.
+        helpers.site_hub.gpa = init.gpa;
+        try helpers.site_hub.init();
+        project.site_live = &helpers.site_hub;
+
+        project.operator_key = key;
+
+        if (key == null) {
             return;
         }
 
@@ -726,6 +739,9 @@ fn run_loop(
     var crowding: crowding_module.Crowding = .{
         .connections_max = listener.engine.options.connections_max,
     };
+    // What reading the change log for watching pages takes, given back each turn.
+    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer scratch.deinit();
 
     // The loop is the server's, interleaved with the apps' rebuild queue: a batch that
     // went quiet (an admin's publish, a CLI's) is rebuilt between requests, never inside
@@ -763,6 +779,14 @@ fn run_loop(
 
         if (project.apps.len > 0) {
             tick_apps(project);
+        }
+
+        // Pages watching their islands are told what changed, whoever wrote it.
+        if (project.site_live) |hub| {
+            if (project.apps_host) |host| {
+                _ = scratch.reset(.retain_capacity);
+                hub.tick(host.index, scratch.allocator());
+            }
         }
 
         if (project.auto_update) |updater| {

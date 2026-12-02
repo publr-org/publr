@@ -617,23 +617,52 @@ then letters, digits or `_`; `dynamic` and `dynamic-if` on one placement is a bu
 and so is `dynamic-if={…}` (braces always mean the build or the server). A conditional
 island is never preloaded.
 
-### Following what it read: `follow`
+### Drawn again when what it shows changes: `live`
 
-A dynamic island can follow the records it read and be drawn again when one changes, with
-no reload and no script of the page's own: "Waiting for payment…" turns to "Paid" once the
-payment lands.
+A dynamic island can be drawn again the moment what it read changes, with no reload and no
+script of the page's own: "Waiting for payment…" turns to "Paid" once the payment lands, a
+kitchen screen shows the new order.
 
 ```astro
-<PaymentStatus dynamic follow />
+<PaymentStatus dynamic live />
 ```
 
-The fragment says what it read and as of which change; while it is on screen the page asks
-`<mount>/_live` every few seconds whether any of it changed since (a cheap read of the change
-log, never a record), and when it did, fetches the island again as the visitor, the server
+The fragment says what it read and as of which change. The page keeps one WebSocket to
+`<mount>/_live` while it shows a `live` island and tells the server what that island read;
+the server tells the page the moment any of it changes, whoever changed it (a visitor, the
+admin, a webhook, a job), and the page fetches the island again as the visitor, the server
 checking everything as on the first fetch. What it showed stays until the new one arrives.
-A hidden tab does not ask. `follow` without `dynamic` is a build error. What the island read
-includes what the plugin operations it calls read (`Publr.request.call('app.orders.status')`),
-compiled in or installed: an order turning paid redraws it.
+Nothing is asked on a timer; a page without a `live` island opens no socket. `live` without
+`dynamic` is a build error. What the island read includes what the plugin operations it
+calls read (`Publr.request.call('app.orders.status')`), compiled in or installed: an order
+turning paid redraws it.
+
+### Drawing islands again from the page
+
+Code on the page draws islands again when it knows they are out of date:
+
+```js
+// After the page's own change, or in an effect when a prop it shows changed.
+Publr.islands.refresh('cart');          // every island of that component on the page
+Publr.islands.refresh(button);          // the island an element sits in
+```
+
+The island is fetched again past every cache, its own `cache` included; what it showed stays
+until the new one arrives.
+
+`Publr.call` runs one of the app's operations as the visitor, the way a form does, and
+draws again each dynamic island on the page that read what the call changed:
+
+```js
+const cart = await Publr.call('cart.add', { variant: id, quantity: 1 });
+```
+
+The answer comes back as the operation gave it; a refusal throws an error carrying the
+plugin's `error`, `message` and `problems`. The server says which change keys the write
+touched (`Publr-Changed`), and the islands that read one are fetched again: the cart badge,
+the mini cart and the cart page's totals, whichever the page holds, with no island named.
+An interactive component can show the change at once and let that redraw settle it: if the
+call is refused, it puts back what it showed.
 
 ### Islands that wait
 
@@ -656,13 +685,12 @@ const stock = Publr.request.call('supplier.stock', { sku: product.sku });
 
 `call` always reads `{ state, data, error }`. An operation answers at once: `answered`, or
 `failed` with its words. A job answers later: the first draw queues it for this visitor and
-reads `pending`; the island follows the answer and is drawn again when it comes, reading
+reads `pending`; the island is watched over `/_live` and drawn again when it comes, reading
 `answered` (its answer as `data`) or `failed` (`error` says why: its own words, or
 "Timed out" past its time). Each call is its own part: an island over ten sources shows each
-as it answers, never waiting for the slowest. While something in it waits, the page asks
-every second; once nothing does, it stops, unless the island also says `follow`. Answers
-belong to one view of the page: the island drawn again while it fills in reuses what came,
-and a reload, of any kind, asks again.
+as it answers, never waiting for the slowest. Answers are kept a short while, a minute past
+the job's time: the island drawn again, or the page reloaded, reads them without asking
+again; a hard refresh asks again.
 
 Only a dynamic island waits: in a dynamic page, a job's `call` reads `failed` (put the part
 in a component placed with `dynamic`), and built pages and static islands never call.

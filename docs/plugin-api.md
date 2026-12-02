@@ -1414,14 +1414,14 @@ fn rates(ctx: *publr.QueueCtx, in: RatesIn) publr.Error!RatesOut {
 - The answer is what `run` returns; core reads it from the return type. A `run` returning
   a value on a job that is not `.ephemeral` does not compile: no one waits for it.
 - `.ephemeral` jobs are queued only by a template's `call` (`ctx.enqueue` of one does not
-  compile; an installed plugin's is refused): one run per app, visitor, page view, job and
-  input, so the island drawn again in that view finds the same run, and a reload asks again. The app must use the plugin (`.plugins` in
+  compile; an installed plugin's is refused): one run per app, visitor, job and input, so a
+  page drawn again finds the same run. The app must use the plugin (`.plugins` in
   `app.zon`, or none listed), and each visitor's new runs count against the rate limit.
 - `.timeout_ms` defaults to 30 seconds. A run that fails tries again after a second,
   doubling, never past its time; then the waiting page reads `failed` with the run's
   words. Nothing of the job is kept in the queue.
-- Its answer is kept while its view may still draw it: a minute past the time of the
-  view's slowest part, then cleared.
+- Its answer is kept a short while, a minute past its time: the island drawn again, or the
+  page reloaded, reads it without asking again; a hard refresh asks again.
 - A plugin never names a job and an operation alike: `call` would not tell them apart, and
   the plugin does not build.
 

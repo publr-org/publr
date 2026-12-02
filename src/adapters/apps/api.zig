@@ -8,6 +8,7 @@
 //! from. Core's own operations are exposed on their own.
 
 const std = @import("std");
+const deps = @import("../../lib/deps.zig");
 const http = @import("../../lib/http.zig");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
@@ -129,11 +130,19 @@ pub fn call(
 
     if (!as_form) {
         const input = if (request.body.len == 0) "{}" else request.body;
+        const before = app.index.revision() catch null;
         const output = registry.SDK.call_json(&sdk_ctx, found, input) catch |err| {
             return rest_auth.respond_error(response, err, &sdk_ctx);
         };
 
         try rest_auth.rate_headers(response, &sdk_ctx);
+
+        // What the write changed, for the page to draw again the islands that read it.
+        if (same) {
+            if (before) |revision| {
+                try changed_header(response, app.index, ctx.arena, revision);
+            }
+        }
 
         return response.set_body(.ok, "application/json", output);
     }
@@ -288,6 +297,55 @@ fn word(text: []const u8) bool {
     }
 
     return true;
+}
+
+/// The longest `Publr-Changed`: past it, `*` (every island that read anything).
+const changed_len_max: u32 = 4096;
+
+/// `Publr-Changed`: the change keys written since `before`, so the page draws again each
+/// island that read one (`Publr.call` in `islands.js`). Nothing when nothing changed.
+fn changed_header(
+    response: *Response,
+    index: *deps.Index,
+    arena: std.mem.Allocator,
+    before: u64,
+) !void {
+    std.debug.assert(changed_len_max > 0);
+
+    const text = changed_text(index, arena, before) catch return;
+
+    if (text.len > 0) {
+        try response.set_header("Publr-Changed", text);
+    }
+}
+
+/// The change keys written since `before`, space-separated; `*` for too many to name (every
+/// island that read anything); empty for none. A write running beside it may add its own:
+/// an island drawn once more, never one missed.
+fn changed_text(index: *deps.Index, arena: std.mem.Allocator, before: u64) ![]const u8 {
+    std.debug.assert(changed_len_max > 0);
+
+    const changes = try index.changes_since(arena, before);
+
+    if (changes.reset) {
+        return "*";
+    }
+
+    var text: std.ArrayList(u8) = .empty;
+
+    for (changes.keys) |key| {
+        if (text.items.len + key.len + 1 > changed_len_max) {
+            return "*";
+        }
+
+        if (text.items.len > 0) {
+            try text.append(arena, ' ');
+        }
+
+        try text.appendSlice(arena, key);
+    }
+
+    return text.items;
 }
 
 /// A form's fields as the operation's flags, the way the CLI reads them; then a 303 back,
@@ -503,4 +561,34 @@ test "untrusted callers: an installed operation says so itself; the rest never a
     // Called as the visitor a page elsewhere names.
     const hailed = try registry.SDK.call_json(&anyone, "greeter.hail", "{}");
     try std.testing.expect(std.mem.indexOf(u8, hailed, "0123456789abcdef01234567") != null);
+}
+
+test "a visitor's write names what it changed; a read names nothing" {
+    const internal = @import("../../operations/internal.zig");
+    var project: internal.TestProject = undefined;
+    try project.init();
+    defer project.deinit();
+
+    var visitor_ctx = project.ctx(.anonymous);
+    visitor_ctx.app = "www";
+    visitor_ctx.app_plugins = &.{"greeter"};
+    visitor_ctx.visitor = "aaaaaaaaaaaaaaaaaaaaaaaa";
+
+    var index: deps.Index = .{
+        .db = visitor_ctx.db,
+        .options = .{
+            .quiet_ms = deps.quiet_ms,
+        },
+    };
+    const before = try index.revision();
+
+    try std.testing.expectEqualStrings("", try changed_text(&index, visitor_ctx.arena, before));
+
+    _ = try registry.SDK.call_json(&visitor_ctx, "greeter.wave", "{}");
+
+    const changed = try changed_text(&index, visitor_ctx.arena, before);
+
+    try std.testing.expect(changed.len > 0);
+    try std.testing.expect(std.mem.indexOf(u8, changed, "greeter") != null or
+        std.mem.eql(u8, changed, "*"));
 }

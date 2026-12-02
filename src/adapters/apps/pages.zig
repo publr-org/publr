@@ -181,12 +181,14 @@ pub fn render_fragment(
     });
     try out.writer.print("<template patchfor=\"{s}\"", .{island.key});
 
-    // A dynamic island tells what it read, and as of which change: a `follow` placeholder
-    // asks `/_live` whether any of it changed since, and is drawn again when it did.
-    if (context.follows) |follows| {
-        try out.writer.print(" data-revision=\"{d}\" data-follows=\"", .{follows.revision});
+    // A dynamic island tells what it read, and as of which change: a `live` one, or one
+    // waiting for a job's answer, is watched over `/_live` and drawn again the moment any
+    // of it changes; a write from the page (`Publr.call`) redraws those that read what it
+    // changed.
+    if (context.watched) |watched| {
+        try out.writer.print(" data-revision=\"{d}\" data-reads=\"", .{watched.revision});
 
-        for (follows.deps.keys.items, 0..) |key, index| {
+        for (watched.deps.keys.items, 0..) |key, index| {
             const separator: []const u8 = if (index == 0) "" else " ";
 
             try out.writer.print("{s}{f}", .{ separator, html_escaped(key) });
@@ -194,7 +196,7 @@ pub fn render_fragment(
 
         try out.writer.writeAll("\"");
 
-        if (follows.waiting) {
+        if (watched.waiting) {
             try out.writer.writeAll(" data-waiting");
         }
     }

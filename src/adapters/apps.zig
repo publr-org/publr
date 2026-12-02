@@ -9,8 +9,8 @@ const http = @import("../lib/http.zig");
 const state = @import("apps/state.zig");
 const pages = @import("apps/pages.zig");
 const api = @import("apps/api.zig");
-const follow_live = @import("apps/live.zig");
-pub const follow = follow_live;
+const watched = @import("apps/live.zig");
+pub const live_pages = watched;
 const islands = @import("apps/islands.zig");
 const assets = @import("apps/assets.zig");
 const toolbar = @import("apps/toolbar.zig");
@@ -133,8 +133,8 @@ pub fn dispatch(request: *Request, response: *Response, ctx: *http.Context) anye
 
     if (std.mem.startsWith(u8, target.path, islands.islands_prefix)) {
         try islands.island(project, target, request, response, ctx);
-    } else if (std.mem.eql(u8, target.path, follow_live.prefix)) {
-        try follow_live.answer(project, target, request, response, ctx.arena);
+    } else if (std.mem.eql(u8, target.path, watched.prefix)) {
+        try watched.watch(project, target, request, response, ctx);
     } else {
         const choice = @import("apps/language_choice.zig");
 
@@ -944,14 +944,14 @@ test "islands: a dynamic fragment is rendered per request and never kept, a stat
 
     const signed_in = try harness.get("/_islands/signed-in");
     try std.testing.expectEqual(@as(u16, 200), signed_in.status.code());
-    // What it read, and as of which change: what a page following it asks `/_live` about.
+    // What it read, and as of which change: what a page watching it tells `/_live`.
     try std.testing.expect(contains(signed_in.body, "<template patchfor=\"signed-in\" " ++
         "data-revision=\""));
-    try std.testing.expect(contains(signed_in.body, "data-follows=\""));
+    try std.testing.expect(contains(signed_in.body, "data-reads=\""));
 
+    // `/_live` is a WebSocket the server keeps; never answered on a timer's asking.
     const asked = try harness.get("/_live?since=0&keys=record:none");
-    try std.testing.expectEqual(@as(u16, 200), asked.status.code());
-    try std.testing.expect(contains(asked.body, "\"changed\":false"));
+    try std.testing.expectEqual(@as(u16, 503), asked.status.code());
     try std.testing.expectEqualStrings("no-store", asked.header("Cache-Control").?);
     try std.testing.expectEqualStrings("no-store", signed_in.header("Cache-Control").?);
     try std.testing.expectEqualStrings("Cookie, Origin", signed_in.header("Vary").?);

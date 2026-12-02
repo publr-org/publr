@@ -262,6 +262,13 @@ pub const plugin = publr.plugin.define(manifest, .{
   `failed`; the island is drawn again by itself as each answer arrives. Draw all three
   states. Never keep a copy of the other server's data to avoid this: read it live this
   way.
+- **Islands that stay current, never by polling.** `<X dynamic live />` is drawn again the
+  moment what it read changes, whoever changed it (the server tells the page over one
+  WebSocket). From the page: `await Publr.call('cart.add', input)` runs the app's
+  operation and redraws every island that read what it changed (show the change at once in
+  an interactive component if you like; that redraw settles it), and
+  `Publr.islands.refresh('cart')` draws an island again on demand (in an effect when a prop
+  changes). Never write a `setInterval` that asks the server again.
 - **Time.** `ctx.now()` is a `publr.Time`; `try ctx.time_zone()` the site's zone, for
   `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`. A new site's zone
   is UTC; set the one its people live in with

@@ -1,12 +1,12 @@
-//! `<mount>/_live?since=<revision>&keys=<k1>,<k2>`: whether anything a followed island read
-//! changed after the revision it was drawn at (`<X dynamic follow />`). Answered at once from
-//! the index's change log, which is read without taking the write lock; the page's script
-//! asks again a little later, and draws the island again when it changed. Never a record's
-//! content: the island is fetched again as the visitor, through the usual checks.
+//! `<mount>/_live`: the WebSocket a page keeps while an island on it is `live` or waits for a
+//! job's answer (`server/site_live.zig`): told the moment what it read changes, the page
+//! fetches the island again as the visitor, through the usual checks. Never a record's
+//! content. `changed_since` answers the admin's own pages the same question, asked.
 const std = @import("std");
 const http = @import("../../lib/http.zig");
 const Project = @import("../../server/project.zig").Project;
 const Index = @import("../../lib/deps.zig").Index;
+const site_live = @import("../../server/site_live.zig");
 
 const Request = http.Request;
 const Response = http.Response;
@@ -14,12 +14,13 @@ const Response = http.Response;
 pub const prefix = "/_live";
 pub const keys_max: u32 = 256;
 
-pub fn answer(
+/// The page's WebSocket, while a slot is free.
+pub fn watch(
     project: *const Project,
     target: Project.Target,
     request: *Request,
     response: *Response,
-    arena: std.mem.Allocator,
+    ctx: *http.Context,
 ) anyerror!void {
     std.debug.assert(std.mem.startsWith(u8, target.path, prefix));
     std.debug.assert(project.base.len == 0 or project.base[0] == '/');
@@ -30,7 +31,18 @@ pub fn answer(
         return response.text(.method_not_allowed, "Method Not Allowed");
     }
 
-    return response.json(.ok, try changed_since(target.app.index, arena, request.query()));
+    const hub = project.site_live orelse {
+        return response.text(.service_unavailable, "Nothing is watched here");
+    };
+    const page = hub.take() orelse {
+        return response.text(.service_unavailable, "Too many pages are watching");
+    };
+
+    if (!ctx.extensions.websocket.upgrade(ctx, request, site_live.Hub.handlers(page))) {
+        hub.give_back(page);
+
+        return response.text(.upgrade_required, "A WebSocket is expected");
+    }
 }
 
 pub const Answer = struct {

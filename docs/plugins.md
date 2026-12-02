@@ -1302,7 +1302,7 @@ tool the SDK carries and puts what it made in the module: the components' server
 one JavaScript program, their browser stores, and their classes. Publr draws them on the
 server in its script engine, markup and all, as an app's own compiled-in components draw;
 the page loads the plugin's stores (`_app/interactive-<plugin>.js`) after its own and the
-component hydrates, inside an island too (`dynamic`, `follow`). A built-in plugin's
+component hydrates, inside an island too (`dynamic`, `live`). A built-in plugin's
 `interactive/` is built the same way by Publr's build. The classes join the app's sheet.
 A call site hands a text, a number or true or false, and a list or an object the page's
 script made (`addresses={account.addresses}`), which the component reads as its prop's type.

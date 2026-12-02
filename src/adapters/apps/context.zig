@@ -44,13 +44,13 @@ pub const assets_prefix = "/_app/";
 /// The app's compiled stylesheet, among its assets.
 pub const stylesheet = engine.compile.stylesheet;
 
-/// What a dynamic island read, and the index's revision before it read it: a page following
-/// it asks what changed after that revision.
-pub const Follows = struct {
+/// What a dynamic island read, and the index's revision before it read it: a page watching
+/// it is told when any of it changes after that revision.
+pub const Watched = struct {
     deps: Deps,
     revision: u64,
-    /// A `call` in it waits for a job's answer: the page follows it until that comes, even
-    /// without `follow`.
+    /// A `call` in it waits for a job's answer: the page watches it until that comes, even
+    /// without `live`.
     waiting: bool = false,
 };
 
@@ -414,18 +414,15 @@ pub const Context = struct {
     params: Params = .{},
     /// Set by the static build to learn what the page read.
     deps: ?*Deps = null,
-    /// A dynamic island learning what it read, for a page following it (`follow`): its
+    /// A dynamic island learning what it read, for a page watching it (`live`): its
     /// `deps` are these.
-    follows: ?*Follows = null,
+    watched: ?*Watched = null,
     /// The render's loaded entries; null reads every reference afresh.
     memo: ?*Memo = null,
     /// A per-request render (a live page, a dynamic fragment): dynamic islands flatten.
     live: bool = false,
     /// The visitor's id (`visitor.zig`) on a per-request render; empty in a build.
     visitor_id: []const u8 = "",
-    /// The view of the page a dynamic island is drawn for (`islands.js` picks one per page
-    /// load): what a `call` waits for is asked once per view. Empty when none came.
-    view_id: []const u8 = "",
     /// Who the records are read as in a per-request render (`visitor`); anything else is
     /// shared by every visitor and reads as nobody.
     caller: sdk.Caller = .anonymous,
@@ -1517,7 +1514,7 @@ pub const Context = struct {
     pub fn sdk_context(ctx: *const Context) sdk.Ctx {
         std.debug.assert(ctx.project.connection.transaction_depth == 0);
         std.debug.assert(ctx.live or ctx.preview or ctx.caller == .anonymous);
-        std.debug.assert(ctx.deps == null or ctx.caller == .anonymous or ctx.follows != null);
+        std.debug.assert(ctx.deps == null or ctx.caller == .anonymous or ctx.watched != null);
 
         var sdk_ctx = identity_module.context(ctx.project, ctx.arena, ctx.caller);
         // A preview reads as whoever opened it, every record as its edit copy; a page drawn

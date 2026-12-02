@@ -75,7 +75,7 @@ const permissions = .{
     },
 };
 
-const operations = [_]type{ Greet, Count, People, Recall, Wave, Hail };
+const operations = [_]type{ Greet, Count, People, Recall, Wave, Waves, Hail };
 
 pub const RecallIn = struct {
     /// The salutation, by id
@@ -153,6 +153,43 @@ fn wave(ctx: *publr.Ctx, _: WaveIn) publr.Error!WaveOut {
 
     return .{
         .visitor = visitor,
+        .waves = try waves_of.execute(ctx, u32, .{
+            .name = visitor,
+        }),
+    };
+}
+
+pub const WavesIn = struct {};
+
+pub const WavesOut = struct {
+    /// How many times this visitor has waved
+    waves: u32,
+};
+
+/// Count this visitor's waves, without waving.
+///
+/// Example:
+///   in: {}
+///   out: { "waves": 2 }
+pub const Waves = publr.operation.define(WavesIn, WavesOut, .{
+    .name = "waves",
+    .kind = .read,
+    .untrusted_callers = true,
+    .run = waves,
+});
+
+fn waves(ctx: *publr.Ctx, _: WavesIn) publr.Error!WavesOut {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    const visitor = ctx.caller().visitor;
+
+    if (visitor.len == 0) {
+        return .{
+            .waves = 0,
+        };
+    }
+
+    return .{
         .waves = try waves_of.execute(ctx, u32, .{
             .name = visitor,
         }),

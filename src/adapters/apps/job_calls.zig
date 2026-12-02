@@ -1,8 +1,8 @@
 //! `call(name, input)` naming a plugin's `.ephemeral` job that answers (its `run` returns a
 //! value): the first draw of a dynamic island queues it for this visitor and reads
-//! `pending`; the island follows the answer and is drawn again when it arrives, reading
-//! `answered` or `failed`. The same app, visitor, page view, job and input find the same
-//! run: drawn again in that view it reuses what came, a reload asks again.
+//! `pending`; the island is watched for the answer and drawn again when it arrives, reading
+//! `answered` or `failed`. The same app, visitor, job and input find the same run, kept a
+//! short while: a reload reads it; a hard refresh (`Cache-Control: no-cache`) asks again.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
@@ -76,7 +76,7 @@ pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
     std.debug.assert(input.len > 0);
 
     var entry = try ctx.reference(&.{});
-    const follows = ctx.follows orelse return failed(entry, only_dynamic_islands);
+    const watched = ctx.watched orelse return failed(entry, only_dynamic_islands);
 
     if (!uses(ctx, found.plugin)) {
         return failed(entry, not_in_app);
@@ -88,16 +88,21 @@ pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
         &buffer,
         ctx.app.spec.name,
         ctx.visitor_id,
-        ctx.view_id,
         full,
         input,
     );
     const connection = ctx.project.connection;
     const now_ms = sdk.context.wall_clock_ms(ctx.project.io);
+
+    // A hard refresh asks again: what came before is let go.
+    if (hard_refresh(ctx)) {
+        try store.job_answers.forget(connection, ticket);
+    }
+
     const kept = try store.job_answers.find(connection, ctx.arena, ticket);
 
     if (kept) |answer| {
-        return read(ctx, follows, entry, ticket, answer, now_ms);
+        return read(ctx, watched, entry, ticket, answer, now_ms);
     }
 
     if (!allowed(ctx, full, now_ms)) {
@@ -105,7 +110,7 @@ pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
     }
 
     try ask(ctx, found, ticket, input, now_ms);
-    follow(follows, ticket);
+    follow(watched, ticket);
     entry.state = @tagName(job_answer.State.pending);
 
     return entry;
@@ -114,7 +119,7 @@ pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
 /// A kept answer as the island reads it now; a pending one past its time has failed.
 fn read(
     ctx: *const Context,
-    follows: *context_module.Follows,
+    watched: *context_module.Watched,
     blank: Entry,
     ticket: []const u8,
     answer: store.job_answers.Answer,
@@ -131,7 +136,7 @@ fn read(
                 return failed(entry, timed_out);
             }
 
-            follow(follows, ticket);
+            follow(watched, ticket);
             entry.state = @tagName(job_answer.State.pending);
 
             return entry;
@@ -192,7 +197,6 @@ fn ask(
         .name = found.name,
         .now_ms = now_ms,
         .timeout_at_ms = timeout_at_ms,
-        .view = ctx.view_id,
     });
 
     if (new) {
@@ -210,8 +214,8 @@ fn ask(
     try transaction.commit();
 }
 
-/// The island follows the answer: it is drawn again when it arrives.
-fn follow(follows: *context_module.Follows, ticket: []const u8) void {
+/// The island is watched for the answer: drawn again the moment it arrives.
+fn follow(watched: *context_module.Watched, ticket: []const u8) void {
     std.debug.assert(ticket.len == job_answer.ticket_len);
 
     var buffer: [job_answer.key_prefix.len + job_answer.ticket_len]u8 = undefined;
@@ -219,8 +223,8 @@ fn follow(follows: *context_module.Follows, ticket: []const u8) void {
         unreachable;
     };
 
-    follows.deps.record_key(key);
-    follows.waiting = true;
+    watched.deps.record_key(key);
+    watched.waiting = true;
 }
 
 /// Whether the app may start `plugin`'s jobs: every plugin when it lists none.
@@ -257,4 +261,17 @@ fn failed(blank: Entry, why: []const u8) Entry {
     entry.failure = why;
 
     return entry;
+}
+
+/// Whether the browser asked past every cache: a hard refresh sends `Cache-Control:
+/// no-cache` on every request of that load, a page's own fetches and a normal reload never.
+fn hard_refresh(ctx: *const Context) bool {
+    const request = ctx.request orelse return false;
+    const control = request.header("cache-control") orelse "";
+    const pragma = request.header("pragma") orelse "";
+
+    std.debug.assert(control.len <= 1 << 16);
+
+    return std.mem.indexOf(u8, control, "no-cache") != null or
+        std.mem.eql(u8, pragma, "no-cache");
 }

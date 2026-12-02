@@ -81,6 +81,9 @@ pub const Project = struct {
     agents: ?sdk.context.AgentStarter = null,
     /// The workspaces watching conversations, told of each change.
     live: ?sdk.context.Live = null,
+    /// The site's pages watching what their islands show (`server/site_live.zig`), told when
+    /// it changes; null where no server runs one (the browser build, a command).
+    site_live: ?*@import("site_live.zig").Hub = null,
     /// Updating Publr in place, where `serve` can.
     updater: ?sdk.context.Updater = null,
     /// The session cookie's name; a plugin's `serving` may name another, so several servers

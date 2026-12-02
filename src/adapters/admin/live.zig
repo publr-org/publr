@@ -4,7 +4,7 @@
 //! again through its operations, as the person, when it changed.
 const std = @import("std");
 const admin = @import("../admin.zig");
-const live = @import("../apps.zig").follow;
+const live = @import("../apps.zig").live_pages;
 
 const Request = admin.Request;
 const Response = admin.Response;

@@ -158,7 +158,7 @@ fn dynamic_island(
 
     identity_module.repair_hint(project, request, response, ctx.arena, &identity, now_ms);
 
-    var follows: context_module.Follows = .{
+    var watched: context_module.Watched = .{
         .deps = .{
             .arena = ctx.arena,
             .app = app.spec.name,
@@ -171,13 +171,17 @@ fn dynamic_island(
         .app = app,
         .request = request,
         .place = place,
-        .deps = &follows.deps,
-        .follows = &follows,
+        .deps = &watched.deps,
+        .watched = &watched,
         .live = true,
         .caller = Context.visitor(project, app, ctx.arena, request),
         .visitor_id = try visitor.ensure(project, request, response, ctx.arena),
-        .view_id = view_of(ctx.arena, request),
     });
+
+    // Still waiting for an answer: never kept, whatever its `cache` says.
+    if (watched.waiting) {
+        try delivery.keep_private(response);
+    }
 
     return response.set_body(.ok, "text/html; charset=utf-8", html);
 }
@@ -212,6 +216,8 @@ fn batch(
     var visitor_id: []const u8 = "";
     var asked = std.mem.splitScalar(u8, keys, ',');
     var wanted: u32 = 0;
+    // An island still waiting for an answer keeps the whole batch out of every cache.
+    var any_waiting = false;
 
     while (asked.next()) |key| {
         if (key.len == 0) {
@@ -236,9 +242,9 @@ fn batch(
             build.built_island(app, ctx.arena, key);
         // Each dynamic island tells what it read, as when it is asked alone: a `follow`
         // placeholder answered in a batch follows it too.
-        const follows = try ctx.arena.create(context_module.Follows);
+        const watched = try ctx.arena.create(context_module.Watched);
 
-        follows.* = .{
+        watched.* = .{
             .deps = .{
                 .arena = ctx.arena,
                 .app = app.spec.name,
@@ -252,13 +258,14 @@ fn batch(
             .app = app,
             .request = request,
             .place = place,
-            .deps = if (found.dynamic) &follows.deps else null,
-            .follows = if (found.dynamic) follows else null,
+            .deps = if (found.dynamic) &watched.deps else null,
+            .watched = if (found.dynamic) watched else null,
             .live = found.dynamic,
             .caller = if (found.dynamic) caller else .anonymous,
             .visitor_id = if (found.dynamic) visitor_id else "",
-            .view_id = if (found.dynamic) view_of(ctx.arena, request) else "",
         });
+
+        any_waiting = any_waiting or (found.dynamic and watched.waiting);
 
         try out.writer.writeAll(html);
     }
@@ -274,7 +281,7 @@ fn batch(
     try response.set_header("Vary", "Cookie");
     try response.set_body(.ok, "text/html; charset=utf-8", out.written());
 
-    if (door == .private) {
+    if (door == .private or any_waiting) {
         try delivery.keep_private(response);
     }
 }
@@ -310,30 +317,6 @@ fn private_island(
 
     try delivery.keep_private(response);
     try response.set_body(.ok, "text/html; charset=utf-8", html);
-}
-
-/// The longest view id kept: what `islands.js` sends is 24 hex digits.
-const view_len_max: u32 = 64;
-
-/// The page view a dynamic island is fetched for (`?view=`, hex the loader picked); empty
-/// for none, or anything else sent.
-fn view_of(arena: std.mem.Allocator, request: *const Request) []const u8 {
-    std.debug.assert(request.path().len > 0);
-    std.debug.assert(view_len_max > 0);
-
-    const view = http.Form.query_param(arena, request.query(), "view") orelse return "";
-
-    if (view.len == 0 or view.len > view_len_max) {
-        return "";
-    }
-
-    for (view) |char| {
-        if (!std.ascii.isHex(char)) {
-            return "";
-        }
-    }
-
-    return view;
 }
 
 fn cross_site(request: *const Request) bool {
