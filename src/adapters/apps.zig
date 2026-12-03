@@ -309,6 +309,7 @@ test {
 
 const sdk = @import("../sdk.zig");
 const registry = @import("../server/registry.zig");
+const store = @import("../store.zig");
 const routes = @import("../server/routes.zig");
 const deps = @import("../lib/deps.zig");
 const record_operations = @import("../operations/record.zig");
@@ -1693,4 +1694,39 @@ test "a static island prerendered inside a prerendered dynamic island builds wit
     // The dynamic island's copy, drawn for nobody, and the static one inside it.
     try std.testing.expect(contains(page.body, "prerendered>"));
     try std.testing.expect(contains(page.body, "<span>Inner"));
+}
+
+test "a [slug] page whose record only members read is drawn for each visitor, never built" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    const slug = try harness.publish("Members only");
+    var system = harness.inner.ctx(.system);
+    const listed = try registry.SDK.dispatch(&system, record_operations.List, .{
+        .type = "post",
+        .slug = slug,
+        .limit = 1,
+    });
+    const id = listed.records[0].id;
+
+    // Its own row opens it to members alone; visitors are asked to sign in.
+    _ = try store.access.put(system.db, system.arena, .{
+        .id = "acc_members_only",
+        .target = id,
+        .who = "role:member",
+        .status = "live",
+        .created_at = system.now_ms,
+        .updated_at = system.now_ms,
+    });
+    _ = try build.build(harness.app, &harness.flow.project);
+
+    const arena = harness.arena_state.allocator();
+    const path = try std.fmt.allocPrint(arena, "/posts/{s}", .{slug});
+
+    // What stands in its place differs by reader: no file, drawn per request.
+    try std.testing.expect(build.built_page(harness.app, arena, path) == null);
+
+    const page = try harness.get(path);
+    try std.testing.expectEqualStrings("render", page.header("X-Publr-Served").?);
 }

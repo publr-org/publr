@@ -770,8 +770,9 @@ pub const Context = struct {
 
         // Found, the page depends on that record alone: its slug changing, or its leaving,
         // raises its own key, and no other record of the type can hold the slug meanwhile.
-        // Only a slug nothing holds yet depends on the type, so a record arriving there
-        // draws the page.
+        // Never on the type: that is a listing's. Not found, the render fails and nothing is
+        // kept; closed to this reader, the access check behind `closed_entry` records that the
+        // page depends on who reads it, so it is drawn per visitor and never built.
         var sdk_ctx = ctx.sdk_context();
 
         sdk_ctx.reads = null;
@@ -786,10 +787,6 @@ pub const Context = struct {
         };
 
         if (listed.records.len == 0) {
-            if (ctx.deps) |deps| {
-                deps.record_type(type_id);
-            }
-
             return ctx.closed_entry(type_id, slug);
         }
 
