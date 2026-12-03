@@ -151,13 +151,17 @@ pub fn marker_matches(app: *const App) bool {
     return marker_matches_at(app, marker_path);
 }
 
-/// Whether the folder is current for how the app is served: built whole, or, served on
-/// demand, prepared for it.
+/// Whether the folder is current for how the app is served: built whole, or, under `--dev`,
+/// prepared for pages built on their first visit. Neither takes the other's folder: a page
+/// `--dev` builds is not the one production serves (islands tinted, nothing kept).
 pub fn current(app: *const App) bool {
     std.debug.assert(app.output != null);
 
-    return marker_matches(app) or
-        (app.options.on_demand and marker_matches_at(app, on_demand_marker_path));
+    if (app.options.on_demand) {
+        return marker_matches_at(app, on_demand_marker_path);
+    }
+
+    return marker_matches(app);
 }
 
 fn marker_matches_at(app: *const App, path: []const u8) bool {

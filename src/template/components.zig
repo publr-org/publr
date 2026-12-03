@@ -16,6 +16,8 @@ const Attr = markup.Attr;
 
 const island_attributes = [_][]const u8{ "island", "dynamic", "prerender", "eager", "live" };
 pub const condition_attribute = "dynamic-if";
+/// `prerender={false}`: an island placed with no build-time copy; the copy is the default.
+const prerender_attribute = "prerender";
 pub const cache_attribute = "cache";
 /// Every attribute a component tag takes from Publr, beside its own props: the template
 /// features list them.
@@ -33,6 +35,10 @@ const CallSite = struct {
     dynamic_bare: bool = false,
     /// `dynamic-if="<name>"`: the browser condition that decides whether it is fetched.
     condition: []const u8 = "",
+    /// `prerender={false}`: no build-time copy in the placeholder.
+    no_prerender: bool = false,
+    /// The placeholder is the build's own copy: an island placed without children and
+    /// without `prerender={false}`. Decided where it is placed.
     prerender: bool = false,
     eager: bool = false,
     /// `live`: an island drawn again the moment it changes (a dynamic one, what it read; a
@@ -130,6 +136,10 @@ fn read_attribute(
         return read_condition(compiler, name, site, attr);
     }
 
+    if (std.mem.eql(u8, attr.name, prerender_attribute)) {
+        return read_prerender(compiler, name, site, attr);
+    }
+
     if (is_island_attribute(attr.name)) {
         if (attr.literal != null or attr.expression != null) {
             return compiler.fail("<{s} {s}> is a bare attribute", .{ name, attr.name });
@@ -138,7 +148,6 @@ fn read_attribute(
         site.static_island = site.static_island or std.mem.eql(u8, attr.name, "island");
         site.dynamic_island = site.dynamic_island or std.mem.eql(u8, attr.name, "dynamic");
         site.dynamic_bare = site.dynamic_bare or std.mem.eql(u8, attr.name, "dynamic");
-        site.prerender = site.prerender or std.mem.eql(u8, attr.name, "prerender");
         site.eager = site.eager or std.mem.eql(u8, attr.name, "eager");
         site.live = site.live or std.mem.eql(u8, attr.name, "live");
 
@@ -344,6 +353,27 @@ fn valid_condition(text: []const u8) bool {
     return true;
 }
 
+/// `prerender={false}`, the only way `prerender` is written: an island's placeholder is the
+/// build's own copy unless its placement has children or says this.
+fn read_prerender(compiler: *Compiler, name: []const u8, site: *CallSite, attr: Attr) Error!void {
+    std.debug.assert(std.mem.eql(u8, attr.name, prerender_attribute));
+    std.debug.assert(name.len > 0);
+
+    const written = attr.expression orelse "";
+
+    if (std.mem.eql(u8, std.mem.trim(u8, written, " \t\r\n"), "false")) {
+        site.no_prerender = true;
+
+        return;
+    }
+
+    return compiler.fail(
+        "<{s} prerender>: an island's placeholder is its prerender already; delete " ++
+            "`prerender`. Children give it a placeholder of your own, prerender={{false}} none",
+        .{name},
+    );
+}
+
 fn is_island_attribute(name: []const u8) bool {
     std.debug.assert(name.len > 0);
 
@@ -428,10 +458,10 @@ fn check_placement(
         );
     }
 
-    if (site.prerender) {
+    if (site.no_prerender) {
         return compiler.fail(
-            "<{s} prerender> only means something on an island: an embedded component is " ++
-                "rendered at build already",
+            "<{s} prerender={{false}}> only means something on an island: an embedded " ++
+                "component is part of the page",
             .{name},
         );
     }
@@ -548,33 +578,41 @@ fn emit_island(
     else
         try markup.take_children(compiler, name);
 
-    if (site.prerender and std.mem.trim(u8, fallback_source, " \t\r\n").len > 0) {
+    const own_placeholder = std.mem.trim(u8, fallback_source, " \t\r\n").len > 0;
+
+    if (site.no_prerender and own_placeholder) {
         return compiler.fail(
-            "<{s} prerender>: a fallback would replace the whole prerender — give the " ++
-                "component a prop for what the build cannot know instead",
+            "<{s} prerender={{false}}>: its children already take the prerender's place; " ++
+                "delete prerender={{false}}",
             .{name},
         );
     }
+
+    // Its placeholder is the build's own copy unless the children are one of their own or
+    // the placement says `prerender={false}`.
+    var placed = site.*;
+
+    placed.prerender = !site.no_prerender and !own_placeholder;
 
     // An island holding an interactive component makes the page that places it
     // interactive, exactly as it makes it an island-bearing page.
     template.has_interactive = template.has_interactive or callee.has_interactive;
 
-    if (site.live and !site.is_island()) {
+    if (placed.live and !placed.is_island()) {
         return compiler.fail(
             "<{s} live> is drawn again when it changes: place it with `island` or `dynamic`",
             .{name},
         );
     }
 
-    const key = try compile.island_key(compiler.arena, callee.rel, site.literals.items);
-    try register_island(compiler, name, callee, index, site, key, max_age);
+    const key = try compile.island_key(compiler.arena, callee.rel, placed.literals.items);
+    try register_island(compiler, name, callee, index, &placed, key, max_age);
 
     // What this page will preload: this island when it is static, and whatever static
     // islands its fragment will itself place. Only what is `eager`: an island is
     // deferred unless the call site says it is needed at once (above the fold).
-    if (site.eager) {
-        try note_eager(compiler, callee, site, key);
+    if (placed.eager) {
+        try note_eager(compiler, callee, &placed, key);
     }
 
     if (callee.dynamic) {
@@ -583,7 +621,7 @@ fn emit_island(
         template.has_static_islands = true;
     }
 
-    const fallback: []const Node = if (site.prerender or self_closing)
+    const fallback: []const Node = if (placed.prerender or self_closing)
         &.{}
     else
         try markup.sub_list(compiler, fallback_source);
@@ -592,12 +630,12 @@ fn emit_island(
         .island = .{
             .callee = index,
             .key = key,
-            .props = site.props.items,
+            .props = placed.props.items,
             .dynamic = callee.dynamic,
-            .prerender = site.prerender,
-            .deferred = !site.eager,
-            .condition = site.condition,
-            .live = site.live,
+            .prerender = placed.prerender,
+            .deferred = !placed.eager,
+            .condition = placed.condition,
+            .live = placed.live,
             .fallback = fallback,
         },
     });

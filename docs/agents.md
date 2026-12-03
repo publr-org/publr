@@ -825,6 +825,12 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   (`<AffiliateAccount dynamic here="/account/affiliate" />`): the page that places it need
   not be `.dynamic`. `interactive/<Name>.ptsx` in a plugin is imported as
   `'plugin:<plugin>/<Name>.ptsx'`. The app must list the plugin in `.plugins`.
+- **Islands keep the page still.** Until an island arrives, its placeholder is the build's
+  own copy of it (a dynamic one drawn for a visitor nobody knows), so the page does not jump
+  when it swaps in. Write nothing for that. Children replace it with a placeholder of your
+  own; `prerender={false}` leaves it empty, for an island too large to repeat in every page
+  or whose anonymous copy would mislead ("Your cart is empty"). Draw a part that waits (a
+  job's `call` reading `pending`) at the size it will have when answered.
 - **Interactive components** (`interactive/*.ptsx`, PJSX that keeps state in the browser)
   are built when the app loads. `middleware.zig` still needs a build of Publr: an app
   loaded from a folder has none. For code on the server, a plugin.

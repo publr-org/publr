@@ -469,11 +469,12 @@ pub const Context = struct {
         };
     }
 
-    /// A static island's prerender pass: the same minus `deps`, so the page does not
-    /// subscribe to what the island reads.
+    /// A static island's prerender pass: the same minus `deps`, so what it is placed in (a
+    /// page, another island's fragment or its prerender) does not subscribe to what the
+    /// island reads.
     pub fn stale(ctx: *const Context) Context {
         std.debug.assert(ctx.app.pages().templates.len > 0);
-        std.debug.assert(ctx.page != null or ctx.deps == null);
+        std.debug.assert(!ctx.live or ctx.request != null);
 
         return .{
             .arena = ctx.arena,
@@ -767,7 +768,14 @@ pub const Context = struct {
             return error.EntryNotFound;
         }
 
+        // Found, the page depends on that record alone: its slug changing, or its leaving,
+        // raises its own key, and no other record of the type can hold the slug meanwhile.
+        // Only a slug nothing holds yet depends on the type, so a record arriving there
+        // draws the page.
         var sdk_ctx = ctx.sdk_context();
+
+        sdk_ctx.reads = null;
+
         const listed = registry.SDK.dispatch(&sdk_ctx, record_operations.List, .{
             .type = type_id,
             .slug = slug,
@@ -778,6 +786,10 @@ pub const Context = struct {
         };
 
         if (listed.records.len == 0) {
+            if (ctx.deps) |deps| {
+                deps.record_type(type_id);
+            }
+
             return ctx.closed_entry(type_id, slug);
         }
 

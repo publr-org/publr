@@ -282,7 +282,7 @@ const post = Publr.build.getEntry();
     <h1>{post.title}</h1>
     <time>{post.created_at}</time>
   </article>
-  <LatestPosts heading="More posts" island prerender eager />
+  <LatestPosts heading="More posts" island eager />
 </Base>
 ```
 
@@ -587,10 +587,14 @@ and the next visit builds it again. `publr serve` builds every other page ahead 
 under `--dev` every page that is not dynamic is built on its first visit (see
 [Building and serving](#building-and-serving)), so a big site starts at once while you work.
 
-What is between an island's tags is its fallback, shown until the fragment
-arrives. `prerender` makes the placeholder the build's own render of the
-fragment instead (for a dynamic island: rendered as a visitor nobody knows;
-for a static one: a stale copy the page is not subscribed to). `eager`
+Until the fragment arrives, an island's placeholder is the build's own render of it, its
+prerender: a dynamic island drawn for a visitor nobody knows, a static one the copy built
+last, which the page is not subscribed to. So the page is drawn with the island in place at
+about its size, and little moves when the real one swaps in. Children instead are a
+placeholder of your own (`<Cart dynamic><CartSkeleton /></Cart>`), and `prerender={false}`
+leaves it empty: for an island too large to repeat in every page, too costly to draw at
+build, or whose anonymous copy would mislead for a moment ("Your cart is empty" to someone
+with items). A bare `prerender` is refused: it is the default. `eager`
 fetches at once; without it a fragment is fetched when it comes within a
 viewport of the fold. `cache="<seconds>"` sets how long a visitor keeps the
 fragment (60 for a static island, 0 for a dynamic one); two call sites naming
@@ -603,7 +607,7 @@ the same answer (a greeting that only a signed-in visitor sees differently), the
 can decide whether to ask at all:
 
 ```astro
-<SignedIn dynamic-if="signedIn" prerender />
+<SignedIn dynamic-if="signedIn" />
 <Cart dynamic-if="hasCart" />
 
 <script>
@@ -615,8 +619,8 @@ can decide whether to ask at all:
 condition of that name holds, decided on each view once every script on the page has run.
 When it is fetched, it is a dynamic island like any other: rendered per request, the
 server checking everything; the condition only decides whether to ask. Otherwise the
-visitor sees what any island shows before it arrives: the build's render with
-`prerender`, else the children, else nothing. A page names its conditions with
+visitor sees what any island shows before it arrives: its prerender, or
+its children, or nothing under `prerender={false}`. A page names its conditions with
 `Publr.islands.condition(name, fn)`, plain JavaScript returning true or false. `signedIn`
 is already there: Publr's own hint (`publr_signed_in`), set with the session at sign-in,
 cleared at sign-out, and set again by the server whenever a valid session arrives without
@@ -704,6 +708,10 @@ reads `pending`; the island is watched over `/_live` and drawn again when it com
 as it answers, never waiting for the slowest. Answers are kept a short while, a minute past
 the job's time: the island drawn again, or the page reloaded, reads them without asking
 again; a hard refresh asks again.
+
+An island's prerender (its copy built into the page) asks for nobody: a job's `call` reads
+`pending` there, so the page is drawn with the island waiting, the same size as when it
+arrives, and the rows fill in without moving anything below.
 
 Only a dynamic island waits: in a dynamic page, a job's `call` reads `failed` (put the part
 in a component placed with `dynamic`), and built pages and static islands never call.
@@ -909,7 +917,7 @@ open to some readers only (members-only records), which is never written to a fi
 | | at startup | a record changes | a template or app file changes |
 |---|---|---|---|
 | `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the changed ones when some did, the whole app when there is no build or another version of the app made it | the static pages and islands that read it are rebuilt at once; `.isr` pages that read it are dropped | the app is built again, as at startup |
-| `publr serve --dev` | nothing built; a folder another mode left current is kept and served | the files that read it are dropped, nothing is rebuilt | every built file is dropped, nothing is rebuilt |
+| `publr serve --dev` | nothing built; a folder `publr serve` built is emptied first | the files that read it are dropped, nothing is rebuilt | every built file is dropped, nothing is rebuilt |
 | `publr serve --dynamic` | no folder opened, nothing built | nothing to drop | nothing to drop |
 
 Under `--dev` a dropped or missing page or island is built on its next visit or fetch, only
@@ -928,10 +936,10 @@ for telling a problem of the build or of the dependency index from a problem of 
 A page drawn per request renders in the request's fixed memory, so a large one may fail
 there that builds fine.
 
-Switching modes reuses what is there when it is current: a folder `publr serve` built is
-served under `--dev` as it is; a folder `--dev` filled holds only the pages visited, so
-`publr serve` builds that app whole once (its marker, `.publr-on-demand` instead of
-`.publr-build`, says so).
+Each mode keeps only its own folder: `--dev` empties one `publr serve` built (its pages
+carry the island tint and are never kept by browsers), and `publr serve` builds whole an
+app whose folder `--dev` filled. The marker says which made it: `.publr-build` or
+`.publr-on-demand`.
 
 An app's build is a folder of its own: `output/www/index.html`, its islands under
 `_islands/`, its generated assets and compiled stylesheet (`_app/app.css`), its public

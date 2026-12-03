@@ -69,13 +69,28 @@ fn record_id(ctx: *const Context, route: *const engine.Route) !?[]const u8 {
     const template = &ctx.app.pages().templates[route.template];
     const type_id = @import("build.zig").entry_type_of(template) orelse return null;
     var sdk_ctx = ctx.sdk_context();
+
+    // The links depend on that record alone (its slug in each language), not on its type:
+    // as `getEntry` at a slug, a write elsewhere in the type changes nothing here.
+    sdk_ctx.reads = null;
+
     const listed = registry.SDK.dispatch(&sdk_ctx, record_operations.List, .{
         .type = type_id,
         .slug = slug,
         .limit = 1,
     }) catch return null;
 
-    return if (listed.records.len == 0) null else listed.records[0].id;
+    if (listed.records.len == 0) {
+        return null;
+    }
+
+    const id = listed.records[0].id;
+
+    if (ctx.deps) |deps| {
+        deps.record_entry(id);
+    }
+
+    return id;
 }
 
 /// The page's path in the app for `record` read at `code` (a language): its slug there.

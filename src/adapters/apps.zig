@@ -1194,11 +1194,27 @@ test "behind a CDN: what is kept is tagged by app and path, purged once it is re
 
     const slug = try harness.publish("Tagged");
     _ = try build.build(harness.app, &harness.flow.project);
+    // The publish's own batch is replayed first: what follows is the next publish alone.
+    rebuild.flush(
+        &harness.flow.project,
+        sdk.context.wall_clock_ms(std.testing.io) + deps.quiet_ms + 1,
+    );
 
     const arena = harness.arena_state.allocator();
     const name = harness.app.spec.name;
     const page = try harness.get(try std.fmt.allocPrint(arena, "/posts/{s}", .{slug}));
     const tags = try std.fmt.allocPrint(arena, "{s},{s}:/posts/{s}", .{ name, name, slug });
+    // A post's page reads its own record, never its whole type: another post leaves it be.
+    const own = try harness.app.index.keys_of(
+        arena,
+        try std.fmt.allocPrint(arena, "{s}:/posts/{s}", .{ name, slug }),
+    );
+
+    for (own) |key| {
+        try std.testing.expect(!std.mem.eql(u8, key, "type:post"));
+        try std.testing.expect(!std.mem.eql(u8, key, "records"));
+    }
+
     try std.testing.expectEqualStrings(tags, page.header("Cache-Tag").?);
 
     // A 404 carries the path asked for: a page built there later purges it.
@@ -1665,4 +1681,16 @@ test "an app given an address answers there at its root, and its old path moves 
     const home = try harness.get("/");
 
     try std.testing.expectEqual(@as(u16, 200), home.status.code());
+}
+
+test "a static island prerendered inside a prerendered dynamic island builds with both copies" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    const page = try harness.get("/prerendered");
+    try std.testing.expectEqual(@as(u16, 200), page.status.code());
+    // The dynamic island's copy, drawn for nobody, and the static one inside it.
+    try std.testing.expect(contains(page.body, "prerendered>"));
+    try std.testing.expect(contains(page.body, "<span>Inner"));
 }

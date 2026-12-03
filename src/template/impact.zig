@@ -409,7 +409,7 @@ test "pages that read the type themselves or through an embed, islands with thei
             \\import Latest from './latest.publr';
             \\const ua = Publr.request.header('user-agent');
             \\---
-            \\<p>{ua ?? "?"}</p><Latest island eager />
+            \\<p>{ua ?? "?"}</p><Latest island prerender={false} eager />
         ),
         source("content/index.publr",
             \\---
@@ -425,7 +425,7 @@ test "pages that read the type themselves or through an embed, islands with thei
             \\import Latest from '../../components/latest.publr';
             \\const post = Publr.build.getEntry();
             \\---
-            \\<Base><h1>{post.title}</h1><Latest island prerender eager /></Base>
+            \\<Base><h1>{post.title}</h1><Latest island eager /></Base>
         ),
         source("content/nested.publr",
             \\---

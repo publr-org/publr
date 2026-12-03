@@ -1,0 +1,9 @@
+---
+import Base from '../layouts/base.publr';
+import Framed from '../dynamic/framed.dynamic.publr';
+---
+<Base title="Prerendered within prerendered · Publr">
+  <section class="mx-auto max-w-prose px-6 pt-16 pb-16">
+    <Framed dynamic />
+  </section>
+</Base>

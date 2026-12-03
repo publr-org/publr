@@ -135,13 +135,19 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
     std.debug.assert(operation.len > 0);
     std.debug.assert(ctx.project.connection.transaction_depth == 0);
 
-    const blank = try ctx.reference(&.{});
+    var blank = try ctx.reference(&.{});
+    const name = resolved(ctx, operation);
 
+    // Built or prerendered: nobody to ask for. A job's answer is not known yet, so it reads
+    // `pending`, as the island's first draw would; anything else is blank.
     if (ctx.request == null) {
+        if (job_calls.find(ctx, name) != null) {
+            blank.state = "pending";
+        }
+
         return blank;
     }
 
-    const name = resolved(ctx, operation);
     const given = if (input.len > 0) input else "{}";
 
     // A job that answers: queued for this visitor, its answer followed until it comes.

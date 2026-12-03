@@ -2036,7 +2036,7 @@ test "islands: dynamic is inferred from Publr.request, `island` defers, dynamic 
             \\<head></head>
             \\<Greeting dynamic eager><span>…</span></Greeting>
             \\<Latest heading="New" island eager cache="0">more</Latest>
-            \\<Latest island eager />
+            \\<Latest island prerender={false} eager />
             \\<Latest />
         ),
         source("content/whoami.dynamic.publr",
@@ -2057,11 +2057,11 @@ test "islands: dynamic is inferred from Publr.request, `island` defers, dynamic 
             \\---
             \\import Welcome from '../components/welcome.dynamic.publr';
             \\---
-            \\<head></head><Welcome dynamic prerender eager fallbackWho="the best person ever" />
+            \\<head></head><Welcome dynamic eager fallbackWho="the best person ever" />
         ),
         source("content/stale.publr", fenced(
             "import Latest from '../components/latest.publr';",
-            "<head></head><Latest island prerender eager />",
+            "<head></head><Latest island eager />",
         )),
     }, .{});
     defer destroy(program);
@@ -2381,10 +2381,19 @@ const refusals = [_]Refusal{
     .{
         .sources = &.{
             latest_component,
-            source("content/oops.publr", fenced(latest_import, "<Latest prerender />")),
+            source("content/oops.publr", fenced(latest_import, "<Latest prerender={false} />")),
         },
-        .message = "content/oops.publr: <Latest prerender> only means something on an island: " ++
-            "an embedded component is rendered at build already",
+        .message = "content/oops.publr: <Latest prerender={false}> only means something on an " ++
+            "island: an embedded component is part of the page",
+    },
+    .{
+        .sources = &.{
+            latest_component,
+            source("content/oops.publr", fenced(latest_import, "<Latest island prerender />")),
+        },
+        .message = "content/oops.publr: <Latest prerender>: an island's placeholder is its " ++
+            "prerender already; delete `prerender`. Children give it a placeholder of your " ++
+            "own, prerender={false} none",
     },
     .{
         .sources = &.{
@@ -2394,11 +2403,11 @@ const refusals = [_]Refusal{
             )),
             source("content/oops.publr", fenced(
                 "import Welcome from '../components/welcome.dynamic.publr';",
-                "<Welcome dynamic prerender>a fallback</Welcome>",
+                "<Welcome dynamic prerender={false}>a fallback</Welcome>",
             )),
         },
-        .message = "content/oops.publr: <Welcome prerender>: a fallback would replace the whole " ++
-            "prerender — give the component a prop for what the build cannot know instead",
+        .message = "content/oops.publr: <Welcome prerender={false}>: its children already " ++
+            "take the prerender's place; delete prerender={false}",
     },
     .{
         .sources = &.{
@@ -2839,7 +2848,7 @@ test "`.dynamic` on a component reading only the store: a credentialed island, n
         source("components/fresh.dynamic.publr", fenced(posts_query, "<b>{posts.length}</b>")),
         source("content/uses.publr", fenced(
             "import Fresh from '../components/fresh.dynamic.publr';",
-            "<head></head><Fresh dynamic eager />",
+            "<head></head><Fresh dynamic prerender={false} eager />",
         )),
     }, .{});
     defer destroy(program);
@@ -2865,7 +2874,7 @@ test "dynamic-if: a dynamic island the browser fetches only when its condition h
         source("components/fresh.dynamic.publr", fenced(posts_query, "<b>{posts.length}</b>")),
         source("content/uses.publr", fenced(
             "import Fresh from '../components/fresh.dynamic.publr';",
-            "<head></head><Fresh dynamic-if=\"signedIn\" eager />",
+            "<head></head><Fresh dynamic-if=\"signedIn\" prerender={false} eager />",
         )),
     }, .{});
     defer destroy(program);
