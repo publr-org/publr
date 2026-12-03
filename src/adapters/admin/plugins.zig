@@ -311,6 +311,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
             arena,
             detail.warnings[0..@min(detail.warnings.len, 64)],
         ),
+        .connections = try @import("connect.zig").rows(&session, detail.name, detail.secrets),
         .answers = try @import("plugin_answers.zig").of(&session, detail.name),
     }, .{});
 }

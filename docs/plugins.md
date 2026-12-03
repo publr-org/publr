@@ -258,6 +258,59 @@ else from what an administrator set (on the
 plugin's page or under Settings › Secrets, [`secret`](cli/secret.md)). With no value the
 request is refused in words: "Supplier API key isn't set" (`SecretMissing`).
 
+### Connecting an account (OAuth)
+
+Where a service lets its user approve access instead of pasting a key ("Connect Google
+Calendar"), the token is a secret a **connection** fills: declared in `.secrets` with
+`publr.Connected`, never pasted, and the plugin still never holds it.
+
+```zig
+const Secrets = struct {
+    /// Google client id
+    ///
+    /// The OAuth app's client id, from Google Cloud console › Credentials.
+    GOOGLE_CLIENT_ID: publr.Secret,
+    /// Google client secret
+    ///
+    /// Beside the client id.
+    GOOGLE_CLIENT_SECRET: publr.Secret,
+    /// Google Calendar
+    ///
+    /// Connected on this plugin's page.
+    GOOGLE_TOKEN: publr.Connected(.{
+        .name = "google",
+        .authorize_url = "https://accounts.google.com/o/oauth2/v2/auth",
+        .token_url = "https://oauth2.googleapis.com/token",
+        .scopes = &.{"https://www.googleapis.com/auth/calendar.readonly"},
+        .client_id = "GOOGLE_CLIENT_ID",
+        .client_secret = "GOOGLE_CLIENT_SECRET",
+        .params = "access_type=offline&prompt=consent",
+    }),
+};
+```
+
+The plugin's page in Plugins lists its connections under Connections: "Not connected" and
+Connect, or "Connected" with Connect again and Disconnect, and the return address to
+register in the OAuth app (`<admin>/auth/<plugin>/<name>/back`). Connect (administrators
+only) opens `/auth/<plugin>/<name>`, which sends the browser to `.authorize_url` with the
+client id, the scopes, a state and a PKCE challenge kept in a ten-minute cookie; the
+provider sends the browser back to `/auth/<plugin>/<name>/back`, where core checks the
+state, keeps the code sealed and lands on `.back` (a path under `/admin/`, the plugin's
+page when empty). The swap of the code for a token is queued work, as every outside call
+is: the connection reads "Connecting…" until it answers (about a second), then "Connected",
+or "Couldn't connect" with the provider's reason. Declining at the provider changes nothing.
+
+The token goes into requests as any secret, `{secret:GOOGLE_TOKEN}`, from queued work. It
+is this plugin's own: kept under its name, filled only into its requests, never shared with
+another plugin naming the same secret. Core keeps the refresh token sealed beside it and
+refreshes the token before a request naming it leaves, once it has run out (a minute
+early); a refused refresh marks the connection failed. The client id and secret are
+ordinary secrets, pasted on the plugin's page; the client id also travels in the address
+the browser opens, as OAuth requires. The token request goes to `.token_url` as the plugin,
+so its domain is on the plugin's `http.fetch` grant. A connection's name is lower case
+(never `callback`); its addresses are https (plain http only to `localhost`, for a stand-in
+provider in development). [`connection`](cli/connection.md) lists and removes them.
+
 ### Model providers
 
 A plugin becomes a model provider by registering a provider of core's `ai.model` contract

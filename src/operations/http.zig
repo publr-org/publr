@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const sdk = @import("../sdk.zig");
 const model = @import("../model.zig");
 const secret = @import("secret.zig");
+const connection = @import("connection.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -60,6 +61,7 @@ pub const Fetch = struct {
 
         // Never inside a write: what the run wrote so far commits first.
         try @import("../sdk/job_write.zig").before_outside_call(ctx);
+        try refresh_due(ctx, fetcher, in);
 
         return fetch_as(ctx, fetcher, in, timed.timeout_ms);
     }
@@ -87,7 +89,7 @@ pub fn fetch_as(ctx: *Ctx, fetcher: Fetcher, in: Fetch.In, limit_ms: u32) Error!
         return ctx.fail(not_allowed);
     }
 
-    var filling = Filling.of(ctx, fetcher.access, in) catch |err| {
+    var filling = Filling.of(ctx, fetcher, in) catch |err| {
         if (err == error.Failed) {
             const reason = if (ctx.failure) |failure| failure.message else "a secret";
 
@@ -175,7 +177,7 @@ pub const Filling = struct {
     headers: []const std.http.Header,
     body: []const u8,
 
-    pub fn of(ctx: *Ctx, access: *const plugin_access.Access, in: Fetch.In) Error!Filling {
+    pub fn of(ctx: *Ctx, fetcher: Fetcher, in: Fetch.In) Error!Filling {
         std.debug.assert(in.url.len > 0);
         std.debug.assert(in.headers.len <= headers_max);
 
@@ -187,7 +189,7 @@ pub const Filling = struct {
         const values = try ctx.arena.alloc([]const u8, names.len);
 
         for (names, values) |secret_name, *value| {
-            const declared = secrets.declared_find(access.secrets, secret_name) orelse {
+            const declared = secrets.declared_find(fetcher.access.secrets, secret_name) orelse {
                 return ctx.fail(.{
                     .name = "SecretNotDeclared",
                     .status = 403,
@@ -195,7 +197,12 @@ pub const Filling = struct {
                 });
             };
 
-            value.* = try secret.value_of(ctx, secret_name) orelse {
+            const found = if (declared.connection != null)
+                try connection.token_of(ctx, fetcher.name, declared)
+            else
+                try secret.value_of(ctx, secret_name);
+
+            value.* = found orelse {
                 return ctx.fail(.{
                     .name = "SecretMissing",
                     .status = 409,
@@ -490,4 +497,22 @@ test {
     _ = downloads;
     _ = request_log;
     _ = @import("http_hops.zig");
+}
+
+/// Each connection token `in` names that has run out, refreshed before the request is filled:
+/// `http.fetch` and `http.stream` call it first. Never from the fill itself, whose refresh
+/// is a request of its own.
+pub fn refresh_due(ctx: *Ctx, fetcher: Fetcher, in: Fetch.In) Error!void {
+    std.debug.assert(fetcher.name.len > 0);
+    std.debug.assert(in.url.len > 0);
+
+    var storage: [secrets_max][]const u8 = undefined;
+
+    for (try asked(ctx, in, &storage)) |secret_name| {
+        const declared = secrets.declared_find(fetcher.access.secrets, secret_name) orelse {
+            continue;
+        };
+
+        try connection.refresh_if_due(ctx, fetcher.name, declared);
+    }
 }

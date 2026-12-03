@@ -119,7 +119,9 @@ pub const Stream = struct {
         const streams: *Streams = @ptrCast(@alignCast(held));
         const slot = free_slot(streams) orelse return error.Conflict;
 
-        const filling = try http.Filling.of(ctx, fetcher.access, in);
+        try http.refresh_due(ctx, fetcher, in);
+
+        const filling = try http.Filling.of(ctx, fetcher, in);
         const open = try opened(ctx, method, filling, guard, .{
             .plugin = fetcher.name,
             .uri = uri,

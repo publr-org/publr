@@ -314,6 +314,7 @@ runnable example.
 | [`mod`](cli/mod.md) | Values plugins change: applied under a name, modified by whoever hooks it |
 | [`ai`](cli/ai.md) | Conversations with a model: a person asks, an agent builds as their device |
 | [`secret`](cli/secret.md) | Secrets plugins name but never hold: API keys, set by an administrator |
+| [`connection`](cli/connection.md) | A plugin's connections to accounts elsewhere (OAuth): approved once, kept as its secret |
 | [`removal`](cli/removal.md) | Removal lists: what an agent asked to remove for good, for its person to confirm |
 | [`trash`](cli/trash.md) | The trash: what was removed, restorable until it goes for good |
 | [`health`](cli/health.md) | Site Health: broken references to review case by case |

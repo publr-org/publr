@@ -1,0 +1,127 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { FieldRow } from "@publr/ui/FieldRow.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { IndexSection } from "./IndexSection.ptsx";
+
+export type Connection = {
+  name: string;
+  label: string;
+  /** `none`, `connecting`, `connected` or `failed`. */
+  status: string;
+  /** Why it failed, in the provider's words. */
+  message: string;
+  /** Where Connect goes: `/auth/<plugin>/<name>`. */
+  start: string;
+  /** Where Disconnect posts. */
+  remove: string;
+  /** The address to register as the OAuth app's return, whole. */
+  return_url: string;
+  /** Its client id is set: Connect can start. */
+  ready: boolean;
+  /** The label of the secret holding the client id. */
+  client_id_label: string;
+};
+
+export const state = Publr.reactive({
+  plugin: "",
+  connections: [] as Connection[],
+  /** A connection is waiting for its swap: asked again until it settles. */
+  waiting: false,
+  csrf: "",
+});
+
+const settle = (found: Array<{ name: string; status: string; message: string }>) => {
+  state.connections = state.connections.map((connection) => {
+    const now = found.find((each) => each.name === connection.name);
+    return now ? { ...connection, status: now.status, message: now.message } : connection;
+  });
+  state.waiting = state.connections.some((connection) => connection.status === "connecting");
+};
+
+/** While a code is swapped for a token in queued work, its connection is asked for again. */
+export const refresh = async () => {
+  try {
+    const found = await Publr.send("connection.list", { plugin: state.plugin }, { csrf: state.csrf });
+    settle(found.connections);
+  } catch {
+    // Asked again on the next turn.
+  }
+};
+
+Publr.effect(() => {
+  if (!state.waiting) return;
+  void state.connections;
+  const timer = window.setTimeout(refresh, 1000);
+  return () => window.clearTimeout(timer);
+});
+
+const tone = (status: string) =>
+  status === "connected" ? "success" : status === "failed" ? "warning" : "neutral";
+
+const word = (status: string) =>
+  status === "connected"
+    ? Publr.t("Connected")
+    : status === "connecting"
+      ? Publr.t("Connecting…")
+      : status === "failed"
+        ? Publr.t("Couldn't connect")
+        : Publr.t("Not connected");
+
+const said = (connection: Connection) =>
+  connection.status === "failed"
+    ? connection.message
+    : connection.ready
+      ? Publr.t("Return address for its OAuth app: {address}", { address: connection.return_url })
+      : Publr.t("Set {secret} first, and register {address} as its OAuth app's return address.", {
+          secret: connection.client_id_label,
+          address: connection.return_url,
+        });
+
+/** A plugin's connections to accounts elsewhere: each one's state, Connect to approve it at
+ * the provider, Disconnect to forget its token. */
+export function PluginConnections({
+  plugin,
+  connections,
+  csrf,
+}: {
+  plugin: string;
+  connections: Connection[];
+  csrf: string;
+}) {
+  state.plugin = plugin;
+  state.connections = connections;
+  state.csrf = csrf;
+  state.waiting = connections.some((connection) => connection.status === "connecting");
+
+  return (
+    <div class="contents" data-part="connections">
+      <IndexSection title={Publr.t("Connections")} padded>
+      <div class="flex flex-col gap-4">
+        {state.connections.map((connection) => (
+          <FieldRow
+            key={connection.name}
+            label={connection.label}
+            aside={<Status tone={tone(connection.status)}>{word(connection.status)}</Status>}
+            description={said(connection)}
+          >
+            <div class="flex flex-wrap gap-2">
+              {connection.ready && connection.status !== "connecting" && (
+                <Button href={connection.start} size="sm" hierarchy={connection.status === "connected" ? "secondary" : "primary"}>
+                  {connection.status === "connected" ? Publr.t("Connect again") : Publr.t("Connect")}
+                </Button>
+              )}
+              {connection.status === "connected" && (
+                <form method="post" action={connection.remove}>
+                  <input type="hidden" name="csrf" value={state.csrf} />
+                  <Button type="submit" size="sm" hierarchy="secondary">{Publr.t("Disconnect")}</Button>
+                </form>
+              )}
+            </div>
+          </FieldRow>
+        ))}
+      </div>
+      </IndexSection>
+    </div>
+  );
+}

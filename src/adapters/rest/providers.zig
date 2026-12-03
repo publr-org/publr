@@ -26,16 +26,14 @@ const exchange_step = @import("../../sdk/plugin/exchange.zig");
 const base64 = std.base64.url_safe_no_pad;
 
 pub const cookie_name = "publr_auth";
-pub const cookie_lifetime_s: u32 = 10 * 60;
+pub const cookie_lifetime_s = round_trip.cookie_lifetime_s;
 pub const refused_path = "/admin/login?identity=refused";
 /// The provider gave no answer in time, or an error: "Try again".
 pub const failed_path = "/admin/login?identity=failed";
-pub const verifier_len: u32 = ids.len * 2;
-pub const next_len_max: u32 = 1024;
-/// An origin to advertise as the callback's instead of the request's own, for a machine the
-/// providers cannot reach: something at that origin sends the browser on to this one.
-pub const callback_origin_variable = "PUBLR_AUTH_CALLBACK_ORIGIN";
-const host_len_max: u32 = 255;
+pub const verifier_len = round_trip.verifier_len;
+pub const next_len_max = round_trip.next_len_max;
+pub const callback_origin_variable = round_trip.callback_origin_variable;
+const round_trip = @import("round_trip.zig");
 
 /// How the routes run each provider's exchange: the grants its plugin was built with, and
 /// how long it may take.
@@ -82,28 +80,15 @@ pub fn Routes(comptime providers: []const SignInProvider, comptime exchange: Exc
             }
 
             const authorize_url = provider.authorize_url orelse return unknown(response);
-            var state_buffer: [ids.len]u8 = undefined;
-            var verifier_buffer: [verifier_len]u8 = undefined;
-            const project = Project.of(ctx);
-            const state = ids.random(project.io, &state_buffer);
-            const verifier = fresh_verifier(project.io, &verifier_buffer);
-            var challenge_buffer: [base64.Encoder.calcSize(32)]u8 = undefined;
+            const io = Project.of(ctx).io;
+            const begun = try round_trip.begin(arena, io, request, cookie_name, next);
             const location = authorize_url(arena, .{
                 .callback_url = try callback_url(arena, request, provider.name),
-                .state = state,
-                .code_challenge = challenge_of(verifier, &challenge_buffer),
+                .state = begun.state,
+                .code_challenge = begun.challenge,
             }) catch return response.redirect(.see_other, refused_path);
-            const template = "{s}={s}.{s}.{s}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age={d}{s}";
-            const cookie = try std.fmt.allocPrint(arena, template, .{
-                cookie_name,
-                state,
-                verifier,
-                try encode(arena, next),
-                cookie_lifetime_s,
-                identity_module.secure_suffix(request),
-            });
 
-            try response.set_header("Set-Cookie", cookie);
+            try response.set_header("Set-Cookie", begun.cookie);
             try response.set_header("Cache-Control", "no-store");
             try response.redirect(.see_other, location);
         }
@@ -120,15 +105,11 @@ pub fn Routes(comptime providers: []const SignInProvider, comptime exchange: Exc
             }
 
             const project = Project.of(ctx);
-            const gone = "{s}=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0{s}";
-            const cleared = try std.fmt.allocPrint(arena, gone, .{
-                cookie_name,
-                identity_module.secure_suffix(request),
-            });
+            const cleared = try round_trip.cleared(arena, request, cookie_name);
 
             try response.set_header("Cache-Control", "no-store");
 
-            const kept = pending(request, arena) orelse {
+            const kept = round_trip.pending(request, arena, cookie_name) orelse {
                 return refuse(response, cleared, "no sign-in cookie came back", null);
             };
             const query = request.query();
@@ -305,37 +286,6 @@ fn settle(
     try response.redirect(.see_other, next);
 }
 
-/// What the cookie kept between the two routes.
-const Pending = struct {
-    state: []const u8,
-    verifier: []const u8,
-    next: []const u8,
-};
-
-fn pending(request: *const Request, arena: std.mem.Allocator) ?Pending {
-    std.debug.assert(verifier_len == 48);
-    std.debug.assert(ids.len == 24);
-
-    const header = request.header("cookie") orelse return null;
-    const value = identity_module.cookie_value(header, cookie_name) orelse return null;
-    var parts = std.mem.splitScalar(u8, value, '.');
-    const state = parts.next() orelse return null;
-    const verifier = parts.next() orelse return null;
-    const encoded = parts.next() orelse return null;
-
-    if (state.len != ids.len or verifier.len != verifier_len or parts.next() != null) {
-        return null;
-    }
-
-    const next = decode(arena, encoded) orelse return null;
-
-    return .{
-        .state = state,
-        .verifier = verifier,
-        .next = if (rest_auth.local_path(next)) next else "/",
-    };
-}
-
 fn unknown(response: *Response) Error!void {
     std.debug.assert(response.body.len == 0);
     std.debug.assert(refused_path.len > 0);
@@ -390,75 +340,9 @@ fn callback_url_at(
     std.debug.assert(name.len > 0);
     std.debug.assert(advertised == null or advertised.?.len > 0);
 
-    if (advertised) |origin| {
-        if (sign_on_operations.valid_issuer(origin)) {
-            return std.fmt.allocPrint(arena, "{s}/auth/{s}/callback", .{ origin, name });
-        }
-    }
+    const path = try std.fmt.allocPrint(arena, "/auth/{s}/callback", .{name});
 
-    const proto = request.header("x-forwarded-proto") orelse "";
-    const scheme: []const u8 = if (std.ascii.eqlIgnoreCase(proto, "https")) "https" else "http";
-    const host = request.header("host") orelse "localhost";
-
-    if (host.len == 0 or host.len > host_len_max) {
-        return error.OutOfMemory;
-    }
-
-    for (host) |char| {
-        const allowed = std.ascii.isAlphanumeric(char) or char == '.' or char == '-' or
-            char == ':' or char == '[' or char == ']';
-
-        if (!allowed) {
-            return error.OutOfMemory;
-        }
-    }
-
-    return std.fmt.allocPrint(arena, "{s}://{s}/auth/{s}/callback", .{ scheme, host, name });
-}
-
-/// 48 hex characters of randomness: within PKCE's 43 to 128.
-fn fresh_verifier(io: std.Io, out: *[verifier_len]u8) []const u8 {
-    comptime std.debug.assert(verifier_len == 2 * ids.len);
-    comptime std.debug.assert(verifier_len >= 43 and verifier_len <= 128);
-
-    _ = ids.random(io, out[0..ids.len]);
-    _ = ids.random(io, out[ids.len..]);
-
-    return out;
-}
-
-/// `base64url(sha256(verifier))`, the `S256` challenge.
-fn challenge_of(verifier: []const u8, out: *[base64.Encoder.calcSize(32)]u8) []const u8 {
-    std.debug.assert(verifier.len == verifier_len);
-    std.debug.assert(out.len == 43);
-
-    var digest: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(verifier, &digest, .{});
-
-    return base64.Encoder.encode(out, &digest);
-}
-
-fn encode(arena: std.mem.Allocator, text: []const u8) Error![]const u8 {
-    std.debug.assert(text.len <= next_len_max);
-
-    const out = try arena.alloc(u8, base64.Encoder.calcSize(text.len));
-
-    return base64.Encoder.encode(out, text);
-}
-
-fn decode(arena: std.mem.Allocator, text: []const u8) ?[]const u8 {
-    std.debug.assert(next_len_max > 0);
-
-    if (text.len > base64.Encoder.calcSize(next_len_max)) {
-        return null;
-    }
-
-    const len = base64.Decoder.calcSizeForSlice(text) catch return null;
-    const out = arena.alloc(u8, len) catch return null;
-
-    base64.Decoder.decode(out, text) catch return null;
-
-    return out;
+    return round_trip.return_url_at(arena, advertised, request, path);
 }
 
 const user_operations = @import("../../operations/user.zig");
@@ -576,7 +460,7 @@ test "start keeps state and PKCE in a cookie and sends the browser to the provid
     const state = cookie[cookie_name.len + 1 ..][0..ids.len];
     const verifier = cookie[cookie_name.len + 1 + ids.len + 1 ..][0..verifier_len];
     var challenge_buffer: [43]u8 = undefined;
-    const challenge = challenge_of(verifier, &challenge_buffer);
+    const challenge = round_trip.challenge_of(verifier, &challenge_buffer);
     const expected = try std.fmt.allocPrint(flow.arena, "https://provider.test/authorize?" ++
         "redirect_uri=http://h/auth/trusting/callback&state={s}&code_challenge={s}", .{
         state,

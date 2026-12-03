@@ -48,6 +48,7 @@ pub const ai_presented = @import("model/ai_presented.zig");
 pub const ai_markdown = @import("model/ai_markdown.zig");
 pub const removal = @import("model/removal.zig");
 pub const secrets = @import("model/secrets.zig");
+pub const connections = @import("model/connections.zig");
 pub const internal_record = @import("model/internal_record.zig");
 pub const compact_json = @import("model/compact_json.zig");
 pub const json_fields = @import("model/json_fields.zig");

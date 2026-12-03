@@ -206,6 +206,17 @@ pub const event = struct {
 pub const remote = @import("plugin/hook_define.zig").remote;
 /// A secret a plugin declares in its `.secrets` struct: it never holds the value.
 pub const Secret = struct {};
+/// A secret a connection fills (OAuth 2): `GOOGLE_TOKEN: publr.Connected(.{ .name = "google",
+/// .authorize_url, .token_url, .scopes, .client_id = "GOOGLE_CLIENT_ID", .client_secret })`.
+/// The owner connects at `/auth/<plugin>/<name>`; core swaps the code for a token, keeps it as
+/// this plugin's own, refreshes it, and fills it into the plugin's requests as any secret.
+pub fn Connected(comptime declared: Connection) type {
+    return struct {
+        pub const connection: Connection = declared;
+    };
+}
+/// What `publr.Connected` takes.
+pub const Connection = @import("model/connection.zig").Connection;
 /// A field kind a plugin brings: `publr.field.kind(Value, .{ .name, .validate })`.
 /// A plugin's own `.register_fields` group on an account, as its struct:
 /// `publr.fields.get(ctx, Profile.Fields, user)`, `publr.fields.save(ctx, Profile.Fields,

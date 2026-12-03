@@ -3,6 +3,7 @@
 //! plugin wrote with `{secret:NAME}` in it is filled in at the last moment.
 
 const std = @import("std");
+const connections = @import("connections.zig");
 
 const Aead = std.crypto.aead.chacha_poly.XChaCha20Poly1305;
 
@@ -74,13 +75,28 @@ pub fn seal(
     std.debug.assert(valid_name(name));
     std.debug.assert(value.len <= value_len_max);
 
+    return seal_bound(arena, io, key, name, value);
+}
+
+/// `value` sealed under `key`, bound to `bound` (a name, or a plugin and a name): opened only
+/// with the same.
+pub fn seal_bound(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    key: Key,
+    bound: []const u8,
+    value: []const u8,
+) ![]const u8 {
+    std.debug.assert(bound.len > 0);
+    std.debug.assert(value.len <= value_len_max);
+
     const sealed = try arena.alloc(u8, sealed_overhead + value.len);
     const nonce = sealed[0..Aead.nonce_length];
     const cipher = sealed[Aead.nonce_length..][0..value.len];
     const tag = sealed[Aead.nonce_length + value.len ..][0..Aead.tag_length];
 
     io.random(nonce);
-    Aead.encrypt(cipher, tag, value, name, nonce.*, key);
+    Aead.encrypt(cipher, tag, value, bound, nonce.*, key);
 
     return sealed;
 }
@@ -117,6 +133,8 @@ pub const Declared = struct {
     name: []const u8,
     label: []const u8,
     help: []const u8 = "",
+    /// Set when a connection fills it (`publr.Connected`): the plugin's own, never pasted.
+    connection: ?connections.Connection = null,
 };
 
 /// How many secrets one plugin may declare.

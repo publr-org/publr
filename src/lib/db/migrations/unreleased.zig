@@ -55,7 +55,25 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\) STRICT
     );
 
+    // A plugin's connections to accounts elsewhere (OAuth 2), their tokens sealed.
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS connections (
+        \\    plugin       TEXT NOT NULL,
+        \\    name         TEXT NOT NULL,
+        \\    status       TEXT NOT NULL CHECK (status IN ('connecting', 'connected', 'failed')),
+        \\    message      TEXT NOT NULL DEFAULT '',
+        \\    access       BLOB NOT NULL DEFAULT x'',
+        \\    refresh      BLOB NOT NULL DEFAULT x'',
+        \\    expires_at   INTEGER NOT NULL DEFAULT 0,
+        \\    pending      BLOB NOT NULL DEFAULT x'',
+        \\    connected_by TEXT NOT NULL DEFAULT '',
+        \\    updated_at   INTEGER NOT NULL,
+        \\    PRIMARY KEY (plugin, name)
+        \\) STRICT
+    );
+
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
+    std.debug.assert(try db.schema.has_column(connection, "connections", "pending"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
 }

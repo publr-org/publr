@@ -1,0 +1,78 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "Reads the owner's calendar, once connected"
+msgstr ""
+
+#: main.zig
+msgid "Reads the owner's calendar, once connected."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed that declares a connection: an administrator sets the OAuth\napp's client id and secret, presses Connect on its page, approves at the provider, and\nits job's request then carries the token core keeps as this plugin's own. The provider\nhere is a stand-in on this machine (port 47613), as tests run it."
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address with the calendar's token, sent by a job"
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address with the calendar's token, sent by a job."
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET with the token; what it answered, or why it did not go, is logged"
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET with the token; what it answered, or why it did not go, is logged."
+msgstr ""
+
+#: main.zig
+msgid "Calendar client id"
+msgstr ""
+
+#: main.zig
+msgid "The OAuth app's client id, from the provider's console."
+msgstr ""
+
+#: main.zig
+msgid "Calendar client id\n\nThe OAuth app's client id, from the provider's console."
+msgstr ""
+
+#: main.zig
+msgid "Calendar client secret"
+msgstr ""
+
+#: main.zig
+msgid "The OAuth app's client secret, beside its id."
+msgstr ""
+
+#: main.zig
+msgid "Calendar client secret\n\nThe OAuth app's client secret, beside its id."
+msgstr ""
+
+#: main.zig
+msgid "Calendar"
+msgstr ""
+
+#: main.zig
+msgid "Connected on this plugin's page: never pasted."
+msgstr ""
+
+#: main.zig
+msgid "Calendar\n\nConnected on this plugin's page: never pasted."
+msgstr ""
+
+#: main.zig
+msgid "The address to send a GET to"
+msgstr ""
+
+#: main.zig
+msgid "Url"
+msgstr ""
+

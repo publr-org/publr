@@ -162,19 +162,24 @@ fn secrets_of(
     std.debug.assert(manifest.secrets.len <= model.secrets.declared_max);
 
     const secret = @import("../secret.zig");
-    const shown = try ctx.arena.alloc(Detail.Secret, manifest.secrets.len);
+    var shown: std.ArrayList(Detail.Secret) = .empty;
 
-    for (manifest.secrets, shown) |declared, *one| {
-        one.* = .{
+    // A connection fills its own: shown under Connections, never pasted.
+    for (manifest.secrets) |declared| {
+        if (declared.connection != null) {
+            continue;
+        }
+
+        shown.append(ctx.arena, .{
             .name = declared.name,
             .label = declared.label,
             .help = declared.help,
             .set = try secret.is_set(ctx, declared.name),
             .shared_with = try secret.users_of(ctx, declared.name, manifest.name),
-        };
+        }) catch return error.OutOfMemory;
     }
 
-    return shown;
+    return shown.items;
 }
 
 /// The next version's requests as applying it would leave them: everything it asks for

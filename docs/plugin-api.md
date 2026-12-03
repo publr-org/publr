@@ -63,7 +63,7 @@ A missing one fails the build and says where it goes.
 | `ledger` | one `publr.ledger.define`, see [The ledger](#the-ledger) | both |
 | `webhooks` | `&.{ ... }` of `publr.webhook.define`, see [Webhooks](#webhooks) | both |
 | `permissions` | `&.{ .{ .key, flags, .reason } }` | both (checked at compile time, enforced installed) |
-| `secrets` | a struct of `publr.Secret` fields | both |
+| `secrets` | a struct of `publr.Secret` (and `publr.Connected`) fields | both |
 | `limits` | `publr.plugin.Limits` | installed |
 | `depends_on`, `compatible_with` | `.{"newsletter@^1.2"}` | both |
 | `remotes` | `&.{ ... }` of `publr.remote.operation`, `.record`, `.event` | both |
@@ -1607,7 +1607,11 @@ what it declares: a `{secret:NAME}` its code writes without declaring it fails t
 each secret's field sits under the first of those requests: optional, fillable later on the
 plugin's page, write-only ("Set", or "Set, shared with" the other plugins naming it, and
 Replace). Names are site-wide: plugins naming the same one share its value. With no value
-a request naming it is refused: "Chat token isn't set". Default limits per call: 100 ms CPU
+a request naming it is refused: "Chat token isn't set". A token the owner approves
+at the service instead of pasting (OAuth) is a `publr.Connected(.{ ... })` field: core runs
+the round trip, keeps the token as this plugin's own and refreshes it (see "Connecting an
+account" in [plugins.md](plugins.md)).
+ Default limits per call: 100 ms CPU
 (`cpu_ms`), 16 MiB memory (`memory_mib`), 1,000 calls (`calls`), 1 MiB output
 (`output_kib`); a file it makes, 4 MiB (`file_mib`, never past the 32 MiB a site keeps).
 The CPU limit covers everything the call runs in the plugin, calls it makes of its own

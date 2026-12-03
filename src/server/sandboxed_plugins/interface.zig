@@ -30,6 +30,7 @@ pub const vtable: sdk.sandboxed_plugins.SandboxedPlugins.VTable = .{
     .interactive = &interactive_of,
     .remote_off = &remote_off,
     .holds = &holds,
+    .access = &access_by_name,
     .find = &find,
     .manifests = &manifests,
     .run = &run,
@@ -142,6 +143,20 @@ fn holds(context: *anyopaque, plugin: []const u8, key: []const u8) bool {
     const loaded = host.find_loaded(plugin) orelse return false;
 
     return loaded.holds(key);
+}
+
+fn access_by_name(
+    context: *anyopaque,
+    ctx: *sdk.Ctx,
+    plugin: []const u8,
+) sdk.Error!?sdk.plugin_access.Access {
+    const host = host_of(context);
+
+    std.debug.assert(plugin.len > 0);
+
+    const loaded = host.find_loaded(plugin) orelse return null;
+
+    return try access_of(loaded, ctx);
 }
 
 fn remote_off(context: *anyopaque, plugin: []const u8, name: []const u8) bool {

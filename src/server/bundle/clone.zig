@@ -18,6 +18,7 @@ const rows = [_][:0]const u8{
     "DELETE FROM errors",
     "DELETE FROM plugin_log",
     "DELETE FROM secrets",
+    "DELETE FROM connections",
     "DELETE FROM internal_records",
 };
 /// Folders and files under the data folder a clone leaves too.

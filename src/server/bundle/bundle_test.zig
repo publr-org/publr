@@ -200,10 +200,12 @@ test "a clone goes without other people, secrets, logs and the site's copies" {
         \\CREATE TABLE errors (id INTEGER PRIMARY KEY);
         \\CREATE TABLE plugin_log (id INTEGER PRIMARY KEY);
         \\CREATE TABLE secrets (name TEXT PRIMARY KEY);
+        \\CREATE TABLE connections (plugin TEXT, name TEXT, PRIMARY KEY (plugin, name));
         \\CREATE TABLE internal_records (id TEXT PRIMARY KEY);
         \\INSERT INTO users VALUES ('ada'), ('bob');
         \\INSERT INTO activity VALUES (1);
         \\INSERT INTO secrets VALUES ('key');
+        \\INSERT INTO connections VALUES ('booking', 'google');
         \\INSERT INTO internal_records VALUES ('order');
     );
     connection.close();
@@ -220,6 +222,7 @@ test "a clone goes without other people, secrets, logs and the site's copies" {
     const roles = try count(&runtime, there, "SELECT count(*) FROM user_roles");
     const logged = try count(&runtime, there, "SELECT count(*) FROM activity");
     const secrets = try count(&runtime, there, "SELECT count(*) FROM secrets");
+    const connected = try count(&runtime, there, "SELECT count(*) FROM connections");
     const cwd = std.Io.Dir.cwd();
     const key = try std.fs.path.join(arena, &.{ landing.root, "data", "secret.key" });
     const copies = try std.fs.path.join(arena, &.{ landing.root, "data", "branches" });
@@ -228,6 +231,7 @@ test "a clone goes without other people, secrets, logs and the site's copies" {
     try std.testing.expectEqual(@as(i64, 1), roles);
     try std.testing.expectEqual(@as(i64, 0), logged);
     try std.testing.expectEqual(@as(i64, 0), secrets);
+    try std.testing.expectEqual(@as(i64, 0), connected);
     try std.testing.expectError(error.FileNotFound, cwd.access(std.testing.io, key, .{}));
     try std.testing.expectError(error.FileNotFound, cwd.access(std.testing.io, copies, .{}));
 }

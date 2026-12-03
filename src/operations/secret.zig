@@ -255,11 +255,11 @@ test "the environment answers only the secrets it lists" {
     try std.testing.expect(!named_in("", "PATH"));
 }
 
-const Want = enum { read, make };
+pub const Want = enum { read, make };
 
 /// The project's key: `PUBLR_SECRET_KEY`, else `secret.key` beside the database, made
 /// (0600) when `want` is `make` and it is not there yet. Null when there is none.
-fn key_of(ctx: *Ctx, want: Want) Error!?secrets.Key {
+pub fn key_of(ctx: *Ctx, want: Want) Error!?secrets.Key {
     std.debug.assert(key_variable.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
@@ -341,7 +341,8 @@ fn asked_missing(ctx: *Ctx) Error![]const []const u8 {
 
     for (try declarers(ctx)) |declarer| {
         for (declarer.secrets) |declared| {
-            const known = find_name(names.items, declared.name);
+            // A connection fills its own: never pasted, listed on its plugin's page.
+            const known = declared.connection != null or find_name(names.items, declared.name);
 
             if (known or try is_set(ctx, declared.name)) {
                 continue;

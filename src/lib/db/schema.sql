@@ -404,6 +404,20 @@ CREATE TABLE IF NOT EXISTS secrets (
     updated_at INTEGER NOT NULL
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS connections (
+    plugin       TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('connecting', 'connected', 'failed')),
+    message      TEXT NOT NULL DEFAULT '',
+    access       BLOB NOT NULL DEFAULT x'',
+    refresh      BLOB NOT NULL DEFAULT x'',
+    expires_at   INTEGER NOT NULL DEFAULT 0,
+    pending      BLOB NOT NULL DEFAULT x'',
+    connected_by TEXT NOT NULL DEFAULT '',
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (plugin, name)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS ai_steps (
     conversation_id TEXT NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
     position        INTEGER NOT NULL,

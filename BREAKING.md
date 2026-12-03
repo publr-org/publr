@@ -48,6 +48,12 @@ count` counts broken references only. Site Health › Translations shows coverag
 
 The answer no longer carries `chosen_translations`.
 
+### `sdk:plugin name connection`
+
+`connection` is a core namespace now (a plugin's OAuth connections: `connection.list`,
+`connection.remove`), so no plugin may be named `connection`. Rename such a plugin; nothing
+else changes.
+
 ### `call:record.reach`
 
 `reason` has a new value, `sign_in`: a live record whose access is closed to someone not

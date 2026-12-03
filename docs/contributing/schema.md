@@ -535,6 +535,27 @@ it leaves.
 | `sealed` | blob | The nonce, the encrypted value and its tag |
 | `updated_at` | integer | When it was last set |
 
+## `connections`
+
+A plugin's connection to an account elsewhere (OAuth 2), one row per plugin and connection
+once an administrator started it. The tokens are the plugin's own secret: sealed like
+`secrets` (bound to the plugin and the secret's name), filled only into that plugin's
+requests, never read back. The code the provider sent back waits sealed in `pending` until
+the queued swap takes it.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin` | text | The plugin that declares it |
+| `name` | text | The connection's `.name`; primary key with `plugin` |
+| `status` | text | `connecting`, `connected` or `failed` |
+| `message` | text | Why it failed, in the provider's words |
+| `access` | blob | The sealed access token; empty until connected |
+| `refresh` | blob | The sealed refresh token; empty when the provider gave none |
+| `expires_at` | integer | When the access token runs out; 0 when the provider did not say |
+| `pending` | blob | The sealed code, verifier and return address, until swapped |
+| `connected_by` | text | The administrator who connected it |
+| `updated_at` | integer | When it last changed |
+
 ## `internal_records`
 
 What a plugin keeps for itself and nobody edits (carts, reservations, stock movements,

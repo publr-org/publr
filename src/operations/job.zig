@@ -450,6 +450,7 @@ const runs = .{
     .{ "media_import", @import("media/import.zig").import_job },
     .{ "transcribe", @import("ai/speech.zig").transcribe_job },
     .{ "ledger_expire", @import("ledger.zig").expire_job },
+    .{ "connect", @import("connection.zig").swap_job },
 };
 
 /// Runs core's job `name` (the worker, `registry.core_job`); answers why it failed, empty

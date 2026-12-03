@@ -96,6 +96,13 @@ pub const Loaded = struct {
 
         loaded.manifest = try json.parse(sandboxed_plugin.Manifest, arena, manifest_text, options);
         try sandboxed_plugin.resolve_shapes(arena, &loaded.manifest);
+
+        if (model.connections.declared_problem(loaded.manifest.secrets)) |wrong| {
+            std.log.err("plugin {s}: {s}", .{ row.name, wrong });
+
+            return error.InvalidManifest;
+        }
+
         loaded.granted = try json.parse([]const []const u8, arena, granted_text, options);
         loaded.held = try sandboxed_plugin.held_now(
             arena,

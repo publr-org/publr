@@ -6,6 +6,7 @@ const std = @import("std");
 const plugin_define = @import("bound.zig");
 const secrets = @import("../../model/secrets.zig");
 const permission = @import("../../model/permission.zig");
+const connections = @import("../../model/connections.zig");
 
 pub const Declared = secrets.Declared;
 
@@ -50,15 +51,16 @@ fn declared_one(
         const plugin = Plugin.manifest.name;
         const Field = @FieldType(Secrets, name);
         const key = @typeName(Secrets) ++ "." ++ name;
+        const connected = @typeInfo(Field) == .@"struct" and @hasDecl(Field, "connection");
         const is_secret = @typeInfo(Field) == .@"struct" and
             std.meta.fieldNames(Field).len == 0 and
-            std.mem.endsWith(u8, @typeName(Field), "Secret");
+            (connected or std.mem.endsWith(u8, @typeName(Field), "Secret"));
 
         std.debug.assert(plugin.len > 0);
 
         if (!is_secret) {
             @compileError("plugin " ++ plugin ++ ": secret " ++ name ++ " is a " ++
-                "publr.Secret");
+                "publr.Secret or a publr.Connected");
         }
 
         if (!secrets.valid_name(name)) {
@@ -73,10 +75,17 @@ fn declared_one(
                 "`///` comment: its label, then where to find it");
         }
 
+        if (connected) {
+            if (connections.problem(Field.connection)) |problem| {
+                @compileError("plugin " ++ plugin ++ ": secret " ++ name ++ ": " ++ problem);
+            }
+        }
+
         return .{
             .name = name,
             .label = label,
             .help = plugin_define.rest(Plugin.docs, key) orelse "",
+            .connection = if (connected) Field.connection else null,
         };
     }
 }
@@ -100,6 +109,10 @@ pub fn check(comptime Plugin: type) void {
                 @compileError("plugin " ++ plugin ++ ": `{secret:" ++ name ++ "}` is not " ++
                     "declared in `.secrets`");
             }
+        }
+
+        if (connections.declared_problem(declared)) |problem| {
+            @compileError("plugin " ++ plugin ++ ": " ++ problem);
         }
 
         if (declared.len > 0 and !asks_sending(Plugin)) {

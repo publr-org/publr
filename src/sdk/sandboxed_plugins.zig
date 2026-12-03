@@ -226,6 +226,13 @@ pub const SandboxedPlugins = struct {
         remote_off: *const fn (context: *anyopaque, plugin: []const u8, name: []const u8) bool,
         /// Whether the loaded plugin `plugin` was granted the permission `key`.
         holds: *const fn (context: *anyopaque, plugin: []const u8, key: []const u8) bool,
+        /// What the loaded plugin `plugin` may reach now, as its own calls are decided; null when
+        /// it is not loaded.
+        access: *const fn (
+            context: *anyopaque,
+            ctx: *Ctx,
+            plugin: []const u8,
+        ) Error!?@import("plugin_access.zig").Access,
         hooked: *const fn (context: *anyopaque, hook_stage: Stage, name: []const u8) bool,
         before: *const fn (
             context: *anyopaque,
@@ -516,6 +523,17 @@ pub const SandboxedPlugins = struct {
         std.debug.assert(key.len > 0);
 
         return sandboxed.vtable.holds(sandboxed.context, plugin, key);
+    }
+
+    pub fn access(
+        sandboxed: *const SandboxedPlugins,
+        ctx: *Ctx,
+        plugin: []const u8,
+    ) Error!?@import("plugin_access.zig").Access {
+        std.debug.assert(plugin.len > 0);
+        std.debug.assert(ctx.now_ms >= 0);
+
+        return sandboxed.vtable.access(sandboxed.context, ctx, plugin);
     }
 
     pub fn kinds(sandboxed: *const SandboxedPlugins) ?[]const Kind {

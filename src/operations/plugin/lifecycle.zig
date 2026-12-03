@@ -302,7 +302,13 @@ pub fn before_unrefusable(manifest: *const sandboxed_plugin.Manifest) bool {
 /// a device's or a tool's access. A hook is handed an operation's whole input and answer,
 /// so an installed plugin's hook is never on one, at any stage. People signing in are heard
 /// through the `auth.*` events, which carry no credential.
-const credential_namespaces = [_][]const u8{ "secret.", "device.", "sign_on.", "oauth." };
+const credential_namespaces = [_][]const u8{
+    "secret.",
+    "device.",
+    "sign_on.",
+    "oauth.",
+    "connection.",
+};
 const credential_operations = [_][]const u8{
     "user.sign_in",
     "user.sign_out",
