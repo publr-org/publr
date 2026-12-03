@@ -1728,9 +1728,10 @@ searches included); what was surprisingly good. Then `publr report "<their words
 <file>` packs it here and says what is in it, sending nothing; show them, and only once they
 say yes, `publr report --send <the file it named>`.
 
-It carries your transcript, what the site's Publr logged, the site's structure and its apps
-and plugins as files; secrets, emails and the home folder are taken out, and no content,
-people's data or media goes. Give them the report id `--send` answers.
+It carries your transcript, what the site's Publr logged, the site's structure, its newest
+records with their shape only (what people wrote becomes x's), and its apps and plugins as
+files; secrets, emails and the home folder are taken out, and no media goes. Give them the
+report id `--send` answers.
 
 ## Where to read more
 
