@@ -24,6 +24,8 @@ pub const block =
     \\It answers the five commands and guide entries that fit best, as JSON. Then run
     \\`publr <namespace> <verb> --help` on the one you pick. Describe the action and what
     \\it is on, never names, emails or ids. The guide is `publr agents`.
+    \\When your person says something is wrong or wants to give feedback: `publr report
+    \\--help`, then report it the way it says, sending only once they agree.
     \\=== End ===
     \\
     \\

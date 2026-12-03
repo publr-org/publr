@@ -1718,6 +1718,20 @@ site's release and sends the module; into a branch, name it as on every command:
 Where the `publr` command may not write in your home folder (a sandbox), point its cache at
 the project: `PUBLR_CACHE_DIR=$PWD/.publr/cache`.
 
+## Feedback: report a problem to Publr
+
+When your person says something in Publr is wrong, broken, slow, confusing or missing, or
+wants to send feedback or report a bug, report it with the session that showed it. Write
+your notes first, honestly and briefly: what they asked; what you did, in order; what did
+not work and how you got around it; what you looked for and did not find (`publr find`
+searches included); what was surprisingly good. Then `publr report "<their words>" --notes
+<file>` packs it here and says what is in it, sending nothing; show them, and only once they
+say yes, `publr report --send <the file it named>`.
+
+It carries your transcript, what the site's Publr logged, the site's structure and its apps
+and plugins as files; secrets, emails and the home folder are taken out, and no content,
+people's data or media goes. Give them the report id `--send` answers.
+
 ## Where to read more
 
 - `publr skill`: the short version of how to decide where each need goes, and when Publr
