@@ -1436,6 +1436,8 @@ pub const Context = struct {
             identity_module.context(ctx.project, ctx.arena, ctx.caller);
 
         sdk_ctx.app = ctx.app.spec.name;
+        // What its templates call by name is routed by the day the app was written against.
+        sdk_ctx.api = ctx.app.spec.api;
         sdk_ctx.app_plugins = ctx.app.spec.plugins;
         sdk_ctx.app_reach = ctx.app.spec.name;
         sdk_ctx.visitor = ctx.visitor_id;
@@ -1556,6 +1558,7 @@ pub const Context = struct {
         }
 
         sdk_ctx.app = ctx.app.spec.name;
+        sdk_ctx.api = ctx.app.spec.api;
         sdk_ctx.app_plugins = ctx.app.spec.plugins;
         sdk_ctx.app_reach = ctx.app.spec.name;
         sdk_ctx.address_code = ctx.place.code;

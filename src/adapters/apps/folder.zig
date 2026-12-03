@@ -305,6 +305,7 @@ fn read_app(
         .name = name,
         .label = model_app.label_of(name, config.label),
         .folder = folder,
+        .api = config.api,
         .mount = config.mount,
         .roles = config.roles,
         .plugins = config.plugins,

@@ -320,6 +320,10 @@ pub const Ctx = struct {
     /// The operation whose run made this call, empty for a call an adapter made: a policy
     /// tells a plugin operation's own writes from the same caller writing directly.
     within: []const u8 = "",
+    /// The day of Publr's API the code making the calls now was written against: a plugin's
+    /// or an app's `.api`, an outside caller's `Publr-Api`. Calls by name are routed by it
+    /// (`api_date.zig`); empty: today's API.
+    api: []const u8 = "",
     /// The plugin whose code is running: its operation or one of its hooks, compiled in or
     /// installed. Empty for the core's own code; a core operation a plugin calls keeps it.
     plugin: []const u8 = "",

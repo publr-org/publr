@@ -8,6 +8,7 @@ const publr = @import("publr");
 const manifest: publr.Manifest = .{
     .name = "__name__",
     .version = "0.1.0",
+    .api = "__api__",
 };
 
 /// __Title__ entry

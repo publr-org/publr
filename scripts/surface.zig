@@ -4,7 +4,9 @@
 //!   surface write <publr> <out.json>                  every page in one file, for a release
 //!   surface list <publr> <src> [--before <day>]       each deprecation, where it is declared
 //!   surface check <surface.json> <previous.json|-> <today>
-//!                                                     nothing overdue; nothing gone unannounced
+//!                                                     nothing overdue; nothing gone unannounced,
+//!                                                     or out of turn (only a major from 1.0);
+//!                                                     24 months for a new deprecation
 //!   surface prompt <surface.json> <previous.json|->   the release's migration prompt, Markdown
 const std = @import("std");
 
@@ -286,6 +288,12 @@ fn check(checked: Checked) u8 {
             gone_early(before, checked.current, checked.today)
         else
             gone_unexplained(before, checked.current, checked.broke);
+        failures += removed_out_of_turn(before, checked.current);
+
+        if (stable) {
+            failures += windows_kept(before, checked.current, checked.today);
+            failures += new_tags(before, checked.current);
+        }
     }
 
     return if (failures == 0) 0 else 1;
@@ -341,6 +349,195 @@ fn gone_early(before: Surface, current: Surface, today: []const u8) u32 {
     }
 
     return failures;
+}
+
+/// Each item gone in a release that may not remove: from 1.0 only a major removes
+/// (`release-and-support.md`), before 1.0 a minor or a major, never a patch.
+fn removed_out_of_turn(before: Surface, current: Surface) u32 {
+    std.debug.assert(current.offered.len > 0);
+
+    const was = version_of(before.publr) orelse return 0;
+    const now = version_of(current.publr) orelse return 0;
+    const may_remove = if (now.major > 0)
+        now.major > was.major
+    else
+        now.major > was.major or now.minor > was.minor;
+
+    if (may_remove) {
+        return 0;
+    }
+
+    var failures: u32 = 0;
+
+    for (before.offered) |item| {
+        if (contains(current.offered, item)) {
+            continue;
+        }
+
+        std.debug.print("surface: {s} is gone in {s}, which may not remove anything: " ++
+            "{s}\n", .{
+            item,
+            current.publr,
+            if (now.major > 0) "only a major removes" else "only a minor or a major removes",
+        });
+        failures += 1;
+    }
+
+    return failures;
+}
+
+/// From 1.0: a new deprecation gives at least 24 months from today, the release that ships
+/// its replacement; a day once set moves later, never earlier (`release-and-support.md`).
+fn windows_kept(before: Surface, current: Surface, today: []const u8) u32 {
+    std.debug.assert(today.len == 10);
+
+    var failures: u32 = 0;
+    var earliest: [10]u8 = undefined;
+
+    @memcpy(&earliest, today);
+    earliest[0..4].* = years_later(today[0..4].*, window_years);
+
+    for (current.deprecated) |item| {
+        var announced: ?Deprecation = null;
+
+        for (before.deprecated) |old| {
+            if (std.mem.eql(u8, old.kind, item.kind) and std.mem.eql(u8, old.name, item.name)) {
+                announced = old;
+            }
+        }
+
+        if (announced) |old| {
+            if (std.mem.order(u8, item.removed_on, old.removed_on) == .lt) {
+                std.debug.print("surface: {s}:{s} was to go on {s}, now {s}: a day may move " ++
+                    "later, never earlier\n", .{
+                    item.kind,
+                    item.name,
+                    old.removed_on,
+                    item.removed_on,
+                });
+                failures += 1;
+            }
+
+            continue;
+        }
+
+        if (std.mem.order(u8, item.removed_on, &earliest) == .lt) {
+            std.debug.print("surface: {s}:{s} is deprecated to go on {s}: the earliest is " ++
+                "{s}, {d} years after this release\n", .{
+                item.kind,
+                item.name,
+                item.removed_on,
+                &earliest,
+                window_years,
+            });
+            failures += 1;
+        }
+    }
+
+    return failures;
+}
+
+/// From 1.0: each new tag of an enum plugins already had (`tag:<type>.<tag>`). A plugin built
+/// before it cannot read it, so it ships as a break does: the type as it was stays, as a
+/// legacy item old callers are routed to (`versioning.md` 10a).
+fn new_tags(before: Surface, current: Surface) u32 {
+    std.debug.assert(current.offered.len > 0);
+
+    var failures: u32 = 0;
+
+    for (current.offered) |item| {
+        if (!std.mem.startsWith(u8, item, "tag:") or contains(before.offered, item)) {
+            continue;
+        }
+
+        const enum_name = item[0..std.mem.lastIndexOfScalar(u8, item, '.').?];
+
+        if (!had_tags(before, enum_name) or kept_as_legacy(current, enum_name)) {
+            continue;
+        }
+
+        std.debug.print("surface: {s} is a new tag of an enum plugins already get: one built " ++
+            "before it cannot read it. Keep the enum as it was as a legacy item " ++
+            "(`legacy_<day>_<name>`) for older callers\n", .{item});
+        failures += 1;
+    }
+
+    return failures;
+}
+
+/// Whether `before` listed any tag of `enum_name` (`tag:publr.caller.From`).
+fn had_tags(before: Surface, enum_name: []const u8) bool {
+    std.debug.assert(enum_name.len > 0);
+
+    for (before.offered) |item| {
+        if (item.len > enum_name.len and std.mem.startsWith(u8, item, enum_name) and
+            item[enum_name.len] == '.')
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// Whether `current` keeps the enum as it was, as a legacy item: one of its tags is listed
+/// under `legacy_<day>_<name>` beside it.
+fn kept_as_legacy(current: Surface, enum_name: []const u8) bool {
+    std.debug.assert(enum_name.len > 0);
+
+    const dot = std.mem.lastIndexOfScalar(u8, enum_name, '.') orelse return false;
+    const name = enum_name[dot + 1 ..];
+
+    for (current.offered) |item| {
+        if (!std.mem.startsWith(u8, item, enum_name[0 .. dot + 1])) {
+            continue;
+        }
+
+        const rest = item[dot + 1 ..];
+
+        if (std.mem.startsWith(u8, rest, "legacy_") and rest.len > "legacy_2027_03_01_".len and
+            std.mem.startsWith(u8, rest["legacy_2027_03_01_".len..], name) and
+            rest.len > "legacy_2027_03_01_".len + name.len and
+            rest["legacy_2027_03_01_".len + name.len] == '.')
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// How long a replaced item stays, at least: 24 months.
+const window_years: u16 = 2;
+
+fn years_later(year: [4]u8, years: u16) [4]u8 {
+    std.debug.assert(years > 0);
+
+    const was = std.fmt.parseInt(u16, &year, 10) catch return year;
+    var out: [4]u8 = undefined;
+
+    _ = std.fmt.bufPrint(&out, "{d:0>4}", .{was + years}) catch return year;
+
+    return out;
+}
+
+const Version = struct {
+    major: u32,
+    minor: u32,
+};
+
+/// `1.4.2` as its major and minor; null when it is not a version.
+fn version_of(text: []const u8) ?Version {
+    std.debug.assert(text.len <= 64);
+
+    var parts = std.mem.splitScalar(u8, text, '.');
+    const major = std.fmt.parseInt(u32, parts.next() orelse return null, 10) catch return null;
+    const minor = std.fmt.parseInt(u32, parts.next() orelse return null, 10) catch return null;
+
+    return .{
+        .major = major,
+        .minor = minor,
+    };
 }
 
 /// Whether `section` has an entry for `item`: a `### \`<item>\`` heading.
@@ -526,4 +723,109 @@ fn bare_feature(name: []const u8) []const u8 {
     const scope = "Publr.*.";
 
     return if (std.mem.startsWith(u8, name, scope)) name[scope.len..] else name;
+}
+
+fn surface_for(
+    publr: []const u8,
+    offered: []const []const u8,
+    deprecated: []const Deprecation,
+) Surface {
+    return .{
+        .publr = publr,
+        .offered = offered,
+        .deprecated = deprecated,
+    };
+}
+
+test "from 1.0 only a major removes; before 1.0 a minor or a major, never a patch" {
+    const both = &[_][]const u8{ "call:a.get", "call:a.put" };
+    const one = &[_][]const u8{"call:a.get"};
+
+    try std.testing.expectEqual(@as(u32, 1), removed_out_of_turn(
+        surface_for("1.4.0", both, &.{}),
+        surface_for("1.5.0", one, &.{}),
+    ));
+    try std.testing.expectEqual(@as(u32, 0), removed_out_of_turn(
+        surface_for("1.9.0", both, &.{}),
+        surface_for("2.0.0", one, &.{}),
+    ));
+    try std.testing.expectEqual(@as(u32, 1), removed_out_of_turn(
+        surface_for("0.8.2", both, &.{}),
+        surface_for("0.8.3", one, &.{}),
+    ));
+    try std.testing.expectEqual(@as(u32, 0), removed_out_of_turn(
+        surface_for("0.8.3", both, &.{}),
+        surface_for("0.9.0", one, &.{}),
+    ));
+    try std.testing.expectEqual(@as(u32, 0), removed_out_of_turn(
+        surface_for("1.4.0", one, &.{}),
+        surface_for("1.4.1", both, &.{}),
+    ));
+}
+
+test "a new deprecation gives 24 months; a day once set never moves earlier" {
+    const offered = &[_][]const u8{"call:a.get"};
+    const due = struct {
+        fn on(day: []const u8) []const Deprecation {
+            return &.{.{
+                .name = "a.get",
+                .since = "1.4.0",
+                .removed_on = day,
+                .migration = "Call a.read.",
+            }};
+        }
+    };
+    const none = surface_for("1.3.0", offered, &.{});
+
+    try std.testing.expectEqual(@as(u32, 1), windows_kept(
+        none,
+        surface_for("1.4.0", offered, comptime due.on("2028-06-30")),
+        "2027-06-01",
+    ));
+    try std.testing.expectEqual(@as(u32, 0), windows_kept(
+        none,
+        surface_for("1.4.0", offered, comptime due.on("2029-06-30")),
+        "2027-06-01",
+    ));
+
+    const set = surface_for("1.4.0", offered, comptime due.on("2029-06-30"));
+
+    try std.testing.expectEqual(@as(u32, 1), windows_kept(
+        set,
+        surface_for("1.5.0", offered, comptime due.on("2029-01-31")),
+        "2027-07-01",
+    ));
+    // Later is fine, and a day already set is not measured again from today.
+    try std.testing.expectEqual(@as(u32, 0), windows_kept(
+        set,
+        surface_for("1.5.0", offered, comptime due.on("2030-06-30")),
+        "2029-05-01",
+    ));
+}
+
+test "a version's major and minor" {
+    try std.testing.expectEqual(@as(u32, 1), version_of("1.4.2").?.major);
+    try std.testing.expectEqual(@as(u32, 4), version_of("1.4.2").?.minor);
+    try std.testing.expectEqual(@as(?Version, null), version_of("next"));
+}
+
+test "from 1.0 a new tag of an enum plugins already get is a break, unless kept as legacy" {
+    const was = &[_][]const u8{ "tag:publr.caller.From.admin", "tag:publr.caller.From.api" };
+    const grew = &[_][]const u8{
+        "tag:publr.caller.From.admin",
+        "tag:publr.caller.From.api",
+        "tag:publr.caller.From.agent",
+    };
+    const kept = grew ++ &[_][]const u8{
+        "tag:publr.caller.legacy_2027_03_01_From.admin",
+        "tag:publr.caller.legacy_2027_03_01_From.api",
+    };
+    const fresh = &[_][]const u8{ "tag:publr.caller.From.admin", "tag:publr.ledger.Status.open" };
+
+    const before = surface_for("1.4.0", was, &.{});
+
+    try std.testing.expectEqual(@as(u32, 1), new_tags(before, surface_for("1.5.0", grew, &.{})));
+    try std.testing.expectEqual(@as(u32, 0), new_tags(before, surface_for("1.5.0", kept, &.{})));
+    // A new enum's tags are all new: nobody built against it yet.
+    try std.testing.expectEqual(@as(u32, 0), new_tags(before, surface_for("1.5.0", fresh, &.{})));
 }

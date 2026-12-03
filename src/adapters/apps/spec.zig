@@ -27,6 +27,8 @@ pub const Spec = struct {
     label: []const u8,
     /// Its folder under the apps' folder, where its public files are read from.
     folder: []const u8,
+    /// `app.zon`'s `.api`: the day of the API its templates were written against.
+    api: []const u8 = "",
     mount: model_app.Mount,
     /// The roles an account needs to be signed in to this app; empty for any.
     roles: []const []const u8,
@@ -106,6 +108,7 @@ fn spec_of(comptime App: type) Spec {
             .name = config.name,
             .label = model_app.label_of(config.name, config.label),
             .folder = App.folder,
+            .api = config.api,
             .mount = config.mount,
             .roles = config.roles,
             .plugins = config.plugins,

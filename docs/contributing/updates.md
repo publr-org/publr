@@ -41,9 +41,23 @@ attribute goes in its file's list, which both the matching and the features read
 
 **From 1.0, removing something takes a deprecation first.** An operation declares
 `pub const deprecated: publr.Deprecated = .{ .since = "1.2.0", .removed_on = "2028-03-01",
-.instead = "...", .migration = "..." }`: it keeps working until `removed_on`, at least twelve
-months after the release that deprecates it; `--help`, the CLI and REST say so; the release
-that removes it is a major. `zig build deprecations` lists them by day.
+.instead = "...", .migration = "..." }`: it keeps working until `removed_on`, at least 24
+months after the release that deprecates it, and the day moves later, never earlier;
+`--help`, the CLI and REST say so; only a major removes it. The Release workflow refuses
+anything else (`scripts/surface.zig`). `zig build deprecations` lists them by day.
+
+**From 1.0, a change keeps the name.** Every caller has an API date: a plugin's and an
+app's `.api` (written once, when it is made), an outside caller's `Publr-Api` header or
+`--api`. An operation that changes keeps its name; the code as it was moves into
+`<namespace>.legacy_<YYYY_MM_DD>_<verb>`, deprecated, and a caller dated before the change
+is routed to it (`src/sdk/api_date.zig`). A host function keeps its one name and its native
+asks `api_date.before(ctx.api, day)`. A new tag of an enum plugins are handed is a change
+too: the release check names it (`tag:` items of the surface).
+
+**From 1.0, what older plugins see of something new is decided once.** A release adding
+something plugins and apps written before it never knew says what they see of it in
+`OLDER_CALLERS.md`, under `## Unreleased`; the release names the section and puts it in
+the notes, and every later release keeps it.
 
 **The Release button checks the kind.** A patch with a migration, or a minor whose
 migration is one-way, is refused; a schema change with no migration is refused; a minor
@@ -64,6 +78,14 @@ it back; `-Dupgrade-previous=<publr>` also checks the release before runs on the
 release is the start release or later.
 Released migrations are compared with their tags and may never change. The Release workflow
 makes the new site with the release binary; its notes are the changelog.
+
+**Every release replays the answers of the ones before.** `zig build replay -- record
+<publr> <out>` runs the two-mode steps on a fresh site on a fixed day with the fixture
+plugins installed (the sampler uses every part of the plugin contract) and keeps the steps,
+the answers (ids and times masked) and the plugins' modules as built. The Release workflow
+attaches it (`replay-<version>.tar.gz`) and replays every earlier release's recording with
+its own modules (`zig build replay -- check <publr> <recording>...`). From 1.0 a different
+answer within one major fails the release; before, and across a major, it is shown.
 
 **A release is Latest as soon as it is published.** Publr releases stand on their own: Cloud
 runs them when its own release moves to them. Tools that must not get ahead of Cloud (the

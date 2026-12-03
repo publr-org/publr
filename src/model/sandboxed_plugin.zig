@@ -66,6 +66,8 @@ pub const Manifest = struct {
     name: []const u8,
     version: []const u8,
     summary: []const u8,
+    /// The day of Publr's API it was written against (`publr.Manifest.api`); empty: none.
+    api: []const u8 = "",
     /// A translation plugin's: the plugin whose words it translates (`publr` for core's),
     /// and their language. Empty for every other plugin.
     translates: []const u8 = "",

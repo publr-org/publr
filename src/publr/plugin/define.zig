@@ -7,6 +7,10 @@ const doc_reader = @import("../../sdk/plugin/doc_reader.zig");
 pub const Manifest = struct {
     name: []const u8,
     version: []const u8,
+    /// The day of Publr's API it was written against, `2027-05-14`: set once when the plugin
+    /// is made, never the day it is built. From 1.0 each item it uses is routed by it
+    /// (`legacy_<day>_<name>`); moving it forward is a deliberate step. Empty: today's API.
+    api: []const u8 = "",
     /// A translation plugin's: the plugin whose words it translates (`orders`, or `publr`
     /// for core's). Its name is then `language_<translates>_<locale>`, and it brings only
     /// its `.translations`. Empty for every other plugin.
@@ -21,6 +25,7 @@ pub const Described = struct {
     name: []const u8,
     version: []const u8,
     summary: []const u8,
+    api: []const u8 = "",
     translates: []const u8 = "",
     locale: []const u8 = "",
 };

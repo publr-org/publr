@@ -32,12 +32,23 @@ fn call(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     const project = Project.of(ctx);
     // `/api/<plugin>.<verb>`: the operation's name whole, as every caller writes it.
-    const name = request.param("name") orelse return not_found(response);
-    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return not_found(response);
+    const asked = request.param("name") orelse return not_found(response);
+    const dot = std.mem.lastIndexOfScalar(u8, asked, '.') orelse return not_found(response);
 
-    if (dot == 0 or dot + 1 == name.len) {
+    if (dot == 0 or dot + 1 == asked.len) {
         return not_found(response);
     }
+
+    const api = api_of(request) orelse {
+        return auth_http.refuse(
+            response,
+            .bad_request,
+            "Invalid",
+            "Publr-Api is the day of the API the caller was written against: YYYY-MM-DD.",
+        );
+    };
+    // A caller written before an operation changed gets it as it was then.
+    const name = sdk.call_json.routed_by(registry.SDK, api, project.sandboxed_plugins, asked);
 
     const identity = identity_module.identify(request, ctx.arena, project);
     const is_read = request.method() == .get or request.method() == .head;
@@ -65,6 +76,16 @@ fn call(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     return invoke_runtime(request, response, ctx, identity.caller, name, is_read);
+}
+
+/// The day of the API the caller was written against (`Publr-Api`), empty for today's;
+/// null when it is not a day.
+fn api_of(request: *const Request) ?[]const u8 {
+    const given = request.header("publr-api") orelse return "";
+
+    std.debug.assert(given.len <= 1 << 16);
+
+    return if (sdk.api_date.valid_day(given)) given else null;
 }
 
 /// An operation an installed plugin brings: JSON in the body, or flags in the query for a read.
@@ -103,6 +124,7 @@ fn invoke_runtime(
     var sdk_ctx = identity_module.request_context(project, request, ctx.arena, caller);
 
     sdk_ctx.over_api = true;
+    sdk_ctx.api = api_of(request).?;
     sdk_ctx.language.locale = language.speaks(&sdk_ctx) catch "";
 
     var followed: ?follows.Follows = if (found.kind == .read)
@@ -176,6 +198,7 @@ fn invoke(
     var sdk_ctx = identity_module.request_context(Project.of(ctx), request, ctx.arena, caller);
 
     sdk_ctx.over_api = true;
+    sdk_ctx.api = api_of(request).?;
     sdk_ctx.language.locale = language.speaks(&sdk_ctx) catch "";
 
     // RFC 9745: the caller's client can tell, and the link names what replaces it.

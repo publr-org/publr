@@ -219,6 +219,30 @@ jobs:
             > ../surface/migration.md
           cat ../surface/migration.md
 
+      # What the fixture plugins answered, the sampler among them (every part of the plugin
+      # contract), recorded with this release and replayed by every later one with the
+      # recorded modules (`scripts/replay.zig`). From 1.0 a difference within one major fails
+      # the release; before, and across a major, it is shown.
+      - name: Replay earlier releases' answers
+        working-directory: publr
+        run: |
+          mkdir -p ../replay ../replay-previous
+          zig build replay -- record "$PWD/../out/bin/publr" "../replay/$VERSION"
+          tar -C ../replay -czf "../replay/replay-$VERSION.tar.gz" "$VERSION"
+          recordings=()
+          for tag in $(git tag --list 'v*'); do
+            version="${tag#v}"
+            if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir ../replay-previous \
+              --pattern "replay-$version.tar.gz" 2>/dev/null; then
+              tar -C ../replay-previous -xzf "../replay-previous/replay-$version.tar.gz"
+              recordings+=("$PWD/../replay-previous/$version")
+            fi
+          done
+          if [ ${#recordings[@]} -gt 0 ]; then
+            zig build replay -- check "$PWD/../out/bin/publr" "${recordings[@]}" 2>&1 | tee ../replay.txt
+            test "${PIPESTATUS[0]}" -eq 0
+          fi
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: upgrade
@@ -227,6 +251,8 @@ jobs:
             upgrade.txt
             surface/surface.json
             surface/migration.md
+            replay/replay-*.tar.gz
+            replay.txt
 
   # WAMR's macOS headers come from the system SDK, so each macOS binary is built on its own
   # kind of CPU (for any CPU of that kind: baseline), for a stated macOS: a native build would
@@ -356,6 +382,13 @@ jobs:
             DAY="$(date -u +%F)" perl -0pi -e \
               's/^## Unreleased$/## Unreleased\n\n## $ENV{VERSION} ($ENV{DAY})/m' BREAKING.md
           fi
+          # From 1.0, what older plugins and apps see of what this release adds: its own section
+          # of OLDER_CALLERS.md, kept by every later release.
+          if [ -f OLDER_CALLERS.md ]; then
+            grep -qx '## Unreleased' OLDER_CALLERS.md || { echo "::error::OLDER_CALLERS.md has no ## Unreleased"; exit 1; }
+            DAY="$(date -u +%F)" perl -0pi -e \
+              's/^## Unreleased$/## Unreleased\n\n## $ENV{VERSION} ($ENV{DAY})/m' OLDER_CALLERS.md
+          fi
           # The folder, not src/lib/db/migrations: it is not there until the first migration.
           git add -A src/lib/db
           git commit -qam "Release $TAG"
@@ -392,6 +425,14 @@ jobs:
                 printf '\n## Breaking changes\n%s\n' "$broke"
               fi
             fi
+            # What plugins and apps written before it see of what it adds (OLDER_CALLERS.md).
+            if [ -f OLDER_CALLERS.md ]; then
+              kept="$(awk -v head="## $VERSION " 'index($0, head) == 1 { on = 1; next }
+                /^## / { on = 0 } on' OLDER_CALLERS.md)"
+              if printf '%s\n' "$kept" | grep -q '^### '; then
+                printf '\n## For plugins and apps written before this release\n%s\n' "$kept"
+              fi
+            fi
             # What plugins and apps must change, when anything (surface.zig prompt); the same
             # text is the migration.md asset agents read.
             if [ -f ../upgrade/surface/migration.md ] && grep -q '^## ' ../upgrade/surface/migration.md; then
@@ -406,6 +447,7 @@ jobs:
           # This release's upgrade site and the lived site are its assets, never repository
           # files: the next releases' upgrade tests fetch them (.github/actions/upgrade-sites).
           gh release create "$TAG" dist/* $(ls upgrade/upgrade-sites/*.tar.gz 2>/dev/null) \
+            $(ls upgrade/replay/replay-*.tar.gz 2>/dev/null) \
             $(ls upgrade/surface/surface.json upgrade/surface/migration.md 2>/dev/null) \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \

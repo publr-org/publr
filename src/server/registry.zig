@@ -516,6 +516,24 @@ fn type_owners(comptime declared: anytype) [declared.len]sdk.TypeOwner {
     return owners;
 }
 
+/// Each compiled-in plugin's API day, from its manifest.
+fn plugin_apis() [native_plugins.all.len]sdk.PluginApi {
+    comptime {
+        std.debug.assert(native_plugins.all.len <= 1 << 10);
+
+        var out: [native_plugins.all.len]sdk.PluginApi = undefined;
+
+        for (native_plugins.all, 0..) |Plugin, index| {
+            out[index] = .{
+                .name = Plugin.manifest.name,
+                .api = Plugin.manifest.api,
+            };
+        }
+
+        return out;
+    }
+}
+
 /// The core's operations and middleware belong to no plugin.
 fn core_owners(comptime count: u32) [count][]const u8 {
     return @splat("");
@@ -535,6 +553,7 @@ pub const registry: sdk.Registry = .{
     .job_owners = native_plugins.merged_job_owners,
     .type_owners = &type_owners(native_plugins.merged_content_types),
     .plugin_grants = native_plugins.merged_plugin_grants,
+    .plugin_apis = &plugin_apis(),
     .schemas = native_plugins.merged_schemas,
     .migrations = &db.migrations.core,
     .bootstrap = &bootstrap,
@@ -556,6 +575,41 @@ comptime {
         if (found.instead.len > 0) {
             check_instead(Operation.name, found.instead);
         }
+    }
+}
+
+comptime {
+    // A legacy operation (`api_date.zig`) is on its way out from the day it is made, and
+    // stands in for an operation this Publr runs.
+    @setEvalBranchQuota(1000 + registry.operations.len * 64);
+
+    for (registry.operations) |Operation| {
+        if (sdk.api_date.parse(Operation.name) == null) {
+            continue;
+        }
+
+        if (sdk.operation.deprecation(Operation) == null) {
+            @compileError(Operation.name ++ ": a legacy operation is `deprecated`, with the " ++
+                "day it goes");
+        }
+
+        check_legacy(Operation.name);
+    }
+}
+
+fn check_legacy(comptime name: []const u8) void {
+    comptime {
+        @setEvalBranchQuota(1000 + registry.operations.len * (name.len + 16));
+
+        const legacy = sdk.api_date.parse(name).?;
+
+        for (registry.operations) |Current| {
+            if (legacy.is_of(Current.name)) {
+                return;
+            }
+        }
+
+        @compileError(name ++ ": a legacy operation stands in for one Publr runs");
     }
 }
 

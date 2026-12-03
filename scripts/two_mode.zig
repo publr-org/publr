@@ -109,7 +109,12 @@ fn run_mode(
 }
 
 /// Added, enabled and granted everything it asks for: what compiled in it has by building.
-fn install(init: std.process.Init, binary: []const u8, dir: []const u8, module: []const u8) !void {
+pub fn install(
+    init: std.process.Init,
+    binary: []const u8,
+    dir: []const u8,
+    module: []const u8,
+) !void {
     std.debug.assert(std.fs.path.isAbsolute(module));
 
     const arena = init.arena.allocator();
@@ -147,7 +152,7 @@ fn install(init: std.process.Init, binary: []const u8, dir: []const u8, module: 
     }
 }
 
-fn expect_ok(
+pub fn expect_ok(
     init: std.process.Init,
     binary: []const u8,
     dir: []const u8,
@@ -172,7 +177,7 @@ fn expect_ok(
     return result.stdout;
 }
 
-fn call(
+pub fn call(
     init: std.process.Init,
     binary: []const u8,
     dir: []const u8,

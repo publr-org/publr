@@ -19,6 +19,7 @@ pub const db = @import("lib/db.zig");
 pub const caller = @import("sdk/caller.zig");
 pub const context = @import("sdk/context.zig");
 pub const operation = @import("sdk/operation.zig");
+pub const api_date = @import("sdk/api_date.zig");
 /// What a read asks for in each dimension: `--language pl`, `{"language":"pl"}`.
 pub const Dimensions = @import("sdk/dimension_input.zig").Dimensions;
 pub const dimension_input = @import("sdk/dimension_input.zig");
@@ -101,6 +102,12 @@ pub const PluginGrants = struct {
     access: plugin_access.Access,
 };
 
+/// The day of Publr's API a compiled-in plugin was written against (`publr.Manifest.api`).
+pub const PluginApi = struct {
+    name: []const u8,
+    api: []const u8,
+};
+
 pub const Registry = struct {
     operations: []const type,
     namespaces: []const operation.Namespace = &.{},
@@ -119,6 +126,8 @@ pub const Registry = struct {
     /// Each compiled-in plugin's grants: its code's calls are held to them whoever it runs
     /// for. Null holds nothing to them.
     plugin_grants: ?[]const PluginGrants = null,
+    /// Each compiled-in plugin's API day: what its code calls by name is routed by it.
+    plugin_apis: []const PluginApi = &.{},
     schemas: []const [:0]const u8 = &.{},
     /// The chain a database is migrated along: core's, then each compiled-in plugin's.
     migrations: []const db.migration.Migration = &.{},
@@ -149,6 +158,33 @@ pub fn SDK(comptime registry: Registry) type {
         pub const schemas = registry.schemas;
         pub const migrations = registry.migrations;
         pub const removal = registry.removal;
+
+        /// The API day of the compiled-in plugin `owner`; null for any other.
+        pub fn api_of(owner: []const u8) ?[]const u8 {
+            std.debug.assert(owner.len > 0);
+
+            for (registry.plugin_apis) |plugin| {
+                if (std.mem.eql(u8, plugin.name, owner)) {
+                    return plugin.api;
+                }
+            }
+
+            return null;
+        }
+
+        /// Enters the code of `owner` (a plugin, or core's when empty) for what it calls by
+        /// name: a plugin's calls are routed by its own day, core's by its caller's.
+        fn enter_api(ctx: *Ctx, owner: []const u8) void {
+            std.debug.assert(owner.len <= 64);
+
+            if (owner.len == 0) {
+                return;
+            }
+
+            if (api_of(owner)) |day| {
+                ctx.api = day;
+            }
+        }
 
         pub fn apply_schemas(connection: *db.Db) db.Error!void {
             std.debug.assert(connection.transaction_depth <= 1);
@@ -364,7 +400,10 @@ pub fn SDK(comptime registry: Registry) type {
             std.debug.assert(owner.len == 0 or std.mem.eql(u8, ctx.plugin, owner));
 
             const was_caller = ctx.caller;
+            const was_api = ctx.api;
 
+            defer ctx.api = was_api;
+            enter_api(ctx, owner);
             ctx.caller = try entered_by(ctx, owner);
             defer ctx.caller = was_caller;
 
@@ -1134,6 +1173,11 @@ pub fn SDK(comptime registry: Registry) type {
 
         /// Calls an operation by name with JSON in and out: a built-in one, or one a
         /// installed plugin brings. What a sandboxed plugin's `publr_call` reaches.
+        /// The operation a call for `name` gets, by the caller's API day (`api_date.zig`).
+        pub fn routed(ctx: *Ctx, name: []const u8) []const u8 {
+            return @import("sdk/call_json.zig").routed(@This(), ctx, name);
+        }
+
         pub fn call_json(ctx: *Ctx, name: []const u8, input: []const u8) Error![]const u8 {
             return @import("sdk/call_json.zig").call(@This(), ctx, name, input);
         }
@@ -1864,13 +1908,18 @@ pub fn SDK(comptime registry: Registry) type {
 
             defer ctx.plugin = running;
 
+            const was_api = ctx.api;
+
+            defer ctx.api = was_api;
+            enter_api(ctx, owner);
+
             const was_code = ctx.plugin_code;
             const was_caller = ctx.caller;
 
-            ctx.plugin_code = owner.len > 0;
-            ctx.caller = try entered_by(ctx, owner);
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
+            ctx.plugin_code = owner.len > 0;
+            ctx.caller = try entered_by(ctx, owner);
 
             // A hook never moves accounts the operation it hooks was handed.
             const was_handed = ctx.handed_by;
@@ -2260,15 +2309,21 @@ pub fn SDK(comptime registry: Registry) type {
             std.debug.assert(ctx.reads_only);
             std.debug.assert(current.len > 0);
 
-            ctx.plugin = owner;
+            const was_api = ctx.api;
 
+            defer ctx.api = was_api;
+            enter_api(ctx, owner);
+
+            const was_plugin = ctx.plugin;
             const was_code = ctx.plugin_code;
             const was_caller = ctx.caller;
 
-            ctx.plugin_code = true;
-            ctx.caller = try entered_by(ctx, owner);
+            defer ctx.plugin = was_plugin;
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
+            ctx.plugin = owner;
+            ctx.plugin_code = true;
+            ctx.caller = try entered_by(ctx, owner);
 
             const was_handed = ctx.handed_by;
 
@@ -2618,13 +2673,18 @@ pub fn SDK(comptime registry: Registry) type {
 
             defer ctx.plugin = running;
 
+            const was_api = ctx.api;
+
+            defer ctx.api = was_api;
+            enter_api(ctx, owner);
+
             const was_code = ctx.plugin_code;
             const was_caller = ctx.caller;
 
-            ctx.plugin_code = owner.len > 0;
-            ctx.caller = entered_by(ctx, owner) catch |err| return @errorName(err);
             defer ctx.plugin_code = was_code;
             defer ctx.caller = was_caller;
+            ctx.plugin_code = owner.len > 0;
+            ctx.caller = entered_by(ctx, owner) catch |err| return @errorName(err);
 
             // A hook never moves accounts the operation it hooks was handed.
             const was_handed = ctx.handed_by;

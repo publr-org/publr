@@ -456,7 +456,8 @@ export fn publr_settle() void {
 
     // The browser has no worker process: queued work runs once an answer is handed over,
     // never while a page waits for it.
-    const now_ms = core.sdk.context.wall_clock_ms(instance.project.io);
+    // The site's time, so a moved test clock runs due jobs here as `queue-run` does.
+    const now_ms = instance.project.now_ms();
 
     core.queued_jobs.tick(&instance.project, instance.gpa, &instance.jobs_clock, now_ms);
 }

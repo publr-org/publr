@@ -46,10 +46,38 @@ pub fn add_check(
 
     step.dependOn(&run.step);
 
+    add_replay(builder, native.library, fixture_plugins);
+
     return .{
         .step = step,
         .native = native.exe,
     };
+}
+
+/// `replay -- record <publr> <out>` / `replay -- check <publr> <recording>...`
+/// (`scripts/replay.zig`): the fixture plugins as this build makes them are what a recording
+/// installs; a check installs each recording's own.
+fn add_replay(
+    builder: *std.Build,
+    library: *std.Build.Module,
+    fixture_plugins: sandboxed_plugins.SandboxedPlugins,
+) void {
+    const runner = builder.addExecutable(.{
+        .name = "replay",
+        .root_module = core.add_entry(builder, "scripts/replay.zig", library),
+    });
+    const run = builder.addRunArtifact(runner);
+
+    for (plugins) |name| {
+        run.addArg("--plugin");
+        run.addFileArg(fixture_plugins.file_of(name));
+    }
+
+    run.addPassthruArgs();
+    run.has_side_effects = true;
+
+    builder.step("replay", "Record the fixture plugins' answers, or replay recordings")
+        .dependOn(&run.step);
 }
 
 /// The check's step, and the Publr with the fixture plugins compiled in, which the smoke

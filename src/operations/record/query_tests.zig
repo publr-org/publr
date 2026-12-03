@@ -331,6 +331,20 @@ test "query: an editor reads drafts too, unless asking for published records onl
     try std.testing.expectEqual(@as(usize, 0), everything.problems.len);
 }
 
+test "query: a page delivered to a signed-in editor reads live records only" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+
+    admin.delivery = true;
+
+    const page = try ask(&admin, "*[_type == \"book\"]{ title }");
+
+    try std.testing.expect(!contains(page.result.text, "Unseen"));
+}
+
 test "query: own records are the caller's alone" {
     var library: Library = .{};
     try library.init();

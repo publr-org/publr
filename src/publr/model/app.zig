@@ -59,6 +59,9 @@ pub const Config = struct {
     name: []const u8,
     /// What the admin shows; the name when empty.
     label: []const u8 = "",
+    /// The day of Publr's API the app was written against, `2027-05-14`: set once when the
+    /// app is made. From 1.0 its templates' features are routed by it. Empty: today's API.
+    api: []const u8 = "",
     mount: Mount,
     tokens: []const Token = &.{},
     /// The typefaces every page links in its head, before the app's stylesheet.

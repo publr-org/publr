@@ -143,7 +143,8 @@ const mod_names = names: {
 /// template feature, and every name of the plugin SDK (`sdk:`).
 const offered_all = names: {
     const total = operation_names.len + host_names.len + offered.event_names.len +
-        mod_names.len + template_features.offered.len + sdk_offered.names.len;
+        mod_names.len + template_features.offered.len + sdk_offered.names.len +
+        sdk_offered.tags.len;
 
     @setEvalBranchQuota(1000 + total * 64);
 
@@ -177,6 +178,11 @@ const offered_all = names: {
 
     for (sdk_offered.names) |name| {
         names[index] = name;
+        index += 1;
+    }
+
+    for (sdk_offered.tags) |tag| {
+        names[index] = tag;
         index += 1;
     }
 

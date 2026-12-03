@@ -66,6 +66,8 @@ const Invocation = struct {
     arena: std.mem.Allocator,
     auth: *AuthState,
     options: Options,
+    /// `--api`: the day of the API the caller was written against; empty for today's.
+    api: []const u8 = "",
 };
 
 pub const message_len_max: u32 = 512;
@@ -112,6 +114,7 @@ pub fn CLI(comptime SDK: type) type {
             std.debug.assert(invocation.db.transaction_depth == 0);
 
             var caller: sdk.Caller = invocation.options.device orelse .anonymous;
+            var dated = invocation;
             var index: u32 = 0;
 
             while (index < args.len and std.mem.startsWith(u8, args[index], "-")) : (index += 1) {
@@ -135,6 +138,12 @@ pub fn CLI(comptime SDK: type) type {
                         "unknown user \"{s}\"; --as takes a user id or email",
                         .{args[index]},
                     );
+                } else if (std.mem.eql(u8, flag, "--api")) {
+                    index += 1;
+                    if (index == args.len or !sdk.api_date.valid_day(args[index])) {
+                        return fail(invocation, "flag \"--api\" needs a day, YYYY-MM-DD");
+                    }
+                    dated.api = args[index];
                 } else if (std.mem.eql(u8, flag, "--device")) {
                     index += 1;
                     if (index == args.len) {
@@ -164,7 +173,7 @@ pub fn CLI(comptime SDK: type) type {
                 return 2;
             }
 
-            return dispatch_command(invocation, caller, args[index..], out);
+            return dispatch_command(dated, caller, args[index..], out);
         }
 
         fn dispatch_command(
@@ -211,7 +220,7 @@ pub fn CLI(comptime SDK: type) type {
                 return if (index + 1 == args.len) 2 else 0;
             }
 
-            const name = operation_name(invocation.arena, args[index..]) catch |err| switch (err) {
+            const asked = operation_name(invocation.arena, args[index..]) catch |err| switch (err) {
                 error.UnknownOp => return failf(
                     invocation,
                     "unknown command \"{s}\"; commands are <namespace> <verb>, " ++
@@ -221,6 +230,13 @@ pub fn CLI(comptime SDK: type) type {
                 else => return err,
             };
             const rest = args[index + operation_name_args(args[index..]) ..];
+            // A caller written before an operation changed gets it as it was then.
+            const name = sdk.call_json.routed_by(
+                SDK,
+                invocation.api,
+                invocation.options.sandboxed_plugins,
+                asked,
+            );
 
             var ctx = sdk.Ctx.init(
                 invocation.db,
@@ -252,6 +268,7 @@ pub fn CLI(comptime SDK: type) type {
             ctx.updater = invocation.options.updater;
             ctx.translations = invocation.options.translations;
             ctx.test_clock = invocation.options.test_clock;
+            ctx.api = invocation.api;
             ctx.language.locale = language.speaks(&ctx) catch "";
 
             inline for (SDK.operations) |Operation| {
@@ -540,6 +557,7 @@ const help_header =
     \\  --db <path>        Database file (default: data/publr.db); must come first
     \\  --as <user>        Run as this user (id or email)
     \\  --as-admin         Run as the local operator, unrestricted
+    \\  --api <day>        Call each operation as it was on that day (YYYY-MM-DD)
     \\  --device <id>      Run as a device approved here, with its access and its name
     \\  --version          Print version and exit
     \\  -h, --help         Print this help; after a command, print its fields

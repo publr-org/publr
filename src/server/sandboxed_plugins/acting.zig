@@ -24,6 +24,7 @@ pub const Acting = struct {
     caller: sdk.Caller,
     plugin: []const u8,
     handed_by: []const u8,
+    api: []const u8,
 
     pub fn begin(
         loaded: *Loaded,
@@ -36,6 +37,7 @@ pub const Acting = struct {
             .caller = ctx.caller,
             .plugin = ctx.plugin,
             .handed_by = ctx.handed_by,
+            .api = ctx.api,
         };
         const saved = ctx.caller;
 
@@ -44,6 +46,8 @@ pub const Acting = struct {
             loaded.manifest.field_kinds.len * 3 + loaded.manifest.dimensions.len);
 
         ctx.plugin = loaded.name();
+        // What it calls by name is routed by the day it was written against.
+        ctx.api = loaded.manifest.api;
 
         // Only an operation moves the ledger accounts its caller handed over; a hook never.
         if (entry >= loaded.manifest.operations.len) {
@@ -68,6 +72,7 @@ pub const Acting = struct {
         acting.ctx.caller = acting.caller;
         acting.ctx.handed_by = acting.handed_by;
         acting.ctx.plugin = acting.plugin;
+        acting.ctx.api = acting.api;
     }
 };
 

@@ -1,6 +1,7 @@
 .{
     .name = "www",
     .label = "Website",
+    .api = "__api__",
     .mount = .{
         .path = "/",
     },

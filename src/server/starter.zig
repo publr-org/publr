@@ -4,6 +4,7 @@
 //! none. The page tells a site on Publr Cloud from one running on its own by
 //! `Publr.build.managed()`, so the same files serve both.
 const std = @import("std");
+const time = @import("../lib/time.zig");
 
 /// The project file a site's folder holds, naming it.
 pub const project_file = "publr.zon";
@@ -43,14 +44,17 @@ pub fn write(io: std.Io, arena: std.mem.Allocator, apps: []const u8, starter: St
     std.debug.assert(starter.files.len > 0);
 
     const cwd = std.Io.Dir.cwd();
+    // An app made now is written against today's API.
+    const today = try time.date_text(arena, std.Io.Clock.real.now(io).toMilliseconds());
 
     for (starter.files) |file| {
         const path = try std.fs.path.join(arena, &.{ apps, file.path });
+        const data = try std.mem.replaceOwned(u8, arena, file.data, "__api__", today);
 
         try cwd.createDirPath(io, std.fs.path.dirname(path).?);
         try cwd.writeFile(io, .{
             .sub_path = path,
-            .data = file.data,
+            .data = data,
         });
     }
 }

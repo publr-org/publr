@@ -12,16 +12,19 @@ const Grant = @import("grant.zig").Grant;
 const contract = @import("../model/contract.zig");
 const plugin_names = @import("../model/plugin_contracts.zig");
 const Value = std.json.Value;
+const api_date = @import("api_date.zig");
 
 const Error = operation.Error;
 const Scratch = @import("scratch.zig").Scratch;
 const Passed = sandboxed_plugins.Passed;
 
-pub fn call(comptime SDK: type, ctx: *Ctx, name: []const u8, input: []const u8) Error![]const u8 {
+pub fn call(comptime SDK: type, ctx: *Ctx, asked: []const u8, input: []const u8) Error![]const u8 {
     @setEvalBranchQuota(200_000);
 
-    std.debug.assert(name.len > 0);
+    std.debug.assert(asked.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
+
+    const name = routed(SDK, ctx, asked);
 
     inline for (SDK.operations) |Operation| {
         if (std.mem.eql(u8, Operation.name, name)) {
@@ -50,10 +53,66 @@ pub fn call(comptime SDK: type, ctx: *Ctx, name: []const u8, input: []const u8) 
     return sandboxed.json_of(ctx.arena, answer, .answer);
 }
 
+/// The operation a caller asking for `asked` gets: by the caller's API day, a legacy one
+/// (`api_date.zig`), in core, a compiled-in plugin or an installed one.
+pub fn routed(comptime SDK: type, ctx: *Ctx, asked: []const u8) []const u8 {
+    return routed_by(SDK, ctx.api, ctx.sandboxed_plugins, asked);
+}
+
+/// `routed`, for a caller dated `api` before its call has a context.
+pub fn routed_by(
+    comptime SDK: type,
+    api: []const u8,
+    installed: ?*const sandboxed_plugins.SandboxedPlugins,
+    asked: []const u8,
+) []const u8 {
+    std.debug.assert(asked.len > 0);
+
+    if (api.len == 0) {
+        return asked;
+    }
+
+    var router: api_date.Router = .init(api, asked);
+
+    inline for (comptime legacy_names(SDK)) |candidate| {
+        router.consider(candidate);
+    }
+
+    if (installed) |sandboxed| {
+        for (sandboxed.manifests()) |manifest| {
+            for (manifest.operations) |offered| {
+                router.consider(offered.name);
+            }
+        }
+    }
+
+    return router.result();
+}
+
+/// The legacy operations this Publr runs, by name.
+fn legacy_names(comptime SDK: type) []const []const u8 {
+    comptime {
+        std.debug.assert(SDK.operations.len > 0);
+
+        @setEvalBranchQuota(1000 + SDK.operations.len * 64);
+
+        var names: []const []const u8 = &.{};
+
+        for (SDK.operations) |Operation| {
+            if (api_date.parse(Operation.name) != null) {
+                names = names ++ .{Operation.name};
+            }
+        }
+
+        return names;
+    }
+}
+
 /// An operation an installed plugin brings, called with a value as it comes: JSON text, or
 /// as another plugin handed it over. The answer is as the operation's plugin handed it back.
-pub fn call_passed(comptime SDK: type, ctx: *Ctx, name: []const u8, input: Passed) Error!Passed {
+pub fn call_passed(comptime SDK: type, ctx: *Ctx, asked: []const u8, input: Passed) Error!Passed {
     const sandboxed = ctx.sandboxed_plugins orelse return error.NotFound;
+    const name = routed(SDK, ctx, asked);
     const found = sandboxed.find(name) orelse return error.NotFound;
 
     std.debug.assert(input.bytes().len > 0);
@@ -860,4 +919,29 @@ test "a refusal's words waiting while the write goes on outlive the memory given
     try std.testing.expectEqualStrings("charges", ctx.problems[0].field);
     try std.testing.expectEqualStrings("At most 200", ctx.problems[0].message);
     try std.testing.expectEqual(@as(usize, 0), working_memory.fixed.end_index);
+}
+
+test "a caller dated before an operation changed is routed to its legacy operation" {
+    const Fake = struct {
+        pub const operations = [_]type{
+            struct {
+                pub const name = "money.sign";
+            },
+            struct {
+                pub const name = "money.legacy_2027_03_01_sign";
+            },
+        };
+    };
+
+    try std.testing.expectEqualStrings(
+        "money.legacy_2027_03_01_sign",
+        routed_by(Fake, "2027-01-04", null, "money.sign"),
+    );
+    const sign = "money.sign";
+
+    try std.testing.expectEqualStrings(sign, routed_by(Fake, "2027-03-01", null, sign));
+    try std.testing.expectEqualStrings(sign, routed_by(Fake, "", null, sign));
+    const put = "money.put";
+
+    try std.testing.expectEqualStrings(put, routed_by(Fake, "2027-01-04", null, put));
 }

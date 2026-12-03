@@ -45,6 +45,13 @@ pub fn Bind(comptime Module: type, comptime Docs: type) type {
             @compileError("plugin " ++ plugin.manifest.name ++ ": `version` is 1 to 32 chars");
         }
 
+        const dated = plugin.manifest.api.len == 0 or
+            @import("../operation.zig").valid_day(plugin.manifest.api);
+
+        if (!dated) {
+            @compileError("plugin " ++ plugin.manifest.name ++ ": `api` is a day, `YYYY-MM-DD`");
+        }
+
         check_options(plugin.manifest.name, @TypeOf(plugin.options));
         @import("translation_plugin.zig").check(plugin.manifest, @TypeOf(plugin.options));
 
@@ -64,6 +71,7 @@ pub fn Bind(comptime Module: type, comptime Docs: type) type {
                 .name = plugin.manifest.name,
                 .version = plugin.manifest.version,
                 .summary = summary,
+                .api = plugin.manifest.api,
                 .translates = plugin.manifest.translates,
                 .locale = plugin.manifest.locale,
             };

@@ -57,6 +57,7 @@ pub fn of(comptime Plugin: type) Manifest {
             .name = Plugin.manifest.name,
             .version = Plugin.manifest.version,
             .summary = Plugin.manifest.summary,
+            .api = Plugin.manifest.api,
             .translates = Plugin.manifest.translates,
             .locale = Plugin.manifest.locale,
             .namespaces = namespaces_of(Plugin),

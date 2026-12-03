@@ -6,6 +6,7 @@ const std = @import("std");
 const public = @import("../../publr/operations/plugin/scaffold.zig");
 const sdk = @import("../../sdk.zig");
 const plugin_model = @import("../../model/sandboxed_plugin.zig");
+const time = @import("../../lib/time.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -40,13 +41,26 @@ pub const Scaffold = struct {
         }
 
         return .{
-            .files = try files_of(ctx.arena, in.name, in.page),
+            .files = try files_of(ctx.arena, in.name, in.page, try today(ctx)),
         };
     }
 };
 
-fn files_of(arena: std.mem.Allocator, name: []const u8, shape: Shape) Error![]const Source {
+/// Today's day, `YYYY-MM-DD`: the API a plugin made now is written against.
+fn today(ctx: *Ctx) Error![]const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    return time.date_text(ctx.arena, ctx.now_ms) catch error.Invalid;
+}
+
+fn files_of(
+    arena: std.mem.Allocator,
+    name: []const u8,
+    shape: Shape,
+    api: []const u8,
+) Error![]const Source {
     std.debug.assert(name.len > 0);
+    std.debug.assert(api.len == 10);
 
     const pascal = try pascal_of(arena, name);
     var files: std.ArrayList(Source) = .empty;
@@ -54,7 +68,12 @@ fn files_of(arena: std.mem.Allocator, name: []const u8, shape: Shape) Error![]co
         @embedFile("scaffold/list_main.zig.txt")
     else
         @embedFile("scaffold/form_main.zig.txt");
-    try add(arena, &files, "main.zig", try filled(arena, main, name, pascal));
+    // A new plugin is written against today's API: its date, set once, routes what it gets.
+    const dated = std.mem.replaceOwned(u8, arena, main, "__api__", api) catch {
+        return error.OutOfMemory;
+    };
+
+    try add(arena, &files, "main.zig", try filled(arena, dated, name, pascal));
 
     // A form is a declaration the admin draws; a list draws itself, in the plugin frame.
     if (shape == .list) {
@@ -144,14 +163,15 @@ test "a starter names its files and code after the plugin" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const files = try files_of(arena, "guest_book", .list);
+    const files = try files_of(arena, "guest_book", .list, "2027-05-14");
 
     try std.testing.expectEqualStrings("ui/GuestBookPage.ptsx", files[1].path);
     try std.testing.expectEqualStrings("ui/icons.txt", files[2].path);
     try std.testing.expect(std.mem.indexOf(u8, files[0].content, ".name = \"guest_book\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, files[0].content, ".api = \"2027-05-14\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, files[0].content, "__") == null or
         std.mem.indexOf(u8, files[0].content, "__name__") == null);
-    const form = try files_of(arena, "guest_book", .form);
+    const form = try files_of(arena, "guest_book", .form, "2027-05-14");
 
     try std.testing.expect(std.mem.indexOf(u8, files[1].content, "\"guest_book.add\"") != null);
     // Drawn on the design system, installed or compiled in alike.

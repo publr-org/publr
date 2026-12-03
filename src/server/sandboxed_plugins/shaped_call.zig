@@ -118,6 +118,9 @@ fn answered(
 
     std.debug.assert(asked.name.len > 0);
 
+    // By the plugin's API day: a legacy operation for a plugin written before its change.
+    const name = registry.SDK.routed(invocation.ctx, asked.name);
+
     // An answer is a struct, or a value whose shape comes with the data (`call_value`).
     const wanted = asked.wanted.nodes[Described.root].kind;
 
@@ -135,7 +138,7 @@ fn answered(
     }
 
     inline for (registry.SDK.operations) |Operation| {
-        if (std.mem.eql(u8, Operation.name, asked.name)) {
+        if (std.mem.eql(u8, Operation.name, name)) {
             return compiled(Operation, invocation, env, asked, memory);
         }
     }
