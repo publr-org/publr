@@ -328,6 +328,10 @@ pub const AppsHost = struct {
         } else {
             build_command.announce(refreshed, host.mode.options.output_dir);
         }
+
+        // What the index already knows is drawn for each visitor; under `--dev` a page found
+        // so on its first visit is said then.
+        build_command.name_per_visitor(host.project);
     }
 
     /// What the `apps` operations reach: the folder, and `reload` with its reason.

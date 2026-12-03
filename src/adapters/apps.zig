@@ -309,7 +309,7 @@ test {
 
 const sdk = @import("../sdk.zig");
 const registry = @import("../server/registry.zig");
-const store = @import("../store.zig");
+const access_operations = @import("../operations/access.zig");
 const routes = @import("../server/routes.zig");
 const deps = @import("../lib/deps.zig");
 const record_operations = @import("../operations/record.zig");
@@ -1711,13 +1711,9 @@ test "a [slug] page whose record only members read is drawn for each visitor, ne
     const id = listed.records[0].id;
 
     // Its own row opens it to members alone; visitors are asked to sign in.
-    _ = try store.access.put(system.db, system.arena, .{
-        .id = "acc_members_only",
-        .target = id,
+    const given = try registry.SDK.dispatch(&system, access_operations.Give, .{
+        .record = id,
         .who = "role:member",
-        .status = "live",
-        .created_at = system.now_ms,
-        .updated_at = system.now_ms,
     });
     _ = try build.build(harness.app, &harness.flow.project);
 
@@ -1729,4 +1725,100 @@ test "a [slug] page whose record only members read is drawn for each visitor, ne
 
     const page = try harness.get(path);
     try std.testing.expectEqualStrings("render", page.header("X-Publr-Served").?);
+
+    // Open to everyone again: the page depends on that record, so it is built once more.
+    _ = try registry.SDK.dispatch(&system, access_operations.Remove, .{
+        .id = given.access.id,
+    });
+    rebuild.flush(
+        &harness.flow.project,
+        sdk.context.wall_clock_ms(std.testing.io) + deps.quiet_ms + 1,
+    );
+
+    try std.testing.expect(build.built_page(harness.app, arena, path) != null);
+}
+
+test "built on visit: a page closed to visitors is built once access opens it to everyone" {
+    var harness: Harness = undefined;
+    try harness.init(.{
+        .on_demand = true,
+    });
+    defer harness.deinit();
+
+    const slug = try harness.publish("Opens later");
+    var system = harness.inner.ctx(.system);
+    const listed = try registry.SDK.dispatch(&system, record_operations.List, .{
+        .type = "post",
+        .slug = slug,
+        .limit = 1,
+    });
+    const given = try registry.SDK.dispatch(&system, access_operations.Give, .{
+        .record = listed.records[0].id,
+        .who = "role:member",
+    });
+    _ = try build.build(harness.app, &harness.flow.project);
+
+    const arena = harness.arena_state.allocator();
+    const path = try std.fmt.allocPrint(arena, "/posts/{s}", .{slug});
+    const closed = try harness.get(path);
+
+    // Its first visit finds it closed to some readers: drawn for each, and known so.
+    try std.testing.expectEqualStrings("render", closed.header("X-Publr-Served").?);
+    try std.testing.expect(build.per_reader(harness.app, arena, path));
+
+    const artifact = try std.fmt.allocPrint(arena, "{s}:{s}", .{ harness.app.spec.name, path });
+    const record_key = try std.fmt.allocPrint(arena, "record:{s}", .{listed.records[0].id});
+    var reads_record = false;
+
+    for (try harness.app.index.keys_of(arena, artifact)) |key| {
+        reads_record = reads_record or std.mem.eql(u8, key, record_key);
+    }
+
+    try std.testing.expect(reads_record);
+
+    // The page depends on that record: opening it lets the next visit build it.
+    _ = try registry.SDK.dispatch(&system, access_operations.Remove, .{
+        .id = given.access.id,
+    });
+    rebuild.flush(
+        &harness.flow.project,
+        sdk.context.wall_clock_ms(std.testing.io) + deps.quiet_ms + 1,
+    );
+
+    try std.testing.expect(!build.per_reader(harness.app, arena, path));
+
+    const opened = try harness.get(path);
+    try std.testing.expectEqualStrings("on-visit", opened.header("X-Publr-Built").?);
+}
+
+test "built on visit: a new build judges again every page it found drawn per visitor" {
+    var harness: Harness = undefined;
+    try harness.init(.{
+        .on_demand = true,
+    });
+    defer harness.deinit();
+
+    const slug = try harness.publish("Closed");
+    var system = harness.inner.ctx(.system);
+    const listed = try registry.SDK.dispatch(&system, record_operations.List, .{
+        .type = "post",
+        .slug = slug,
+        .limit = 1,
+    });
+    _ = try registry.SDK.dispatch(&system, access_operations.Give, .{
+        .record = listed.records[0].id,
+        .who = "role:member",
+    });
+    _ = try build.build(harness.app, &harness.flow.project);
+
+    const arena = harness.arena_state.allocator();
+    const path = try std.fmt.allocPrint(arena, "/posts/{s}", .{slug});
+
+    _ = try harness.get(path);
+    try std.testing.expect(build.per_reader(harness.app, arena, path));
+
+    // The app built again (its templates changed, the server restarted): the mark goes,
+    // and the page's next visit finds out anew.
+    _ = try build.build(harness.app, &harness.flow.project);
+    try std.testing.expect(!build.per_reader(harness.app, arena, path));
 }

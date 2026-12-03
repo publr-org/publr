@@ -746,6 +746,11 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
     read meets content not open to everyone, Publr does not build it: it draws it for each
     visitor on each request, kept out of shared caches. Correct, but no longer a file: one
     members-only record in a listed type makes every page listing that type per visitor.
+    Publr names such pages: `publr serve` and `publr build` list them when they start or
+    finish, `--dev` says so the moment a visit finds one and marks the page itself, and
+    `publr health per_visitor` (Site Health › Drawn per visitor) lists them all. A page
+    meant for each visitor (a members area) can stay; anything else, move its reader's
+    part into an island.
   - So keep what everyone sees apart from what depends on the reader: the page built, the
     reader's part in an island (`<Part dynamic />`), loaded after the page is shown, drawn
     for that visitor. "My orders" on an account page, a lesson's body behind a sign-in, a
@@ -839,6 +844,11 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   moves. `Publr.build.baseUrl()` is the app's full address, for canonical links, sharing
   and emails. Whoever runs the site can give an app, or the whole site, a host of its
   own in `apps/addresses.zon`; never edit that file by hand on a hosted site.
+
+Work on a site under `publr serve --dev`: it starts at once, builds each page as you open
+it exactly as production does, outlines every island (static in green, dynamic in purple),
+and marks a page drawn for each visitor, so you see where islands are and what each page
+costs. Check the result without `--dev` before you call it done.
 
 A running `publr serve` watches the apps folder: save a file and the change is live within
 half a second, a stylesheet included. A change that does not compile is refused, the

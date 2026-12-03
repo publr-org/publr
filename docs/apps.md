@@ -930,7 +930,11 @@ the page is drawn per request instead.
 site starts at once, and what it serves is built exactly as in production, by the same
 renderer, recording the same dependencies, into the same files. So a page that is not
 rebuilt when it should be shows up locally, and a page too large for a request's memory
-still builds. `--dev` also sends `no-store` everywhere and tints every placed island.
+still builds. `--dev` also sends `no-store` everywhere, tints every placed island, and marks a
+page drawn for each visitor (one reading content open to some readers only) with a note on
+the page; the server says so the moment a visit finds one. `publr serve` and `publr build`
+list such pages when they start or finish, and Site Health (`publr health per_visitor`)
+holds the full list.
 `--dynamic` is `--dev` with nothing built: every page and static island drawn per request,
 for telling a problem of the build or of the dependency index from a problem of the page.
 A page drawn per request renders in the request's fixed memory, so a large one may fail

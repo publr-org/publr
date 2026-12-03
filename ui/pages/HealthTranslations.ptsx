@@ -65,6 +65,7 @@ export function HealthTranslations({ disagreements, open, notice, coverage }: He
           <TabNavLink href="/admin/health/translations" active={true}>
             {open > 0 ? Publr.t("Translations ({count})", { count: open }) : Publr.t("Translations")}
           </TabNavLink>
+          <TabNavLink href="/admin/health/per-visitor" active={false}>{Publr.t("Drawn per visitor")}</TabNavLink>
         </TabNav>
       }
       notice={

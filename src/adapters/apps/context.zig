@@ -821,6 +821,14 @@ pub const Context = struct {
         const by_access = std.mem.eql(u8, closed.reason, "sign_in") or
             std.mem.eql(u8, closed.reason, "access");
 
+        // The access check says the page depends on who reads it; it also depends on this
+        // record, so a change to who may read it draws the page again.
+        if (by_access) {
+            if (ctx.deps) |deps| {
+                deps.record_entry(listed.records[0].id);
+            }
+        }
+
         return if (by_access) closed else error.EntryNotFound;
     }
 

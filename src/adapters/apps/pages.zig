@@ -13,6 +13,7 @@ const engine = @import("../../template.zig");
 const apps_adapter = @import("../apps.zig");
 const context_module = @import("context.zig");
 const sdk = @import("../../sdk.zig");
+const report = @import("../../lib/report.zig");
 const Memo = @import("context.zig").Memo;
 const build = @import("build.zig");
 const visitor = @import("visitor.zig");
@@ -404,6 +405,17 @@ fn render(
                     return serve_built(app, request, response, ctx, status, full_path, html);
                 }
             }
+
+            // Said once, the moment it is found: its reads stay recorded, so later visits
+            // draw it for each visitor without building it again.
+            if (made.per_reader) {
+                report.info("publr: {s}:{s} is drawn for each visitor, not built: it " ++
+                    "reads content open to some readers only. Keep it built: put the " ++
+                    "reader's part in a dynamic island (<Part dynamic />)\n", .{
+                    app.spec.name,
+                    full_path,
+                });
+            }
         } else |err| {
             if (err != error.EntryNotFound) {
                 std.log.warn("page {s}: not built on its visit: {t}", .{ full_path, err });
@@ -476,7 +488,9 @@ fn render(
                 return err;
             };
 
-            try response.set_body(status, "text/html; charset=utf-8", html);
+            const marked = try dev_marked(app, ctx.arena, html);
+
+            try response.set_body(status, "text/html; charset=utf-8", marked);
 
             return;
         }
@@ -504,8 +518,33 @@ fn render(
         try apps_adapter.serve_as(response, app, .render);
     }
 
-    try response.set_body(status, "text/html; charset=utf-8", html);
+    const shown = if (by_reader) try dev_marked(app, ctx.arena, html) else html;
+
+    try response.set_body(status, "text/html; charset=utf-8", shown);
 }
+
+/// Under `--dev`, a page drawn for each visitor because it reads gated content says so on
+/// itself, beside the islands' outlines: what it costs and how to keep it built.
+fn dev_marked(app: *const App, arena: std.mem.Allocator, html: []const u8) ![]const u8 {
+    std.debug.assert(html.len > 0);
+    std.debug.assert(app.css.len > 0);
+
+    if (!app.options.dev) {
+        return html;
+    }
+
+    const at = std.mem.lastIndexOf(u8, html, "</body>") orelse html.len;
+
+    return std.mem.concat(arena, u8, &.{ html[0..at], per_visitor_mark, html[at..] });
+}
+
+const per_visitor_mark = "<div data-publr-dev=\"per-visitor\" style=\"position:fixed;" ++
+    "left:12px;bottom:12px;z-index:2147483647;max-width:360px;padding:10px 12px;" ++
+    "border:2px dashed rebeccapurple;border-radius:8px;background:#fff;color:#222;" ++
+    "font:13px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15)\">" ++
+    "<strong>Drawn for each visitor, not built.</strong> This page reads content open to " ++
+    "some readers only, so every request draws it. Keep it built: put the reader's part " ++
+    "in a dynamic island (<code>&lt;Part dynamic /&gt;</code>).</div>";
 
 /// A built page answered as its file: kept a minute and stale for a day, unless the app's
 /// middleware may answer each visitor differently (sign in first, onboarding done).

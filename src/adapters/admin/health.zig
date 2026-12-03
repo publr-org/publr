@@ -10,6 +10,7 @@ const record_operations = @import("../../operations/record.zig");
 const types = @import("../../operations/content_type.zig");
 const values_of = @import("type_fields/settings.zig").values_of;
 const translations_tab = @import("health/translations.zig");
+const per_visitor_tab = @import("health/per_visitor.zig");
 const translations = @import("../../operations/health/translations.zig");
 
 const Request = admin.Request;
@@ -22,7 +23,7 @@ const Item = views.Health.CasesItem;
 const HolderItem = views.Health.HoldersItem;
 
 pub const back = "/admin/health";
-pub const routes_count: u32 = 5;
+pub const routes_count: u32 = 6;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
@@ -32,6 +33,7 @@ pub fn register(router: anytype) void {
     router.get(back ++ "/translations", &translations_tab.page);
     router.post(back ++ "/translations", &translations_tab.choose);
     router.get(back ++ "/translations/missing", &translations_tab.missing);
+    router.get(back ++ "/per-visitor", &per_visitor_tab.page);
 }
 
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {

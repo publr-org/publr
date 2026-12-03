@@ -47,6 +47,8 @@ pub const Write = enum { always, when_changed };
 pub const Rendered = struct {
     bytes: u64,
     wrote: bool,
+    /// It read content open to some readers only: drawn for each visitor, never written.
+    per_reader: bool = false,
 };
 
 /// Every app as files. Batches pending in the index are moot afterwards and drained.
@@ -116,9 +118,11 @@ pub fn build(app: *App, project: *const Project) !Summary {
         try app.open_output();
     }
 
-    // Built on first visit: only the folder is made ready, what another build left gone.
+    // Built on first visit: only the folder is made ready, what another build left gone,
+    // and every page found drawn per visitor judged again on its next visit.
     if (app.options.on_demand) {
         try app.clear_output();
+        try forget_per_reader(app);
     }
 
     var summary: Summary = .{};
@@ -408,6 +412,7 @@ pub fn render_url(
         return .{
             .bytes = 0,
             .wrote = false,
+            .per_reader = true,
         };
     }
 
@@ -615,4 +620,32 @@ pub fn per_reader(app: *App, arena: std.mem.Allocator, url: []const u8) bool {
     }
 
     return false;
+}
+
+/// The app's pages the index knows as drawn for each visitor, forgotten: a page is marked so
+/// when its first visit finds it reading gated content, and is drawn live from then on
+/// without recording again; a new build of the app may read otherwise.
+fn forget_per_reader(app: *App) !void {
+    std.debug.assert(app.options.on_demand);
+    std.debug.assert(app.spec.name.len > 0);
+
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const prefix = try std.fmt.allocPrint(arena, "{s}:", .{app.spec.name});
+    const marked = app.index.affected(arena, &.{access_model.reader_key}) catch |err| {
+        std.log.warn("apps: {s}: pages drawn per visitor not judged again: {t}", .{
+            app.spec.name,
+            err,
+        });
+
+        return;
+    };
+
+    for (marked) |artifact| {
+        if (std.mem.startsWith(u8, artifact, prefix)) {
+            try app.index.forget(artifact);
+        }
+    }
 }

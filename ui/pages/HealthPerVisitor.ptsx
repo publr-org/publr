@@ -1,0 +1,92 @@
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Publr } from "publr-jsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type HealthPerVisitorProps = {
+  /** Pages that would be built files, drawn for each visitor because they read gated content. */
+  pages: Array<{
+    /** The app's name as people see it. */
+    app: string;
+    /** Its path in the app: `/posts`. */
+    path: string;
+    /** Where it opens on the site; empty when the app has no address here. */
+    href: string;
+    /** The types it lists, comma separated; empty when it reads one gated record. */
+    lists: string;
+  }>;
+  /** More follow than are shown. */
+  more: boolean;
+};
+
+/** Site Health › Pages drawn per visitor: pages that read content open to some readers only,
+ * so every request draws them instead of serving a built file. */
+export function HealthPerVisitor({ pages, more }: HealthPerVisitorProps) {
+  return (
+    <IndexPage
+      title={Publr.t("Site Health")}
+      description={Publr.t("Pages that read content open to some readers only (members-only records, a role's lessons), so every request draws them instead of serving a built file. Correct, but slower. Keep a page built by putting the reader's part in a dynamic island; a page meant for each visitor, like a members area, can stay.")}
+      tabs={
+        <TabNav label={Publr.t("Site Health")}>
+          <TabNavLink href="/admin/health" active={false}>{Publr.t("Broken references")}</TabNavLink>
+          <TabNavLink href="/admin/health/translations" active={false}>{Publr.t("Translations")}</TabNavLink>
+          <TabNavLink href="/admin/health/per-visitor" active={true}>
+            {pages.length > 0 ? Publr.t("Drawn per visitor ({count})", { count: pages.length }) : Publr.t("Drawn per visitor")}
+          </TabNavLink>
+        </TabNav>
+      }
+      empty={
+        pages.length === 0 && (
+          <Empty>
+            <EmptyTitle>{Publr.t("Every page is built")}</EmptyTitle>
+            <EmptyDescription>
+              {Publr.t("No page that could be a file is drawn for each visitor.")}
+            </EmptyDescription>
+          </Empty>
+        )
+      }
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Page")}</TableHead>
+            <TableHead>{Publr.t("App")}</TableHead>
+            <TableHead>{Publr.t("Why")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {pages.map((page) => (
+            <TableRow>
+              <TableCell>
+                {page.href !== "" ? (
+                  <a href={page.href} class="underline"><Text as="span" variant="body-sm">{page.path}</Text></a>
+                ) : (
+                  <Text as="span" variant="body-sm">{page.path}</Text>
+                )}
+              </TableCell>
+              <TableCell><Text as="span" variant="body-sm">{page.app}</Text></TableCell>
+              <TableCell>
+                <Text as="span" variant="body-sm" tone="muted">
+                  {page.lists !== "" ? Publr.t("Lists {types}, which hold records open to some readers only", { types: page.lists }) : Publr.t("Reads a record open to some readers only")}
+                </Text>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {more && (
+        <Text as="p" variant="body-sm" tone="muted">{Publr.t("More follow: publr health per_visitor lists them all.")}</Text>
+      )}
+    </IndexPage>
+  );
+}

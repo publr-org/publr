@@ -21,6 +21,7 @@ pub const namespace = public.namespace;
 
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
+pub const per_visitor = @import("health/per_visitor.zig");
 pub const operations = [_]type{
     List,
     Count,
@@ -28,6 +29,7 @@ pub const operations = [_]type{
     Unlink,
     translations.Translations,
     coverage.Coverage,
+    per_visitor.PerVisitor,
     translations.ChooseTranslation,
     translations.MissingTranslations,
 };

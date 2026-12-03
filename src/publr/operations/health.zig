@@ -10,6 +10,7 @@ pub const Candidate = translations.Candidate;
 pub const Disagreement = translations.Disagreement;
 pub const Coverage = coverage.Coverage;
 pub const Covered = coverage.Covered;
+pub const PerVisitor = per_visitor.PerVisitor;
 
 pub const namespace: operation.Namespace = .{
     .name = "health",
@@ -22,13 +23,15 @@ pub const namespace: operation.Namespace = .{
     \\(`not_shared`). Each case is worked out from the references themselves; `health
     \\keep` leaves one as it is until something about it changes, `health unlink` takes
     \\the pointers out of the records that hold them. Restoring the record (`record
-    \\transition --to draft`) or sharing its type again also settle a case. Administrators
-    \\only.
+    \\transition --to draft`) or sharing its type again also settle a case. Then pages
+    \\drawn for each visitor (`health per_visitor`): pages that would be built files but
+    \\read gated content. Administrators only.
     ,
 };
 
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
+pub const per_visitor = @import("health/per_visitor.zig");
 
 pub const Reason = enum { deleted, gone, not_shared };
 
