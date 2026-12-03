@@ -15,10 +15,11 @@ pub const Row = struct {
     pending: db.Blob,
     connected_by: []const u8,
     updated_at: i64,
+    relay: []const u8,
 };
 
 const select_connection = "SELECT plugin, name, status, message, access, refresh, " ++
-    "expires_at, pending, connected_by, updated_at FROM connections";
+    "expires_at, pending, connected_by, updated_at, relay FROM connections";
 
 pub fn get(
     connection: *db.Db,
@@ -76,6 +77,9 @@ pub const Tokens = struct {
     access: []const u8,
     refresh: []const u8,
     expires_at: i64,
+    /// The relay the tokens came through, refreshed through again; empty for the owner's
+    /// own app.
+    relay: []const u8 = "",
 };
 
 pub fn connected(
@@ -91,7 +95,7 @@ pub fn connected(
     var statement = try connection.prepare(
         "UPDATE connections SET status = 'connected', message = '', access = ?3, " ++
             "refresh = CASE WHEN length(?4) > 0 THEN ?4 ELSE refresh END, expires_at = ?5, " ++
-            "pending = x'', updated_at = ?6 WHERE plugin = ?1 AND name = ?2",
+            "pending = x'', updated_at = ?6, relay = ?7 WHERE plugin = ?1 AND name = ?2",
     );
     defer statement.finalize();
 
@@ -101,6 +105,7 @@ pub fn connected(
     try statement.bind_blob(4, tokens.refresh);
     try statement.bind_int(5, tokens.expires_at);
     try statement.bind_int(6, now_ms);
+    try statement.bind_text(7, tokens.relay);
     try statement.exec();
 }
 

@@ -544,6 +544,7 @@ const help_header =
     \\       publr site export --to <dir> | import --from <dir>  the site's data, moved
     \\       publr db check                                      what an update would find
     \\       publr backups | restore <name>                      the backups before each update
+    \\       publr relay --config <file>                         a relay for your OAuth apps
     \\
     \\Making, cloning, packing, deploying sites and building plugins is the `publr` command's:
     \\`brew install publr-org/tap/publr` or `curl -fsSL https://publr.dev/install.sh | sh`.

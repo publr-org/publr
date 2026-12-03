@@ -17,9 +17,11 @@ export type Connection = {
   remove: string;
   /** The address to register as the OAuth app's return, whole. */
   return_url: string;
-  /** Its client id is set: Connect can start. */
+  /** Connect can start: through the relay, or the client id is set. */
   ready: boolean;
-  /** The label of the secret holding the client id. */
+  /** The relay's host when Connect goes through it; empty for the owner's own app. */
+  relay_host: string;
+  /** The label of the secret holding the owner's own app's client id; empty for none. */
   client_id_label: string;
 };
 
@@ -68,15 +70,26 @@ const word = (status: string) =>
         ? Publr.t("Couldn't connect")
         : Publr.t("Not connected");
 
+const through = (connection: Connection) =>
+  connection.client_id_label
+    ? Publr.t("Connects through {relay}. To use your own OAuth app, set {secret} and register {address} as its return address.", {
+        relay: connection.relay_host,
+        secret: connection.client_id_label,
+        address: connection.return_url,
+      })
+    : Publr.t("Connects through {relay}.", { relay: connection.relay_host });
+
 const said = (connection: Connection) =>
   connection.status === "failed"
     ? connection.message
-    : connection.ready
-      ? Publr.t("Return address for its OAuth app: {address}", { address: connection.return_url })
-      : Publr.t("Set {secret} first, and register {address} as its OAuth app's return address.", {
-          secret: connection.client_id_label,
-          address: connection.return_url,
-        });
+    : connection.relay_host
+      ? through(connection)
+      : connection.ready
+        ? Publr.t("Return address for its OAuth app: {address}", { address: connection.return_url })
+        : Publr.t("Set {secret} first, and register {address} as its OAuth app's return address.", {
+            secret: connection.client_id_label,
+            address: connection.return_url,
+          });
 
 /** A plugin's connections to accounts elsewhere: each one's state, Connect to approve it at
  * the provider, Disconnect to forget its token. */

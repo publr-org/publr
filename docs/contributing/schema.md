@@ -541,7 +541,7 @@ A plugin's connection to an account elsewhere (OAuth 2), one row per plugin and 
 once an administrator started it. The tokens are the plugin's own secret: sealed like
 `secrets` (bound to the plugin and the secret's name), filled only into that plugin's
 requests, never read back. The code the provider sent back waits sealed in `pending` until
-the queued swap takes it.
+the queued swap takes it. With a relay, the relay's address waits with it.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -555,6 +555,7 @@ the queued swap takes it.
 | `pending` | blob | The sealed code, verifier and return address, until swapped |
 | `connected_by` | text | The administrator who connected it |
 | `updated_at` | integer | When it last changed |
+| `relay` | text | The relay the tokens came through and are refreshed through; empty for the owner's own app |
 
 ## `internal_records`
 

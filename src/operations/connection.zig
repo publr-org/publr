@@ -14,6 +14,7 @@ const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
 const Error = sdk.Error;
 const connections = model.connections;
+const relay = model.relay;
 const secrets = model.secrets;
 const kept = store.connections;
 
@@ -91,6 +92,14 @@ pub const Start = struct {
 
         const found = try find(ctx, in.plugin, in.name) orelse return error.NotFound;
         const connection = found.declared.connection.?;
+        const way = try way_now(ctx, connection) orelse return ctx.fail(not_ready);
+
+        if (way == .relay) {
+            return .{
+                .url = try relay_start(ctx, connection, in),
+            };
+        }
+
         const client_id = try secret_operations.value_of(ctx, connection.client_id) orelse {
             return ctx.fail(not_ready);
         };
@@ -106,6 +115,40 @@ pub const Start = struct {
         };
     }
 };
+
+/// The address at the relay: the site's return, state and challenge; never the verifier.
+fn relay_start(ctx: *Ctx, connection: connections.Connection, in: Start.In) Error![]const u8 {
+    std.debug.assert(connection.relay.len > 0);
+    std.debug.assert(in.state.len > 0);
+
+    const start: relay.Start = .{
+        .return_url = in.return_url,
+        .state = in.state,
+        .code_challenge = in.code_challenge,
+        .scope = std.mem.join(ctx.arena, " ", connection.scopes) catch {
+            return error.OutOfMemory;
+        },
+    };
+
+    if (relay.start_problem(start)) |problem| {
+        std.log.warn("connection {s}: {s}", .{ connection.name, problem });
+
+        return error.Invalid;
+    }
+
+    return relay.start_url(ctx.arena, connection.relay, start) catch error.OutOfMemory;
+}
+
+/// How the connection connects now: its own app once the client id is set, else its relay.
+fn way_now(ctx: *Ctx, connection: connections.Connection) Error!?connections.Way {
+    std.debug.assert(connection.name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const set = connection.client_id.len > 0 and
+        try secret_operations.is_set(ctx, connection.client_id);
+
+    return connections.way_of(connection, set);
+}
 
 pub const Finish = struct {
     pub const shape = public.Finish;
@@ -129,11 +172,14 @@ pub const Finish = struct {
         }
 
         const found = try find(ctx, in.plugin, in.name) orelse return error.NotFound;
+        const connection = found.declared.connection.?;
+        const way = try way_now(ctx, connection) orelse return ctx.fail(not_ready);
         const key = try secret_operations.key_of(ctx, .make) orelse return ctx.fail(no_key);
         const pending = std.json.Stringify.valueAlloc(ctx.arena, Pending{
             .code = in.code,
             .verifier = in.verifier,
             .return_url = in.return_url,
+            .relay = if (way == .relay) connection.relay else "",
         }, .{}) catch return error.OutOfMemory;
         const sealed = secrets.seal_bound(
             ctx.arena,
@@ -189,7 +235,8 @@ pub const Remove = struct {
 const not_ready: sdk.operation.Failure = .{
     .name = "NotReady",
     .status = 409,
-    .message = "The OAuth app's client id isn't set: set it under Settings › Secrets first",
+    .message = "The OAuth app's client id isn't set, and the plugin names no relay: " ++
+        "set it under Settings › Secrets first",
 };
 
 const no_key: sdk.operation.Failure = .{
@@ -203,6 +250,8 @@ const Pending = struct {
     code: []const u8,
     verifier: []const u8,
     return_url: []const u8,
+    /// The relay the round trip went through; empty for the owner's own app.
+    relay: []const u8 = "",
 };
 
 /// The job's input: which connection to swap the code of.
@@ -250,6 +299,7 @@ fn listed_of(ctx: *Ctx, found: Found) Error!Listed {
     try depend(ctx, found.plugin, connection.name);
 
     const row = try kept.get(ctx.db, ctx.arena, found.plugin, connection.name);
+    const way = try way_now(ctx, connection);
     const start = std.fmt.allocPrint(ctx.arena, "/auth/{s}/{s}", .{
         found.plugin,
         connection.name,
@@ -268,7 +318,8 @@ fn listed_of(ctx: *Ctx, found: Found) Error!Listed {
         },
         .back = connection.back,
         .client_id = connection.client_id,
-        .ready = try secret_operations.is_set(ctx, connection.client_id),
+        .relay_host = if (way == .relay) relay.host_of(connection.relay) else "",
+        .ready = way != null,
         .updated_at = if (row) |each| each.updated_at else 0,
     };
 }
@@ -353,6 +404,27 @@ pub fn swap_job(ctx: *Ctx, in: Queued) Error!void {
         .allocate = .alloc_always,
     }) catch return refuse(ctx, found, "The code no longer reads");
     const connection = found.declared.connection.?;
+
+    if (pending.relay.len > 0) {
+        if (!std.mem.eql(u8, pending.relay, connection.relay)) {
+            return refuse(ctx, found, "The plugin changed its relay: connect again");
+        }
+
+        const form = relay.code_form(ctx.arena, pending.code, pending.verifier) catch {
+            return refuse(ctx, found, "The code no longer reads");
+        };
+
+        return ask_token(ctx, found, .{
+            .url = try token_address(ctx, connection.relay),
+            .body = form,
+            .relay = connection.relay,
+        });
+    }
+
+    if (connection.client_id.len == 0) {
+        return refuse(ctx, found, "The plugin no longer takes your own app: connect again");
+    }
+
     const body = connections.code_body(
         ctx.arena,
         connection,
@@ -361,14 +433,33 @@ pub fn swap_job(ctx: *Ctx, in: Queued) Error!void {
         pending.return_url,
     ) catch return error.OutOfMemory;
 
-    try ask_token(ctx, found, body);
+    try ask_token(ctx, found, .{
+        .url = connection.token_url,
+        .body = body,
+    });
 }
 
-/// The token request sent as its plugin, the answer kept or refused.
-fn ask_token(ctx: *Ctx, found: Found, body: []const u8) Error!void {
-    const connection = found.declared.connection.?;
+/// `<relay>/token`.
+fn token_address(ctx: *Ctx, relay_url: []const u8) Error![]const u8 {
+    std.debug.assert(relay.valid_relay(relay_url));
+    std.debug.assert(relay.token_path.len > 0);
 
-    std.debug.assert(body.len > 0);
+    return std.mem.concat(ctx.arena, u8, &.{ relay_url, relay.token_path }) catch {
+        return error.OutOfMemory;
+    };
+}
+
+/// A token request: where it goes, its form, and the relay it goes through (empty for the
+/// owner's own app).
+const Asked = struct {
+    url: []const u8,
+    body: []const u8,
+    relay: []const u8 = "",
+};
+
+/// The token request sent as its plugin, the answer kept or refused.
+fn ask_token(ctx: *Ctx, found: Found, asked: Asked) Error!void {
+    std.debug.assert(asked.body.len > 0);
     std.debug.assert(found.plugin.len > 0);
 
     const fetcher = try fetcher_for(ctx, found.plugin) orelse {
@@ -376,7 +467,7 @@ fn ask_token(ctx: *Ctx, found: Found, body: []const u8) Error!void {
     };
     const answer = http.fetch_as(ctx, fetcher, .{
         .method = "POST",
-        .url = connection.token_url,
+        .url = asked.url,
         .headers = &.{
             .{
                 .name = "Content-Type",
@@ -387,7 +478,7 @@ fn ask_token(ctx: *Ctx, found: Found, body: []const u8) Error!void {
                 .value = "application/json",
             },
         },
-        .body = body,
+        .body = asked.body,
     }, http.timed.timeout_ms) catch |err| {
         const reason = if (ctx.failure) |failure| failure.message else @errorName(err);
 
@@ -397,12 +488,12 @@ fn ask_token(ctx: *Ctx, found: Found, body: []const u8) Error!void {
     };
 
     switch (connections.answer_of(ctx.arena, answer.status, answer.body)) {
-        .token => |token| try keep(ctx, found, token),
+        .token => |token| try keep(ctx, found, token, asked.relay),
         .refused => |reason| try refuse(ctx, found, reason),
     }
 }
 
-fn keep(ctx: *Ctx, found: Found, token: connections.Token) Error!void {
+fn keep(ctx: *Ctx, found: Found, token: connections.Token, relay_url: []const u8) Error!void {
     std.debug.assert(token.access_token.len > 0);
     std.debug.assert(found.plugin.len > 0);
 
@@ -427,6 +518,7 @@ fn keep(ctx: *Ctx, found: Found, token: connections.Token) Error!void {
         .access = access,
         .refresh = refresh,
         .expires_at = connections.expires_at(token, ctx.now_ms),
+        .relay = relay_url,
     }, ctx.now_ms);
     try changed(ctx, found.plugin, name);
 }
@@ -532,9 +624,44 @@ pub fn refresh_if_due(
     const refresh_token = opened orelse {
         return refuse(ctx, found, "The token was kept under another key");
     };
-    const body = connections.refresh_body(ctx.arena, connection, refresh_token) catch {
-        return error.OutOfMemory;
-    };
+    try ask_token(ctx, found, try refresh_asked(ctx, found, row.relay, refresh_token) orelse {
+        return refuse(ctx, found, "The plugin changed how it connects: connect again");
+    });
+}
 
-    try ask_token(ctx, found, body);
+/// A refresh goes the way the token came: through the same relay, or the owner's own app;
+/// null when the plugin no longer connects that way.
+fn refresh_asked(
+    ctx: *Ctx,
+    found: Found,
+    relay_url: []const u8,
+    refresh_token: []const u8,
+) Error!?Asked {
+    const connection = found.declared.connection.?;
+
+    std.debug.assert(refresh_token.len > 0);
+    std.debug.assert(found.plugin.len > 0);
+
+    if (relay_url.len > 0) {
+        if (!std.mem.eql(u8, relay_url, connection.relay)) {
+            return null;
+        }
+
+        return .{
+            .url = try token_address(ctx, relay_url),
+            .body = relay.refresh_form(ctx.arena, refresh_token) catch return error.OutOfMemory,
+            .relay = relay_url,
+        };
+    }
+
+    if (connection.client_id.len == 0) {
+        return null;
+    }
+
+    return .{
+        .url = connection.token_url,
+        .body = connections.refresh_body(ctx.arena, connection, refresh_token) catch {
+            return error.OutOfMemory;
+        },
+    };
 }

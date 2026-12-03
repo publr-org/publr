@@ -282,6 +282,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_test_clock.zig");
     _ = @import("sandboxed_plugins/scenarios_ledger.zig");
     _ = @import("sandboxed_plugins/scenarios_connections.zig");
+    _ = @import("sandboxed_plugins/scenarios_relayed.zig");
     _ = @import("sandboxed_plugins/scenarios_instances.zig");
     _ = @import("sandboxed_plugins/scenarios_counted.zig");
     _ = files_module;

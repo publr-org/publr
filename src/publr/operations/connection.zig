@@ -25,7 +25,8 @@ pub const namespace: operation.Namespace = .{
     .details =
     \\A plugin declares a secret filled by connecting (`publr.Connected` in `.secrets`): the
     \\OAuth app's addresses, scopes, and the declared secrets holding its client id and
-    \\secret. An administrator connects at `/auth/<plugin>/<name>`, approves at the
+    \\secret; or its author's relay, which holds the author's app so nothing is set first.
+    \\An administrator connects at `/auth/<plugin>/<name>`, approves at the
     \\provider, and comes back to `/auth/<plugin>/<name>/back`; core swaps the code for a
     \\token in queued work and keeps it sealed as that plugin's own secret, refreshed before
     \\a request naming it goes out once it has run out. The plugin writes `{secret:NAME}` as
@@ -64,7 +65,9 @@ pub const Start = struct {
     pub const description = "The provider's address an administrator opens to connect";
     pub const details =
         \\Made by `/auth/<plugin>/<name>` with the state and PKCE challenge it keeps in the
-        \\browser's cookie. Fails with `NotReady` while the client id is not set.
+        \\browser's cookie: the provider's address with the owner's own app once its client
+        \\id is set, else the relay's start, which carries the challenge, never the verifier.
+        \\Fails with `NotReady` with neither.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {

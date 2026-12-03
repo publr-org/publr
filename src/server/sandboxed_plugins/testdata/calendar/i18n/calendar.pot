@@ -13,7 +13,7 @@ msgid "Reads the owner's calendar, once connected."
 msgstr ""
 
 #: main.zig
-msgid "A plugin only ever installed that declares a connection: an administrator sets the OAuth\napp's client id and secret, presses Connect on its page, approves at the provider, and\nits job's request then carries the token core keeps as this plugin's own. The provider\nhere is a stand-in on this machine (port 47613), as tests run it."
+msgid "A plugin only ever installed that declares a connection: an administrator sets the OAuth\napp's client id and secret, presses Connect on its page, approves at the provider, and\nits job's request then carries the token core keeps as this plugin's own. The provider\nhere is a stand-in on this machine (port 47613), as tests run it. Its second connection,\n`relayed`, goes through a relay instead (port 47614): no client id to set."
 msgstr ""
 
 #: main.zig
@@ -69,10 +69,30 @@ msgid "Calendar\n\nConnected on this plugin's page: never pasted."
 msgstr ""
 
 #: main.zig
+msgid "Relayed calendar"
+msgstr ""
+
+#: main.zig
+msgid "Connected through its author's relay: nothing to set first."
+msgstr ""
+
+#: main.zig
+msgid "Relayed calendar\n\nConnected through its author's relay: nothing to set first."
+msgstr ""
+
+#: main.zig
 msgid "The address to send a GET to"
 msgstr ""
 
 #: main.zig
 msgid "Url"
+msgstr ""
+
+#: main.zig
+msgid "Whether the relayed connection's token goes with it, not the calendar one's"
+msgstr ""
+
+#: main.zig
+msgid "Relayed"
 msgstr ""
 

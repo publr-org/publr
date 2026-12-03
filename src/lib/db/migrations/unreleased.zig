@@ -68,12 +68,18 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\    pending      BLOB NOT NULL DEFAULT x'',
         \\    connected_by TEXT NOT NULL DEFAULT '',
         \\    updated_at   INTEGER NOT NULL,
+        \\    relay        TEXT NOT NULL DEFAULT '',
         \\    PRIMARY KEY (plugin, name)
         \\) STRICT
     );
 
+    // A table made before connections went through relays.
+    if (!try db.schema.has_column(connection, "connections", "relay")) {
+        try connection.exec("ALTER TABLE connections ADD COLUMN relay TEXT NOT NULL DEFAULT ''");
+    }
+
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
-    std.debug.assert(try db.schema.has_column(connection, "connections", "pending"));
+    std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
 }

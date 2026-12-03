@@ -270,6 +270,10 @@ fn tool(
             return try core.clone_pack.run(init, out, db_path, rest[1..]);
         }
 
+        if (std.mem.eql(u8, rest[0], core.relay.command) and !has_flag(rest, "--help")) {
+            return try core.relay.run(init, rest[1..]);
+        }
+
         if (std.mem.eql(u8, rest[0], "queue-run")) {
             return try core.queue_worker.run(init, db_path, rest[1..]);
         }

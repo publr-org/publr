@@ -234,6 +234,13 @@ placeholders` writes a stand-in for every media record whose file is missing (a 
 picture of its size and type, an SVG of its size; nothing for other files) and prints each
 one's storage key and bytes, a tab between, one a line; refused while `serve` runs.
 
+## A relay for OAuth apps
+
+`publr relay --config <file> [--listen <address>] [--port <n>] [--workers <n>]` runs a
+relay: a plugin author's OAuth apps, so owners of sites running the author's plugins
+connect accounts without registering an app of their own. It needs no project or database.
+See [Running a relay](plugins.md#running-a-relay).
+
 ## Global flags
 
 | Flag | Meaning |

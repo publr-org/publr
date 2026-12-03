@@ -1609,8 +1609,9 @@ plugin's page, write-only ("Set", or "Set, shared with" the other plugins naming
 Replace). Names are site-wide: plugins naming the same one share its value. With no value
 a request naming it is refused: "Chat token isn't set". A token the owner approves
 at the service instead of pasting (OAuth) is a `publr.Connected(.{ ... })` field: core runs
-the round trip, keeps the token as this plugin's own and refreshes it (see "Connecting an
-account" in [plugins.md](plugins.md)).
+the round trip, keeps the token as this plugin's own and refreshes it, with the owner's own
+OAuth app or through the plugin's author's relay (`.relay`; see "Connecting an account" in
+[plugins.md](plugins.md)).
  Default limits per call: 100 ms CPU
 (`cpu_ms`), 16 MiB memory (`memory_mib`), 1,000 calls (`calls`), 1 MiB output
 (`output_kib`); a file it makes, 4 MiB (`file_mib`, never past the 32 MiB a site keeps).

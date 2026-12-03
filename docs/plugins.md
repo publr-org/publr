@@ -307,9 +307,72 @@ refreshes the token before a request naming it leaves, once it has run out (a mi
 early); a refused refresh marks the connection failed. The client id and secret are
 ordinary secrets, pasted on the plugin's page; the client id also travels in the address
 the browser opens, as OAuth requires. The token request goes to `.token_url` as the plugin,
-so its domain is on the plugin's `http.fetch` grant. A connection's name is lower case
+so its domain is on the plugin's `http.fetch` domains (the build fails when it is not). A connection's name is lower case
 (never `callback`); its addresses are https (plain http only to `localhost`, for a stand-in
 provider in development). [`connection`](cli/connection.md) lists and removes them.
+
+#### Through a relay
+
+So the owner only clicks Connect, without registering an app at the provider, a plugin's
+author may run a **relay**: a small service holding the author's own OAuth app for one
+provider, which any number of the author's plugins name. Publr runs one for its own
+plugins; any author may run theirs the same way (`publr relay`, below).
+
+```zig
+    /// Google Calendar
+    ///
+    /// Connected on this plugin's page.
+    GOOGLE_TOKEN: publr.Connected(.{
+        .name = "google",
+        .relay = "https://connect.example.com/google",
+        .scopes = &.{"https://www.googleapis.com/auth/calendar.readonly"},
+    }),
+```
+
+With a relay named, the connection's row reads "Connects through connect.example.com" and
+Connect works at once. Connect goes to the relay's page, which names the site the account
+goes to (Continue, Cancel), then to the provider, which shows the author's app; the relay
+sends the browser back to the site. The site keeps the PKCE verifier and sends the relay
+only its challenge, so the code is no use to anyone but the site. The swap and each refresh
+go to `<relay>/token` from queued work, as the plugin: the relay adds its app's client secret,
+which no site ever holds, and passes the provider's answer back. The tokens cross the relay
+on their way to the site and nowhere else: it keeps nothing, so the owner trusts the
+plugin's author with them as with the plugin. The relay's host is on the plugin's
+`http.fetch` domains, so the owner approves it with the grant; the build fails when it is
+not, as it does for `.token_url`'s host. A plugin may name a relay and the owner's own app
+both (`.authorize_url`, `.token_url`, `.client_id`): an owner who sets the client id uses
+their own app, the relay skipped.
+
+#### Running a relay
+
+`publr relay --config relay.zon` serves one origin, behind a proxy that answers https:
+
+```zig
+.{
+    .origin = "https://connect.example.com",
+    .providers = .{
+        .{
+            .name = "google",
+            .label = "Google",
+            .authorize_url = "https://accounts.google.com/o/oauth2/v2/auth",
+            .token_url = "https://oauth2.googleapis.com/token",
+            .client_id = "1234-abc.apps.googleusercontent.com",
+            .client_secret_variable = "RELAY_GOOGLE_SECRET",
+            .params = "access_type=offline&prompt=consent",
+            .scopes = .{"https://www.googleapis.com/auth/calendar.readonly"},
+        },
+    },
+}
+```
+
+Each provider is served at `<origin>/<name>`; register `<origin>/<name>/back` as the app's
+return address. The client secret comes from the variable named, never the file, and
+`PUBLR_RELAY_KEY` (64 hex characters, the same on every instance) seals the round trip's
+state. `.scopes` lists those a plugin may ask for (empty for any). Flags: `--listen`
+(default `127.0.0.1`), `--port` (default 8095), `--workers` (default 8). The relay keeps
+nothing: its state rides sealed in OAuth's `state`, bound to the browser that started it
+by a cookie and to ten minutes; it returns only to `<site>/auth/<plugin>/<name>/back`; it
+never logs bodies, queries or cookies; and it serves only the providers in its file.
 
 ### Model providers
 

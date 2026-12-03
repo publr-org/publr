@@ -119,6 +119,42 @@ pub fn check(comptime Plugin: type) void {
             @compileError("plugin " ++ plugin ++ ": secrets are sent by `http.fetch` or " ++
                 "`mail.send`; ask for one in `.permissions`");
         }
+
+        for (declared) |secret| {
+            const connection = secret.connection orelse continue;
+            const domains = fetch_domains(Plugin);
+
+            if (connections.unlisted_host(connection, domains)) |host| {
+                @compileError("plugin " ++ plugin ++ ": secret " ++ secret.name ++ ": its " ++
+                    "token requests go to " ++ host ++ ", which `http.fetch`'s `.domains` " ++
+                    "leave out; add it there");
+            }
+        }
+    }
+}
+
+/// The domains the plugin's `http.fetch` asks for; none when it asks for none.
+fn fetch_domains(comptime Plugin: type) []const []const u8 {
+    comptime {
+        std.debug.assert(Plugin.manifest.name.len > 0);
+
+        if (!plugin_define.has(Plugin, "permissions")) {
+            return &.{};
+        }
+
+        for (plugin_define.get(Plugin, "permissions")) |ask| {
+            const Ask = @TypeOf(ask);
+
+            if (!std.mem.eql(u8, ask.key, "http.fetch") or !@hasField(Ask, "domains")) {
+                continue;
+            }
+
+            const domains: []const []const u8 = ask.domains;
+
+            return domains;
+        }
+
+        return &.{};
     }
 }
 

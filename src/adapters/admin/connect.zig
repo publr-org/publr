@@ -179,7 +179,11 @@ pub fn rows(
             }),
             .return_url = try round_trip.return_url(arena, session.request, connection.return_path),
             .ready = connection.ready,
-            .client_id_label = label_of(secrets, connection.client_id),
+            .relay_host = connection.relay_host,
+            .client_id_label = if (connection.client_id.len > 0)
+                label_of(secrets, connection.client_id)
+            else
+                "",
         };
     }
 

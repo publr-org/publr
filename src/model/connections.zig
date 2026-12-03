@@ -5,6 +5,8 @@
 
 const std = @import("std");
 const secrets = @import("secrets.zig");
+const relay = @import("relay.zig");
+const outside = @import("outside.zig");
 
 pub const name_len_max: u32 = 32;
 pub const url_len_max: u32 = 512;
@@ -30,6 +32,32 @@ pub fn problem(connection: Connection) ?[]const u8 {
             "at most 32, and never `callback`";
     }
 
+    if (connection.relay.len > 0 and !relay.valid_relay(connection.relay)) {
+        return "a connection's `.relay` is an https address with a path " ++
+            "(https://connect.example.com/google), nothing after it";
+    }
+
+    const own = connection.authorize_url.len > 0 or connection.token_url.len > 0 or
+        connection.client_id.len > 0 or connection.client_secret.len > 0;
+
+    if (!own and connection.relay.len == 0) {
+        return "a connection names a `.relay`, or the owner's own app: " ++
+            "`.authorize_url`, `.token_url` and `.client_id`";
+    }
+
+    if (own) {
+        if (own_problem(connection)) |found| {
+            return found;
+        }
+    }
+
+    return problem_of_rest(connection);
+}
+
+fn own_problem(connection: Connection) ?[]const u8 {
+    std.debug.assert(connection.name.len > 0);
+    std.debug.assert(url_len_max > 0);
+
     if (!https_url(connection.authorize_url) or !https_url(connection.token_url)) {
         return "a connection's `.authorize_url` and `.token_url` are https addresses " ++
             "(http only to localhost) without a fragment, at most 512 characters";
@@ -43,7 +71,50 @@ pub fn problem(connection: Connection) ?[]const u8 {
         return "a connection's `.client_secret` names a declared secret, or is empty";
     }
 
-    return problem_of_rest(connection);
+    return null;
+}
+
+/// How Connect goes: the owner's own app once its client id is set, else the relay.
+pub const Way = enum { own, relay };
+
+/// The way a connection connects now; null when neither can (no relay, client id unset).
+pub fn way_of(connection: Connection, client_id_set: bool) ?Way {
+    std.debug.assert(connection.name.len > 0);
+    std.debug.assert(!client_id_set or connection.client_id.len > 0);
+
+    if (connection.client_id.len > 0 and client_id_set) {
+        return .own;
+    }
+
+    if (connection.relay.len > 0) {
+        return .relay;
+    }
+
+    return null;
+}
+
+/// The hosts a connection's token requests go to that `http.fetch`'s `domains` leave out:
+/// the relay's and the token address's must both be granted, as any request is.
+pub fn unlisted_host(connection: Connection, domains: []const []const u8) ?[]const u8 {
+    std.debug.assert(connection.name.len > 0);
+    std.debug.assert(domains.len <= outside.domains_max);
+
+    const urls = [_][]const u8{ connection.relay, connection.token_url };
+
+    for (urls) |url| {
+        if (url.len == 0) {
+            continue;
+        }
+
+        const host = relay.host_of(url);
+        const name = host[0 .. std.mem.indexOfScalar(u8, host, ':') orelse host.len];
+
+        if (!outside.listed(domains, name)) {
+            return name;
+        }
+    }
+
+    return null;
 }
 
 fn problem_of_rest(connection: Connection) ?[]const u8 {
@@ -457,7 +528,7 @@ pub fn declared_problem(declared: []const secrets.Declared) ?[]const u8 {
             return found;
         }
 
-        if (!plain_secret(declared, connection.client_id)) {
+        if (connection.client_id.len > 0 and !plain_secret(declared, connection.client_id)) {
             return "a connection's `.client_id` names a publr.Secret declared beside it";
         }
 
@@ -528,4 +599,53 @@ test "declared connections name their client secrets beside them, each name once
     var self_client = token;
     self_client.connection.?.client_id = "GOOGLE_TOKEN";
     try std.testing.expect(declared_problem(&.{ hidden, self_client }) != null);
+}
+
+test "a connection names a relay, the owner's own app, or both; each checked" {
+    const relayed: Connection = .{
+        .name = "google",
+        .relay = "https://connect.publr.app/google",
+        .scopes = &.{"https://www.googleapis.com/auth/calendar.readonly"},
+    };
+
+    try std.testing.expect(problem(relayed) == null);
+    try std.testing.expectEqual(Way.relay, way_of(relayed, false).?);
+
+    var both = google;
+    both.relay = relayed.relay;
+    try std.testing.expect(problem(both) == null);
+    try std.testing.expectEqual(Way.own, way_of(both, true).?);
+    try std.testing.expectEqual(Way.relay, way_of(both, false).?);
+    try std.testing.expect(way_of(google, false) == null);
+
+    var neither = relayed;
+    neither.relay = "";
+    try std.testing.expect(problem(neither) != null);
+
+    var half = relayed;
+    half.client_id = "GOOGLE_CLIENT_ID";
+    try std.testing.expect(problem(half) != null);
+
+    var plain = relayed;
+    plain.relay = "http://connect.publr.app/google";
+    try std.testing.expect(problem(plain) != null);
+}
+
+test "a connection's token hosts are among http.fetch's domains" {
+    var both = google;
+    both.relay = "https://connect.publr.app/google";
+
+    try std.testing.expect(unlisted_host(both, &.{ "connect.publr.app", "*.googleapis.com" }) ==
+        null);
+    try std.testing.expectEqualStrings("connect.publr.app", unlisted_host(both, &.{
+        "*.googleapis.com",
+    }).?);
+    try std.testing.expectEqualStrings("oauth2.googleapis.com", unlisted_host(both, &.{
+        "connect.publr.app",
+    }).?);
+
+    var local = both;
+    local.relay = "http://localhost:47614/standin";
+    local.token_url = "http://localhost:47613/token";
+    try std.testing.expect(unlisted_host(local, &.{"localhost"}) == null);
 }

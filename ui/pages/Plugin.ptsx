@@ -85,6 +85,7 @@ export type PluginProps = {
     remove: string;
     return_url: string;
     ready: boolean;
+    relay_host: string;
     client_id_label: string;
   }>;
   /** What each of its providers answered at install (`.at_install`), read only. */

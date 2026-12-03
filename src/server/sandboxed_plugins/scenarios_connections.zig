@@ -16,19 +16,19 @@ const module = @embedFile("sandboxed_plugin_calendar");
 const provider_port: u16 = 47613;
 
 /// What the stand-in provider was sent, and answers.
-const Exchange = struct {
+pub const Exchange = struct {
     reply: []const u8,
     asked: [4096]u8 = undefined,
     asked_len: u32 = 0,
 
-    fn sent(exchange: *const Exchange) []const u8 {
+    pub fn sent(exchange: *const Exchange) []const u8 {
         return exchange.asked[0..exchange.asked_len];
     }
 };
 
 /// Answers one request on `server` with `exchange.reply`, keeping what was sent (head and
 /// body).
-fn answer(io: std.Io, server: *std.Io.net.Server, exchange: *Exchange) void {
+pub fn answer(io: std.Io, server: *std.Io.net.Server, exchange: *Exchange) void {
     std.debug.assert(exchange.reply.len > 0);
 
     const stream = server.accept(io) catch return;
@@ -74,7 +74,7 @@ fn answer(io: std.Io, server: *std.Io.net.Server, exchange: *Exchange) void {
 }
 
 /// Runs the queue once, as `queue-run` would, `ahead_ms` past now.
-fn drain(scenario: *Scenario, ahead_ms: i64) !void {
+pub fn drain(scenario: *Scenario, ahead_ms: i64) !void {
     std.debug.assert(ahead_ms >= 0);
 
     var worker = scenario.ctx(.system);
@@ -190,7 +190,9 @@ test "a connection: approved, swapped in queued work, carried, refreshed, discon
     const address = try std.Io.net.IpAddress.parse("127.0.0.1", provider_port);
     // The stand-in's port is the plugin's, fixed when it builds: taken by another run here,
     // the test is skipped rather than failed.
-    var server = address.listen(io, .{}) catch |err| switch (err) {
+    var server = address.listen(io, .{
+        .reuse_address = true,
+    }) catch |err| switch (err) {
         error.AddressInUse => return error.SkipZigTest,
         else => return err,
     };
@@ -253,7 +255,7 @@ test "a connection: approved, swapped in queued work, carried, refreshed, discon
 }
 
 /// The second of two requests in a row: answered once the first one's thread is done.
-fn answer_after(
+pub fn answer_after(
     io: std.Io,
     server: *std.Io.net.Server,
     exchange: *Exchange,

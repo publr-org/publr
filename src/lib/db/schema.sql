@@ -415,6 +415,7 @@ CREATE TABLE IF NOT EXISTS connections (
     pending      BLOB NOT NULL DEFAULT x'',
     connected_by TEXT NOT NULL DEFAULT '',
     updated_at   INTEGER NOT NULL,
+    relay        TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (plugin, name)
 ) STRICT;
 
