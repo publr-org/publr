@@ -47,7 +47,7 @@ pub fn main(init: std.process.Init) !u8 {
     try expect_namespaces(init, binary, work_dir);
     try expect_contains(init, bare, work_dir, &.{"agents"}, "publr plugin build --name");
     try expect_starter(init, bare, work_dir);
-    try expect_contains(init, bare, work_dir, &.{"--help"}, "run `publr agents` first");
+    try expect_contains(init, bare, work_dir, &.{"--help"}, "first `publr find");
     try expect_contains(init, bare, work_dir, &.{"--commands"}, "content_type get --type <text>");
     try expect_auth(init, binary, work_dir);
     const sandboxed = @import("smoke/sandboxed_plugins.zig");

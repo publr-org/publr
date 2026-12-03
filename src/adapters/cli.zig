@@ -531,9 +531,9 @@ const help_header =
     \\Making, cloning, packing, deploying sites and building plugins is the `publr` command's:
     \\`brew install publr-org/tap/publr` or `curl -fsSL https://publr.dev/install.sh | sh`.
     \\
-    \\An agent building on Publr: run `publr agents` first, and read all of it. Every command
-    \\with its flags, on one line each: `publr --commands`. The command for a task:
-    \\`publr find "<what you want to do>"`.
+    \\An agent building on Publr: first `publr find "<what you want to do>"`, the commands
+    \\and guide entries for the task. The guide: `publr agents`. Every command with its flags,
+    \\on one line each: `publr --commands`.
     \\
     \\Options:
     \\
