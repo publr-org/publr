@@ -12,3 +12,31 @@ msgstr ""
 msgid "A guest at the porch"
 msgstr ""
 
+#: main.zig
+msgid "A porch, 0.2.0: knocking is for staff now, ringing still for visitors"
+msgstr ""
+
+#: main.zig
+msgid "A porch, 0.2.0: knocking is for staff now, ringing still for visitors."
+msgstr ""
+
+#: main.zig
+msgid "The next version of `porch`, uploaded as its update: `porch.knock` no longer takes\nuntrusted callers, so a grant of it on the type's role is dropped."
+msgstr ""
+
+#: main.zig
+msgid "Knocks at the door"
+msgstr ""
+
+#: main.zig
+msgid "Knocks at the door."
+msgstr ""
+
+#: main.zig
+msgid "Rings the bell"
+msgstr ""
+
+#: main.zig
+msgid "Rings the bell."
+msgstr ""
+

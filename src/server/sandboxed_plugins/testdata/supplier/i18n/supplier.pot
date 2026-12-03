@@ -4,3 +4,67 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Asks a supplier for prices, with its API key"
+msgstr ""
+
+#: main.zig
+msgid "Asks a supplier for prices, with its API key."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed that declares a secret, SUPPLIER_API_KEY, and sends it from\na queued job as `{secret:SUPPLIER_API_KEY}`: an administrator can leave it empty when\nenabling it, fill it later on its page, and watch its job's request carry it. Each\nrequest, or why it was refused, shows on its Log tab."
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address with the supplier's key, sent by a job"
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address with the supplier's key, sent by a job."
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET with the key; what it answered, or why it did not go, is logged"
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET with the key; what it answered, or why it did not go, is logged."
+msgstr ""
+
+#: main.zig
+msgid "Secrets this plugin uses; an administrator fills them in"
+msgstr ""
+
+#: main.zig
+msgid "Secrets this plugin uses; an administrator fills them in."
+msgstr ""
+
+#: main.zig
+msgid "Supplier API key"
+msgstr ""
+
+#: main.zig
+msgid "In the supplier's dashboard under Settings › API › Keys."
+msgstr ""
+
+#: main.zig
+msgid "Supplier API key\n\nIn the supplier's dashboard under Settings › API › Keys."
+msgstr ""
+
+#: main.zig
+msgid "The address to send a GET to"
+msgstr ""
+
+#: main.zig
+msgid "Url"
+msgstr ""
+
+#: main.zig
+msgid "The Authorization header it sends; a secret goes in as {secret:NAME}"
+msgstr ""
+
+#: main.zig
+msgid "Authorization"
+msgstr ""
+

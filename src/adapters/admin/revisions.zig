@@ -279,5 +279,5 @@ fn status_label(session: *admin.Session, id: []const u8) admin.Error![]const u8 
     const known = statuses.known(&session.ctx) catch return error.OutOfMemory;
     const found = statuses.find_in(known, id) orelse return id;
 
-    return session.declared(found.label);
+    return session.declared_named(found.id, found.label);
 }

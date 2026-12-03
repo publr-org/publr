@@ -1,6 +1,6 @@
 //! The admin's languages: one catalogue per language the plugins bring PO files for, built
-//! once when the server starts from every file in that language. English is the source text
-//! and needs none.
+//! once when the server starts from every file in that language, each domain's words apart
+//! (`model/i18n/catalog.zig`). English is the source text and needs none.
 const std = @import("std");
 const public_operation = @import("../publr/operation.zig");
 const model = @import("../model.zig");
@@ -10,16 +10,7 @@ const SdkMessage = @import("../sdk/context.zig").Message;
 
 const Catalog = model.i18n.Catalog;
 const Source = model.i18n.catalog.Source;
-const Choice = model.i18n.catalog.Choice;
 const OwnedTranslation = @import("../sdk/plugin.zig").OwnedTranslation;
-
-/// A choice as Site Health keeps it, in the language it is for.
-pub const Kept = struct {
-    locale: []const u8,
-    context: []const u8 = "",
-    id: []const u8,
-    provider: []const u8,
-};
 
 pub const languages_max: u32 = 64;
 
@@ -28,42 +19,78 @@ pub const Language = struct {
     label: []const u8,
     catalog: Catalog,
     /// The catalogue as the browser and the render's script engine read it:
-    /// `globalThis.__publr_messages = { rule, messages }`.
+    /// `globalThis.__publr_messages = { rule, domains: { <domain>: { <key>: forms } } }`.
     script: []const u8,
 };
 
-const LanguageDisagreements = @import("../sdk/context.zig").LanguageDisagreements;
 const Coverage = @import("../sdk/context.zig").Coverage;
 const coverage_of = @import("languages/coverage.zig").of;
 /// An installed plugin's marked messages, as its manifest lists them.
 pub const Marked = @import("languages/coverage.zig").Marked;
 
-/// A catalogue's text for a message, as `runtime.Translator.lookup` asks it; `context` is
-/// the language's `*const Catalog`.
+/// What a render's `runtime.Translator` reads: a language's catalogue, and whose words a
+/// message no compiler stamped with its domain is (the app's own on an app's page, the
+/// core's in the admin).
+pub const Speaking = struct {
+    catalog: *const Catalog,
+    domain: []const u8 = "",
+    /// Words whose owner the caller cannot name (`ctx.translate`): any domain's.
+    anywhere: bool = false,
+};
+
+/// A catalogue's text for a message, as `runtime.Translator.lookup` asks it; `context` is a
+/// `*const Speaking`.
 pub fn lookup(
     context: *const anyopaque,
+    domain: []const u8,
     message_context: []const u8,
     id: []const u8,
     plural: []const u8,
     count: ?f64,
 ) ?[]const u8 {
-    const catalog: *const Catalog = @ptrCast(@alignCast(context));
+    const speaking: *const Speaking = @ptrCast(@alignCast(context));
+    const whose = if (domain.len > 0) domain else speaking.domain;
+    const counted = if (plural.len > 0) count else null;
 
     std.debug.assert(id.len > 0);
 
-    return catalog.lookup(message_context, id, if (plural.len > 0) count else null);
+    if (speaking.anywhere) {
+        return speaking.catalog.anywhere(whose, message_context, id, counted);
+    }
+
+    return speaking.catalog.lookup(whose, message_context, id, counted);
+}
+
+/// The render's translator for `language`, a message no compiler stamped being `domain`'s
+/// (empty: the core's).
+pub fn translator_of(
+    arena: std.mem.Allocator,
+    language: *const Language,
+    domain: []const u8,
+) error{OutOfMemory}!*const runtime.Translator {
+    std.debug.assert(language.locale.len > 0);
+
+    const speaking = try arena.create(Speaking);
+    const translator = try arena.create(runtime.Translator);
+
+    speaking.* = .{
+        .catalog = &language.catalog,
+        .domain = domain,
+    };
+    translator.* = .{
+        .context = speaking,
+        .lookup = lookup,
+    };
+
+    return translator;
 }
 
 pub const Languages = struct {
     gpa: std.mem.Allocator,
     arena: std.heap.ArenaAllocator,
     list: []const Language,
-    /// Each language's messages its translations render differently.
-    disagreements: []const LanguageDisagreements = &.{},
     /// Each language over each domain's messages.
     coverage: []const Coverage = &.{},
-    /// The choices the catalogues were built with, as stored; rebuilt when they change.
-    applied: []const u8 = "",
     /// The installed plugins' translations, beside the compiled-in ones (`set_installed`),
     /// in memory of their own.
     installed: []const OwnedTranslation = &.{},
@@ -81,7 +108,6 @@ pub const Languages = struct {
         std.debug.assert(registry.translations.len <= 1024);
 
         languages.gpa = gpa;
-        languages.applied = "";
         languages.installed = &.{};
         languages.marked = &.{};
         languages.installed_arena = null;
@@ -90,20 +116,18 @@ pub const Languages = struct {
         languages.arena = .init(gpa);
         errdefer languages.arena.deinit();
 
-        languages.list = try build(languages.arena.allocator(), registry.translations, &.{});
+        languages.list = try build(languages.arena.allocator(), registry.translations);
         const arena = languages.arena.allocator();
 
-        languages.disagreements = try disagreements_of(arena, registry.translations);
         languages.coverage = try coverage_of(arena, languages.list, registry.translations, &.{});
     }
 
-    /// The view operations read the disagreements through (`Ctx.translations`).
+    /// The view operations read the languages through (`Ctx.translations`).
     pub fn view(languages: *const Languages) @import("../sdk/context.zig").Translations {
         std.debug.assert(languages.list.len <= languages_max);
 
         return .{
             .context = languages,
-            .disagreements = read_disagreements,
             .coverage = read_coverage,
             .say = say,
             .spoken = read_spoken,
@@ -126,21 +150,9 @@ pub const Languages = struct {
         languages.* = undefined;
     }
 
-    /// The catalogues built again with `stored` choices (Site Health's, as JSON), when they
-    /// differ from the ones applied. A choice that no longer parses is left out.
-    pub fn apply(languages: *Languages, stored: []const u8) !void {
-        std.debug.assert(stored.len <= 16 << 20);
-
-        if (std.mem.eql(u8, stored, languages.applied)) {
-            return;
-        }
-
-        try languages.rebuild(stored);
-    }
-
     /// The installed plugins' translations, as their modules brought them, and the
-    /// messages each marks: copied, and the catalogues built again with them and the choices
-    /// applied. A file that does not build leaves every installed one out, logged; the
+    /// messages each marks: copied, and the catalogues built again with them. A file that
+    /// does not build leaves every installed one out, logged; the
     /// server's own words stay.
     pub fn set_installed(
         languages: *Languages,
@@ -168,10 +180,10 @@ pub const Languages = struct {
         languages.marked = kept_marked;
         languages.installed_arena = copies;
 
-        languages.rebuild(languages.applied) catch |err| {
+        languages.rebuild() catch |err| {
             std.log.err("languages: the installed plugins' translations are left out: {t}", .{err});
             languages.installed = &.{};
-            try languages.rebuild(languages.applied);
+            try languages.rebuild();
         };
 
         if (before) |old| {
@@ -201,10 +213,10 @@ pub const Languages = struct {
         languages.apps = kept;
         languages.apps_arena = copies;
 
-        languages.rebuild(languages.applied) catch |err| {
+        languages.rebuild() catch |err| {
             std.log.err("languages: the apps' translations are left out: {t}", .{err});
             languages.apps = &.{};
-            try languages.rebuild(languages.applied);
+            try languages.rebuild();
         };
 
         if (before) |old| {
@@ -229,29 +241,22 @@ pub const Languages = struct {
         });
     }
 
-    fn rebuild(languages: *Languages, stored: []const u8) !void {
-        std.debug.assert(stored.len <= 16 << 20);
+    fn rebuild(languages: *Languages) !void {
+        std.debug.assert(languages.installed.len <= 1024);
+        std.debug.assert(languages.apps.len <= 1024);
 
         var fresh: std.heap.ArenaAllocator = .init(languages.gpa);
         errdefer fresh.deinit();
 
-        // `stored` may be the choices applied now, in the memory about to go.
         const arena = fresh.allocator();
-        const applied = try arena.dupe(u8, stored);
-        const kept = std.json.parseFromSliceLeaky([]const Kept, arena, applied, .{
-            .ignore_unknown_fields = true,
-        }) catch &.{};
         const all = try languages.every(arena);
-        const list = try build(arena, all, kept);
-        const disagreements = try disagreements_of(arena, all);
+        const list = try build(arena, all);
         const coverage = try coverage_of(arena, list, all, languages.marked);
 
         languages.arena.deinit();
         languages.arena = fresh;
         languages.list = list;
-        languages.disagreements = disagreements;
         languages.coverage = coverage;
-        languages.applied = applied;
     }
 
     /// Every language the catalogues hold, by locale and label: what the admin may speak.
@@ -278,7 +283,6 @@ pub const Languages = struct {
 fn build(
     arena: std.mem.Allocator,
     translations: []const OwnedTranslation,
-    kept: []const Kept,
 ) ![]const Language {
     std.debug.assert(translations.len <= 1024);
 
@@ -292,8 +296,7 @@ fn build(
         }
 
         const sources = try sources_of(arena, translations[index..], translation.locale);
-        const choices = try choices_in(arena, kept, translation.locale);
-        const catalog = Catalog.init(arena, translation.locale, sources, choices) catch |err| {
+        const catalog = Catalog.init(arena, translation.locale, sources) catch |err| {
             std.log.err("languages: the {s} translations: {t}", .{ translation.locale, err });
 
             return err;
@@ -314,8 +317,8 @@ fn build(
     return list.items;
 }
 
-/// `globalThis.__publr_messages = { rule, messages }`: each message under its key (its
-/// context, `\u0004`, then its text, or its text alone), as its forms.
+/// `globalThis.__publr_messages = { rule, domains }`: each domain's messages apart, each under
+/// its key (its context, `\u0004`, then its text, or its text alone), as its forms.
 fn script_of(arena: std.mem.Allocator, catalog: *const Catalog) ![]const u8 {
     std.debug.assert(catalog.locale.len > 0);
 
@@ -325,16 +328,23 @@ fn script_of(arena: std.mem.Allocator, catalog: *const Catalog) ![]const u8 {
         .writer = writer,
     };
 
-    try writer.print("globalThis.__publr_messages={{\"rule\":\"{t}\",\"messages\":", .{
+    try writer.print("globalThis.__publr_messages={{\"rule\":\"{t}\",\"domains\":", .{
         catalog.rule,
     });
     try stringify.beginObject();
 
-    var entries = catalog.map.iterator();
+    for (catalog.domains.keys(), catalog.domains.values()) |domain, messages| {
+        try stringify.objectField(domain);
+        try stringify.beginObject();
 
-    while (entries.next()) |entry| {
-        try stringify.objectField(entry.key_ptr.*);
-        try stringify.write(entry.value_ptr.*);
+        var entries = messages.iterator();
+
+        while (entries.next()) |entry| {
+            try stringify.objectField(entry.key_ptr.*);
+            try stringify.write(entry.value_ptr.*);
+        }
+
+        try stringify.endObject();
     }
 
     try stringify.endObject();
@@ -364,12 +374,17 @@ fn say(
     }
 
     const found = languages.find(locale);
-    const translator: ?runtime.Translator = if (found) |language| .{
-        .context = &language.catalog,
+    const speaking: ?Speaking = if (found) |language| .{
+        .catalog = &language.catalog,
+        .anywhere = message.anywhere,
+    } else null;
+    const translator: ?runtime.Translator = if (speaking) |*held| .{
+        .context = held,
         .lookup = lookup,
     } else null;
 
     return runtime.translate(arena, if (translator) |*held| held else null, .{
+        .domain = message.domain,
         .context = message.context,
         .id = message.id,
         .plural = message.plural,
@@ -406,66 +421,7 @@ fn read_coverage(context: *const anyopaque) []const Coverage {
     return languages.coverage;
 }
 
-fn read_disagreements(context: *const anyopaque) []const LanguageDisagreements {
-    const languages: *const Languages = @ptrCast(@alignCast(context));
-
-    std.debug.assert(languages.list.len <= languages_max);
-
-    return languages.disagreements;
-}
-
-/// Each language's disagreements between the site's own words and a plugin's translation of
-/// the same text: two plugins' translations never disagree, each holding its own words.
-fn disagreements_of(
-    arena: std.mem.Allocator,
-    translations: []const OwnedTranslation,
-) ![]const LanguageDisagreements {
-    std.debug.assert(translations.len <= 1024);
-
-    var out: std.ArrayList(LanguageDisagreements) = .empty;
-
-    for (translations, 0..) |owned, index| {
-        if (seen(translations[0..index], owned.translation.locale)) {
-            continue;
-        }
-
-        const sources = try sources_of(arena, translations[index..], owned.translation.locale);
-
-        try out.append(arena, .{
-            .locale = owned.translation.locale,
-            .label = owned.translation.label,
-            .conflicts = try site_own_conflicts(arena, sources),
-        });
-    }
-
-    return out.items;
-}
-
-/// The conflicts among `sources` one of the site's own files is in.
-fn site_own_conflicts(
-    arena: std.mem.Allocator,
-    sources: []const Source,
-) ![]const model.i18n.conflicts.Conflict {
-    std.debug.assert(sources.len <= 1024);
-
-    const all = try model.i18n.conflicts.of(arena, sources);
-    var kept: std.ArrayList(model.i18n.conflicts.Conflict) = .empty;
-
-    for (all) |conflict| {
-        for (conflict.candidates) |candidate| {
-            if (candidate.first_party) {
-                try kept.append(arena, conflict);
-                break;
-            }
-        }
-    }
-
-    std.debug.assert(kept.items.len <= all.len);
-
-    return kept.items;
-}
-
-/// Every PO file in `locale`, each with who brings it; the site's own words first-party.
+/// Every PO file in `locale`, each under the domain whose words it translates.
 pub fn sources_of(
     arena: std.mem.Allocator,
     translations: []const OwnedTranslation,
@@ -478,32 +434,13 @@ pub fn sources_of(
     for (translations) |owned| {
         if (std.mem.eql(u8, owned.translation.locale, locale)) {
             try sources.append(arena, .{
-                .provider = owned.plugin,
-                .first_party = owned.site_own,
+                .domain = owned.domain,
                 .po = owned.translation.po,
             });
         }
     }
 
     return sources.items;
-}
-
-fn choices_in(arena: std.mem.Allocator, kept: []const Kept, locale: []const u8) ![]const Choice {
-    std.debug.assert(locale.len > 0);
-
-    var choices: std.ArrayList(Choice) = .empty;
-
-    for (kept) |choice| {
-        if (std.mem.eql(u8, choice.locale, locale) and choice.id.len > 0) {
-            try choices.append(arena, .{
-                .context = choice.context,
-                .id = choice.id,
-                .provider = choice.provider,
-            });
-        }
-    }
-
-    return choices.items;
 }
 
 fn seen(earlier: []const OwnedTranslation, locale: []const u8) bool {
@@ -518,7 +455,7 @@ fn seen(earlier: []const OwnedTranslation, locale: []const u8) bool {
     return false;
 }
 
-test "a language's files merged into one catalogue, the first file winning" {
+test "a language's catalogue: each translation plugin's words under the domain it translates" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
@@ -551,13 +488,38 @@ test "a language's files merged into one catalogue, the first file winning" {
             },
         },
     };
-    const list = try build(arena_state.allocator(), &files, &.{});
+    const arena = arena_state.allocator();
+    const list = try build(arena, &files);
+    const polish = &list[0];
 
     try std.testing.expectEqual(@as(usize, 2), list.len);
-    try std.testing.expectEqualStrings("Zapisz", list[0].catalog.lookup("", "Save", null).?);
-    try std.testing.expect(std.mem.indexOf(u8, list[0].script, "\"Save\":[\"Zapisz\"]") != null);
-    try std.testing.expectEqualStrings("Kosz", list[0].catalog.lookup("", "Trash", null).?);
-    try std.testing.expectEqualStrings("Speichern", list[1].catalog.lookup("", "Save", null).?);
+    try std.testing.expectEqualStrings("Zapisz", polish.catalog.lookup("", "", "Save", null).?);
+    const orders_save = polish.catalog.lookup("orders", "", "Save", null).?;
+
+    try std.testing.expectEqualStrings("Zachowaj", orders_save);
+    try std.testing.expect(polish.catalog.lookup("publr", "", "Trash", null) == null);
+    try std.testing.expectEqualStrings("Speichern", list[1].catalog.lookup("", "", "Save", null).?);
+
+    const script = polish.script;
+
+    const core_words = "\"publr\":{\"Save\":[\"Zapisz\"]}";
+
+    try std.testing.expect(std.mem.indexOf(u8, script, core_words) != null);
+    try std.testing.expect(std.mem.indexOf(u8, script, "\"orders\":{") != null);
+    try std.testing.expect(std.mem.indexOf(u8, script, "\"Save\":[\"Zachowaj\"]") != null);
+
+    // A render's translator: a stamped message in its domain, an unstamped one the default's.
+    const orders_page = try translator_of(arena, polish, "orders");
+    const said = try runtime.translate(arena, orders_page, .{
+        .id = "Save",
+    });
+    const core_said = try runtime.translate(arena, orders_page, .{
+        .domain = "publr",
+        .id = "Save",
+    });
+
+    try std.testing.expectEqualStrings("Zachowaj", said);
+    try std.testing.expectEqualStrings("Zapisz", core_said);
 }
 
 test "queued work speaks the language it was queued in: a job about a Polish record, in Polish" {
@@ -610,7 +572,7 @@ test "queued work speaks the language it was queued in: a job about a Polish rec
         .list = &.{},
     };
     defer languages.arena.deinit();
-    languages.list = try build(languages.arena.allocator(), &files, &.{});
+    languages.list = try build(languages.arena.allocator(), &files);
 
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
@@ -718,7 +680,7 @@ test "queued work tells each in their own words: the admin in English, the visit
         .list = &.{},
     };
     defer languages.arena.deinit();
-    languages.list = try build(languages.arena.allocator(), &files, &.{});
+    languages.list = try build(languages.arena.allocator(), &files);
 
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
@@ -760,7 +722,6 @@ test "an app's own PO file joins the catalogues, its words its own, gone with th
     const words = [_]OwnedTranslation{.{
         .plugin = "shop",
         .domain = "shop",
-        .site_own = true,
         .translation = .{
             .locale = "pl",
             .label = "pl",
@@ -771,7 +732,7 @@ test "an app's own PO file joins the catalogues, its words its own, gone with th
     try languages.set_apps(&words);
 
     const polish = languages.find("pl").?;
-    const said = polish.catalog.lookup("", "Add to bag", null).?;
+    const said = polish.catalog.lookup("shop", "", "Add to bag", null).?;
 
     try std.testing.expectEqualStrings("Do koszyka", said);
     try std.testing.expect(std.mem.indexOf(u8, polish.script, "Do koszyka") != null);
@@ -780,7 +741,12 @@ test "an app's own PO file joins the catalogues, its words its own, gone with th
 
     const left = languages.find("pl");
 
-    try std.testing.expect(left == null or left.?.catalog.lookup("", "Add to bag", null) == null);
+    const kept = if (left) |language|
+        language.catalog.lookup("shop", "", "Add to bag", null)
+    else
+        null;
+
+    try std.testing.expect(kept == null);
 }
 
 test "a plugin's words reach a Polish admin through its translation plugin, counted against them" {
@@ -814,12 +780,13 @@ test "a plugin's words reach a Polish admin through its translation plugin, coun
 
     const polish = languages.find("pl").?;
 
-    try std.testing.expectEqualStrings("Opłacone", polish.catalog.lookup("", "Paid", null).?);
+    const catalog = &polish.catalog;
 
-    // Two plugins' translations of the same text are each their plugin's: no disagreement.
-    for (languages.disagreements) |language| {
-        try std.testing.expectEqual(@as(usize, 0), language.conflicts.len);
-    }
+    try std.testing.expectEqualStrings("Opłacone", catalog.lookup("orders", "", "Paid", null).?);
+
+    // The same English in two domains: each its own translation.
+    try std.testing.expectEqualStrings("Zachowaj", catalog.lookup("orders", "", "Save", null).?);
+    try std.testing.expectEqualStrings("Zapisz", catalog.lookup("publr", "", "Save", null).?);
 
     var found: ?@import("../sdk/context.zig").Coverage = null;
 
@@ -876,7 +843,6 @@ fn deep_copy(
         copy.* = .{
             .plugin = try arena.dupe(u8, owned.plugin),
             .domain = try arena.dupe(u8, owned.domain),
-            .site_own = owned.site_own,
             .translation = .{
                 .locale = try arena.dupe(u8, translation.locale),
                 .label = try arena.dupe(u8, translation.label),
@@ -908,4 +874,66 @@ fn words_copy(
     }
 
     return copies;
+}
+
+test "two plugins' same English, translated differently, each say their own" {
+    var languages: Languages = undefined;
+    try languages.init(std.testing.allocator);
+    defer languages.deinit();
+
+    const brought = [_]OwnedTranslation{ .{
+        .plugin = "language_orders_pl",
+        .domain = "orders",
+        .translation = .{
+            .locale = "pl",
+            .label = "Polski",
+            .po = "msgid \"Default\"\nmsgstr \"Domyślne\"\n",
+        },
+    }, .{
+        .plugin = "language_tax_pl",
+        .domain = "tax",
+        .translation = .{
+            .locale = "pl",
+            .label = "Polski",
+            .po = "msgid \"Default\"\nmsgstr \"Stawka podstawowa\"\n",
+        },
+    } };
+
+    try languages.set_installed(&brought, &.{});
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const view = languages.view();
+    const orders = try view.say(view.context, arena, "pl", .{
+        .domain = "orders",
+        .id = "Default",
+    });
+    const tax = try view.say(view.context, arena, "pl", .{
+        .domain = "tax",
+        .id = "Default",
+    });
+    const shipping = try view.say(view.context, arena, "pl", .{
+        .domain = "shipping",
+        .id = "Default",
+    });
+
+    try std.testing.expectEqualStrings("Domyślne", orders);
+    try std.testing.expectEqualStrings("Stawka podstawowa", tax);
+    // A plugin no translation holds the words of: English, never another plugin's.
+    try std.testing.expectEqualStrings("Default", shipping);
+
+    // The same in a render: each view's call stamped with its plugin.
+    const page = try translator_of(arena, languages.find("pl").?, "");
+    const drawn_orders = try runtime.translate(arena, page, .{
+        .domain = "orders",
+        .id = "Default",
+    });
+    const drawn_tax = try runtime.translate(arena, page, .{
+        .domain = "tax",
+        .id = "Default",
+    });
+
+    try std.testing.expectEqualStrings("Domyślne", drawn_orders);
+    try std.testing.expectEqualStrings("Stawka podstawowa", drawn_tax);
 }

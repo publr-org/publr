@@ -4,3 +4,27 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Tracks errors, for the tests of `publr.errors.Failed` and of the sign-in refusals kept"
+msgstr ""
+
+#: main.zig
+msgid "outside their write.\n\n`break` logs an error line, refuses, or fails as asked; its `on` hooks write on the Log\nwhat they heard."
+msgstr ""
+
+#: main.zig
+msgid "Breaks in the way asked"
+msgstr ""
+
+#: main.zig
+msgid "Breaks in the way asked."
+msgstr ""
+
+#: main.zig
+msgid "`line`, `refuse` or `crash`"
+msgstr ""
+
+#: main.zig
+msgid "How"
+msgstr ""
+

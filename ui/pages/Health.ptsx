@@ -44,8 +44,6 @@ export type HealthProps = {
   next_href: string;
   notice: string;
   problem: string;
-  /** Translations not picked yet where plugins disagree: the second tab's count. */
-  translations_open?: number;
   /** Field groups placed by a location rule no plugin brings any more (its plugin removed):
    * the rule never matches, so the group shows nowhere through it. */
   unplaced?: Array<{ group: string; href: string; rule: string }>;
@@ -55,14 +53,14 @@ export type HealthProps = {
  * references first: records pointing at a record in the trash, gone for good, or of a type
  * no longer shared with their app. Every action posts the one form: a row's button names
  * its case (`one`), the band's buttons the ticked ones (`case`). */
-export function Health({ cases, kept, show_kept, next_href, notice, problem, translations_open = 0, unplaced = [] }: HealthProps) {
+export function Health({ cases, kept, show_kept, next_href, notice, problem, unplaced = [] }: HealthProps) {
   return (
     <IndexPage
       tabs={
         <TabNav label={Publr.t("Site Health")}>
           <TabNavLink href="/admin/health" active={true}>{Publr.t("Broken references")}</TabNavLink>
           <TabNavLink href="/admin/health/translations" active={false}>
-            {translations_open > 0 ? Publr.t("Translations ({count})", { count: translations_open }) : Publr.t("Translations")}
+            {Publr.t("Translations")}
           </TabNavLink>
           <TabNavLink href="/admin/health/per-visitor" active={false}>{Publr.t("Drawn per visitor")}</TabNavLink>
         </TabNav>

@@ -4,3 +4,75 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Keeps a number in its memory"
+msgstr ""
+
+#: main.zig
+msgid "Keeps a number in its memory."
+msgstr ""
+
+#: main.zig
+msgid "The plugin the sandbox's instances are tested with, only ever installed: `keeper remember`\nleaves a number in the module's memory and answers the one it found there, so a test sees\nwhether two calls ran on one instance. `keeper crash` traps, `keeper spin` works for a\nwhile, and `relay`, `stumble` and `spin_nested` call those from inside a call of its own.\n`keeper weigh` passes a load through the plugin's modifier, which works as long as the\nload says."
+msgstr ""
+
+#: main.zig
+msgid "Keep a number, and answer the one kept before"
+msgstr ""
+
+#: main.zig
+msgid "Keep a number, then call `remember` from inside the call"
+msgstr ""
+
+#: main.zig
+msgid "Stop on a trap"
+msgstr ""
+
+#: main.zig
+msgid "Call `crash` from inside the call, then `remember`"
+msgstr ""
+
+#: main.zig
+msgid "Work for some rounds"
+msgstr ""
+
+#: main.zig
+msgid "Call `spin` as many times as `turn` says, from inside the call"
+msgstr ""
+
+#: main.zig
+msgid "Weigh a load through the plugin's own modifier"
+msgstr ""
+
+#: main.zig
+msgid "How many rounds weighing it takes"
+msgstr ""
+
+#: main.zig
+msgid "What the rounds added up to"
+msgstr ""
+
+#: main.zig
+msgid "How many rounds to work"
+msgstr ""
+
+#: main.zig
+msgid "Rounds"
+msgstr ""
+
+#: main.zig
+msgid "Which turn this is, of a caller that asks many times"
+msgstr ""
+
+#: main.zig
+msgid "Turn"
+msgstr ""
+
+#: main.zig
+msgid "The number to keep"
+msgstr ""
+
+#: main.zig
+msgid "Value"
+msgstr ""
+

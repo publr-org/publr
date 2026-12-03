@@ -119,6 +119,8 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     var session = try admin.require(request, response, ctx) orelse return;
     const page = try found(&session) orelse return absent(&session);
 
+    session.domain = page.plugin;
+
     if (page.tabs) {
         return open_first_tab(&session, page);
     }
@@ -137,7 +139,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         query,
     });
 
-    const title = try session.declared(page.label);
+    const title = try session.declared_by(page.plugin, page.label);
     const operations = try pages.operations_of(&session, page.plugin);
 
     if (page.bare) {
@@ -366,6 +368,8 @@ pub fn frame(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     var session = try admin.require(request, response, ctx) orelse return;
     const page = try found(&session) orelse return response.text(.not_found, "Not Found");
+
+    session.domain = page.plugin;
 
     if (page.declared() or page.tabs) {
         return response.text(.not_found, "Not Found");

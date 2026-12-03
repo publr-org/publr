@@ -280,7 +280,7 @@ pub const SandboxApi = struct {
     pub fn t(self: *const SandboxApi, comptime text: []const u8, values: anytype) []const u8 {
         comptime std.debug.assert(text.len > 0);
 
-        const said = translated(self.arena_allocator, text, "", null) orelse text;
+        const said = translated(self.arena_allocator, text, "", null, false) orelse text;
 
         return filled_in(self.arena_allocator, said, values) catch said;
     }
@@ -295,7 +295,7 @@ pub const SandboxApi = struct {
         comptime std.debug.assert(one.len > 0 and many.len > 0);
 
         const source = if (count == 1) one else many;
-        const said = translated(self.arena_allocator, one, many, count) orelse source;
+        const said = translated(self.arena_allocator, one, many, count, false) orelse source;
 
         return filled_in(self.arena_allocator, said, values) catch said;
     }
@@ -310,7 +310,7 @@ pub const SandboxApi = struct {
             return text;
         }
 
-        return translated(self.arena_allocator, text, "", null) orelse text;
+        return translated(self.arena_allocator, text, "", null, true) orelse text;
     }
 
     /// The language the call speaks (`pl`, `en`): what `t` answers in.
@@ -780,13 +780,18 @@ fn translated(
     id: []const u8,
     plural: []const u8,
     count: ?u64,
+    anywhere: bool,
 ) ?[]const u8 {
     std.debug.assert(id.len > 0);
 
-    const asked = wire.Message.of("", id, plural, if (count) |number|
+    // The plugin's own words: the host knows whose code asks.
+    var asked = wire.Message.of("", "", id, plural, if (count) |number|
         @as(?f64, @floatFromInt(number))
     else
         null);
+
+    asked.anywhere = @intFromBool(anywhere);
+
     var result: wire.Result = .{
         .ptr = 0,
         .len = 0,

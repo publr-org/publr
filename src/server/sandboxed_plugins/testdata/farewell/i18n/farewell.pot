@@ -4,3 +4,31 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Says goodbye"
+msgstr ""
+
+#: main.zig
+msgid "Says goodbye."
+msgstr ""
+
+#: main.zig
+msgid "The smallest installed plugin: one operation, nothing asked for. What parity installs.\nA plugin with one operation and no permissions."
+msgstr ""
+
+#: main.zig
+msgid "Say goodbye to someone"
+msgstr ""
+
+#: main.zig
+msgid "Say goodbye to the last one first"
+msgstr ""
+
+#: main.zig
+msgid "Who to say goodbye to"
+msgstr ""
+
+#: main.zig
+msgid "Who"
+msgstr ""
+

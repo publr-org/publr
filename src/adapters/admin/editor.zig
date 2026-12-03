@@ -717,6 +717,9 @@ pub fn Editor(comptime domain: Domain) type {
                 return null;
             };
 
+            // The page is the type's: its fields' and statuses' words are its owner's.
+            session.domain = got.definition.owner;
+
             return got.definition;
         }
 
@@ -3560,7 +3563,7 @@ fn pickers_of(session: *Session) Error![]const views.RecordEditor.DimensionsItem
         try out.append(session.arena, .{
             .name = dimension.name,
             .param = if (dimension.param.len > 0) dimension.param else dimension.name,
-            .label = try session.declared(word),
+            .label = try session.declared_by(dimension.plugin, word),
             .values = items,
         });
     }

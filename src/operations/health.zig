@@ -27,10 +27,8 @@ pub const operations = [_]type{
     Count,
     Keep,
     Unlink,
-    translations.Translations,
     coverage.Coverage,
     per_visitor.PerVisitor,
-    translations.ChooseTranslation,
     translations.MissingTranslations,
 };
 
@@ -144,10 +142,8 @@ pub const Count = struct {
             .after = "",
         }, &counting, Counting.visit);
 
-        const disagreeing = try translations.listed(ctx, 0);
-
         return .{
-            .count = counting.count + disagreeing.open,
+            .count = counting.count,
         };
     }
 };

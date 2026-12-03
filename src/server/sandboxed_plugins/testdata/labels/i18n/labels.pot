@@ -4,3 +4,31 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Prints labels for the shelf's items, by SKU"
+msgstr ""
+
+#: main.zig
+msgid "Prints labels for the shelf's items, by SKU."
+msgstr ""
+
+#: main.zig
+msgid "Needs `shelf` (`depends_on`) and reads its items' `sku` as text: with a shelf whose SKUs\nare numbers it can't be enabled, and its page says why."
+msgstr ""
+
+#: main.zig
+msgid "Finds the item a label is for"
+msgstr ""
+
+#: main.zig
+msgid "Finds the item a label is for."
+msgstr ""
+
+#: main.zig
+msgid "The SKU to print a label for"
+msgstr ""
+
+#: main.zig
+msgid "Sku"
+msgstr ""
+

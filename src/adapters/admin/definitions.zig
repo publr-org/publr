@@ -380,6 +380,8 @@ pub fn Pages(comptime domain: Domain) type {
                 }
             }
 
+            session.domain = got.definition.owner;
+
             return got;
         }
 

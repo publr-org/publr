@@ -4,3 +4,43 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Puts prices on the site"
+msgstr ""
+
+#: main.zig
+msgid "Puts prices on the site."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed, writing another type's records: notes the site keeps. It asks\nfor `records.write` on `note` with `.publish`, so an administrator can switch `.publish` off\nand watch its new notes wait for approval, then switch it back on. It withdraws a note\nfor good only from its `.destructive` operation, for an administrator."
+msgstr ""
+
+#: main.zig
+msgid "Post a price as a note, and put it live"
+msgstr ""
+
+#: main.zig
+msgid "Withdraws a price for good: its note goes to the trash and is destroyed"
+msgstr ""
+
+#: main.zig
+msgid "Withdraws a price for good: its note goes to the trash and is destroyed."
+msgstr ""
+
+#: main.zig
+msgid "The note, by id"
+msgstr ""
+
+#: main.zig
+msgid "Id"
+msgstr ""
+
+#: main.zig
+msgid "The price, as the note's title"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+

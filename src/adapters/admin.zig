@@ -418,6 +418,9 @@ pub const Session = struct {
     csrf: [auth.csrf.token_len]u8 = undefined,
     /// The language the admin speaks to the person (`language.zig`).
     language: language_module.Language = .{},
+    /// Whose page this is: the plugin a plugin's page belongs to, whose declared words
+    /// (`declared`) it shows first; empty for the core's pages.
+    domain: []const u8 = "",
     /// The site's time zone: every time the admin shows or takes is on its clock.
     zone: editor_module.SiteZone = editor_module.utc_zone,
 
@@ -490,18 +493,55 @@ pub const Session = struct {
         id: []const u8,
         options: TranslatedOptions,
     ) Error![]const u8 {
-        return language_module.text(session, "", id, options.values);
+        return language_module.text(session, "", "", id, options.values);
     }
 
     /// A declared label (a status, a page in the sidebar, a field kind) in the person's
     /// language: words written in a declaration, collected for translators from there
-    /// (`scripts/i18n.zig --declared`), looked up as they stand.
+    /// (`scripts/i18n.zig --declared`), looked up as they stand in the words of whose page
+    /// this is (`domain`), else the core's.
     pub fn declared(session: *const Session, label: []const u8) Error![]const u8 {
+        return session.declared_by(session.domain, label);
+    }
+
+    /// A label of what is named under its plugin (`guestbook.in_review`), in that plugin's
+    /// words; a name with no plugin's part is the core's.
+    pub fn declared_named(
+        session: *const Session,
+        name: []const u8,
+        label: []const u8,
+    ) Error![]const u8 {
+        std.debug.assert(name.len > 0);
+
+        const dot = std.mem.indexOfScalar(u8, name, '.') orelse {
+            return session.declared_by("", label);
+        };
+
+        return session.declared_by(name[0..dot], label);
+    }
+
+    /// A label `owner` declares (a plugin's name; empty: the core), in its words: its
+    /// translation plugin's, else the core's, never another plugin's.
+    pub fn declared_by(
+        session: *const Session,
+        owner: []const u8,
+        label: []const u8,
+    ) Error![]const u8 {
         if (label.len == 0) {
             return label;
         }
 
-        return language_module.text(session, "", label, &.{});
+        return language_module.text(session, owner, "", label, &.{});
+    }
+
+    /// A declared message meant in `context` (a type's forms), in `owner`'s words.
+    pub fn declared_in(
+        session: *const Session,
+        owner: []const u8,
+        context: []const u8,
+        id: []const u8,
+    ) Error![]const u8 {
+        return language_module.text(session, owner, context, id, &.{});
     }
 
     /// The message meant in `context` (`verb`).
@@ -510,7 +550,7 @@ pub const Session = struct {
         context: []const u8,
         id: []const u8,
     ) Error![]const u8 {
-        return language_module.text(session, context, id, &.{});
+        return language_module.text(session, "", context, id, &.{});
     }
 
     /// The message for `count` of something: `("{count} record", "{count} records", n)`.

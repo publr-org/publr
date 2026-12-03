@@ -73,7 +73,7 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             if (std.mem.eql(u8, method, "t")) {
-                return @import("translate.zig").translated(vm, frame.ctx, args);
+                return @import("translate.zig").translated(vm, frame.ctx, frame.template.rel, args);
             }
 
             if (try site_value(vm, frame, method)) |value| {

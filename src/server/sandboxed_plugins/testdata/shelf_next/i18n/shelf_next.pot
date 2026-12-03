@@ -4,3 +4,67 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Items on a shelf, 0.2.0: items have numbered codes instead of SKUs, and it no longer counts"
+msgstr ""
+
+#: main.zig
+msgid "Items on a shelf, 0.2.0: items have numbered codes instead of SKUs, and it no longer counts."
+msgstr ""
+
+#: main.zig
+msgid "The next version of `shelf`, uploaded as its update: `shelf.item` has no `sku` (a number,\n`code`, instead), `shelf count` is gone, `shelf.restocked` carries the number, and a\nbin's `count` is text (\"about 20\").\n`shelf asker` stays. `labels`, which needs `sku`, can't run with it; `stocktake` keeps\nworking with what still fits."
+msgstr ""
+
+#: main.zig
+msgid "Item"
+msgstr ""
+
+#: main.zig
+msgid "One thing on the shelf."
+msgstr ""
+
+#: main.zig
+msgid "How many of an item one bin holds, in words now"
+msgstr ""
+
+#: main.zig
+msgid "How many of an item one bin holds, in words now."
+msgstr ""
+
+#: main.zig
+msgid "Says an item is back in stock: emits `shelf.restocked`"
+msgstr ""
+
+#: main.zig
+msgid "Says an item is back in stock: emits `shelf.restocked`."
+msgstr ""
+
+#: main.zig
+msgid "Says which plugin's code asked, as `ctx.caller()` names it"
+msgstr ""
+
+#: main.zig
+msgid "Says which plugin's code asked, as `ctx.caller()` names it."
+msgstr ""
+
+#: main.zig
+msgid "The SKU back in stock"
+msgstr ""
+
+#: main.zig
+msgid "Sku"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+
+#: main.zig
+msgid "Code"
+msgstr ""
+
+#: main.zig
+msgid "Note"
+msgstr ""
+

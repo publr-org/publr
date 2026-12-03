@@ -11,8 +11,6 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 
 const site_key = "admin_language";
-/// Site Health's choices between translations that disagree, as JSON.
-pub const choices_key = "translation_choices";
 const person_prefix = "admin_language:";
 
 pub const Choice = public.Choice;
@@ -98,7 +96,6 @@ pub const Language = struct {
         };
         const chosen = try stored(ctx, key, all);
         const answered = try store.settings.get(ctx.db, ctx.arena, key) != null;
-        const picked = try store.settings.get(ctx.db, ctx.arena, choices_key) orelse "";
 
         return .{
             .answered = answered,
@@ -106,9 +103,6 @@ pub const Language = struct {
             .site = site,
             .shown = if (chosen.len > 0) chosen else if (site.len > 0) site else "en",
             .choices = all,
-            .chosen_translations = if (picked.len > 0) .{
-                .text = picked,
-            } else null,
         };
     }
 };

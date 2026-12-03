@@ -114,7 +114,7 @@ fn site_access_of(session: *admin.Session) admin.Error!SiteShown {
 
         item.* = .{
             .value = role.name,
-            .label = try session.declared(role.label),
+            .label = try session.declared_by(role.owner, role.label),
             .checked = checked,
         };
     }
@@ -183,7 +183,7 @@ fn plugin_tabs_of(session: *admin.Session) admin.Error![]const PluginTab {
 
     for (found, items) |page, *item| {
         item.* = .{
-            .label = try session.declared(page.label),
+            .label = try session.declared_by(page.plugin, page.label),
             .href = try page.href(session.arena),
         };
     }

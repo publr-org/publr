@@ -114,8 +114,12 @@ const Frame = struct {
     }
 };
 
-/// One message a view or a call asks for: its context, id and plural.
+/// One message a view or a call asks for: whose words, its context, id and plural.
 const Asked = struct {
+    /// The domain a view's call names, else the asking plugin's own.
+    domain: []const u8,
+    /// Another plugin's words stored as text: any domain's.
+    anywhere: bool = false,
     context: []const u8 = "",
     id: []const u8,
     plural: []const u8 = "",
@@ -141,7 +145,12 @@ pub fn publr_translate(env: *wasm.Env, asked_ptr: u32, result_ptr: u32) callconv
         return wire.code_of(error.Invalid);
     }
 
+    const named = asked_text(env, ctx, parts.domain, parts.domain_len, true) orelse {
+        return wire.code_of(error.Invalid);
+    };
     const message: Asked = .{
+        .domain = if (named.len > 0) named else invocation.loaded.name(),
+        .anywhere = parts.anywhere != 0,
         .context = asked_text(env, ctx, parts.context, parts.context_len, true) orelse {
             return wire.code_of(error.Invalid);
         },
@@ -157,8 +166,14 @@ pub fn publr_translate(env: *wasm.Env, asked_ptr: u32, result_ptr: u32) callconv
         return said_in_call(env, ctx, message, result_ptr);
     };
     const translator: *const runtime.Translator = @ptrCast(@alignCast(pointer));
+
+    if (message.anywhere) {
+        return said_in_call(env, ctx, message, result_ptr);
+    }
+
     const found = translator.lookup(
         translator.context,
+        message.domain,
         message.context,
         message.id,
         message.plural,
@@ -203,6 +218,8 @@ fn said_in_call(
     }
 
     const said = ctx.say(locale, .{
+        .domain = message.domain,
+        .anywhere = message.anywhere,
         .context = message.context,
         .id = message.id,
         .plural = if (message.count == null) "" else message.plural,

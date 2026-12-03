@@ -199,7 +199,7 @@ fn plugin_tabs_of(session: *Session) Error![]const views.Users.Plugin_tabsItem {
 
     for (found, items) |page, *item| {
         item.* = .{
-            .label = try session.declared(page.label),
+            .label = try session.declared_by(page.plugin, page.label),
             .href = try page.href(session.arena),
         };
     }

@@ -4,3 +4,47 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: interface.zig
+msgid "Asked once when a carrier is installed: what it carries, kept as its defaults"
+msgstr ""
+
+#: interface.zig
+msgid "Asked once when a carrier is installed: what it carries, kept as its defaults."
+msgstr ""
+
+#: interface.zig
+msgid "The carrier's parcel number"
+msgstr ""
+
+#: interface.zig
+msgid "Number"
+msgstr ""
+
+#: interface.zig
+msgid "How heavy the parcel is"
+msgstr ""
+
+#: interface.zig
+msgid "Grams"
+msgstr ""
+
+#: main.zig
+msgid "Parcels, 0.2.0: every carrier prints labels now"
+msgstr ""
+
+#: main.zig
+msgid "Parcels, 0.2.0: every carrier prints labels now."
+msgstr ""
+
+#: main.zig
+msgid "The next version of `parcels`, uploaded as its update: `parcels.carrier` requires a\n`label` part. `parcel_post`, which answers only `quote`, no longer fits it."
+msgstr ""
+
+#: main.zig
+msgid "Lists the carriers that quote parcels"
+msgstr ""
+
+#: main.zig
+msgid "Lists the carriers that quote parcels."
+msgstr ""
+

@@ -4,3 +4,67 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Restocks from the same supplier, with a key of its own"
+msgstr ""
+
+#: main.zig
+msgid "Restocks from the same supplier, with a key of its own."
+msgstr ""
+
+#: main.zig
+msgid "A second plugin only ever installed that sends to the supplier supplier does: a secret\nis named under its plugin, so it declares RESTOCK_SUPPLIER_KEY of its own, set apart\nfrom supplier's SUPPLIER_API_KEY."
+msgstr ""
+
+#: main.zig
+msgid "Queues a restock GET of an address with the supplier's key, sent by a job"
+msgstr ""
+
+#: main.zig
+msgid "Queues a restock GET of an address with the supplier's key, sent by a job."
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET with the key; what it answered, or why it did not go, is logged"
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET with the key; what it answered, or why it did not go, is logged."
+msgstr ""
+
+#: main.zig
+msgid "Secrets this plugin uses; an administrator fills them in"
+msgstr ""
+
+#: main.zig
+msgid "Secrets this plugin uses; an administrator fills them in."
+msgstr ""
+
+#: main.zig
+msgid "Supplier API key"
+msgstr ""
+
+#: main.zig
+msgid "The key the supplier gave you; supplier's plugin uses the same one."
+msgstr ""
+
+#: main.zig
+msgid "Supplier API key\n\nThe key the supplier gave you; supplier's plugin uses the same one."
+msgstr ""
+
+#: main.zig
+msgid "The address to send a GET to"
+msgstr ""
+
+#: main.zig
+msgid "Url"
+msgstr ""
+
+#: main.zig
+msgid "The Authorization header it sends; a secret goes in as {secret:NAME}"
+msgstr ""
+
+#: main.zig
+msgid "Authorization"
+msgstr ""
+

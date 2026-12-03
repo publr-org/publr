@@ -16,3 +16,31 @@ msgstr ""
 msgid "A guest at the porch"
 msgstr ""
 
+#: main.zig
+msgid "A porch: guests sign up on the `www` app and knock or ring, both open to visitors"
+msgstr ""
+
+#: main.zig
+msgid "A porch: guests sign up on the `www` app and knock or ring, both open to visitors."
+msgstr ""
+
+#: main.zig
+msgid "The staff ladder is tested with it: its type gives `porch_guest`, a role the site may\ngrant `porch.knock` while members call it."
+msgstr ""
+
+#: main.zig
+msgid "Knocks at the door"
+msgstr ""
+
+#: main.zig
+msgid "Knocks at the door."
+msgstr ""
+
+#: main.zig
+msgid "Rings the bell"
+msgstr ""
+
+#: main.zig
+msgid "Rings the bell."
+msgstr ""
+

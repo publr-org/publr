@@ -3,7 +3,6 @@
 //! server and, through `<mount>/_app/messages/<locale>.js`, in the browser. A page in
 //! English, or in a language no plugin translates, shows the source text.
 const std = @import("std");
-const runtime = @import("runtime");
 const languages = @import("../../server/languages.zig");
 const context_module = @import("context.zig");
 const model_dimension = @import("../../model/dimension.zig");
@@ -22,19 +21,16 @@ pub const Language = struct {
     catalogue: []const u8 = "",
 };
 
-/// The page's language, with its catalogue when a plugin translates it.
+/// The page's language, with its catalogue when a plugin translates it. A message no
+/// compiler stamped with its domain is the app's own words.
 pub fn of(ctx: *const Context) !Language {
     std.debug.assert(ctx.place.locale.len <= model_dimension.code_len_max);
+    std.debug.assert(ctx.app.spec.name.len > 0);
 
     const found = find(ctx.project, ctx.place.locale) orelse return .{
         .locale = ctx.place.locale,
     };
-    const translator = try ctx.arena.create(runtime.Translator);
-
-    translator.* = .{
-        .context = &found.catalog,
-        .lookup = languages.lookup,
-    };
+    const translator = try languages.translator_of(ctx.arena, found, ctx.app.spec.name);
 
     std.debug.assert(found.script.len > 0);
 

@@ -4,3 +4,47 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Sends a request out, later"
+msgstr ""
+
+#: main.zig
+msgid "Sends a request out, later."
+msgstr ""
+
+#: main.zig
+msgid "The next version of `courier`, as tests and the domains smoke update to it: it no longer\nasks for api.example.com and asks for localhost instead, so the update review shows the\nnew domain and applying it leaves the administrator's own additions in place."
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address, sent by a job"
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address, sent by a job."
+msgstr ""
+
+#: main.zig
+msgid "Where it may send requests now, as granted"
+msgstr ""
+
+#: main.zig
+msgid "Where it may send requests now, as granted."
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET; what it answered, or why it did not go, is logged"
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET; what it answered, or why it did not go, is logged."
+msgstr ""
+
+#: main.zig
+msgid "The address to send a GET to"
+msgstr ""
+
+#: main.zig
+msgid "Url"
+msgstr ""
+

@@ -4,3 +4,43 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Serves the site's media from another address"
+msgstr ""
+
+#: main.zig
+msgid "Serves the site's media from another address."
+msgstr ""
+
+#: main.zig
+msgid "A plugin the sandbox is tested with: it keeps one address and answers it through the mod\n`media.base`, so every media address Publr writes starts there."
+msgstr ""
+
+#: main.zig
+msgid "Keeps the address the site's media is served from"
+msgstr ""
+
+#: main.zig
+msgid "Keeps the address the site's media is served from."
+msgstr ""
+
+#: main.zig
+msgid "The value core applies as `media.base`"
+msgstr ""
+
+#: main.zig
+msgid "The value core applies as `media.base`."
+msgstr ""
+
+#: main.zig
+msgid "The address media is served from: an origin, a path under it at most"
+msgstr ""
+
+#: main.zig
+msgid "Origin"
+msgstr ""
+
+#: main.zig
+msgid "Where the site's media is served from"
+msgstr ""
+

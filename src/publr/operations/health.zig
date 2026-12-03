@@ -3,11 +3,7 @@
 //! record in the trash, gone for good, or of a type no longer shared with their app.
 const operation = @import("../operation.zig");
 
-pub const Translations = translations.Translations;
 pub const MissingTranslations = translations.MissingTranslations;
-pub const ChooseTranslation = translations.ChooseTranslation;
-pub const Candidate = translations.Candidate;
-pub const Disagreement = translations.Disagreement;
 pub const Coverage = coverage.Coverage;
 pub const Covered = coverage.Covered;
 pub const PerVisitor = per_visitor.PerVisitor;

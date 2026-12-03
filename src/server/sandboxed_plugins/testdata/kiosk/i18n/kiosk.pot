@@ -4,3 +4,79 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "A kiosk paying `points` from its own cash: the ledger's handed-over accounts"
+msgstr ""
+
+#: main.zig
+msgid "A kiosk paying `points` from its own cash: the ledger's handed-over accounts."
+msgstr ""
+
+#: main.zig
+msgid "`buy` hands its cash account to `points pay`, which may move it for that call; `raid`\nmoves points' own account itself and is refused; `peek` reads an account of points', which\nits `ledger.read` grant names."
+msgstr ""
+
+#: main.zig
+msgid "Kiosk"
+msgstr ""
+
+#: main.zig
+msgid "Takes cash for a sale, then pays points from it"
+msgstr ""
+
+#: main.zig
+msgid "Takes cash for a sale, then pays points from it."
+msgstr ""
+
+#: main.zig
+msgid "Moves another plugin's account itself: refused"
+msgstr ""
+
+#: main.zig
+msgid "Moves another plugin's account itself: refused."
+msgstr ""
+
+#: main.zig
+msgid "Reads another plugin's account, which its `ledger.read` grant names"
+msgstr ""
+
+#: main.zig
+msgid "Reads another plugin's account, which its `ledger.read` grant names."
+msgstr ""
+
+#: main.zig
+msgid "Another plugin's account"
+msgstr ""
+
+#: main.zig
+msgid "Account"
+msgstr ""
+
+#: main.zig
+msgid "The kiosk's id for the sale"
+msgstr ""
+
+#: main.zig
+msgid "Id"
+msgstr ""
+
+#: main.zig
+msgid "In grosze"
+msgstr ""
+
+#: main.zig
+msgid "Why: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: main.zig
+msgid "In grosze\n\nWhy: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: main.zig
+msgid "Amount"
+msgstr ""
+
+#: main.zig
+msgid "Sold"
+msgstr ""
+

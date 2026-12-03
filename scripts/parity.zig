@@ -126,7 +126,6 @@ const skips = [_][]const u8{
     "apps.edit",
     "health.keep",
     "health.unlink",
-    "health.choose_translation",
     "health.missing_translations",
     "plugin.install",
     "operation.authorize",

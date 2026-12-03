@@ -260,7 +260,10 @@ pub const HostApi = struct {
             return text;
         }
 
+        // Another plugin's words, stored as text: whose, the caller cannot name.
         return self.inner.say(self.speaks(), .{
+            .domain = self.inner.plugin,
+            .anywhere = true,
             .id = text,
             .plural = "",
             .count = null,
@@ -327,7 +330,9 @@ pub const HostApi = struct {
             };
         }
 
+        // The words of the plugin whose code says them.
         return self.inner.say(code, .{
+            .domain = self.inner.plugin,
             .id = text,
             .plural = plural,
             .count = if (count) |number| @floatFromInt(number) else null,

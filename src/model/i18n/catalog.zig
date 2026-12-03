@@ -1,40 +1,41 @@
-//! One language's messages: every PO file the plugins bring for it, merged, looked up by
-//! context and source text. A message's plural form for a count is chosen by the
-//! language's rule (`plural.zig`). Built once when the server starts; read by every render.
+//! One language's messages, each domain's apart: the core's (`publr`), each plugin's, each
+//! app's, from the PO file its translation brings. A message is looked up in the domain whose
+//! words it is, then in the core's, never in another plugin's: two plugins translating the
+//! same English differently each keep their own. A message's plural form for a count is
+//! chosen by the language's rule (`plural.zig`). Built once when the server starts; read by
+//! every render.
 const std = @import("std");
 const po = @import("po.zig");
 const plural = @import("plural.zig");
 
 pub const Error = po.Error || error{PluralForms};
 
-/// A PO file and who brings it. A first-party file (the site's own words, an app's) wins
-/// over the others; among equals, the first.
+/// The core's words: where every domain's lookup ends before the source text.
+pub const core_domain = "publr";
+
+/// A PO file and whose words it translates.
 pub const Source = struct {
-    provider: []const u8,
-    first_party: bool = false,
+    /// A plugin's name, `publr` for the core's, an app's name for its own words.
+    domain: []const u8,
     po: []const u8,
 };
 
-/// A message translated as someone chose, over what precedence would pick: from Site Health.
-pub const Choice = struct {
-    context: []const u8 = "",
-    id: []const u8,
-    provider: []const u8,
-};
+/// One domain's messages, by key (`context`, `\x04`, the text; the text alone).
+pub const Messages = std.StringHashMapUnmanaged([]const []const u8);
 
 pub const Catalog = struct {
     locale: []const u8,
     rule: plural.Rule,
-    map: std.StringHashMapUnmanaged([]const []const u8) = .empty,
+    domains: std.StringArrayHashMapUnmanaged(Messages) = .empty,
 
-    /// The language's messages from `sources`, first-party ones first, then `choices` over
-    /// them. A file whose header disagrees with the language on how many plural forms there
-    /// are is refused: its translations would land on the wrong counts.
+    /// The language's messages from `sources`, each under its domain; a message two files of
+    /// one domain hold keeps the first's. A file whose header disagrees with the language on
+    /// how many plural forms there are is refused: its translations would land on the wrong
+    /// counts.
     pub fn init(
         arena: std.mem.Allocator,
         locale: []const u8,
         sources: []const Source,
-        choices: []const Choice,
     ) Error!Catalog {
         std.debug.assert(locale.len > 0);
         std.debug.assert(sources.len <= 1024);
@@ -43,32 +44,19 @@ pub const Catalog = struct {
             .locale = locale,
             .rule = plural.rule_of(locale),
         };
-        const passes = [_]bool{ true, false };
 
-        for (passes) |first_party| {
-            for (sources) |source| {
-                if (source.first_party == first_party) {
-                    try catalog.take(arena, source.po, false);
-                }
-            }
-        }
-
-        for (choices) |choice| {
-            try catalog.choose(arena, sources, choice);
+        for (sources) |source| {
+            try catalog.take(arena, source);
         }
 
         return catalog;
     }
 
-    fn take(
-        catalog: *Catalog,
-        arena: std.mem.Allocator,
-        po_text: []const u8,
-        replace: bool,
-    ) Error!void {
+    fn take(catalog: *Catalog, arena: std.mem.Allocator, source: Source) Error!void {
         std.debug.assert(catalog.locale.len > 0);
+        std.debug.assert(source.domain.len > 0);
 
-        const file = try po.parse(arena, po_text);
+        const file = try po.parse(arena, source.po);
 
         if (file.plurals) |declared| {
             if (declared != plural.forms(catalog.rule)) {
@@ -76,79 +64,110 @@ pub const Catalog = struct {
             }
         }
 
+        const domain = catalog.domains.getOrPut(arena, source.domain) catch {
+            return error.OutOfMemory;
+        };
+
+        if (!domain.found_existing) {
+            domain.value_ptr.* = .empty;
+        }
+
         for (file.messages) |message| {
-            try catalog.add(arena, message, replace);
-        }
-    }
+            std.debug.assert(message.id.len > 0);
 
-    /// The chosen provider's translation of one message, when it still has one.
-    fn choose(
-        catalog: *Catalog,
-        arena: std.mem.Allocator,
-        sources: []const Source,
-        choice: Choice,
-    ) Error!void {
-        std.debug.assert(choice.id.len > 0);
+            const key = try key_of(arena, message.context, message.id);
+            const entry = domain.value_ptr.getOrPut(arena, key) catch return error.OutOfMemory;
 
-        for (sources) |source| {
-            if (!std.mem.eql(u8, source.provider, choice.provider)) {
-                continue;
-            }
-
-            const file = try po.parse(arena, source.po);
-
-            for (file.messages) |message| {
-                const same = std.mem.eql(u8, message.context, choice.context) and
-                    std.mem.eql(u8, message.id, choice.id);
-
-                if (same) {
-                    try catalog.add(arena, message, true);
-
-                    return;
-                }
+            if (!entry.found_existing) {
+                entry.value_ptr.* = message.forms;
             }
         }
     }
 
-    fn add(
-        catalog: *Catalog,
-        arena: std.mem.Allocator,
-        message: po.Message,
-        replace: bool,
-    ) Error!void {
-        std.debug.assert(message.id.len > 0);
-        std.debug.assert(message.forms.len > 0);
-
-        const key = try key_of(arena, message.context, message.id);
-        const entry = catalog.map.getOrPut(arena, key) catch return error.OutOfMemory;
-
-        if (!entry.found_existing or replace) {
-            entry.value_ptr.* = message.forms;
-        }
-    }
-
-    /// The translated text, the form for `count` when the message has a plural (and the
-    /// catalogue its forms); null when the catalogue does not have it.
+    /// The translated text in `domain`'s words (empty: the core's), else the core's; the
+    /// form for `count` when the message has a plural; null when neither has it.
     pub fn lookup(
         catalog: *const Catalog,
+        domain: []const u8,
         context: []const u8,
         id: []const u8,
         count: ?f64,
     ) ?[]const u8 {
         std.debug.assert(id.len > 0);
 
+        if (catalog.own(domain, context, id, count)) |found| {
+            return found;
+        }
+
+        if (domain.len == 0 or std.mem.eql(u8, domain, core_domain)) {
+            return null;
+        }
+
+        return catalog.own(core_domain, context, id, count);
+    }
+
+    /// The translated text in `domain`'s own words only (empty: the core's).
+    pub fn own(
+        catalog: *const Catalog,
+        domain: []const u8,
+        context: []const u8,
+        id: []const u8,
+        count: ?f64,
+    ) ?[]const u8 {
+        std.debug.assert(id.len > 0);
+
+        const held = catalog.domains.getPtr(if (domain.len > 0) domain else core_domain);
+        const found = held orelse return null;
         var buffer: [1024]u8 = undefined;
         const key = key_in(&buffer, context, id) orelse return null;
-        const forms = catalog.map.get(key) orelse return null;
+        const forms = found.get(key) orelse return null;
+
+        return catalog.form_of(forms, count);
+    }
+
+    /// Words whose owner the caller cannot name (a label another plugin stored as text): in
+    /// `first`'s, then the core's, then the first other domain that has them.
+    pub fn anywhere(
+        catalog: *const Catalog,
+        first: []const u8,
+        context: []const u8,
+        id: []const u8,
+        count: ?f64,
+    ) ?[]const u8 {
+        std.debug.assert(id.len > 0);
+
+        if (catalog.lookup(first, context, id, count)) |found| {
+            return found;
+        }
+
+        for (catalog.domains.keys()) |domain| {
+            if (catalog.own(domain, context, id, count)) |found| {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    fn form_of(catalog: *const Catalog, forms: []const []const u8, count: ?f64) ?[]const u8 {
+        std.debug.assert(forms.len > 0);
+
         const form = if (count) |number| plural.index(catalog.rule, number) else 0;
 
         return if (form < forms.len) forms[form] else null;
     }
 
+    /// How many messages every domain holds together.
     pub fn messages(catalog: *const Catalog) u32 {
         std.debug.assert(catalog.locale.len > 0);
 
-        return catalog.map.count();
+        var total: u32 = 0;
+
+        for (catalog.domains.values()) |domain| {
+            total += domain.count();
+        }
+
+        return total;
     }
 };
 
@@ -196,54 +215,55 @@ test "messages looked up by context and text, plural forms by the language's rul
         \\msgstr[1] "{count} pliki"
         \\msgstr[2] "{count} plików"
     ;
-    const own =
-        \\msgid "Save"
-        \\msgstr "Zachowaj"
-        \\
-        \\msgid "Trash"
-        \\msgstr "Kosz"
-    ;
-    const catalog = try Catalog.init(arena, "pl", &.{
-        .{
-            .provider = "pack",
-            .po = pack,
-        },
-        .{
-            .provider = "plugin",
-            .first_party = true,
-            .po = own,
-        },
-    }, &.{});
+    const catalog = try Catalog.init(arena, "pl", &.{.{
+        .domain = "publr",
+        .po = pack,
+    }});
 
-    try std.testing.expectEqualStrings("Zachowaj", catalog.lookup("", "Save", null).?);
-    try std.testing.expectEqualStrings("Kosz", catalog.lookup("", "Trash", null).?);
-    try std.testing.expectEqualStrings("Opublikuj", catalog.lookup("verb", "Post", null).?);
-    try std.testing.expect(catalog.lookup("", "Post", null) == null);
-    try std.testing.expectEqualStrings("{count} plik", catalog.lookup("", "{count} file", 1).?);
-    try std.testing.expectEqualStrings("{count} pliki", catalog.lookup("", "{count} file", 3).?);
-    try std.testing.expectEqualStrings("{count} plików", catalog.lookup("", "{count} file", 12).?);
+    try std.testing.expectEqualStrings("Zapisz", catalog.lookup("", "", "Save", null).?);
+    try std.testing.expectEqualStrings("Opublikuj", catalog.lookup("", "verb", "Post", null).?);
+    try std.testing.expect(catalog.lookup("", "", "Post", null) == null);
+    try std.testing.expectEqualStrings("{count} plik", catalog.lookup("", "", "{count} file", 1).?);
+    const few = catalog.lookup("", "", "{count} file", 3).?;
+    const many = catalog.lookup("", "", "{count} file", 12).?;
+
+    try std.testing.expectEqualStrings("{count} pliki", few);
+    try std.testing.expectEqualStrings("{count} plików", many);
 
     const two_forms = "msgid \"\"\nmsgstr \"Plural-Forms: nplurals=2;\\n\"\n";
 
     try std.testing.expectError(error.PluralForms, Catalog.init(arena, "pl", &.{.{
-        .provider = "odd",
+        .domain = "odd",
         .po = two_forms,
-    }}, &.{}));
+    }}));
+}
 
-    const chosen = try Catalog.init(arena, "pl", &.{
-        .{
-            .provider = "pack",
-            .po = pack,
-        },
-        .{
-            .provider = "plugin",
-            .first_party = true,
-            .po = own,
-        },
-    }, &.{.{
-        .id = "Save",
-        .provider = "pack",
-    }});
+test "two plugins' same words, translated differently, each their own; the core's under both" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
 
-    try std.testing.expectEqualStrings("Zapisz", chosen.lookup("", "Save", null).?);
+    const catalog = try Catalog.init(arena, "pl", &.{ .{
+        .domain = "publr",
+        .po = "msgid \"Save\"\nmsgstr \"Zapisz\"\nmsgid \"Default\"\nmsgstr \"Domyślny\"\n",
+    }, .{
+        .domain = "orders",
+        .po = "msgid \"Default\"\nmsgstr \"Domyślne\"\n",
+    }, .{
+        .domain = "tax",
+        .po = "msgid \"Default\"\nmsgstr \"Standardowa\"\nmsgid \"Rate\"\nmsgstr \"Stawka\"\n",
+    } });
+
+    const orders = catalog.lookup("orders", "", "Default", null).?;
+    const tax = catalog.lookup("tax", "", "Default", null).?;
+
+    try std.testing.expectEqualStrings("Domyślne", orders);
+    try std.testing.expectEqualStrings("Standardowa", tax);
+    try std.testing.expectEqualStrings("Domyślny", catalog.lookup("publr", "", "Default", null).?);
+    // A plugin's words its translation lacks: the core's, never another plugin's.
+    try std.testing.expectEqualStrings("Zapisz", catalog.lookup("orders", "", "Save", null).?);
+    try std.testing.expect(catalog.lookup("orders", "", "Rate", null) == null);
+    try std.testing.expect(catalog.own("orders", "", "Save", null) == null);
+    try std.testing.expectEqualStrings("Stawka", catalog.anywhere("orders", "", "Rate", null).?);
+    try std.testing.expectEqual(@as(u32, 5), catalog.messages());
 }

@@ -65,7 +65,7 @@ fn add(
     try items.append(session.arena, .{
         .contract = provider.contract,
         .provider = if (provider.label.len > 0)
-            try session.declared(provider.label)
+            try session.declared_by(provider.plugin, provider.label)
         else
             provider.name,
         .version = kept.version,

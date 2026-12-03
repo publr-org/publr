@@ -65,6 +65,7 @@ pub fn said_values(
     std.debug.assert(values.len <= 64);
 
     return api.inner.say(code, .{
+        .domain = api.inner.plugin,
         .id = text,
         .values = values,
     });

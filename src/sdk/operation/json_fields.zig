@@ -32,8 +32,6 @@ pub const data_names = [_][]const u8{
     "system",
     // A browser agent's tool call, as the tool says.
     "call",
-    // The translations a person picked, keyed by the strings they replace.
-    "chosen_translations",
 };
 
 /// The first `Json` field of `Operation` under a name not in `data_names`, as the compiler

@@ -41,7 +41,7 @@ pub fn for_type(session: *const Session, handle: []const u8) admin.Error![]const
             try shown.append(session.arena, .{
                 .plugin = owned.plugin,
                 .type = owned.panel.type,
-                .label = try session.declared(owned.panel.label),
+                .label = try session.declared_by(owned.plugin, owned.panel.label),
                 .operation = owned.panel.operation.name,
                 .field = owned.panel.field,
             });
@@ -65,7 +65,7 @@ pub fn for_type(session: *const Session, handle: []const u8) admin.Error![]const
                 try shown.append(session.arena, .{
                     .plugin = manifest.name,
                     .type = panel.type,
-                    .label = try session.declared(panel.label),
+                    .label = try session.declared_by(manifest.name, panel.label),
                     .operation = panel.operation,
                     .field = panel.field,
                 });
@@ -85,7 +85,7 @@ pub fn from_of(session: *const Session, plugin: []const u8) admin.Error![]const 
     const summary = labels.summary_of(&session.ctx, plugin);
     const label = @import("../../../model.zig").plugin_label.of(plugin, summary);
 
-    return if (label.ptr == plugin.ptr) plugin else session.declared(label);
+    return if (label.ptr == plugin.ptr) plugin else session.declared_by(plugin, label);
 }
 
 const labels = @import("../../../operations/plugin/labels.zig");

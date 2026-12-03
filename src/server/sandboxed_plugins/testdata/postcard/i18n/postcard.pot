@@ -16,3 +16,63 @@ msgstr ""
 msgid "Deliver"
 msgstr ""
 
+#: main.zig
+msgid "Writes a postcard"
+msgstr ""
+
+#: main.zig
+msgid "Writes a postcard."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed, never compiled in: what the smoke adds and enables in the\nbinary that has every other test plugin built in, so the change is heard there.\nA plugin with no permissions, only ever installed. It adds a status to greeter's\nsalutations, which a salutation leaves by `deliver` when postcard goes, and is a\nmessaging provider for email that sends nothing: its id for a message says who it was to."
+msgstr ""
+
+#: main.zig
+msgid "Write a postcard from somewhere"
+msgstr ""
+
+#: main.zig
+msgid "The channels postcard covers"
+msgstr ""
+
+#: main.zig
+msgid "Send a message, as a postcard"
+msgstr ""
+
+#: main.zig
+msgid "`email`, `sms`, `push`"
+msgstr ""
+
+#: main.zig
+msgid "The address on that channel"
+msgstr ""
+
+#: main.zig
+msgid "The subject"
+msgstr ""
+
+#: main.zig
+msgid "The message as plain text"
+msgstr ""
+
+#: main.zig
+msgid "The message as HTML"
+msgstr ""
+
+#: main.zig
+msgid "Where a notification leads"
+msgstr ""
+
+#: main.zig
+msgid "Files it carries"
+msgstr ""
+
+#: main.zig
+msgid "Where it is from"
+msgstr ""
+
+#: main.zig
+msgid "From"
+msgstr ""
+

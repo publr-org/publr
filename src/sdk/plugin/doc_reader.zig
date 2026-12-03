@@ -12,6 +12,20 @@ pub const Entry = struct {
     text: []const u8,
     /// Words kept under another key, in another file: `generated` takes them from there.
     alias: []const u8 = "",
+    /// What the words document, which says whether the admin shows them (`doc_words.zig`).
+    member: Member = .other,
+};
+
+pub const Member = enum {
+    /// A struct's field: a record's, a setting's, an operation's input or output.
+    field,
+    /// A declaration made by a `define` call (a taxonomy, an event, a field group), or a
+    /// struct a record's type is made of.
+    defined,
+    /// An operation's `define`: its first line is its description.
+    operation,
+    /// A function, a plain declaration, a file's own `//!`: for whoever reads the code.
+    other,
 };
 
 pub const entries_max: u32 = 4096;
@@ -183,7 +197,9 @@ fn messages_source(arena: std.mem.Allocator, files: []const File) ![]const u8 {
 }
 
 /// The plugin's words for translators: its name for people (the opening of its `main.zig`'s
-/// `//!`), every message it marks, and every label, description and noun it declares.
+/// `//!`), every message it marks, every label, description and noun it declares, and the
+/// words the admin shows from its doc comments and its operations' field names
+/// (`doc_words.zig`).
 pub fn messages_of(arena: std.mem.Allocator, files: []const File) ![]const marks.Message {
     std.debug.assert(files.len <= files_max);
 
@@ -216,6 +232,7 @@ pub fn messages_of(arena: std.mem.Allocator, files: []const File) ![]const marks
 
         if (std.mem.endsWith(u8, file.path, ".zig")) {
             try marks.scan_declared(arena, file.path, file.text, "", &found);
+            try @import("doc_words.zig").scan(arena, file, files, &found);
         }
     }
 
@@ -473,6 +490,7 @@ fn collect(
 
             if (try member_doc(arena, tree, member)) |words| {
                 try add(arena, out, member_key, words);
+                out.items[out.items.len - 1].member = member_of(tree, member);
             }
 
             const inner = container_of(tree, member) orelse continue;
@@ -970,6 +988,32 @@ fn add(
         .key = key,
         .text = text,
     });
+}
+
+fn member_of(tree: *const Ast, member: Ast.Node.Index) Member {
+    std.debug.assert(@backingInt(member) < tree.nodes.len);
+
+    if (tree.fullContainerField(member) != null) {
+        return .field;
+    }
+
+    const declaration = tree.fullVarDecl(member) orelse return .other;
+    const init = declaration.ast.init_node.unwrap() orelse return .other;
+    var container_buffer: [2]Ast.Node.Index = undefined;
+
+    if (tree.fullContainerDecl(&container_buffer, init) != null) {
+        return .defined;
+    }
+
+    var buffer: [1]Ast.Node.Index = undefined;
+    const call = tree.fullCall(&buffer, init) orelse return .other;
+    const callee = node_source(tree, call.ast.fn_expr);
+
+    if (!std.mem.endsWith(u8, callee, ".define")) {
+        return .other;
+    }
+
+    return if (std.mem.indexOf(u8, callee, "operation") != null) .operation else .defined;
 }
 
 /// A declaration's or field's name; null for anything else (tests, `comptime` blocks).
@@ -1497,4 +1541,8 @@ test "hooks listed from two other files' constants take their run functions' wor
     for (expected) |line| {
         try std.testing.expect(std.mem.indexOf(u8, written, line) != null);
     }
+}
+
+test {
+    _ = @import("doc_words.zig");
 }

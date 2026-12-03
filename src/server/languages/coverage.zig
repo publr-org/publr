@@ -213,14 +213,14 @@ fn translated_by(
         }
 
         const source: model.i18n.catalog.Source = .{
-            .provider = owned.plugin,
+            .domain = owned.domain,
             .po = owned.translation.po,
         };
 
         try out.append(arena, .{
             .provider = owned.plugin,
             .domain = owned.domain,
-            .catalog = try model.i18n.Catalog.init(arena, locale, &.{source}, &.{}),
+            .catalog = try model.i18n.Catalog.init(arena, locale, &.{source}),
         });
     }
 
@@ -234,7 +234,7 @@ fn covered(translated: []const Translated, domain: []const u8, message: Message)
     for (translated) |one| {
         const own = std.mem.eql(u8, one.domain, domain);
 
-        if (own and one.catalog.lookup(message.context, message.id, null) != null) {
+        if (own and one.catalog.own(domain, message.context, message.id, null) != null) {
             return true;
         }
     }

@@ -12,6 +12,7 @@ const time = @import("../lib/time.zig");
 const javascript = @import("javascript/vm.zig");
 const address = @import("../model/app/address.zig");
 const runtime = @import("runtime");
+const imports = @import("imports.zig");
 const held_module = @import("held.zig");
 
 const Expr = ast.Expr;
@@ -1141,6 +1142,7 @@ pub fn Renderer(comptime Ctx: type) type {
 
             return .{
                 .string = try runtime.translate(renderer.arena, translator, .{
+                    .domain = imports.domain_of(frame.template.rel),
                     .context = words.context,
                     .id = words.id,
                     .plural = words.plural,

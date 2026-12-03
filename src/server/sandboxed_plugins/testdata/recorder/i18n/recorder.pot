@@ -4,3 +4,31 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Keeps every structure change it hears, for the smoke"
+msgstr ""
+
+#: main.zig
+msgid "Keeps every structure change it hears, for the smoke."
+msgstr ""
+
+#: main.zig
+msgid "Keeps every structure change it hears, each a record of its own, and answers them back:\nwhat a plugin recording deployments does, for the smoke to see each write heard `after` it\nran. Each as the write's name and what it changed (or the event's name and subject),\noldest first."
+msgstr ""
+
+#: main.zig
+msgid "A line heard"
+msgstr ""
+
+#: main.zig
+msgid "One change recorder heard."
+msgstr ""
+
+#: main.zig
+msgid "The structure changes heard"
+msgstr ""
+
+#: main.zig
+msgid "The write's name and what it changed: `content_type.create thing`"
+msgstr ""
+

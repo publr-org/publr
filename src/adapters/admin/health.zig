@@ -11,7 +11,6 @@ const types = @import("../../operations/content_type.zig");
 const values_of = @import("type_fields/settings.zig").values_of;
 const translations_tab = @import("health/translations.zig");
 const per_visitor_tab = @import("health/per_visitor.zig");
-const translations = @import("../../operations/health/translations.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -23,7 +22,7 @@ const Item = views.Health.CasesItem;
 const HolderItem = views.Health.HoldersItem;
 
 pub const back = "/admin/health";
-pub const routes_count: u32 = 6;
+pub const routes_count: u32 = 5;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
@@ -31,7 +30,6 @@ pub fn register(router: anytype) void {
     router.get(back, &list);
     router.post(back ++ "/act", &act);
     router.get(back ++ "/translations", &translations_tab.page);
-    router.post(back ++ "/translations", &translations_tab.choose);
     router.get(back ++ "/translations/missing", &translations_tab.missing);
     router.get(back ++ "/per-visitor", &per_visitor_tab.page);
 }
@@ -83,13 +81,7 @@ fn screen(session: *Session, notice: []const u8, problem: []const u8) Error!void
             if (show_kept) "&kept=1" else "",
         });
 
-    const Listing = translations.Translations;
-    const disagreeing = registry.SDK.dispatch(&session.ctx, Listing, .{}) catch |err| {
-        return admin.fail(session, err, "/admin");
-    };
-
     try admin.screen(session, .ok, views.Health, .{
-        .translations_open = @floatFromInt(disagreeing.open),
         .cases = items,
         .kept = @floatFromInt(listed.kept),
         .show_kept = show_kept,

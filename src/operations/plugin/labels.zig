@@ -41,7 +41,7 @@ pub const Labels = struct {
         for (in.names, out) |asked, *named| {
             const summary = summary_of(ctx, asked);
             const label = if (asked.len > 0) model.plugin_label.of(asked, summary) else asked;
-            const shown = if (label.ptr == asked.ptr) label else try said(ctx, label);
+            const shown = if (label.ptr == asked.ptr) label else try said(ctx, asked, label);
 
             named.* = .{
                 .name = asked,
@@ -76,10 +76,12 @@ pub fn summary_of(ctx: *const Ctx, name: []const u8) []const u8 {
     return "";
 }
 
-fn said(ctx: *Ctx, label: []const u8) Error![]const u8 {
+/// A plugin's name for people, in its own words.
+fn said(ctx: *Ctx, plugin: []const u8, label: []const u8) Error![]const u8 {
     std.debug.assert(label.len > 0);
 
     return ctx.say(ctx.speaks(), .{
+        .domain = plugin,
         .id = label,
         .plural = "",
         .count = null,

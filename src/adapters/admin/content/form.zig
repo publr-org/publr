@@ -359,6 +359,8 @@ pub fn pick(request: *Request, response: *Response, ctx: *Context) Error!void {
     }) catch |err| {
         return admin.fail(&session, err, back);
     };
+
+    session.domain = got.definition.owner;
     const live_only = admin.query_param(&session, "live") != null;
     const via = admin.query_param(&session, "via") orelse "";
     const parent = admin.query_param(&session, "parent") orelse "";

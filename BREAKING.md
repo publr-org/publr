@@ -14,6 +14,40 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `template:Publr.t`
+
+A message is looked up in the words of whoever wrote it: in a plugin's view, component or
+`.publr` component, its own translation plugin's (`language_<plugin>_<locale>`), then core's
+(`language_publr_<locale>`), then the English as written; never another plugin's. Two
+plugins writing the same English ("Default") each show their own translation. The compiler
+writes each `Publr.t`, `Publr.tn` and `Publr.tx` of a plugin's module as `Publr.dt`,
+`Publr.dtn` and `Publr.dtx` with the plugin's name first; an app's own words are the app's.
+The page's catalogue (`globalThis.__publr_messages`) holds each domain's messages apart:
+`{ rule, domains: { <domain>: { <message>: forms } } }`, where it held one `messages` map.
+
+### `sdk:ctx.t`
+
+`ctx.t`, `ctx.tn` and `ctx.locale(…)` look up the words of the plugin whose code runs, then
+core's; a message only another plugin translates stays in English. `ctx.translate(label)`,
+for another plugin's words kept as text, still looks in every plugin's.
+
+### `host:publr_translate`
+
+The message an installed plugin asks for carries its domain (`wire.Message.domain`, empty
+for the plugin's own) and whether it is another plugin's words (`anywhere`): rebuild
+installed plugins with this release's SDK.
+
+### `call:health.translations`
+
+Removed, with `call:health.choose_translation` and the `translation_choices` setting: each
+plugin's words are its own translation plugin's, so no two translations of a message can
+disagree, and a site's own words (an app's `i18n/<locale>.po`) are the app's alone. `health
+count` counts broken references only. Site Health › Translations shows coverage.
+
+### `call:user.language`
+
+The answer no longer carries `chosen_translations`.
+
 ### `call:record.reach`
 
 `reason` has a new value, `sign_in`: a live record whose access is closed to someone not

@@ -4,3 +4,71 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: forms.zig
+msgid "One value `mod.apply` is handed: an enum, a free-form value, a pointer to another, a"
+msgstr ""
+
+#: forms.zig
+msgid "list of texts; its union lies beside the block."
+msgstr ""
+
+#: forms.zig
+msgid "Everything one call points at, kept together so each case changes one part of it"
+msgstr ""
+
+#: forms.zig
+msgid "Everything one call points at, kept together so each case changes one part of it."
+msgstr ""
+
+#: main.zig
+msgid "Pokes the host with requests that are wrong"
+msgstr ""
+
+#: main.zig
+msgid "Pokes the host with requests that are wrong."
+msgstr ""
+
+#: main.zig
+msgid "A plugin the sandbox is tested with. `prober poke` calls into Publr the way no plugin\nbuilt on the SDK does: with addresses outside its own memory, lengths that overflow, and\ndescriptions of its values that lie or are cut short. It answers how each call ended.\nNone of them may read or write past the plugin's memory, or stop the server."
+msgstr ""
+
+#: main.zig
+msgid "Where each part of a call is, as the host reads it"
+msgstr ""
+
+#: main.zig
+msgid "Where each part of a call is, as the host reads it."
+msgstr ""
+
+#: main.zig
+msgid "What `project.random` takes and answers, as an honest plugin describes it"
+msgstr ""
+
+#: main.zig
+msgid "What `project.random` takes and answers, as an honest plugin describes it."
+msgstr ""
+
+#: main.zig
+msgid "A slice that lies about where its bytes are"
+msgstr ""
+
+#: main.zig
+msgid "A slice that lies about where its bytes are."
+msgstr ""
+
+#: main.zig
+msgid "Call Publr in ways that are wrong"
+msgstr ""
+
+#: pages.zig
+msgid "How a page of markup alone ended: 0"
+msgstr ""
+
+#: pages.zig
+msgid "How each wrong page ended: every one `Invalid`"
+msgstr ""
+
+#: pages.zig
+msgid "How a page naming a component a plugin may not draw ended: `NotFound`"
+msgstr ""
+

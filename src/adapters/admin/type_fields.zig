@@ -130,11 +130,16 @@ pub fn load(session: *Session, handle: []const u8) Error!?types.Get.Out {
     std.debug.assert(handle.len > 0);
     std.debug.assert(session.signed_in());
 
-    return @import("schema_fields.zig").load(session, handle) catch |err| {
+    const got = @import("schema_fields.zig").load(session, handle) catch |err| {
         try admin.fail(session, err, spaces.of(session).base());
 
         return null;
     };
+
+    // The type's pages speak its owner's words for its fields and statuses.
+    session.domain = got.definition.owner;
+
+    return got;
 }
 
 /// `GET fields/new`: the kind picker, or the field form once `kind` is chosen.
@@ -194,8 +199,8 @@ fn render_picker(session: *Session, handle: []const u8, def: Def, parent: []cons
                 @FieldType(KindCard, "icon"),
                 text.icon,
             ) orelse .package,
-            .label = try session.declared(text.label),
-            .description = try session.declared(text.description),
+            .label = try session.declared_named(text.id, text.label),
+            .description = try session.declared_named(text.id, text.description),
         }) catch return error.OutOfMemory;
     }
 
@@ -306,7 +311,7 @@ pub fn panel_node(
         .is_layout = model.field.is_layout(field.kind),
         .problems = try problem_items(arena, problems),
         .kind = field.kind,
-        .kind_label = try session.declared(text.label),
+        .kind_label = try session.declared_named(text.id, text.label),
         .parent = parent,
         .name = field.name,
         .label = field.label,
@@ -711,15 +716,15 @@ fn switches_of(
         for (dimension.field.choices, choices) |choice, *shown| {
             shown.* = .{
                 .value = choice.value,
-                .title = try session.declared(choice.title),
-                .description = try session.declared(choice.description),
+                .title = try session.declared_by(dimension.plugin, choice.title),
+                .description = try session.declared_by(dimension.plugin, choice.description),
             };
         }
 
         try out.append(session.arena, .{
             .name = dimension.name,
-            .label = try session.declared(dimension.field.label),
-            .help = try session.declared(dimension.field.help),
+            .label = try session.declared_by(dimension.plugin, dimension.field.label),
+            .help = try session.declared_by(dimension.plugin, dimension.field.help),
             .value = value,
             .src = if (dimension.field.drawn)
                 try print(session.arena, "/admin/plugin/{s}/dimensions/{s}/frame?value={s}", .{

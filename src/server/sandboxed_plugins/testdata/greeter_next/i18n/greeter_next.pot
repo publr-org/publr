@@ -4,3 +4,31 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "An installed plugin core's tests and smoke install: greetings kept as records"
+msgstr ""
+
+#: main.zig
+msgid "An installed plugin core's tests and smoke install: greetings kept as records."
+msgstr ""
+
+#: main.zig
+msgid "The next version of `greeter`, as tests and parity update to it: it asks for more (a\nhigh-tier permission), so the update waits for an administrator.\nThe next version of the plugin the sandbox is tested with."
+msgstr ""
+
+#: main.zig
+msgid "Salutation"
+msgstr ""
+
+#: main.zig
+msgid "A greeting someone recorded."
+msgstr ""
+
+#: main.zig
+msgid "Count the greetings"
+msgstr ""
+
+#: main.zig
+msgid "Note"
+msgstr ""
+

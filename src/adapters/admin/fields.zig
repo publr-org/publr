@@ -1535,7 +1535,10 @@ fn fill_provider(context: Context, instance: *Instance, contract_name: []const u
         found = found or held;
         try options.append(context.arena, .{
             .value = one.provider.name,
-            .label = if (label.len > 0) try context.session.declared(label) else one.provider.name,
+            .label = if (label.len > 0)
+                try context.session.declared_by(one.provider.plugin, label)
+            else
+                one.provider.name,
             .selected = held,
         });
     }

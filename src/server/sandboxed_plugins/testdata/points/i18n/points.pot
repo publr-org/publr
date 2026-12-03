@@ -8,3 +8,147 @@ msgstr ""
 msgid "Loyalty points on the core ledger"
 msgstr ""
 
+#: main.zig
+msgid "Loyalty points on the core ledger: the plugin the ledger is tested with"
+msgstr ""
+
+#: main.zig
+msgid "Loyalty points on the core ledger: the plugin the ledger is tested with."
+msgstr ""
+
+#: main.zig
+msgid "Members earn points the shop gives, spend them through holds posted or voided, swap them\nfor money in a wallet, and get them back by reversals. `act` runs one thing at a time and\nanswers the refusal it met by name, so a test reads every one of the ledger's refusals.\n`pay` takes money onto its till from the account its caller hands over."
+msgstr ""
+
+#: main.zig
+msgid "Points"
+msgstr ""
+
+#: main.zig
+msgid "Earned on purchases, spent as a discount."
+msgstr ""
+
+#: main.zig
+msgid "A note"
+msgstr ""
+
+#: main.zig
+msgid "Kept beside a move, to show a refused chain takes it back too."
+msgstr ""
+
+#: main.zig
+msgid "Runs one ledger step for a member and answers what the ledger said"
+msgstr ""
+
+#: main.zig
+msgid "Runs one ledger step for a member and answers what the ledger said."
+msgstr ""
+
+#: main.zig
+msgid "Takes money onto the till from the account the caller hands over"
+msgstr ""
+
+#: main.zig
+msgid "Takes money onto the till from the account the caller hands over."
+msgstr ""
+
+#: main.zig
+msgid "The caller's own account the money comes from"
+msgstr ""
+
+#: main.zig
+msgid "From"
+msgstr ""
+
+#: main.zig
+msgid "The caller's id for the payment"
+msgstr ""
+
+#: main.zig
+msgid "Id"
+msgstr ""
+
+#: main.zig
+msgid "In grosze"
+msgstr ""
+
+#: main.zig
+msgid "Why: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: main.zig
+msgid "In grosze\n\nWhy: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: main.zig
+msgid "Amount"
+msgstr ""
+
+#: main.zig
+msgid "What to do"
+msgstr ""
+
+#: main.zig
+msgid "Action"
+msgstr ""
+
+#: main.zig
+msgid "The member, by account id"
+msgstr ""
+
+#: main.zig
+msgid "Member"
+msgstr ""
+
+#: main.zig
+msgid "The plugin's own id for the move"
+msgstr ""
+
+#: main.zig
+msgid "How many points"
+msgstr ""
+
+#: main.zig
+msgid "How many points\n\nWhy: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: main.zig
+msgid "A hold's minutes, a reversal's transfer, another plugin's account"
+msgstr ""
+
+#: main.zig
+msgid "Minutes"
+msgstr ""
+
+#: main.zig
+msgid "A transfer or account by core's id"
+msgstr ""
+
+#: main.zig
+msgid "Target"
+msgstr ""
+
+#: main.zig
+msgid "Text"
+msgstr ""
+
+#: main.zig
+msgid "Earned on an order"
+msgstr ""
+
+#: main.zig
+msgid "Spent at checkout"
+msgstr ""
+
+#: main.zig
+msgid "Swapped for money"
+msgstr ""
+
+#: main.zig
+msgid "Taken back"
+msgstr ""
+
+#: main.zig
+msgid "Paid at the till"
+msgstr ""
+

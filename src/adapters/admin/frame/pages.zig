@@ -219,7 +219,7 @@ pub fn header_of(
         } else unreachable;
 
         header = .{
-            .title = try session.declared(tabbed.label),
+            .title = try session.declared_by(tabbed.plugin, tabbed.label),
             .address = try tabbed.href(session.arena),
             .tabs = &.{},
         };
@@ -227,7 +227,7 @@ pub fn header_of(
 
     for (try tabs_of(session.arena, list, parent)) |tab| {
         try links.append(session.arena, .{
-            .label = try session.declared(tab.label),
+            .label = try session.declared_by(tab.plugin, tab.label),
             .href = try tab.href(session.arena),
             .active = std.mem.eql(u8, tab.plugin, page.plugin) and
                 std.mem.eql(u8, tab.path, page.path),
@@ -278,7 +278,7 @@ pub fn own_tabs_of(
 
     for (try tabs_of(session.arena, list, name)) |tab| {
         try links.append(session.arena, .{
-            .label = try session.declared(tab.label),
+            .label = try session.declared_by(tab.plugin, tab.label),
             .href = try tab.href(session.arena),
             .active = false,
         });

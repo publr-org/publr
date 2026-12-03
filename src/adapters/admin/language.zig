@@ -40,31 +40,18 @@ fn chosen(session: *Session) admin.Error!Language {
     const shown = registry.SDK.dispatch(&session.ctx, language_operations.Language, .{}) catch {
         return .{};
     };
-    const languages = session.project.languages orelse return .{};
-
-    const picked = if (shown.chosen_translations) |translations| translations.text else "";
-
-    languages.apply(picked) catch |err| {
-        std.log.err("languages: the chosen translations: {t}", .{err});
-    };
 
     return in(session, shown.shown);
 }
 
 /// The admin speaking `locale`: its catalogue, the script's address; English when no
-/// plugin brings it.
+/// plugin brings it. A message no compiler stamped with its domain is the core's.
 pub fn in(session: *Session, locale: []const u8) admin.Error!Language {
     std.debug.assert(locale.len > 0);
 
     const languages = session.project.languages orelse return .{};
     const language = languages.find(locale) orelse return .{};
-    const catalog = &language.catalog;
-    const translator = try session.arena.create(runtime.Translator);
-
-    translator.* = .{
-        .context = catalog,
-        .lookup = server_languages.lookup,
-    };
+    const translator = try server_languages.translator_of(session.arena, language, "");
 
     return .{
         .locale = locale,
@@ -189,9 +176,11 @@ pub fn choose(
     try response.redirect(.see_other, if (local) back else "/admin");
 }
 
-/// A message in the session's language, `{name}` filled from `values`.
+/// A message in the session's language, in `domain`'s words (a plugin's; empty: the core's),
+/// `{name}` filled from `values`.
 pub fn text(
     session: *const Session,
+    domain: []const u8,
     context: []const u8,
     id: []const u8,
     values: []const runtime.Placeholder,
@@ -199,6 +188,7 @@ pub fn text(
     std.debug.assert(id.len > 0);
 
     return runtime.translate(session.arena, session.language.translator, .{
+        .domain = domain,
         .context = context,
         .id = id,
         .values = values,

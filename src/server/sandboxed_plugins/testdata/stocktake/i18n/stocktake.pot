@@ -4,3 +4,127 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Takes stock of the shelf when there is one"
+msgstr ""
+
+#: main.zig
+msgid "Takes stock of the shelf when there is one."
+msgstr ""
+
+#: main.zig
+msgid "Works with `shelf` (`compatible_with`): counts through `shelf count`, restocks through\n`shelf restock`, reads items' titles and its bins' counts, logs each `shelf.restocked`,\nand works out a tally's `asked` through `shelf asker`. A remote that no longer fits is\noff on its own (its call answers unavailable, its hook stays quiet) while the rest keeps\nworking."
+msgstr ""
+
+#: main.zig
+msgid "A tally of stocktake's own, with whom shelf saw asking when its `asked` was worked out"
+msgstr ""
+
+#: main.zig
+msgid "A tally of stocktake's own, with whom shelf saw asking when its `asked` was worked out."
+msgstr ""
+
+#: main.zig
+msgid "Keeps a tally, whose `asked` core works out through `shelf asker`, and reads it back"
+msgstr ""
+
+#: main.zig
+msgid "Keeps a tally, whose `asked` core works out through `shelf asker`, and reads it back."
+msgstr ""
+
+#: main.zig
+msgid "Counts the shelf through `shelf count`"
+msgstr ""
+
+#: main.zig
+msgid "Counts the shelf through `shelf count`."
+msgstr ""
+
+#: main.zig
+msgid "Counts the shelf through `shelf count` again and again, in one call: what nested calls"
+msgstr ""
+
+#: main.zig
+msgid "Reads a shelf item again and again, in one call: what calls to Publr's own operations"
+msgstr ""
+
+#: main.zig
+msgid "Tells the shelf an item came back, through `shelf restock`"
+msgstr ""
+
+#: main.zig
+msgid "Tells the shelf an item came back, through `shelf restock`."
+msgstr ""
+
+#: main.zig
+msgid "Notes something in its log: works whatever the shelf is"
+msgstr ""
+
+#: main.zig
+msgid "Notes something in its log: works whatever the shelf is."
+msgstr ""
+
+#: main.zig
+msgid "Said once stocktake heard an item is back: an event an `on` hook emits, outside any write"
+msgstr ""
+
+#: main.zig
+msgid "Said once stocktake heard an item is back: an event an `on` hook emits, outside any write."
+msgstr ""
+
+#: main.zig
+msgid "What to note"
+msgstr ""
+
+#: main.zig
+msgid "Text"
+msgstr ""
+
+#: main.zig
+msgid "The SKU back in stock"
+msgstr ""
+
+#: main.zig
+msgid "Sku"
+msgstr ""
+
+#: main.zig
+msgid "The shelf item, by id"
+msgstr ""
+
+#: main.zig
+msgid "Item"
+msgstr ""
+
+#: main.zig
+msgid "How many times to read it"
+msgstr ""
+
+#: main.zig
+msgid "Times"
+msgstr ""
+
+#: main.zig
+msgid "How many times to ask"
+msgstr ""
+
+#: main.zig
+msgid "What to keep a tally of"
+msgstr ""
+
+#: main.zig
+msgid "Label"
+msgstr ""
+
+#: main.zig
+msgid "The plugin shelf saw asking"
+msgstr ""
+
+#: main.zig
+msgid "What it is a tally of"
+msgstr ""
+
+#: main.zig
+msgid "Asked: worked out by `asking`, stored with the tally"
+msgstr ""
+

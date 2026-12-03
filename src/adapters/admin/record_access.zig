@@ -264,7 +264,7 @@ fn roles_of(session: *Session) Error![]const Item {
     for (found.roles) |each| {
         try items.append(session.arena, .{
             .value = each.name,
-            .label = try session.declared(each.label),
+            .label = try session.declared_by(each.owner, each.label),
         });
     }
 

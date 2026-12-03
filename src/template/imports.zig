@@ -58,6 +58,18 @@ pub fn plugin_of(name: []const u8) []const u8 {
     return rest[0 .. std.mem.indexOfScalar(u8, rest, '/') orelse rest.len];
 }
 
+/// Whose words a template's messages are: a plugin's component's, its plugin's; empty for
+/// the app's own (the page's translator says the app's).
+pub fn domain_of(rel: []const u8) []const u8 {
+    std.debug.assert(rel.len > 0);
+
+    if (!std.mem.startsWith(u8, rel, plugin_prefix)) {
+        return "";
+    }
+
+    return plugin_of(rel);
+}
+
 pub const segments_max: u32 = 64;
 pub const imports_max: u32 = 256;
 

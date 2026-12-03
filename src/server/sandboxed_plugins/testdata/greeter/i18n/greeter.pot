@@ -4,3 +4,95 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Greetings, kept as records of the plugin's own type"
+msgstr ""
+
+#: main.zig
+msgid "Greetings, kept as records of the plugin's own type."
+msgstr ""
+
+#: main.zig
+msgid "The plugin the sandbox is tested with: `greeter greet` records a greeting and answers how\nmany there are, `greeter count` only counts, `greeter people` greets everyone on the site\nby name. That last one needs a permission, so an administrator can take it away and watch\nit answer denied. An app's visitors may wave (`app.greeter.wave`), each visitor's waves\ncounted apart; `app.greeter.hail` is public: a page on any site may call it."
+msgstr ""
+
+#: main.zig
+msgid "A visit"
+msgstr ""
+
+#: main.zig
+msgid "One wave of an app's visitor."
+msgstr ""
+
+#: main.zig
+msgid "Salutation"
+msgstr ""
+
+#: main.zig
+msgid "A greeting someone recorded."
+msgstr ""
+
+#: main.zig
+msgid "The note of a salutation, read by core before greeter runs"
+msgstr ""
+
+#: main.zig
+msgid "Wave as a visitor, and hear how many times this visitor has"
+msgstr ""
+
+#: main.zig
+msgid "Wave as a visitor, and hear how many times this visitor has."
+msgstr ""
+
+#: main.zig
+msgid "Count this visitor's waves, without waving"
+msgstr ""
+
+#: main.zig
+msgid "Count this visitor's waves, without waving."
+msgstr ""
+
+#: main.zig
+msgid "Record a greeting and count them"
+msgstr ""
+
+#: main.zig
+msgid "Count the greetings"
+msgstr ""
+
+#: main.zig
+msgid "Greet everyone on the site by name"
+msgstr ""
+
+#: main.zig
+msgid "Someone was greeted"
+msgstr ""
+
+#: main.zig
+msgid "Someone was greeted."
+msgstr ""
+
+#: main.zig
+msgid "Answer the visitor who called, from any site"
+msgstr ""
+
+#: main.zig
+msgid "Answer the visitor who called, from any site."
+msgstr ""
+
+#: main.zig
+msgid "The greeting"
+msgstr ""
+
+#: main.zig
+msgid "Note"
+msgstr ""
+
+#: main.zig
+msgid "The salutation, by id"
+msgstr ""
+
+#: main.zig
+msgid "Visitor"
+msgstr ""
+

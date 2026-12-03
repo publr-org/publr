@@ -178,7 +178,7 @@ fn access_roles_of(session: *Session, def: Def) Error![]const AccessRoleItem {
 
         try items.append(session.arena, .{
             .value = each.name,
-            .label = try session.declared(each.label),
+            .label = try session.declared_by(each.owner, each.label),
             .checked = listed(def.access, key),
         });
     }
@@ -252,7 +252,7 @@ fn roles_of(session: *Session, def: Def) Error![]const RoleItem {
     for (found.roles) |each| {
         try items.append(session.arena, .{
             .value = each.name,
-            .label = try session.declared(each.label),
+            .label = try session.declared_by(each.owner, each.label),
             .checked = listed(def.roles, each.name),
         });
     }

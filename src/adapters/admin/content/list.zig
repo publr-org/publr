@@ -303,6 +303,9 @@ fn redirect_by_kind(session: *Session, address: Filters) Error!bool {
         return true;
     };
 
+    // The list is one type's: its fields' and statuses' words are its owner's.
+    session.domain = got.definition.owner;
+
     switch (got.definition.kind) {
         .record => return false,
         .component => {

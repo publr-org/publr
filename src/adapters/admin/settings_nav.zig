@@ -31,7 +31,7 @@ pub fn node(session: *admin.Session, path: []const u8) admin.Error!admin.render.
         const health = own and std.mem.eql(u8, destination.page, "health");
 
         page.* = .{
-            .label = try session.declared(destination.label),
+            .label = try session.declared_by(destination.plugin, destination.label),
             .href = destination.href,
             .icon = std.meta.stringToEnum(@FieldType(Page, "icon"), destination.icon) orelse
                 .package,

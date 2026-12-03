@@ -72,8 +72,11 @@ pub fn error_of(code: u32) Error {
 }
 
 /// One message asked of the host's catalogues (`publr_translate`): where its texts are in
-/// the guest's memory, and the number its plural is chosen by, when it has one.
+/// the guest's memory, whose words it is (a view's call names its domain; empty: the
+/// plugin's own), and the number its plural is chosen by, when it has one.
 pub const Message = extern struct {
+    domain: u32,
+    domain_len: u32,
     context: u32,
     context_len: u32,
     id: u32,
@@ -81,12 +84,22 @@ pub const Message = extern struct {
     plural: u32,
     plural_len: u32,
     counted: u32,
+    /// Another plugin's words stored as text (`ctx.translate`): any domain's.
+    anywhere: u32 = 0,
     count: f64,
 
-    pub fn of(context: []const u8, id: []const u8, plural: []const u8, count: ?f64) Message {
+    pub fn of(
+        domain: []const u8,
+        context: []const u8,
+        id: []const u8,
+        plural: []const u8,
+        count: ?f64,
+    ) Message {
         std.debug.assert(id.len > 0);
 
         return .{
+            .domain = @truncate(@intFromPtr(domain.ptr)),
+            .domain_len = @intCast(domain.len),
             .context = @truncate(@intFromPtr(context.ptr)),
             .context_len = @intCast(context.len),
             .id = @truncate(@intFromPtr(id.ptr)),

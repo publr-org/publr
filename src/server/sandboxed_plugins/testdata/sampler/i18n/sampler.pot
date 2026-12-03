@@ -4,6 +4,38 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: dimensions/edition_api.zig
+msgid "Whether the field keeps another value for the print edition"
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "Whether the field keeps another value for the print edition."
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "Same in print"
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "One value for the web and print."
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "Same in print\nOne value for the web and print."
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "Its own in print"
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "A value for print; one left empty prints the web's."
+msgstr ""
+
+#: dimensions/edition_api.zig
+msgid "Its own in print\nA value for print; one left empty prints the web's."
+msgstr ""
+
 #: dimensions/editions.zig
 msgid "Web"
 msgstr ""
@@ -12,8 +44,139 @@ msgstr ""
 msgid "Print"
 msgstr ""
 
+#: dimensions/editions.zig
+msgid "A field kept per edition: the setting on every field, and the admin's picker"
+msgstr ""
+
+#: dimensions/editions.zig
+msgid "A field kept per edition: the setting on every field, and the admin's picker."
+msgstr ""
+
+#: events/noted.zig
+msgid "Every word noted"
+msgstr ""
+
+#: events/noted.zig
+msgid "Every word noted."
+msgstr ""
+
+#: events/noted.zig
+msgid "A note was kept"
+msgstr ""
+
+#: events/noted.zig
+msgid "A note was kept."
+msgstr ""
+
+#: events/noted.zig
+msgid "The note, in capitals"
+msgstr ""
+
 #: interactive/SamplerTally.ptsx
+#: operations/echo.zig
+#: operations/hoard.zig
+#: operations/tally.zig
 msgid "Count"
+msgstr ""
+
+#: jobs/quote.zig
+msgid "Prices an item for whoever waits: a template's `call` in a dynamic island"
+msgstr ""
+
+#: jobs/quote.zig
+msgid "Prices an item for whoever waits: a template's `call` in a dynamic island."
+msgstr ""
+
+#: jobs/quote.zig
+msgid "What to price"
+msgstr ""
+
+#: jobs/quote.zig
+msgid "Item"
+msgstr ""
+
+#: jobs/remind.zig
+msgid "Half an hour before a note's reminder time: queued by every write to the note, run with"
+msgstr ""
+
+#: jobs/remind.zig
+msgid "the note as it is then."
+msgstr ""
+
+#: jobs/write_note.zig
+msgid "Writes a note the sampler was asked to keep for later, as a review"
+msgstr ""
+
+#: jobs/write_note.zig
+msgid "Writes a note the sampler was asked to keep for later, as a review."
+msgstr ""
+
+#: jobs/write_note.zig
+msgid "The note to write"
+msgstr ""
+
+#: jobs/write_note.zig
+#: operations/later.zig
+#: operations/note.zig
+#: records/notes.zig
+#: records/visits.zig
+msgid "Note"
+msgstr ""
+
+#: kinds/place.zig
+#: records/visits.zig
+msgid "Place"
+msgstr ""
+
+#: kinds/place.zig
+msgid "A named point on a map."
+msgstr ""
+
+#: kinds/place.zig
+msgid "Name"
+msgstr ""
+
+#: kinds/place.zig
+msgid "Latitude"
+msgstr ""
+
+#: kinds/place.zig
+msgid "Longitude"
+msgstr ""
+
+#: kinds/weight.zig
+#: records/parcel.zig
+msgid "Weight"
+msgstr ""
+
+#: kinds/weight.zig
+msgid "What a thing weighs, in grams."
+msgstr ""
+
+#: kinds/weight.zig
+msgid "Grams"
+msgstr ""
+
+#: ledger.zig
+msgid "Tips"
+msgstr ""
+
+#: ledger.zig
+msgid "Points the sampler gives out."
+msgstr ""
+
+#: ledger.zig
+#: operations/echo.zig
+#: operations/tip.zig
+msgid "Points"
+msgstr ""
+
+#: ledger.zig
+msgid "Tipped"
+msgstr ""
+
+#: ledger.zig
+msgid "Spent"
 msgstr ""
 
 #: main.zig
@@ -57,6 +220,8 @@ msgid "Sample member"
 msgstr ""
 
 #: main.zig
+#: operations/motto.zig
+#: records/profile.zig
 msgid "Motto"
 msgstr ""
 
@@ -72,6 +237,348 @@ msgstr ""
 msgid "Letters"
 msgstr ""
 
+#: main.zig
+msgid "A sample of every part of the plugin contract, for the two-mode check"
+msgstr ""
+
+#: main.zig
+msgid "A sample of every part of the plugin contract, for the two-mode check."
+msgstr ""
+
+#: main.zig
+msgid "Every part of the plugin contract a sandboxed plugin can declare, once, so the two-mode\ncheck sees each part run sandboxed and compiled in: an operation open to anyone, a write\nwith a before hook that reshapes its input and an after hook that emits an event, an\n`on` hook that answers the event with a record, its own types and a custom field group,\nand a page of its own in the plugin frame, drawn by a read.\nIts page has an entry in the top bar (with the notes counted), its types sit under a menu\nitem of its own, and this text is what its page in the admin says about it.\nCompiled in, it also answers a route, lists it in Settings,\nkeeps a state, takes `--sampler-in <folder>` off a command, notes the port `serve` got,\nand answers the operator's `ping`: what only a compiled-in plugin does, left out of its\nsandboxed build.\nNotes, a log the notes' events leave, and a greeting open to anyone. A note's reminder\ntime queues a job, and another server may ping it through a webhook."
+msgstr ""
+
+#: main.zig
+msgid "Secrets sampler declares, listed with it under Settings › Secrets either way it runs"
+msgstr ""
+
+#: main.zig
+msgid "Secrets sampler declares, listed with it under Settings › Secrets either way it runs."
+msgstr ""
+
+#: main.zig
+msgid "Sampler key"
+msgstr ""
+
+#: main.zig
+msgid "Any text; what the sampler's ping webhook receives carries it."
+msgstr ""
+
+#: main.zig
+msgid "Sampler key\n\nAny text; what the sampler's ping webhook receives carries it."
+msgstr ""
+
+#: native.zig
+msgid "What the sampler keeps while the process runs"
+msgstr ""
+
+#: native.zig
+msgid "What the sampler keeps while the process runs."
+msgstr ""
+
+#: operations/basket.zig
+msgid "The word to keep a basket of"
+msgstr ""
+
+#: operations/basket.zig
+#: operations/leaves.zig
+#: operations/tally.zig
+msgid "Word"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Some text"
+msgstr ""
+
+#: operations/echo.zig
+#: operations/encode.zig
+#: operations/measure.zig
+#: operations/submit.zig
+#: records/reviews.zig
+msgid "Text"
+msgstr ""
+
+#: operations/echo.zig
+msgid "A whole number"
+msgstr ""
+
+#: operations/echo.zig
+msgid "A number"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Ratio"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Yes or no"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Flag"
+msgstr ""
+
+#: operations/echo.zig
+msgid "A list of words"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Tags"
+msgstr ""
+
+#: operations/echo.zig
+msgid "One of a few"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Mood"
+msgstr ""
+
+#: operations/echo.zig
+msgid "A number, or nothing"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Maybe"
+msgstr ""
+
+#: operations/echo.zig
+msgid "A list of points"
+msgstr ""
+
+#: operations/echo.zig
+msgid "How far across"
+msgstr ""
+
+#: operations/echo.zig
+msgid "How far down"
+msgstr ""
+
+#: operations/encode.zig
+msgid "The text to encode"
+msgstr ""
+
+#: operations/hello.zig
+#: operations/hi.zig
+msgid "Who to greet"
+msgstr ""
+
+#: operations/hello.zig
+#: operations/hi.zig
+#: operations/wave.zig
+msgid "Who"
+msgstr ""
+
+#: operations/hoard.zig
+msgid "How many kibibytes to hold"
+msgstr ""
+
+#: operations/later.zig
+#: operations/note.zig
+msgid "What the note says"
+msgstr ""
+
+#: operations/leaves.zig
+msgid "The tally's id"
+msgstr ""
+
+#: operations/leaves.zig
+msgid "The word whose tallies to list"
+msgstr ""
+
+#: operations/leaves.zig
+msgid "The page after this tally: the `next` the last page answered"
+msgstr ""
+
+#: operations/leaves.zig
+msgid "After"
+msgstr ""
+
+#: operations/measure.zig
+msgid "The text to measure"
+msgstr ""
+
+#: operations/motto.zig
+msgid "The account's id or email"
+msgstr ""
+
+#: operations/motto.zig
+msgid "User"
+msgstr ""
+
+#: operations/motto.zig
+msgid "The motto; none clears it"
+msgstr ""
+
+#: operations/note_panel.zig
+msgid "The note the form is open on"
+msgstr ""
+
+#: operations/note_panel.zig
+#: operations/note_strength.zig
+msgid "Record"
+msgstr ""
+
+#: operations/note_panel.zig
+#: operations/note_strength.zig
+#: operations/page.zig
+#: operations/reference.zig
+#: operations/settings.zig
+msgid "The path the project is served under"
+msgstr ""
+
+#: operations/note_panel.zig
+#: operations/note_strength.zig
+#: operations/page.zig
+#: operations/reference.zig
+#: operations/settings.zig
+msgid "Base"
+msgstr ""
+
+#: operations/note_strength.zig
+msgid "The note the form is open on; empty on a new one"
+msgstr ""
+
+#: operations/page.zig
+#: operations/settings.zig
+msgid "The address's query string"
+msgstr ""
+
+#: operations/page.zig
+#: operations/reference.zig
+#: operations/settings.zig
+msgid "Query"
+msgstr ""
+
+#: operations/reference.zig
+msgid "One Run button: the operation it calls, as the person looking, and its input"
+msgstr ""
+
+#: operations/reference.zig
+msgid "One Run button: the operation it calls, as the person looking, and its input."
+msgstr ""
+
+#: operations/reference.zig
+msgid "The address's query string: `api=<id>` opens that entry"
+msgstr ""
+
+#: operations/stretch.zig
+msgid "How many steps to take, up to 1,000"
+msgstr ""
+
+#: operations/stretch.zig
+msgid "Steps"
+msgstr ""
+
+#: operations/stretch.zig
+msgid "How much each step takes, in KiB, up to 1,024"
+msgstr ""
+
+#: operations/stretch.zig
+msgid "Kib"
+msgstr ""
+
+#: operations/submit.zig
+msgid "The review's text"
+msgstr ""
+
+#: operations/tally.zig
+msgid "The word to keep tallies of"
+msgstr ""
+
+#: operations/tally.zig
+msgid "How many to keep, up to 1,000"
+msgstr ""
+
+#: operations/tip.zig
+msgid "The caller's id for the tip"
+msgstr ""
+
+#: operations/tip.zig
+msgid "Id"
+msgstr ""
+
+#: operations/tip.zig
+msgid "How many points"
+msgstr ""
+
+#: operations/tip.zig
+msgid "Why: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: operations/tip.zig
+msgid "How many points\n\nWhy: a ledger amount, in its unit's smallest step."
+msgstr ""
+
+#: operations/wave.zig
+msgid "Who waves back"
+msgstr ""
+
+#: records/baskets.zig
+msgid "How many tallies of the word there are"
+msgstr ""
+
+#: records/baskets.zig
+msgid "The word's letters"
+msgstr ""
+
+#: records/baskets.zig
+msgid "Added by the modifier of `sampler.basket.size`"
+msgstr ""
+
+#: records/baskets.zig
+msgid "Size: worked out by `sized`, stored with the basket"
+msgstr ""
+
+#: records/logs.zig
+msgid "Sample log"
+msgstr ""
+
+#: records/logs.zig
+msgid "A line the notes' events leave."
+msgstr ""
+
+#: records/logs.zig
+msgid "Line"
+msgstr ""
+
+#: records/notes.zig
+msgid "Sample note"
+msgstr ""
+
+#: records/notes.zig
+msgid "A note the sampler keeps."
+msgstr ""
+
+#: records/notes.zig
+msgid "Remind me at"
+msgstr ""
+
+#: records/parcel.zig
+msgid "Sampler parcel"
+msgstr ""
+
+#: records/parcel.zig
+msgid "What the sampler keeps on each of greeter's salutations, published with it."
+msgstr ""
+
+#: records/parcel.zig
+msgid "What the salutation weighs when it is sent."
+msgstr ""
+
+#: records/parcel.zig
+msgid "Weight\n\nWhat the salutation weighs when it is sent."
+msgstr ""
+
+#: records/profile.zig
+msgid "Sampler profile"
+msgstr ""
+
+#: records/profile.zig
+msgid "What the sampler adds to every user."
+msgstr ""
+
 #: records/reviews.zig
 msgid "Submit for review"
 msgstr ""
@@ -80,8 +587,60 @@ msgstr ""
 msgid "Approve"
 msgstr ""
 
+#: records/reviews.zig
+msgid "Sample review"
+msgstr ""
+
+#: records/reviews.zig
+msgid "A note that goes through review before it shows: a flow of the type's own."
+msgstr ""
+
+#: records/reviews.zig
+msgid "Waiting for review"
+msgstr ""
+
+#: records/reviews.zig
+msgid "Shelves"
+msgstr ""
+
+#: records/reviews.zig
+msgid "Where the review is kept, picked in the form rather than the sidebar."
+msgstr ""
+
+#: records/reviews.zig
+msgid "Shelves\n\nWhere the review is kept, picked in the form rather than the sidebar."
+msgstr ""
+
+#: records/tallies.zig
+msgid "Left out of the record until someone sets it"
+msgstr ""
+
+#: records/tallies.zig
+msgid "Left out of the record until someone sets it."
+msgstr ""
+
+#: records/visits.zig
+msgid "Sample visit"
+msgstr ""
+
+#: records/visits.zig
+msgid "A place the sampler went to, shown on the site by the place's own words."
+msgstr ""
+
+#: records/visits.zig
+msgid "Where it was."
+msgstr ""
+
+#: records/visits.zig
+msgid "Place\n\nWhere it was."
+msgstr ""
+
 #: rules/has_motto.zig
 msgid "Has a sampler motto"
+msgstr ""
+
+#: taxonomies/shelves.zig
+msgid "Colour"
 msgstr ""
 
 #: ui/SamplerPrinted.ptsx
@@ -90,5 +649,29 @@ msgstr ""
 
 #: ui/SamplerPrintedSwitch.ptsx
 msgid "Its own value in print"
+msgstr ""
+
+#: webhooks/ping.zig
+msgid "What the sampler service sends"
+msgstr ""
+
+#: webhooks/ping.zig
+msgid "What the sampler service sends."
+msgstr ""
+
+#: webhooks/ping.zig
+msgid "What the sampler service sends to `/_webhooks/sampler.ping`, signed with the sampler key"
+msgstr ""
+
+#: webhooks/ping.zig
+msgid "in a header; a delivery sent twice runs once."
+msgstr ""
+
+#: webhooks/ping.zig
+msgid "Its delivery's id"
+msgstr ""
+
+#: webhooks/ping.zig
+msgid "What it says"
 msgstr ""
 

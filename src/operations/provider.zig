@@ -31,18 +31,19 @@ fn shown_of(ctx: *Ctx, provider: contract.Registered) Error!Shown {
         "";
 
     return .{
-        .label = try said(ctx, label),
+        .label = try said(ctx, provider.plugin, label),
         .plugin = if (plugin.len > 0 and plugin.ptr != provider.plugin.ptr)
-            try said(ctx, plugin)
+            try said(ctx, provider.plugin, plugin)
         else
             plugin,
     };
 }
 
-fn said(ctx: *Ctx, text: []const u8) Error![]const u8 {
+fn said(ctx: *Ctx, domain: []const u8, text: []const u8) Error![]const u8 {
     std.debug.assert(text.len > 0);
 
     return ctx.say(ctx.speaks(), .{
+        .domain = domain,
         .id = text,
         .plural = "",
         .count = null,

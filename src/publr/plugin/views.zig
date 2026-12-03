@@ -149,13 +149,14 @@ fn translating(arena: std.mem.Allocator) Error!*const anyopaque {
 /// One message as the host's catalogue has it in the person's language; null for none.
 fn looked_up(
     context: *const anyopaque,
+    domain: []const u8,
     message_context: []const u8,
     id: []const u8,
     plural: []const u8,
     count: ?f64,
 ) ?[]const u8 {
     const arena: *const std.mem.Allocator = @ptrCast(@alignCast(context));
-    const asked = wire.Message.of(message_context, id, plural, count);
+    const asked = wire.Message.of(domain, message_context, id, plural, count);
     var result: wire.Result = .{
         .ptr = 0,
         .len = 0,

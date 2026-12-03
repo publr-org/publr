@@ -77,7 +77,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
             .href = base,
             .name = summary.name,
             .version = summary.version,
-            .summary = summary.summary,
+            .summary = try session.declared_by(summary.name, summary.summary),
             .enabled = summary.enabled,
             .pending = if (summary.pending == 0) "" else try std.fmt.allocPrint(arena, "{d}", .{
                 summary.pending,

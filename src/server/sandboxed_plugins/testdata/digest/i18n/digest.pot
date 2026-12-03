@@ -4,3 +4,31 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Lists what is on the site, for a weekly digest"
+msgstr ""
+
+#: main.zig
+msgid "Lists what is on the site, for a weekly digest."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed that reads across types and taxonomies under its grants:\nposts as a visitor sees them, its own notes drafts and all (it writes them), and terms of\nevery taxonomy, private ones and drafts once an administrator switches those flags on."
+msgstr ""
+
+#: main.zig
+msgid "Lists the posts, notes and terms the digest may read"
+msgstr ""
+
+#: main.zig
+msgid "Lists the posts, notes and terms the digest may read."
+msgstr ""
+
+#: main.zig
+msgid "Asked for nothing in particular: every field is optional"
+msgstr ""
+
+#: main.zig
+msgid "Week"
+msgstr ""
+

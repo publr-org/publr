@@ -91,7 +91,7 @@ pub fn nav_content(session: *Session, current: Current) Error!admin.render.Node 
         const by_status: Filters = .{
             .clauses = &clauses,
         };
-        const label = try session.declared(status.label);
+        const label = try session.declared_named(status.id, status.label);
         const row = try row_of(arena, label, by_status, address, on_view);
         statuses.append(arena, row) catch return error.OutOfMemory;
     }

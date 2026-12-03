@@ -4,3 +4,59 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Issues invoices as PDF files, for the tests of made files"
+msgstr ""
+
+#: main.zig
+msgid "Issues invoices as PDF files, for the tests of made files."
+msgstr ""
+
+#: main.zig
+msgid "`issue` makes an invoice's file in pieces, larger than one piece, keeps it as a private\nfile of its own media type and signs a link to it; `download`, the link's operation,\nanswers the file, which core serves to whoever holds the link."
+msgstr ""
+
+#: main.zig
+msgid "Invoice file"
+msgstr ""
+
+#: main.zig
+msgid "An invoice as the buyer downloads it."
+msgstr ""
+
+#: main.zig
+msgid "Issues an invoice: its PDF made in pieces, kept as a private file, a link signed to it"
+msgstr ""
+
+#: main.zig
+msgid "Issues an invoice: its PDF made in pieces, kept as a private file, a link signed to it."
+msgstr ""
+
+#: main.zig
+msgid "What a signed link to an invoice opens: its file"
+msgstr ""
+
+#: main.zig
+msgid "What a signed link to an invoice opens: its file."
+msgstr ""
+
+#: main.zig
+msgid "The file the link was signed for"
+msgstr ""
+
+#: main.zig
+msgid "Subject"
+msgstr ""
+
+#: main.zig
+msgid "The invoice's number"
+msgstr ""
+
+#: main.zig
+msgid "Number"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+

@@ -4,3 +4,55 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Parcel Post, a carrier for parcels"
+msgstr ""
+
+#: main.zig
+msgid "Parcel Post, a carrier for parcels."
+msgstr ""
+
+#: main.zig
+msgid "A provider of another plugin's contract: it needs `parcels` and provides its\n`parcels.carrier`, built against parcels' published interface (`@import(\"parcels\")`)\nwithout its code. It answers `quote` only, so parcels 0.2.0, which requires `label`,\nstops its update. Its `track` asks the carrier's page, a request out: parcels calls it\nfrom queued work."
+msgstr ""
+
+#: main.zig
+msgid "Quotes a parcel: a day, and one more past five kilograms"
+msgstr ""
+
+#: main.zig
+msgid "Quotes a parcel: a day, and one more past five kilograms."
+msgstr ""
+
+#: main.zig
+msgid "Says what Parcel Post carries: asked once, when it is installed"
+msgstr ""
+
+#: main.zig
+msgid "Says what Parcel Post carries: asked once, when it is installed."
+msgstr ""
+
+#: main.zig
+msgid "Asks the carrier where a parcel is: a request out, so only from queued work"
+msgstr ""
+
+#: main.zig
+msgid "Asks the carrier where a parcel is: a request out, so only from queued work."
+msgstr ""
+
+#: main.zig
+msgid "The carrier's parcel number: here, the address of its tracking page"
+msgstr ""
+
+#: main.zig
+msgid "Number"
+msgstr ""
+
+#: main.zig
+msgid "How heavy the parcel is"
+msgstr ""
+
+#: main.zig
+msgid "Grams"
+msgstr ""
+

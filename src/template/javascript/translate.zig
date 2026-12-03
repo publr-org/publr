@@ -13,8 +13,10 @@ const api = engine.api;
 pub const values_max: u32 = 32;
 
 /// `[context, id, plural, count, counted, values]`, as the runtime's `t`, `tn`, `tx` pass it.
-pub fn translated(vm: *VM, ctx: anytype, args: Value) !Value {
+/// `rel` is the template's: a plugin's component speaks its plugin's words.
+pub fn translated(vm: *VM, ctx: anytype, rel: []const u8, args: Value) !Value {
     std.debug.assert(api.JS_IsArray(args));
+    std.debug.assert(rel.len > 0);
 
     const context = try text_at(vm, args, 0);
     const id = try text_at(vm, args, 1);
@@ -32,6 +34,7 @@ pub fn translated(vm: *VM, ctx: anytype, args: Value) !Value {
     }
 
     return vm.string(try runtime.translate(vm.arena, translator, .{
+        .domain = @import("../imports.zig").domain_of(rel),
         .context = context,
         .id = id,
         .plural = plural,

@@ -1702,8 +1702,11 @@ beside it; a link in it counts, so one folder can gather plugins kept elsewhere.
 ### Translations
 
 A plugin is written in English and ships its template for translators,
-`i18n/<plugin>.pot`: its name for people, every message it marks (`ctx.t`, `Publr.t`) and
-every label, description and noun it declares, each with the files it is in. The build
+`i18n/<plugin>.pot`: its name for people, every message it marks (`ctx.t`, `Publr.t`), every
+label, description and noun it declares, and the words the admin shows from its doc
+comments (a type's, field's or setting's name and help, an operation's description, its
+own `//!`) and from its operations' field names (`tax_rate` is labelled `Tax rate`), each
+with the files it is in. The build
 writes it: a plugin's first build adds it, and a build stops when the one in the folder is
 out of date, writing it as it is now, to be built again and committed. A plugin never
 ships a PO file; `.translations` on a regular plugin fails the build.
@@ -1733,7 +1736,8 @@ plugin it translates (any version), so removing that plugin removes it too, and 
 translation but core's requires `language_publr_<locale>`, which alone carries the
 language's grammar (`.grammar`: the cases and genders a type's name is declined in). Messages
 are keyed by their English text: a translation behind its plugin shows the new strings in
-English. They work the same compiled in or installed: an installed one's file travels in its
+English. A plugin's words are looked up in its own translation plugin, then in core's, never
+in another plugin's: two plugins writing "Default" each show their own translation. They work the same compiled in or installed: an installed one's file travels in its
 module and joins the admin's catalogues as it loads, at once, without a restart.
 
 Settings › Plugins › Translations lists each plugin with its languages (translation plugins

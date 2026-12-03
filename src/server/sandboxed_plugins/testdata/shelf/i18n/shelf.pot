@@ -4,3 +4,75 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Items on a shelf, with a count and an event when one comes back"
+msgstr ""
+
+#: main.zig
+msgid "Items on a shelf, with a count and an event when one comes back."
+msgstr ""
+
+#: main.zig
+msgid "The provider the remote checks are tested with: `shelf.item` records (a title, a SKU),\n`shelf count` counts them, `shelf restock` says one came back (`shelf.restocked`), and\nan internal `shelf.bin` keeps how many of an item a bin holds. `labels` needs it as it\nis; `stocktake` works with it when it fits. Its own `after` hook on `shelf restock`\nrefuses the SKU `KEPT`, whoever calls. `shelf asker` says which plugin's code asked."
+msgstr ""
+
+#: main.zig
+msgid "Item"
+msgstr ""
+
+#: main.zig
+msgid "One thing on the shelf."
+msgstr ""
+
+#: main.zig
+msgid "How many of an item one bin holds: the shelf's own bookkeeping"
+msgstr ""
+
+#: main.zig
+msgid "How many of an item one bin holds: the shelf's own bookkeeping."
+msgstr ""
+
+#: main.zig
+msgid "Counts the items on the shelf"
+msgstr ""
+
+#: main.zig
+msgid "Counts the items on the shelf."
+msgstr ""
+
+#: main.zig
+msgid "Says an item is back in stock: emits `shelf.restocked`"
+msgstr ""
+
+#: main.zig
+msgid "Says an item is back in stock: emits `shelf.restocked`."
+msgstr ""
+
+#: main.zig
+msgid "Says which plugin's code asked, as `ctx.caller()` names it"
+msgstr ""
+
+#: main.zig
+msgid "Says which plugin's code asked, as `ctx.caller()` names it."
+msgstr ""
+
+#: main.zig
+msgid "The SKU back in stock"
+msgstr ""
+
+#: main.zig
+msgid "Sku"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+
+#: main.zig
+msgid "SKU"
+msgstr ""
+
+#: main.zig
+msgid "Note"
+msgstr ""
+

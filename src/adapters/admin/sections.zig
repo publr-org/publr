@@ -120,7 +120,7 @@ pub fn all(session: *const Session) Error![]const Section {
             try shown.append(session.arena, .{
                 .plugin = plugin_of(entry.name),
                 .name = entry.name,
-                .label = try session.declared(entry.label),
+                .label = try session.declared_by(plugin_of(entry.name), entry.label),
                 .icon = entry.icon,
                 .types = within,
             });
@@ -167,7 +167,7 @@ fn entries_under(
 
             if (heading and mine == own) {
                 const from = plugin_of(entry.name);
-                const label = try session.declared(entry.label);
+                const label = try session.declared_by(from, entry.label);
 
                 try append_group(session, &within, placed, index, label, from);
             }
@@ -316,7 +316,7 @@ fn page_of(session: *const Session, entry: MenuEntry) Error!Type {
     return .{
         .handle = "",
         .icon = entry.icon,
-        .label = try session.declared(entry.label),
+        .label = try session.declared_by(plugin_of(entry.name), entry.label),
         .href = try std.fmt.allocPrint(session.arena, "/admin/plugin/{s}/{s}", .{
             plugin_of(entry.name),
             entry.page,

@@ -78,7 +78,7 @@ fn entries_of(session: *const Session) []const Node {
         const node = admin.render.view(session.arena, Entry, .{
             .href = entry.href,
             // In the viewer's language, as the sidebars say a plugin's labels.
-            .label = session.declared(entry.label) catch entry.label,
+            .label = session.declared_by(entry.plugin, entry.label) catch entry.label,
             .icon = icon orelse .package,
             .count = items.count_of(reading, entry),
         }) catch continue;

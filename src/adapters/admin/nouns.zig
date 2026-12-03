@@ -60,7 +60,7 @@ pub fn label_of(session: *const admin.Session, def: Def) admin.Error![]const u8 
     std.debug.assert(def.name.len > 0);
 
     if (def.system) {
-        return session.declared(def.name);
+        return session.declared_by(def.owner, def.name);
     }
 
     return name_of(session, def);
@@ -72,18 +72,19 @@ pub fn plural_of(session: *const admin.Session, def: Def) admin.Error![]const u8
 
     const plural = if (def.plural_name.len > 0) def.plural_name else def.name;
 
-    return if (def.system) session.declared(plural) else plural;
+    return if (def.system) session.declared_by(def.owner, plural) else plural;
 }
 
 /// A type's name from a list of types (`content_type.list`), as `label_of` reads it.
 pub fn summary_label(
     session: *const admin.Session,
     system: bool,
+    owner: []const u8,
     name: []const u8,
 ) admin.Error![]const u8 {
     std.debug.assert(name.len > 0);
 
-    return if (system) session.declared(name) else name;
+    return if (system) session.declared_by(owner, name) else name;
 }
 
 /// A list of types (`content_type.list`) with each name as `label_of` reads it.
@@ -98,7 +99,7 @@ pub fn summaries(
 
     for (listed, out) |summary, *shown| {
         shown.* = summary;
-        shown.name = try summary_label(session, summary.system, summary.name);
+        shown.name = try summary_label(session, summary.system, summary.owner, summary.name);
     }
 
     return out;
@@ -117,7 +118,7 @@ fn declared_forms(
     }
 
     const text_forms = model.noun_forms_text;
-    const text = try session.translated_in(text_forms.context, def.name);
+    const text = try session.declared_in(def.owner, text_forms.context, def.name);
 
     if (text.ptr == def.name.ptr or std.mem.eql(u8, text, def.name)) {
         return null;

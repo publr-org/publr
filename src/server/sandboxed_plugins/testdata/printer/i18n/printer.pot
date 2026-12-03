@@ -4,3 +4,51 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Prints a label, for the tests of `on` hooks that fail"
+msgstr ""
+
+#: main.zig
+msgid "Prints a label, for the tests of `on` hooks that fail."
+msgstr ""
+
+#: main.zig
+msgid "`print` records a label and how many times the printer is to fail it; its `on` hook\n\"sends\" it, failing that many tries (counted in an internal record), then printing. A\nsecond hook files a copy and never fails, so a failing send never runs it again."
+msgstr ""
+
+#: main.zig
+msgid "A try at printing a label"
+msgstr ""
+
+#: main.zig
+msgid "A try at printing a label."
+msgstr ""
+
+#: main.zig
+msgid "Queues a label for the printer"
+msgstr ""
+
+#: main.zig
+msgid "Queues a label for the printer."
+msgstr ""
+
+#: main.zig
+msgid "What the label says"
+msgstr ""
+
+#: main.zig
+msgid "Label"
+msgstr ""
+
+#: main.zig
+msgid "How many tries fail before it prints; more than eight never prints"
+msgstr ""
+
+#: main.zig
+msgid "Fails"
+msgstr ""
+
+#: main.zig
+msgid "The label tried"
+msgstr ""
+

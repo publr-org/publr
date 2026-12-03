@@ -30,7 +30,7 @@ pub fn show(session: *Session, page: pages.Page) Error!void {
     };
 
     try admin.screen(session, .ok, admin.views.PluginFormPage, .{
-        .title = try session.declared(page.label),
+        .title = try session.declared_by(page.plugin, page.label),
         .operation = page.save,
         .fields = fields,
         .preview = page.preview,
@@ -51,14 +51,14 @@ fn show_tab(
     const header = try pages.header_of(Tab, session, all, page, parent);
 
     try admin.screen(session, .ok, admin.views.PluginFormPage, .{
-        .title = try session.declared(page.label),
+        .title = try session.declared_by(page.plugin, page.label),
         .operation = page.save,
         .fields = fields,
         .preview = page.preview,
         .parent = header.title,
         .description = header.description,
         .tabs = header.tabs,
-        .action_label = try session.declared(page.action_label),
+        .action_label = try session.declared_by(page.plugin, page.action_label),
         .action_href = page.action_href,
     }, .{
         .settings_path = header.address,

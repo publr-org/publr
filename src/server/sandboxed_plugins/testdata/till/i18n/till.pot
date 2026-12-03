@@ -16,3 +16,175 @@ msgstr ""
 msgid "A regular of the till"
 msgstr ""
 
+#: main.zig
+msgid "Keeps a till's moves: how many of an item went in or out"
+msgstr ""
+
+#: main.zig
+msgid "Keeps a till's moves: how many of an item went in or out."
+msgstr ""
+
+#: main.zig
+msgid "The plugin internal records' field rules are tested with: each move is kept under the\nid its caller gave (unique: the same id twice is a conflict), its count within bounds,\nits note no longer than 20, the messaging provider that told of it named by a provider\nfield, and the move's own rule that a refund names why. Its regulars are a user type\npeople sign up to, whose accounts it manages with `users.own` and nobody else's."
+msgstr ""
+
+#: main.zig
+msgid "A move"
+msgstr ""
+
+#: main.zig
+msgid "Money in or out of the till."
+msgstr ""
+
+#: main.zig
+msgid "A line of a move"
+msgstr ""
+
+#: main.zig
+msgid "Adds a regular, or tries to add staff"
+msgstr ""
+
+#: main.zig
+msgid "Adds a regular, or tries to add staff."
+msgstr ""
+
+#: main.zig
+msgid "An hour after a move's recount time: queued by every write to the move"
+msgstr ""
+
+#: main.zig
+msgid "An hour after a move's recount time: queued by every write to the move."
+msgstr ""
+
+#: main.zig
+msgid "Gives an account the regulars' type, or takes it"
+msgstr ""
+
+#: main.zig
+msgid "Gives an account the regulars' type, or takes it."
+msgstr ""
+
+#: main.zig
+msgid "Sends a visitor arriving under `/till/` to the till's page for what follows"
+msgstr ""
+
+#: main.zig
+msgid "Which referral the visitor first came with"
+msgstr ""
+
+#: main.zig
+msgid "The path asked for"
+msgstr ""
+
+#: main.zig
+msgid "Path"
+msgstr ""
+
+#: main.zig
+msgid "What follows the prefix"
+msgstr ""
+
+#: main.zig
+msgid "Rest"
+msgstr ""
+
+#: main.zig
+msgid "Whose account"
+msgstr ""
+
+#: main.zig
+msgid "Email"
+msgstr ""
+
+#: main.zig
+msgid "Take the type instead of giving it"
+msgstr ""
+
+#: main.zig
+msgid "Leave"
+msgstr ""
+
+#: main.zig
+msgid "Rename the account too, which is not the till's to do on staff"
+msgstr ""
+
+#: main.zig
+msgid "Rename"
+msgstr ""
+
+#: main.zig
+msgid "Their email"
+msgstr ""
+
+#: main.zig
+msgid "Staff instead of a regular, which the till may not make"
+msgstr ""
+
+#: main.zig
+msgid "Staff"
+msgstr ""
+
+#: main.zig
+msgid "The roles the account holds, which the till may not make staff"
+msgstr ""
+
+#: main.zig
+msgid "Roles"
+msgstr ""
+
+#: main.zig
+msgid "Item"
+msgstr ""
+
+#: main.zig
+msgid "Id"
+msgstr ""
+
+#: main.zig
+msgid "The caller's own: the same move sent twice is kept once."
+msgstr ""
+
+#: main.zig
+msgid "Id\n\nThe caller's own: the same move sent twice is kept once."
+msgstr ""
+
+#: main.zig
+msgid "Count"
+msgstr ""
+
+#: main.zig
+msgid "Note"
+msgstr ""
+
+#: main.zig
+msgid "Refund"
+msgstr ""
+
+#: main.zig
+msgid "Told by"
+msgstr ""
+
+#: main.zig
+msgid "Lines"
+msgstr ""
+
+#: main.zig
+msgid "What moved, at most three."
+msgstr ""
+
+#: main.zig
+msgid "Lines\n\nWhat moved, at most three."
+msgstr ""
+
+#: main.zig
+msgid "Count again at"
+msgstr ""
+
+#: main.zig
+msgid "When the till is counted again after this move."
+msgstr ""
+
+#: main.zig
+msgid "Count again at\n\nWhen the till is counted again after this move."
+msgstr ""
+

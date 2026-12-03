@@ -290,7 +290,7 @@ fn unicode_escape(
     std.debug.assert(cursor.* < text.len);
 }
 
-fn add(
+pub fn add(
     arena: std.mem.Allocator,
     messages: *std.ArrayList(Message),
     message: Message,

@@ -4,3 +4,47 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: main.zig
+msgid "Sends a request out, later"
+msgstr ""
+
+#: main.zig
+msgid "Sends a request out, later."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed that calls another server from a queued job, under its\n`http.fetch` grant: it asks for one domain, so an administrator can add another on its\npage, watch its job reach it, remove it and watch the next one refused. Each request\nshows on its Log tab."
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address, sent by a job"
+msgstr ""
+
+#: main.zig
+msgid "Queues a GET of an address, sent by a job."
+msgstr ""
+
+#: main.zig
+msgid "Where it may send requests now, as granted"
+msgstr ""
+
+#: main.zig
+msgid "Where it may send requests now, as granted."
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET; what it answered, or why it did not go, is logged"
+msgstr ""
+
+#: main.zig
+msgid "Sends the GET; what it answered, or why it did not go, is logged."
+msgstr ""
+
+#: main.zig
+msgid "The address to send a GET to"
+msgstr ""
+
+#: main.zig
+msgid "Url"
+msgstr ""
+

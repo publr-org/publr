@@ -46,6 +46,9 @@ const Set = struct {
     engine: bool,
     modules: std.ArrayList(*const Module) = .empty,
     sources: std.ArrayList([]const u8) = .empty,
+    /// Whose words each module's messages are, beside it: the core's (`publr`) for the
+    /// admin's and the design system's, a plugin's name for its own.
+    domains: std.ArrayList([]const u8) = .empty,
     /// Design-system components by file stem: `Button` → `Button/Button.ptsx`.
     components: std.StringHashMapUnmanaged([]const u8) = .empty,
     components_dir: std.Io.Dir,
@@ -65,8 +68,22 @@ const Set = struct {
     /// How many modules the ui folder itself holds: the components a page may place.
     placeable: u32 = 0,
 
-    fn compile(set: *Set, source: []const u8, label: []const u8) !void {
+    /// The domain of the module compiled from `filename`; the core's for none.
+    fn domain_of(set: *const Set, filename: []const u8) []const u8 {
+        std.debug.assert(set.domains.items.len == set.modules.items.len);
+
+        for (set.modules.items, set.domains.items) |module, domain| {
+            if (std.mem.eql(u8, module.filename, filename)) {
+                return domain;
+            }
+        }
+
+        return core_domain;
+    }
+
+    fn compile(set: *Set, source: []const u8, label: []const u8, domain: []const u8) !void {
         std.debug.assert(label.len > 0);
+        std.debug.assert(domain.len > 0);
 
         if (set.modules.items.len >= modules_max) {
             return report(error.TooManyModules, label);
@@ -99,12 +116,14 @@ const Set = struct {
             label,
             .{
                 .resolver = resolver.resolver(),
+                .domain = domain,
             },
         ) catch |err| {
             return report(err, label);
         };
         try set.modules.append(set.arena, module);
         try set.sources.append(set.arena, source);
+        try set.domains.append(set.arena, domain);
     }
 
     fn has(set: *const Set, stem: []const u8) bool {
@@ -365,6 +384,8 @@ fn exported_component(source: []const u8) ?[]const u8 {
 /// has. The admin's are what plugins import as `@publr/admin/<Stem>.ptsx`.
 fn compile_ui(set: *Set, ui_dir_path: []const u8, owner: enum { admin, plugin }) !void {
     std.debug.assert(ui_dir_path.len > 0);
+
+    const domain = if (owner == .plugin or set.script) owner_of(ui_dir_path) else core_domain;
     std.debug.assert((owner == .admin) == (set.modules.items.len == 0));
 
     var ui_dir = try std.Io.Dir.cwd().openDir(set.io, ui_dir_path, .{
@@ -407,8 +428,23 @@ fn compile_ui(set: *Set, ui_dir_path: []const u8, owner: enum { admin, plugin })
             });
         }
 
-        try set.compile(source, label);
+        try set.compile(source, label, domain);
     }
+}
+
+/// The core's words: the admin's views, the design system.
+const core_domain = "publr";
+
+/// Whose words the views in `dir` are: the folder holding it (`orders/ui` is `orders`'s,
+/// `shop/interactive` the app `shop`'s).
+fn owner_of(dir: []const u8) []const u8 {
+    std.debug.assert(dir.len > 0);
+
+    const trimmed = std.mem.trimEnd(u8, dir, "/");
+    const parent = std.fs.path.dirname(trimmed) orelse ".";
+    const name = std.fs.path.basename(parent);
+
+    return if (name.len == 0 or std.mem.eql(u8, name, ".")) core_domain else name;
 }
 
 /// The import closure: every value import that is not the runtime must be a compiled
@@ -482,7 +518,8 @@ fn compile_beside(set: *Set, importer: []const u8, source: []const u8) !bool {
         else => return err,
     };
 
-    try set.compile(text, path);
+    // The importer's words: a plugin's view places its own interactive component.
+    try set.compile(text, path, set.domain_of(importer));
 
     // The plugin's own, as its views are: lowered with them, its store in theirs.
     if (set.plugin) {
@@ -508,7 +545,7 @@ fn compile_component(set: *Set, stem: []const u8, path: []const u8) !void {
     const marked = try mark_design_system(set.arena, source, stem);
     const label = try std.fs.path.join(set.arena, &.{ set.components_dir_path, path });
 
-    try set.compile(marked, label);
+    try set.compile(marked, label, core_domain);
 }
 
 /// Every design-system component, reached by a view or not: an installed plugin's view may
@@ -644,7 +681,7 @@ fn compile_sprite(set: *Set, ui_dirs: []const []const u8, icons_dir_path: []cons
     }
 
     try out.writer.writeAll("    </svg>\n  );\n}\n");
-    try set.compile(out.written(), sprite_stem ++ ".ptsx");
+    try set.compile(out.written(), sprite_stem ++ ".ptsx", core_domain);
 }
 
 /// `<ui_dir>/icons.txt`: the icons a page names at runtime (`name={row.icon}`), which the

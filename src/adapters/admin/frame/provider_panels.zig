@@ -56,7 +56,7 @@ pub fn of_type(
                 .plugin = provider.plugin,
                 .type = handle,
                 .label = if (provider.label.len > 0)
-                    try session.declared(provider.label)
+                    try session.declared_by(provider.plugin, provider.label)
                 else
                     provider.name,
                 .operation = provider.panel,

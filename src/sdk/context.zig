@@ -84,12 +84,10 @@ pub const UpdateStatus = struct {
 
 pub const UpdateBackup = @import("../publr/model/release.zig").UpdateBackup;
 
-/// The disagreements between installed translations, worked out once when the server
-/// started (and again when picks change): what Site Health lists.
+/// The installed translations, built once when the server started (and again when plugins
+/// or apps bring others): what `ctx.t` says and Site Health counts.
 pub const Translations = struct {
     context: *const anyopaque,
-    /// Each language's disagreements.
-    disagreements: *const fn (context: *const anyopaque) []const LanguageDisagreements,
     /// How much of each domain's messages each language covers.
     coverage: *const fn (context: *const anyopaque) []const Coverage,
     /// A message in `locale`, its values filled: the source text when no plugin translates
@@ -135,6 +133,11 @@ fn filled(arena: std.mem.Allocator, message: Message) std.mem.Allocator.Error![]
 /// What plugin code says to people outside the admin, an email or a page of its own, in the
 /// words of the language it names (`Ctx.say`).
 pub const Message = struct {
+    /// Whose words: the plugin whose code says it, `publr` for the core's (empty: the core's).
+    domain: []const u8 = "",
+    /// Words whose owner the caller cannot name (`ctx.translate`): looked up in `domain`'s,
+    /// the core's, then any other domain's.
+    anywhere: bool = false,
     context: []const u8 = "",
     id: []const u8,
     /// The source's plural (`{count} projects`), empty for a message without one.
@@ -168,12 +171,6 @@ pub const Language = struct {
     translator: ?*const anyopaque = null,
     /// The catalogue as the script the browser and the render's engine read.
     catalogue: []const u8 = "",
-};
-
-pub const LanguageDisagreements = struct {
-    locale: []const u8,
-    label: []const u8,
-    conflicts: []const @import("../model/i18n/conflicts.zig").Conflict,
 };
 
 /// The folder the running server reads the project's apps from, and a way to read them

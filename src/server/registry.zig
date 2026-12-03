@@ -155,6 +155,8 @@ pub const native_translations = listed: {
 
 /// What each compiled-in plugin reads of visitors' requests (`.request`), when it says.
 pub const request_reads: []const RequestDeclaration = reads: {
+    @setEvalBranchQuota(1000 + bound_plugins.len * 256);
+
     var list: []const RequestDeclaration = &.{};
 
     for (bound_plugins) |Plugin| {
@@ -887,6 +889,8 @@ pub const access_rules = merged: {
 };
 
 pub const access_transitions = merged: {
+    @setEvalBranchQuota(1000 + bound_plugins.len * 256);
+
     var list: []const @import("../model/access.zig").Transition = &.{};
 
     for (bound_plugins) |Plugin| {
