@@ -75,7 +75,8 @@ pub fn sign_in(request: *Request, response: *Response, ctx: *Context) Error!void
 /// `/auth/sign-on`: a token from the trusted issuer, in the query (a redirect back) or a
 /// posted form (a frame the dashboard fills), becomes the session cookie; then on to
 /// `return`, a path on this site. No same-origin check: the issuer is another origin, and
-/// the token itself is the credential. A token refused sends you to the login form.
+/// the token itself is the credential. A `code` instead of a token is one this site made for
+/// a device that may open the admin (`sign_on.issue`). Refused, you go to the login form.
 pub fn sign_on(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(ctx.user_data != null);
     std.debug.assert(request.path().len > 0);
@@ -89,10 +90,16 @@ pub fn sign_on(request: *Request, response: *Response, ctx: *Context) Error!void
 
     sdk_ctx.visitor = visitor_module.of(project, request) orelse "";
 
-    const redeem = sign_on_operations.Redeem;
-    const out = registry.SDK.dispatch(&sdk_ctx, redeem, .{
-        .token = token,
-    }) catch {
+    const code = http.Form.query_param(ctx.arena, source, "code") orelse "";
+    const signed = if (code.len > 0)
+        registry.SDK.dispatch(&sdk_ctx, sign_on_operations.Use, .{
+            .code = code,
+        })
+    else
+        registry.SDK.dispatch(&sdk_ctx, sign_on_operations.Redeem, .{
+            .token = token,
+        });
+    const out = signed catch {
         try response.set_header("Cache-Control", "no-store");
         return response.redirect(.see_other, "/admin/login?sign_on=refused");
     };

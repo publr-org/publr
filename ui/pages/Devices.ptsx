@@ -120,6 +120,7 @@ export function Devices({ tool, mcp_address, mcp_name, mcp_site, cursor_link, re
                 )}
                 {device.scope === "production" && <Status tone="info">{Publr.t("Read and write · production drafts")}</Status>}
                 {device.scope === "publish" && <Status tone="warning">{Publr.t("Read, write and publish")}</Status>}
+                {device.scope === "admin" && <Status tone="warning">{Publr.t("Everything, admin included")}</Status>}
               </TableCell>
               <TableCell>
                 <Text as="span" variant="body-sm" tone="muted">{device.approved}</Text>
@@ -139,7 +140,7 @@ export function Devices({ tool, mcp_address, mcp_name, mcp_site, cursor_link, re
                       </DrawerHeader>
                       <form method="post" action={device.access_action} class="flex flex-col gap-5 p-5">
                         <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-                        <DeviceAccess scope={device.scope} limit="publish" copies={copies} prefix={device.id} stacked />
+                        <DeviceAccess scope={device.scope} limit={device.scope === "admin" ? "admin" : "publish"} copies={copies} prefix={device.id} stacked />
                         <div class="flex justify-end gap-2">
                           <DrawerClose asChild>
                             <Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button>

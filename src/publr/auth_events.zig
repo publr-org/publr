@@ -12,7 +12,8 @@ const Signed = struct {
     user: []const u8,
     /// The visitor id the person had before signing in; empty when there was none
     visitor: []const u8 = "",
-    /// How: `password`, `link`, or the sign-in provider's name (`github`, `google`)
+    /// How: `password`, `link`, `device` (a link a device that may open the admin asked
+    /// for), or the sign-in provider's name (`github`, `google`)
     method: []const u8,
 };
 
