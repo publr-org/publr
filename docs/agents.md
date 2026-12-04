@@ -812,6 +812,10 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   ../layouts/base.publr` with the other keys as the layout's props, the Markdown as its
   slot. It suits writing kept with the code (docs, a changelog); words the owner edits stay
   in records.
+- **Styles.** Templates take Tailwind classes, and the page carries a short name for each.
+  `public/style.css` is the app's own stylesheet: a class it styles (`.grid`, `.card`) is
+  written on the page as it is, and a utility of the same name (`grid`) still applies,
+  beneath your rule.
 - **Computed markup.** JavaScript expressions can generate arrays of JSX elements,
   including SVG patterns. Relative `.js` and `.ts` helpers use ES module imports.
   Static pages save the HTML; no browser JavaScript or Node installation is needed.
