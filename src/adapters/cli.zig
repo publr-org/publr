@@ -2,6 +2,7 @@ const std = @import("std");
 const sdk = @import("../sdk.zig");
 const db = @import("../lib/db.zig");
 const report = @import("../lib/report.zig");
+const json_module = @import("../lib/json.zig");
 const model_role = @import("../model/role.zig");
 
 pub const args_max: u32 = 128;
@@ -1045,7 +1046,8 @@ fn bare_id(text: []const u8) bool {
 fn parse_json(comptime Value: type, arena: std.mem.Allocator, text: []const u8) Error!Value {
     std.debug.assert(text.len <= value_len_max);
 
-    return std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch |err| switch (err) {
+    // Bounded nesting: a value nested past what JSON is read at is refused, never written.
+    return json_module.parse(Value, arena, text, .{}) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => error.Invalid,
     };
@@ -1159,6 +1161,32 @@ test "parse_in fills fields from flags and applies defaults" {
     try std.testing.expectError(error.Invalid, bad_int);
     const invalid = "invalid value \"x\" for --times (expected integer)";
     try std.testing.expectEqualStrings(invalid, problem.text());
+}
+
+test "a JSON flag nested past what JSON is read at is refused, never written" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var problem: Problem = .{};
+    const In = struct {
+        document: sdk.operation.Json = .{
+            .text = "{}",
+        },
+        tags: []const []const u8 = &.{},
+    };
+    const depth = json_module.depth_max + 1;
+    const deep = &@as([depth]u8, @splat('[')) ++ &@as([depth]u8, @splat(']'));
+    const shallow = "[[[]]]";
+
+    for ([_][]const u8{ "--document", "--tags" }) |flag| {
+        const given = [_][]const u8{ flag, deep };
+
+        try std.testing.expectError(error.Invalid, parse_in(In, arena, &given, &problem, .{}));
+    }
+
+    const kept = try parse_in(In, arena, &.{ "--document", shallow }, &problem, .{});
+
+    try std.testing.expectEqualStrings(shallow, kept.document.text);
 }
 
 test "run: --help lists operations, unknown operation, --as sets the caller, output is JSON" {
