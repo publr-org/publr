@@ -61,6 +61,7 @@ the next free one (at most 20 tries) and prints the port it took. With
 | `--sync-url <url>` | Where other computers clone, pull and push this site when that is not its own address: a host that keeps sync traffic away from the CDN in front of its pages (Publr Cloud: `https://sync.cloud.publr.app:8443/<site>--admin`). `/api/health` says it as `sync`; the `publr` command syncs there when it is given. |
 | `--url <base>` | The project's public address: the apps' sitemaps, and the domain subdomain apps hang from (default `http://127.0.0.1:8080`). A path in it (`https://example.com/site`) is where the whole project is served: requests are answered under it, and every address it sends back (pages, assets, redirects, cookies) carries it. |
 | `--apps <dir>` | Where each app's public files are read from, `<dir>/<folder>/public` (default `apps`). |
+| `--arriving` | The site is on its way here and its folder has no database yet: the server shows its arrival page alone, reading the move from `.publr/arriving.json` (or a move from another machine posting it to `/api/arriving` with its arrival token), until the record says `ready` and the database is in place; then it serves the site on the same port. Needs `--port`. `publr clone` and Publr Cloud's deploys start sites this way. |
 | `--plugin <file>` | A transient plugin: this sandboxed plugin's `.wasm`, loaded for this server alone and never installed; what it keeps lives in memory and goes when the server stops. Repeat for more, up to eight. See [Transient plugins](plugins.md#transient-plugins). |
 
 ## Building

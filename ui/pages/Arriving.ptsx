@@ -1,0 +1,190 @@
+import { Publr } from "publr-jsx";
+import { CardPage } from "../layouts/CardPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Progress } from "@publr/ui/Progress.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+/** The move as the arriving server keeps it (`.publr/arriving.json`), as the command wrote it. */
+type Moved = {
+  direction?: string;
+  phase?: string;
+  update_first?: boolean;
+  done_bytes?: number;
+  total_bytes?: number;
+  elapsed_ms?: number;
+  problem?: string;
+  /** Where Done leads: into the admin, signed in (a one-time link), once the site is in. */
+  enter?: string;
+};
+
+export type ArrivingProps = {
+  /** The site on its way, by its short name (`sklep`). */
+  name: string;
+  /** `down` (pulled to this computer) or `up` (deployed to Cloud). */
+  direction: string;
+};
+
+const clock = (ms: number) => {
+  const seconds = Math.floor(ms / 1000);
+  const pad = (value: number) => `${value}`.padStart(2, "0");
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+};
+
+/** A site on its way here, before it has arrived: what the move is doing, read from the
+ * server every half second; once the server answers as the site, on into its admin. */
+export function Arriving({ name, direction }: ArrivingProps) {
+  const up = direction === "up";
+  const state = Publr.reactive({
+    phase: "",
+    update_first: false,
+    done_bytes: 0,
+    total_bytes: 0,
+    elapsed_ms: 0,
+    problem: "",
+    enter: "",
+    /** The site answers: the move is over. */
+    here: false,
+    percent: 0,
+    width: "0%",
+    headline: "",
+    timer: "00:00:00",
+    moved: "",
+  });
+
+  /** How far the move is, from its step and its bytes. */
+  const through = () => {
+    if (state.here || state.phase === "ready") return 1;
+    const sent = state.total_bytes > 0 ? state.done_bytes / state.total_bytes : 0;
+    if (up) {
+      const first = state.update_first ? 0.1 : 0;
+      if (state.phase === "updating") return 0.05;
+      if (state.phase === "packing") return first + 0.05;
+      if (state.phase === "uploading") return first + 0.1 + sent * (0.75 - first);
+      if (state.phase === "taking_in") return 0.9;
+      if (state.phase === "starting") return 0.97;
+      return 0;
+    }
+    if (state.phase === "packing") return 0.1;
+    if (state.phase === "downloading") return 0.1 + sent * 0.7;
+    if (state.phase === "unpacking" || state.phase === "placeholders") return 0.9;
+    if (state.phase === "starting") return 0.97;
+    return 0;
+  };
+
+  const doing = () => {
+    if (state.here) return Publr.t("Done");
+    if (state.phase === "failed") return Publr.t("It stopped");
+    if (state.phase === "") return Publr.t("Waiting for the site");
+    if (up) {
+      if (state.phase === "updating") return Publr.t("Updating to the Publr Cloud runs");
+      if (state.phase === "packing") return Publr.t("Packing it on its computer");
+      if (state.phase === "uploading") return Publr.t("Uploading");
+      if (state.phase === "taking_in") return Publr.t("Taking it in");
+      return Publr.t("Starting it");
+    }
+    if (state.phase === "packing") return Publr.t("Packing it on its server");
+    if (state.phase === "downloading") return Publr.t("Downloading");
+    if (state.phase === "unpacking" || state.phase === "placeholders") return Publr.t("Unpacking it into this folder");
+    return Publr.t("Starting it here");
+  };
+
+  const show = () => {
+    const whole = Math.min(state.here ? 100 : 99, through() * 100);
+    state.percent = Math.round(whole);
+    state.width = `${whole}%`;
+    state.headline = state.phase === "failed" || state.phase === "" ? doing() : `${state.percent}% · ${doing()}`;
+    state.timer = state.here
+      ? up
+        ? Publr.t("Deployed in {time}", { time: clock(state.elapsed_ms) })
+        : Publr.t("Pulled in {time}", { time: clock(state.elapsed_ms) })
+      : Publr.t("Time elapsed {time}", { time: clock(state.elapsed_ms) });
+    state.moved = (state.phase === "downloading" || state.phase === "uploading") && state.total_bytes > 0
+      ? Publr.t("{done} of {total} MB", {
+          done: (state.done_bytes / 1048576).toFixed(1),
+          total: (state.total_bytes / 1048576).toFixed(1),
+        })
+      : "";
+  };
+
+  /** Into the site: through its one-time link when the move left one, else its admin. */
+  const enter = () => {
+    window.location.href = state.enter !== "" ? state.enter : Publr.url("/admin");
+  };
+
+  const follow = async () => {
+    const ticking = window.setInterval(() => {
+      if (state.here || state.phase === "failed" || state.phase === "") return;
+      state.elapsed_ms += 250;
+      show();
+    }, 250);
+    for (;;) {
+      // Not followed: once the site is here, its own server may send this elsewhere (the
+      // admin's host), and any answer that is not the record means the site has arrived.
+      const response = await fetch(Publr.url("/admin/arriving.json"), { cache: "no-store", redirect: "manual" }).catch(() => null);
+      const kind = response?.headers.get("content-type") ?? "";
+      if (response !== null && response.ok && kind.includes("json")) {
+        const found = (await response.json()) as Moved;
+        state.phase = found.phase ?? "";
+        state.update_first = found.update_first ?? false;
+        state.done_bytes = found.done_bytes ?? 0;
+        state.total_bytes = found.total_bytes ?? 0;
+        state.elapsed_ms = found.elapsed_ms ?? state.elapsed_ms;
+        state.problem = found.problem ?? "";
+        if ((found.enter ?? "") !== "") state.enter = found.enter ?? "";
+        show();
+      } else if (response !== null && (state.phase === "ready" || state.phase === "starting")) {
+        // The site's own server answers now, not the arriving one: it is here.
+        state.here = true;
+        show();
+        window.clearInterval(ticking);
+        enter();
+        return;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+    }
+  };
+
+  // Once, when the page is shown: a plain flag, so the effect reads nothing it writes.
+  let started = false;
+  Publr.effect(() => {
+    if (started) return;
+    started = true;
+    show();
+    void follow();
+  });
+
+  return (
+    <CardPage
+      wide
+      lattice
+      title={up ? Publr.t("Deploying {name}", { name }) : Publr.t("Pulling {name}", { name })}
+      description={up ? Publr.t("This site is on its way to Publr Cloud.") : Publr.t("This site is on its way to this computer.")}
+    >
+      <div class="flex flex-col gap-4" data-part="arriving">
+        <div class="flex items-center gap-2">
+          {!state.here && state.phase !== "failed" && <Icon name="sync" size="sm" classes="shrink-0 animate-spin" />}
+          <Text as="p" variant="heading-md">
+            {state.headline}
+          </Text>
+        </div>
+        <Progress value={state.percent} max={100} width={state.width} label="" size="lg" />
+        <div class="flex justify-between gap-4">
+          <Text as="p" variant="body-sm" tone="muted">
+            {state.timer}
+          </Text>
+          <Text as="p" variant="body-sm" tone="muted">
+            {state.moved}
+          </Text>
+        </div>
+        {state.phase === "failed" && <Callout tone="error" title={state.problem} />}
+        {state.here && (
+          <div>
+            <Button onClick={enter}>{Publr.t("Open the admin")}</Button>
+          </div>
+        )}
+      </div>
+    </CardPage>
+  );
+}

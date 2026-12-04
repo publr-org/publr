@@ -20,6 +20,7 @@ const live = @import("live.zig");
 const site_live = @import("site_live.zig");
 const agent_start = @import("agent_start.zig");
 const update = @import("update.zig");
+const arriving = @import("arriving.zig");
 
 const port_default: u16 = 8080;
 const browser_port_default: u16 = 8081;
@@ -48,6 +49,9 @@ const Flags = struct {
     unknown: []const u8 = "",
     /// `--auto-update patch`: apply the newest patch of this minor once a day.
     auto_update: bool = false,
+    /// `--arriving`: with no database yet, the arrival page alone until the site is in
+    /// (`arriving.zig`); needs `--port`, which the site keeps.
+    arriving: bool = false,
     /// `--plugin <file>`, each: transient plugins, for this server alone.
     plugins: [transient_module.transients_max][]const u8 = undefined,
     plugins_len: u32 = 0,
@@ -61,6 +65,22 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
 
     if (exit_of(flags)) |code| {
         return code;
+    }
+
+    // Arriving: the site is not in its folder yet. Its arrival page holds the port until it
+    // is; then the same port serves it.
+    if (flags.arriving and !has_database(init.io, db_path)) {
+        const port = flags.port orelse {
+            std.debug.print("publr serve: --arriving needs --port, the port the site keeps\n", .{});
+            return 2;
+        };
+
+        const options = server_options(port, false);
+
+        switch (try arriving.wait(init.gpa, init.io, folder_of(db_path), db_path, options)) {
+            .stopped => return 0,
+            .arrived => {},
+        }
     }
 
     // The apps' interactive components built before the server starts: it links no compiler.
@@ -83,6 +103,19 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
 }
 
 const Ended = enum { stopped, refused, restart };
+
+fn has_database(io: std.Io, db_path: []const u8) bool {
+    std.Io.Dir.cwd().access(io, db_path, .{}) catch return false;
+
+    return true;
+}
+
+/// The site's folder: the one holding its data folder (`data/publr.db` is in `.`).
+fn folder_of(db_path: []const u8) []const u8 {
+    const data = std.fs.path.dirname(db_path) orelse return ".";
+
+    return std.fs.path.dirname(data) orelse ".";
+}
 
 /// After an update's swap, a release that cannot open the site gives way to the one it
 /// replaced, which runs instead.
@@ -946,6 +979,9 @@ const help =
     \\  --edge-max-age <s>
     \\                    How long a CDN in front may keep built pages and static islands
     \\                    (CDN-Cache-Control); for a CDN purged on every change (default 0)
+    \\  --arriving        No database yet: show the site's arrival page alone, reading the move
+    \\                    from .publr/arriving.json, until the site is in; then serve it on
+    \\                    the same port (needs --port)
     \\  --plugin <file>   A transient plugin: this sandboxed plugin's .wasm, loaded for this
     \\                    server alone, never installed; what it keeps lives in memory and
     \\                    goes when the server stops (repeat for more, up to 8)
@@ -997,6 +1033,8 @@ fn parse_flags(args: []const []const u8) Flags {
                 return .{
                     .refused = "--idle-stop needs a number of seconds",
                 };
+        } else if (std.mem.eql(u8, arg, "--arriving")) {
+            flags.arriving = true;
         } else if (std.mem.eql(u8, arg, "--auto-update")) {
             index += 1;
             flags.auto_update = index < args.len and std.mem.eql(u8, args[index], "patch");

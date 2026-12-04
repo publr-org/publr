@@ -38,10 +38,10 @@ pub fn register(router: *http.Router) void {
 }
 
 /// One of the admin's files, by its path after the version; an installed plugin's views'
-/// script at `plugin/<name>/stores.js`.
-fn serve(request: *Request, response: *Response, ctx: *Context) Error!void {
+/// script at `plugin/<name>/stores.js`. The admin's own files need no site: an arriving
+/// server (`server/arriving.zig`) sends them too.
+pub fn serve(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(std.mem.startsWith(u8, request.path(), prefix));
-    std.debug.assert(ctx.user_data != null);
 
     const after = request.path()[prefix.len..];
     const slash = std.mem.indexOfScalar(u8, after, '/') orelse return not_found(response);
@@ -49,6 +49,7 @@ fn serve(request: *Request, response: *Response, ctx: *Context) Error!void {
     const path = after[slash + 1 ..];
 
     if (std.mem.startsWith(u8, path, "plugin/")) {
+        std.debug.assert(ctx.user_data != null);
         return @import("frame.zig").stores(request, response, ctx, path["plugin/".len..], current);
     }
 
