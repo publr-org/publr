@@ -5,6 +5,7 @@ import { Field } from "@publr/ui/Field.ptsx";
 import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
+import { Notice } from "@publr/ui/Notice.ptsx";
 
 export type SignInStepProps = {
   /** `ask`: a field, then a link is sent. `sent`: check your inbox. `confirm`: a link came
@@ -31,8 +32,10 @@ export type SignInStepProps = {
   options?: string;
   /** The passkey prompt's script. */
   script?: string;
-  /** Where "Back" goes: the login page. */
+  /** Where "Back" goes: the login page, or where someone signed in came from. */
   back: string;
+  /** Someone signed in is on the step (adding a passkey): "Back", not "Back to log in". */
+  signed_in?: boolean;
 };
 
 /** A sign-in provider's steps that core draws: asking for an email or a number, telling
@@ -51,6 +54,7 @@ export function SignInStep({
   options = "",
   script = "",
   back,
+  signed_in = false,
 }: SignInStepProps) {
   const creating = mode === "create";
   const notice =
@@ -91,7 +95,7 @@ export function SignInStep({
               : Publr.t("We'll send you a link that signs you in.")
       }
       notice={notice}
-      footer={<Link href={back}>{Publr.t("Back to log in")}</Link>}
+      footer={<Link href={back}>{signed_in ? Publr.t("Back") : Publr.t("Back to log in")}</Link>}
     >
       {step === "ask" && (
         <form method="post" action={action} class="flex flex-col gap-4">
@@ -128,10 +132,16 @@ export function SignInStep({
           class="flex flex-col gap-4"
           data-passkey={mode}
           data-options={options}
-          data-unsupported={Publr.t("This browser has no passkeys.")}
-          data-closed={Publr.t("The passkey prompt was closed.")}
-          data-failed={Publr.t("The passkey did not work. Try again.")}
         >
+          <div data-passkey-says="unsupported" hidden>
+            <Notice>{Publr.t("This browser has no passkeys.")}</Notice>
+          </div>
+          <div data-passkey-says="closed" hidden>
+            <Notice>{Publr.t("The passkey prompt was closed.")}</Notice>
+          </div>
+          <div data-passkey-says="failed" hidden>
+            <Notice>{Publr.t("The passkey did not work. Try again.")}</Notice>
+          </div>
           <input type="hidden" name="next" value={next} />
           <input type="hidden" name="code" value="" />
           <Button type="submit" size="lg" classes="w-full">

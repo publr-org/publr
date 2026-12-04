@@ -14,6 +14,48 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `sdk:host.sign_in_provider`
+
+Removed: a plugin lists its sign-in providers in `define`, built-in or installed alike, and
+each step is one of its own operations on the shapes in `publr.sign_in` (`Callback` in,
+`Claims` out for `exchange`; `Authorize` in, `Location` out for `authorize`; `Offer` in,
+`Available` out for `available`; `Header` in, `Read` out, and `Claims` in, `Member` out, for
+a proxy's `from_request`). `publr.Host.SignInProvider`, `Claims`, `Callback`, `Authorize`,
+`FromRequest` and `sign_in_problem` are gone with it. An exchange that calls out uses
+`ctx.call(publr.operations.http.Fetch, …)`, allowed only while it runs.
+
+Before:
+
+```zig
+fn extend(host: *publr.Host) publr.Error!void {
+    try host.sign_in_provider(.{ .name = "github", .label = "GitHub", .icon = icon,
+        .available = &available, .authorize_url = &authorize_url, .exchange = &exchange });
+}
+```
+
+After:
+
+```zig
+pub const plugin = publr.plugin.define(manifest, .{
+    .operations = &.{ Available, Authorize, Exchange },
+    .sign_in_providers = &.{publr.SignInProvider{ .name = "github", .label = "GitHub",
+        .icon = icon, .available = Available, .authorize = Authorize, .exchange = Exchange }},
+});
+```
+
+### `sdk:publr.ExchangeCtx`
+
+Removed: an exchange is an operation and runs with `*publr.Ctx`. Its fetch is
+`ctx.call(publr.operations.http.Fetch, request)`; `ctx.print`, `ctx.arena` and `ctx.log`
+are as before.
+
+### `sdk:ctx.start_session`
+
+Removed, with `publr.Ctx.Session`. A plugin that vouches for someone is a sign-in provider:
+it makes a one-time link with `identity.sign_in_link` (`{ provider, value }`), and its
+`exchange` answers who `value` is; core finds the account and starts the session at
+`/auth/<provider>/callback?code=…`.
+
 ### `template:Publr.t`
 
 A message is looked up in the words of whoever wrote it: in a plugin's view, component or

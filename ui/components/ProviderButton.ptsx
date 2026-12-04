@@ -7,8 +7,8 @@ export type ProviderButtonProps = {
     /** The provider's mark: one SVG path on a 24 by 24 canvas, drawn in the text colour. */
     icon: string;
     href: string;
-    /** `ask` and `browser` show the label as it is ("Email me a link"); the rest read
-     * "Continue with <label>". */
+    /** `ask` shows the label as it is ("Email me a link"), `browser` (a passkey) reads
+     * "Sign in with a passkey", the rest "Continue with <label>". */
     way?: string;
   };
   /** Just signed out: the one way back in, "Sign in again". */
@@ -24,9 +24,11 @@ export function ProviderButton({ provider, again = false }: ProviderButtonProps)
       </svg>
       {again
         ? Publr.t("Sign in again")
-        : provider.way === "ask" || provider.way === "browser"
+        : provider.way === "ask"
           ? provider.label
-          : Publr.t("Continue with {provider}", { provider: provider.label })}
+          : provider.way === "browser"
+            ? Publr.t("Sign in with a passkey")
+            : Publr.t("Continue with {provider}", { provider: provider.label })}
     </Button>
   );
 }

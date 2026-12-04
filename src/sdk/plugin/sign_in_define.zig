@@ -31,7 +31,8 @@ pub fn declared_of(comptime Plugin: type) []const model.Declared {
         }
 
         if (list.len > model.providers_max) {
-            @compileError("plugin " ++ plugin ++ ": more sign-in providers than a login page holds");
+            @compileError("plugin " ++ plugin ++
+                ": more sign-in providers than a login page holds");
         }
 
         const done = list;
@@ -45,6 +46,8 @@ pub fn declared_of(comptime Plugin: type) []const model.Declared {
 fn typed(comptime written: anytype) public.SignInProvider {
     comptime {
         const Written = @TypeOf(written);
+
+        std.debug.assert(written.name.len > 0);
 
         if (Written == public.SignInProvider) {
             return written;
@@ -93,6 +96,8 @@ fn typed(comptime written: anytype) public.SignInProvider {
 
 fn declared_one(comptime Plugin: type, comptime given: public.SignInProvider) model.Declared {
     comptime {
+        std.debug.assert(given.name.len > 0);
+
         const step = struct {
             fn named(comptime Operation: ?type, comptime In: type, comptime Out: type) []const u8 {
                 const Found = Operation orelse return "";

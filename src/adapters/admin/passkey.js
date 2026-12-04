@@ -1,7 +1,7 @@
 // The passkey prompt on `/auth/<provider>`: the form carries the options the provider's
 // plugin gave (`data-options`, binary values base64url) and the mode (`data-passkey`:
-// `get` signs in, `create` adds one), and what to say when it fails (`data-unsupported`,
-// `data-closed`, `data-failed`, translated). Submitting asks the browser, then posts its answer
+// `get` signs in, `create` adds one), and a notice for each way it fails, hidden until it
+// does (`data-passkey-says`). Submitting asks the browser, then posts its answer
 // as `code`, binary values base64url again. Core's script: a plugin never puts one here.
 
 const form = document.querySelector("form[data-passkey]");
@@ -55,16 +55,11 @@ const answer = (mode, credential) => {
   };
 };
 
-const say = (message) => {
-  let notice = form.querySelector("[data-passkey-notice]");
-  if (!notice) {
-    notice = document.createElement("p");
-    notice.setAttribute("data-passkey-notice", "");
-    notice.setAttribute("role", "alert");
-    notice.className = "text-sm text-destructive";
-    form.prepend(notice);
+// One of the page's notices shown, the others hidden: `unsupported`, `closed`, `failed`.
+const say = (which) => {
+  for (const notice of form.querySelectorAll("[data-passkey-says]")) {
+    notice.hidden = notice.dataset.passkeySays !== which;
   }
-  notice.textContent = message;
 };
 
 if (form) {
@@ -73,7 +68,7 @@ if (form) {
     event.preventDefault();
     const mode = form.dataset.passkey === "create" ? "create" : "get";
     if (!window.PublicKeyCredential) {
-      say(form.dataset.unsupported);
+      say("unsupported");
       return;
     }
     try {
@@ -83,7 +78,7 @@ if (form) {
       form.elements.code.value = JSON.stringify(answer(mode, credential));
       form.submit();
     } catch (error) {
-      say(error && error.name === "NotAllowedError" ? form.dataset.closed : form.dataset.failed);
+      say(error && error.name === "NotAllowedError" ? "closed" : "failed");
     }
   });
 }

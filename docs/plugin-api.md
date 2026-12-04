@@ -1693,9 +1693,9 @@ request that calls `http.fetch` is refused (`NotQueued`), granted or not. The se
 answers requests on one thread, so a request waiting on another server would hold every
 other request with it. Hooks never call out (`before`, `after`, `.authorize`, validation,
 modifiers): queue a job from the hook instead. The one place a request waits on another
-server is a sign-in provider's `exchange` (`publr.ExchangeCtx`: `fetch` to the plugin's own
-domains, 10 seconds in all), a step of the provider, not a hook
-([Plugins](plugins.md#writing-a-built-in-plugin)).
+server is a sign-in provider's `exchange` (`ctx.call(publr.operations.http.Fetch, …)` to the
+plugin's own domains, 10 seconds in all, only while it runs), a step of the provider, not a
+hook ([Plugins](plugins.md)).
 
 ## Building on other plugins
 
@@ -1825,7 +1825,7 @@ at enable the same way, each message saying what the name must look like. For pl
 | a type of user | `.user_types` | `shop`, `shop_<rest>` |
 | a secret | `.secrets` | `SHOP`, `SHOP_<REST>` |
 | a dimension, its `.param`, its field option and read option | `.dimensions` | `shop`, `shop_<rest>` |
-| a sign-in provider | `host.sign_in_provider` | `shop`, `shop_<rest>` |
+| a sign-in provider | `.sign_in_providers` | `shop`, `shop_<rest>` |
 | a provider | `.register_providers` | `shop`, `shop_<rest>` |
 | a record's address | `.url` | `shop`, `shop/<rest>` |
 | a query parameter, a cookie | `.request` | `shop`, `shop_<rest>` |
@@ -2202,7 +2202,6 @@ publr.Error!publr.Host.AdminBrand`: whose admin it is, its name and mark), `host
 
 ### The server
 
-`host.sign_in_provider` (see [Plugins](plugins.md#writing-a-built-in-plugin)),
 `host.policy` (`fn (who: publr.Host.PolicyView, request: publr.Host.PolicyRequest)
 publr.Host.PolicyGrant`, pure: it only takes away), `host.delivery_gate`
 (`fn (delivery: *const publr.Host.Delivery) publr.Error!publr.Host.Verdict`: the system's

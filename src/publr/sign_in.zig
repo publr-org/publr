@@ -148,8 +148,8 @@ pub const Challenge = struct {
     provider: []const u8 = "",
     /// Random bytes for this prompt, base64url: the signature covers them
     challenge: []const u8,
-    /// The site's host, the passkeys' relying party id
-    rp_id: []const u8,
+    /// The site's host, the passkeys' relying party
+    site: []const u8,
     /// The page's origin: `https://example.com`
     origin: []const u8,
     /// The account signed in when adding a passkey to it; empty when signing in
@@ -160,7 +160,7 @@ pub const Challenge = struct {
     pub const field_docs = .{
         .provider = "The provider asking",
         .challenge = "Random bytes for this prompt, base64url: the signature covers them",
-        .rp_id = "The site's host, the passkeys' relying party id",
+        .site = "The site's host, the passkeys' relying party",
         .origin = "The page's origin: `https://example.com`",
         .user = "The account signed in when adding a passkey to it; empty when signing in",
         .email = "That account's email, the passkey's name in the person's keychain",
@@ -237,7 +237,7 @@ pub const Callback = struct {
     /// What the passkey prompt answered
     passkey: ?Passkey = null,
     /// The site's host the passkey prompt ran on
-    rp_id: []const u8 = "",
+    site: []const u8 = "",
     /// The page's origin the passkey prompt ran on
     origin: []const u8 = "",
 
@@ -249,7 +249,7 @@ pub const Callback = struct {
         .value = "What the person typed at the first step, for a link core made from it",
         .user = "The account signed in, when a passkey is being added to it",
         .passkey = "What the passkey prompt answered",
-        .rp_id = "The site's host the passkey prompt ran on",
+        .site = "The site's host the passkey prompt ran on",
         .origin = "The page's origin the passkey prompt ran on",
     };
 };

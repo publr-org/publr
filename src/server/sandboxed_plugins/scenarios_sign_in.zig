@@ -21,6 +21,8 @@ fn installed(scenario: *Scenario) !void {
     );
     var enabling = scenario.ctx(.system);
 
+    std.debug.assert(added.name.len > 0);
+
     _ = try registry.SDK.dispatch(&enabling, plugin_operations.Enable, .{
         .names = &.{added.name},
         .grants = &.{.{

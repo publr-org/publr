@@ -42,7 +42,12 @@ pub fn call(
     };
 }
 
-fn answer_of(ctx: *Ctx, plugin: []const u8, operation: []const u8, json: []const u8) Error![]const u8 {
+fn answer_of(
+    ctx: *Ctx,
+    plugin: []const u8,
+    operation: []const u8,
+    json: []const u8,
+) Error![]const u8 {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(json.len > 0);
 
@@ -124,7 +129,8 @@ fn answered(
 
     asked.provider = provider.name;
 
-    const claims = try call(ctx, provider, provider.exchange, public.Callback, asked, public.Claims);
+    const step = provider.exchange;
+    const claims = try call(ctx, provider, step, public.Callback, asked, public.Claims);
     const finished = std.Io.Clock.awake.now(ctx.io);
 
     // Its own work ran past the step's time: given up on all the same.

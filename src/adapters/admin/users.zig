@@ -9,6 +9,8 @@ const frame_pages = @import("frame/pages.zig");
 const fields = @import("fields.zig");
 const editor = @import("editor.zig");
 const model = @import("../../model.zig");
+const identity_operations = @import("../../operations/identity.zig");
+const sign_in_model = @import("../../model/sign_in.zig");
 const Extended = @import("../../sdk/extended.zig").Extended;
 const view_columns = @import("content/view_columns.zig");
 
@@ -498,6 +500,7 @@ fn render_form(session: *Session, status: admin.Status, shape: Shape) Error!void
     const is_new = shape.id.len == 0;
     const me = session.ctx.caller.user_id() orelse "";
     const own = try std.fmt.allocPrint(arena, "{s}/{s}", .{ back, shape.id });
+    const mine = !is_new and std.mem.eql(u8, shape.id, me);
 
     try admin.screen(session, status, views.UserForm, .{
         .title = if (is_new) try session.translated("New user", .{}) else shape.name,
@@ -506,7 +509,7 @@ fn render_form(session: *Session, status: admin.Status, shape: Shape) Error!void
             "/update",
         }),
         .is_new = is_new,
-        .is_me = !is_new and std.mem.eql(u8, shape.id, me),
+        .is_me = mine,
         .name = shape.name,
         .email = shape.email,
         .roles = try choices_of(session, shape.roles),
@@ -518,7 +521,66 @@ fn render_form(session: *Session, status: admin.Status, shape: Shape) Error!void
         .fields = try field_rows(session, shape),
         .languages = try editor.languages_of(views.UserForm.LanguagesItem, session),
         .problems = shape.problems,
+        .identities = if (mine) try identities_of(session, me) else &.{},
+        .connect = if (mine) try connect_of(session, own) else &.{},
     }, .{});
+}
+
+/// Your account's linked identities, by provider label: a passkey by its id, the rest by
+/// their email.
+fn identities_of(session: *Session, me: []const u8) Error![]const views.UserForm.IdentitiesItem {
+    std.debug.assert(me.len > 0);
+    std.debug.assert(session.signed_in());
+
+    const arena = session.arena;
+    var system = session.ctx;
+
+    system.caller = .system;
+
+    const listed = registry.SDK.dispatch(&system, identity_operations.List, .{
+        .user = me,
+    }) catch return &.{};
+    const declared = identity_operations.providers.all(&system) catch &.{};
+    const items = try arena.alloc(views.UserForm.IdentitiesItem, listed.identities.len);
+
+    for (listed.identities, items) |identity, *item| {
+        const found = sign_in_model.find(declared, identity.provider);
+
+        item.* = .{
+            .label = if (found) |provider| provider.label else identity.provider,
+            .detail = identity.email orelse identity.id,
+        };
+    }
+
+    return items;
+}
+
+/// The providers your account can add, sent back to this page: a redirect (GitHub) or a
+/// passkey. Asking for an email adds nothing to an account that has one.
+fn connect_of(session: *Session, own: []const u8) Error![]const views.UserForm.ConnectItem {
+    std.debug.assert(own.len > 0);
+    std.debug.assert(session.signed_in());
+
+    const arena = session.arena;
+    const offered = identity_operations.providers.offered(&session.ctx) catch return &.{};
+    var items: std.ArrayList(views.UserForm.ConnectItem) = .empty;
+
+    for (offered) |provider| {
+        const adds = std.mem.eql(u8, provider.way, "redirect") or
+            std.mem.eql(u8, provider.way, "browser");
+
+        if (!adds) {
+            continue;
+        }
+
+        try items.append(arena, .{
+            .label = provider.label,
+            .href = try std.fmt.allocPrint(arena, "{s}?next={s}", .{ provider.path, own }),
+            .way = provider.way,
+        });
+    }
+
+    return items.items;
 }
 
 const Verb = enum { create, update, delete };

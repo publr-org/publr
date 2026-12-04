@@ -64,22 +64,30 @@ tool is approved (`/oauth/`), are framed only by a page of their own origin.
 
 ## Signing in with a provider
 
-A provider plugin (GitHub, Google, one folder each, compiled in) proves who someone is
-and hands the core an identity: the provider's name, its stable id for the person, and
+A provider plugin (GitHub, Google, a magic link, passkeys; built-in or installed) proves
+who someone is and hands the core an identity: the provider's name, its stable id for the person, and
 the email it reports, with whether it vouches for that email. The core keeps which
 account each identity belongs to and never the provider's tokens: Publr signs people in,
 it does not act on GitHub for them.
 
-A button sends the browser to `/auth/<provider>`, which makes a `state` and a PKCE pair,
-keeps them in a ten-minute cookie and redirects to the provider; the provider sends the
-browser back to `/auth/<provider>/callback`, which checks the state and runs the plugin's
-exchange: the one step of a sign-in that waits on another server. It sends requests only to
+A button sends the browser to `/auth/<provider>`. For a provider elsewhere, it makes a
+`state` and a PKCE pair, keeps them in a ten-minute cookie and redirects to the provider;
+the provider sends the browser back to `/auth/<provider>/callback`, which checks the state.
+A provider that asks first shows a page with one field (an email, a phone number); core
+checks what was typed, makes a one-time link (`sign_in_codes`: only its hash kept, single
+use, 15 minutes, from any browser or device) and the plugin sends it; a few asks from one
+address or for one value, then each waits longer. Opening the link shows a page with one
+button that uses it, so a mail scanner opening it signs nobody in. A passkey provider shows
+the browser's passkey prompt, drawn by core's own script with a fresh challenge kept in the
+cookie; someone signed in adds a passkey to their account there, anyone else signs in with
+one. Either way the callback then runs the plugin's exchange: the one step of a sign-in
+that may wait on another server. It sends requests only to
 the plugin's own `http.fetch` domains (its client secret, a declared secret, filled in as
 they leave), for at most 10 seconds, and answers who the code stands for; it never makes a
 session or picks the account. No answer in time, or an error, and the login says "That
 sign-in didn't go through. Try again."; the plugin's log says why (`sign_in:<provider>`).
-A provider is offered when its client id is in the environment and its declared secrets are
-set. Every offered provider is listed by `identity.providers`, which
+A provider is offered when its plugin is on, its declared secrets are set and its plugin
+says it is ready (GitHub: its client id is in the environment). Every offered provider is listed by `identity.providers`, which
 the admin's login page uses and an app's may. The callback is the request's own origin;
 `PUBLR_AUTH_CALLBACK_ORIGIN` advertises another (a public host that sends the browser on to
 a machine the providers cannot reach, during development).

@@ -1595,34 +1595,52 @@ declares them; after that an update adds only the grants new in it, so what the 
 changed stays. Only an admin gives an account a role; a plugin's open sign-up creates
 accounts with its own. See [Auth](auth.md#roles).
 
-A plugin can declare one **sign-in provider** (`host.sign_in_provider`, a
-`publr.plugin.SignInProvider`): a name (`github`, in URLs and identity rows), a label
-("Continue with GitHub"), its mark as one SVG path on a 24 by 24 canvas (brand marks are
-the plugin's, never the icon set's), and three functions: `available`, whether its client
-id is in the environment (an unavailable provider is compiled in but not offered, as is one
-whose declared secrets are not all set); `authorize_url`, where to send the browser given
-the callback URL, the `state` and the PKCE challenge the core made; and `exchange`, which
-swaps the callback's code for `Claims`: the provider's name, the person's stable id there
-(`subject`), their email and whether the provider vouches for it, a name, an avatar. The
-exchange is the one step of a sign-in that waits on another server, so it is a step of the
-provider, never a hook: core runs it with a `publr.ExchangeCtx` that can only `fetch` (to
-the plugin's own `http.fetch` domains, under the same rules as `ctx.fetch`, its client
-secret written as `{secret:NAME}` and declared in `.secrets`) and `log`, for at most 10
-seconds in all. No answer in time, or an error, and the login says "Try again"; the lines
-go to the plugin's log under `sign_in:<provider>`. The core does the rest: the routes, the
-cookie, the buttons, and whose account it is ([Auth](auth.md#signing-in-with-a-provider)).
+A plugin, built-in or installed, lists its **sign-in providers** in `define`
+(`.sign_in_providers = &.{publr.SignInProvider{...}}`): a name (`github`, in URLs and
+identity rows), a label (the button reads "Continue with GitHub"; a provider that asks first
+shows its label as it is, "Email me a link"), its mark as one SVG path on a 24 by 24 canvas
+(brand marks are the plugin's, never the icon set's), and its steps. Each step is one of the
+plugin's own `.operations`, made with `publr.operation.define` on the shapes in
+`publr.sign_in`, which the build checks:
 
-A provider of the other kind reads who someone is from a header that a proxy in front of
+- `available` (`Offer` in, `Available` out), optional: whether it can be offered now (its
+  settings are there). Without it a provider is offered once every secret the plugin
+  declares is set.
+- One way in. `authorize` (`Authorize` in, `Location` out): where to send the browser,
+  given the callback URL, the `state` and the PKCE challenge core made. Or `.ask = .{ .field,
+  .label, .send }`: core draws a page asking for an `email`, a `phone` or `text`, checks it,
+  makes a one-time link (single use, 15 minutes, from any browser, throttled per address and
+  per value) and hands it to `send` (`Send` in, `Sent` out), which delivers it (an email
+  through `messaging`); opening the link shows one button, so a mail scanner signs nobody in.
+  Or `.browser = .{ .options }` for passkeys: core draws the prompt with its own script, and
+  `options` (`Challenge` in, `Prompt` out) says whether it adds a passkey (someone signed in)
+  or signs in with one, and which. A provider with none of these has no button: only a link
+  the plugin made with `identity.sign_in_link` leads in (Cloud's environment switch).
+- `exchange` (`Callback` in, `Claims` out): who what came back stands for: the provider's
+  code with the PKCE verifier, a link's `value`, or the passkey prompt's answer (`passkey`,
+  with the challenge in `code_verifier`). It answers `Claims`: the provider's name, the
+  person's stable id there (`subject`), their email and whether the provider vouches for it,
+  a name, an avatar. It is the one step of a sign-in that may wait on another server: only
+  while it runs, `ctx.call(publr.operations.http.Fetch, …)` reaches the plugin's own
+  `http.fetch` domains (its client secret written as `{secret:NAME}` and declared in
+  `.secrets`), for at most 10 seconds in all. No answer in time, or an error, and the login
+  says "Try again"; the lines go to the plugin's log under `sign_in:<provider>`.
+
+The core does the rest: the routes, the cookie, the links, the pages and the buttons, and
+whose account it is ([Auth](auth.md#signing-in-with-a-provider)).
+
+A provider of another kind reads who someone is from a header that a proxy in front of
 the admin puts on every request (an identity-aware proxy such as Google IAP). In place of
-`authorize_url` and `exchange` it declares `.from_request = .{ .header, .read }`: the
-header's name in lower case, and `read(ctx, value)`, which returns the `Claims` the value
-names, or null when it does not check out. `read` decides, so it never calls out: it checks
-a signature against keys the plugin keeps (a job fetches them). An optional
-`.organization_member(ctx, claims)` says what someone the proxy let through with no account
-gets: null for nothing (the default when it is left out), an empty list for an account with no
-role, or the roles an administrator chose on the plugin's own settings. A site has at most one such
-provider; while it is available the admin signs in through it alone and checks it on every
-request ([Auth](auth.md#behind-an-identity-aware-proxy)).
+a way in and an exchange it declares `.from_request = .{ .header, .read }`: the header's
+name in lower case, and `read` (`Header` in, `Read` out), which answers the `Claims` the
+value names, or none when it does not check out. `read` decides, so it never calls out: it
+checks a signature against keys the plugin keeps (a job fetches them). An optional
+`.organization_member` (`Claims` in, `Member` out) says what someone the proxy let through
+with no account gets: no roles for nothing (the default when it is left out), an empty list
+for an account with no role, or the roles an administrator chose on the plugin's own
+settings. A site has at most one such provider; while it is available the admin signs in
+through it alone and checks it on every request
+([Auth](auth.md#behind-an-identity-aware-proxy)).
 
 A plugin can answer **HTTP routes** (`host.route`, each a `publr.Host.Route`): a method
 (`.get` or `.post`), a path and a handler, `fn (request: *publr.Host.Request, response:

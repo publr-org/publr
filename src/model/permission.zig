@@ -461,7 +461,6 @@ pub const never = [_][]const u8{
     "user.sign_up",      "user.request_reset", "sign_on.configure",  "sign_on.status",
     "sign_on.redeem",    "identity.sign_in",   "identity.configure", "identity.status",
     "identity.link",     "identity.unlink",    "identity.list",      "identity.providers",
-    "identity.ask",      "identity.sign_in_link", "identity.use_link",
     "project.init",      "role.list",          "view.list",          "view.get",
     "view.create",       "view.update",        "view.delete",        "project.move_app",
     "activity.list",     "errors.list",        "secret.list",        "secret.set",
@@ -474,6 +473,8 @@ pub const never = [_][]const u8{
     "job.schedule",      "role.remove",        "record.markers",     "record.help",
     "project.set_clock", "user.end_sessions",  "connection.list",    "connection.start",
     "connection.finish", "connection.remove",
+} ++ [_][]const u8{
+    "identity.ask", "identity.sign_in_link", "identity.use_link",
 };
 
 /// The core permission `key` stands for, or null when it names none.

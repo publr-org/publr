@@ -628,13 +628,12 @@ Grouped by kind. Lines are the whole file, tests included.
 | `publr/ctx.zig` | 383 | `publr.Ctx`, declared once: an opaque type whose methods go to the call behind it, compiled in or installed; `Ctx.Scope`, `Ctx.Locale` |
 | `publr/caller.zig` | 130 | `ctx.caller()`: where a call came from, the account and roles, whether it was granted |
 | `publr/queue_ctx.zig` | 199 | `publr.QueueCtx`: queued work's `Ctx`, with `fetch` |
-| `publr/exchange_ctx.zig` | 59 | `publr.ExchangeCtx`: a sign-in provider's exchange step, `fetch` and `log` |
+| `publr/sign_in.zig` | 315 | `publr.sign_in`: a sign-in provider as `define` takes it, and the shapes its steps' operations take and answer |
 | `publr/extend/host.zig` | 350 | `publr.Host`: what a built-in plugin's `.extend` registers, and every type its seams take |
 | `publr/extend/route.zig` | 217 | A built-in plugin's routes and operator commands: `Route`, `Request`, `Response`, `Context` over the server's own |
 | `publr/extend/database.zig` | 167 | `publr.Database` and `Statement`: SQL on a built-in plugin's own tables |
 | `publr/extend/policy.zig` | 46 | `host.policy`: the caller's view and the call in, a narrowing grant out |
 | `publr/extend/delivery.zig` | 40 | `host.delivery_gate`: what a gate is asked about and what it says |
-| `publr/extend/sign_in.zig` | 93 | `host.sign_in_provider`: the sign-in provider contract |
 | `publr/extend/process.zig` | 106 | `Process`, `Command`, `Serving`, `Server`: what a plugin's state and process hooks are given |
 | `publr/extend/admin.zig` | 21 | `host.admin_brand` and `host.sign_in_at` |
 | `publr/extend/admin_page.zig` | 222 | `publr.Host.admin_pages`: a built-in plugin's own admin screens over the admin's session |

@@ -158,12 +158,12 @@ pub fn prompt_page(
     const host = request.header("host") orelse "localhost";
     var system = identity_module.context(project, arena, .system);
     const user = visitor.caller.user_id() orelse "";
-    const rp_id = host[0 .. std.mem.indexOfScalar(u8, host, ':') orelse host.len];
+    const site_host = host[0 .. std.mem.indexOfScalar(u8, host, ':') orelse host.len];
     const asked = provider.browser.?.options;
     const prompt = steps.call(&system, provider, asked, steps.public.Challenge, .{
         .provider = provider.name,
         .challenge = begun.challenge,
-        .rp_id = rp_id,
+        .site = site_host,
         .origin = origin[0 .. origin.len - 1],
         .user = user,
         .email = if (user.len > 0) try email_of(&system, user) else "",
@@ -178,9 +178,10 @@ pub fn prompt_page(
         .action = try action_of(arena, provider, "/callback"),
         .next = next,
         .mode = if (creating) "create" else "get",
-        .options = try options_of(arena, prompt, creating, begun.challenge, rp_id),
+        .options = try options_of(arena, prompt, creating, begun.challenge, site_host),
         .script = try std.fmt.allocPrint(arena, "{s}/passkey.js", .{admin.render.assets_base}),
-        .back = back_of(next),
+        .back = if (user.len > 0) next else back_of(next),
+        .signed_in = user.len > 0,
     });
 }
 
@@ -220,7 +221,7 @@ pub fn prompted(
         .code_verifier = challenge,
         .user = visitor.caller.user_id() orelse "",
         .passkey = passkey,
-        .rp_id = host[0 .. std.mem.indexOfScalar(u8, host, ':') orelse host.len],
+        .site = host[0 .. std.mem.indexOfScalar(u8, host, ':') orelse host.len],
         .origin = origin[0 .. origin.len - 1],
     }) orelse return;
 
@@ -236,10 +237,10 @@ fn options_of(
     prompt: steps.public.Prompt,
     creating: bool,
     challenge: []const u8,
-    rp_id: []const u8,
+    site_host: []const u8,
 ) Error![]const u8 {
     std.debug.assert(challenge.len > 0);
-    std.debug.assert(rp_id.len > 0);
+    std.debug.assert(site_host.len > 0);
 
     const Credential = struct {
         type: []const u8 = "public-key",
@@ -256,7 +257,7 @@ fn options_of(
     if (!creating) {
         return std.json.Stringify.valueAlloc(arena, .{
             .challenge = challenge,
-            .rpId = rp_id,
+            .rpId = site_host,
             .allowCredentials = credentials,
             .userVerification = "preferred",
             .timeout = 60_000,
@@ -266,8 +267,8 @@ fn options_of(
     return std.json.Stringify.valueAlloc(arena, .{
         .challenge = challenge,
         .rp = .{
-            .id = rp_id,
-            .name = rp_id,
+            .id = site_host,
+            .name = site_host,
         },
         .user = .{
             .id = prompt.user_handle,
