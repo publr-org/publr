@@ -510,7 +510,25 @@ fn locate(init: std.process.Init, project: *routes.Project) !void {
     project.folder = folder;
     project.binary = try binary_from(arena, folder, executable);
 
+    // A site the `publr` command runs (its `publr.zon` there, this binary one it keeps):
+    // agents are told that command, which hands each command to this release.
+    if (std.fs.path.isAbsolute(project.binary) and site_of_the_command(init.io, folder)) {
+        project.binary = "publr";
+    }
+
     std.debug.assert(project.binary.len > 0);
+}
+
+/// Whether `folder` is a site the `publr` command lists: it holds `publr.zon`.
+fn site_of_the_command(io: std.Io, folder: []const u8) bool {
+    std.debug.assert(std.fs.path.isAbsolute(folder));
+
+    var dir = std.Io.Dir.cwd().openDir(io, folder, .{}) catch return false;
+    defer dir.close(io);
+
+    _ = dir.statFile(io, @import("starter.zig").project_file, .{}) catch return false;
+
+    return true;
 }
 
 /// How to run `executable` from `folder`: relative when it lies inside, else as it is.
