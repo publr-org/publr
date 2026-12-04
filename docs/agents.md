@@ -795,7 +795,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   `Publr.build.mediaUrl(lesson.data.photo, { w: 800, h: 600, fit: 'cover' })` its address,
   resized. Never query the `media` type: it is the admin's library, closed to visitors.
   Bring images in with `media import_many --urls <a>,<b>,…` (up to 20 a call; one with
-  `media import --url`).
+  `media import --url`). An address that names no file (`…/photo-1?w=800`) goes in
+  `--files '[{"url":"…","filename":"quay.jpg"}]'` with the name to keep it under.
 - **Ask with a query when the reads do not fit.** `Publr.build.query(groq, params)` (or
   `Publr.request.query`) reads with GROQ: several types joined, nested lists, any filter,
   counts, order by anything, in one call. `*[_type == "variant" && product == $id] |
