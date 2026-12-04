@@ -213,8 +213,6 @@ pub const SetSiteLanguage = struct {
 
 /// Whether `language` is one the admin speaks; empty is: the site's own, English.
 pub fn valid(ctx: *Ctx, language: []const u8) Error!bool {
-    std.debug.assert(language.len <= 64 << 10);
-
     return language.len == 0 or known(try choices(ctx), language);
 }
 

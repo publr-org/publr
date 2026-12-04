@@ -95,7 +95,7 @@ pub const SetColumns = struct {
 
 /// Whether a plugin adds a column to `list` on `field`.
 fn on_list(all_columns: []const registry.Column, list: []const u8, field: []const u8) bool {
-    std.debug.assert(field.len <= 1 << 16);
+    std.debug.assert(list.len > 0);
 
     for (all_columns) |column| {
         if (column.on(list) and std.mem.eql(u8, column.field, field)) {

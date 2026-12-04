@@ -113,7 +113,6 @@ pub const RemoveType = struct {
 
 /// The type registered under `name`, when the caller may give or take it.
 fn declared_of(ctx: *Ctx, name: []const u8) Error!user_types.Declared {
-    std.debug.assert(name.len <= 1 << 16);
     std.debug.assert(ctx.now_ms >= 0);
 
     if (name.len == 0) {
@@ -121,6 +120,8 @@ fn declared_of(ctx: *Ctx, name: []const u8) Error!user_types.Declared {
     }
 
     const declared = try user_types.find(ctx, name) orelse return error.Invalid;
+
+    std.debug.assert(std.mem.eql(u8, declared.name, name));
 
     if (members.own_only(ctx)) {
         try members.types_of_its_own(ctx, declared.name);
