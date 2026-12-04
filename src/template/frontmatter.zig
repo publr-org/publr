@@ -618,11 +618,16 @@ fn data_call(compiler: *Compiler, name: []const u8, rhs: []const u8, call: []con
     }
 
     const scripted = [_][]const u8{
-        "get(", "findOne(", "find(", "param(", "query(", "media(", "mediaUrl(", "languages(",
+        "get(",           "findOne(",       "find(",         "param(",
+        "query(",         "media(",         "mediaUrl(",     "languages(",
+        "getCollection(", "getReferences(", "getReference(", "getEntry(",
+        "money(",
     };
 
     // Only the start matters: a call spread over lines reaches here cut at the first one,
-    // and the script reads the whole frontmatter anyway.
+    // and the script reads the whole frontmatter anyway. A read the page compiles itself
+    // reaches here when more follows it (`getCollection({ type: 'post' })[0]`): the script
+    // reads that too.
     for (scripted) |prefix| {
         if (std.mem.startsWith(u8, call, prefix)) {
             return compiler.script("{s} runs as script", .{rhs});
@@ -757,7 +762,55 @@ fn call_of(call: []const u8, prefix: []const u8) ?[]const u8 {
         return null;
     }
 
-    return std.mem.trim(u8, call[prefix.len .. call.len - 1], " \t");
+    const inside = call[prefix.len .. call.len - 1];
+
+    // `getCollection(a).slice(b)` ends with a parenthesis that is not the call's own.
+    if (!balanced(inside)) {
+        return null;
+    }
+
+    return std.mem.trim(u8, inside, " \t");
+}
+
+/// Whether no bracket in `text` closes one opened before it, and every one it opens closes,
+/// outside strings: the text between a call's own parentheses.
+fn balanced(text: []const u8) bool {
+    std.debug.assert(text.len < 1 << 24);
+
+    var depth: u32 = 0;
+    var quote: u8 = 0;
+    var index: u32 = 0;
+
+    while (index < text.len) : (index += 1) {
+        const byte = text[index];
+
+        if (quote != 0) {
+            if (byte == '\\') {
+                index += 1;
+            } else if (byte == quote) {
+                quote = 0;
+            }
+
+            continue;
+        }
+
+        switch (byte) {
+            '\'', '"', '`' => quote = byte,
+            '(', '[', '{' => depth += 1,
+            ')', ']', '}' => {
+                if (depth == 0) {
+                    return false;
+                }
+
+                depth -= 1;
+            },
+            else => {},
+        }
+    }
+
+    std.debug.assert(index >= text.len);
+
+    return depth == 0 and quote == 0;
 }
 
 fn session_call(compiler: *Compiler, name: []const u8, request: bool) Error!void {

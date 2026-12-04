@@ -778,7 +778,8 @@ apps/courses/content/lessons/[slug].publr /learn/lessons/<slug>, one per lesson
 apps/courses/content/faq.md               /learn/faq, written in Markdown
 apps/courses/components/*.publr           parts pages import
 apps/courses/interactive/*.ptsx           parts that keep state in the browser
-apps/courses/public/                      files served as they are, at /learn/<file>
+apps/courses/public/                      files served as they are, at /learn/<file>; but
+                                          style.css, which goes in the page's own stylesheet
 ```
 
 - **Which plugins an app reaches.** Its pages call plugins' operations at

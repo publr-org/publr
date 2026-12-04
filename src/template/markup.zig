@@ -667,6 +667,13 @@ fn write_literal_attribute(compiler: *Compiler, attr: Attr, verbatim: []const u8
 
     if (attr.literal) |value| {
         if (address.url_attribute(attr.name) and root_path(value)) {
+            if (stylesheet_input(value)) {
+                return compiler.fail("{s}: public/style.css is not a file of its own: Publr " ++
+                    "puts it in the app's stylesheet, which every page with a <head> " ++
+                    "carries inline. Remove this link, or give the file another name to " ++
+                    "serve it as it is", .{value});
+            }
+
             try compiler.static(" ");
             try compiler.static(attr.name);
             const media = std.mem.startsWith(u8, value, "/media/");
@@ -695,6 +702,16 @@ fn write_literal_attribute(compiler: *Compiler, attr: Attr, verbatim: []const u8
 
     try compiler.static(" ");
     try compiler.static(verbatim);
+}
+
+/// `/style.css`, under the app's mount: `public/style.css`, which is never served.
+fn stylesheet_input(value: []const u8) bool {
+    std.debug.assert(value.len > 0);
+    std.debug.assert(value[0] == '/');
+
+    const end = std.mem.indexOfAny(u8, value, "?#") orelse value.len;
+
+    return std.mem.eql(u8, value[0..end], "/style.css");
 }
 
 /// `/posts`, not `//cdn.example` (another host), `#top` or `https://…`.

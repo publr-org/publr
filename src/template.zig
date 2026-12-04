@@ -532,6 +532,35 @@ test "JavaScript data reads use the host and retain conservative impact" {
     try testing.expectEqual(@as(usize, 1), (try impact.of(arena, program, "post")).pages.len);
 }
 
+test "JavaScript: a repeater's rows carry their fields, and a read's result is indexed" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try load_test(&.{source("content/index.publr",
+        \\---
+        \\const first = Publr.build.getCollection({ type: 'post' })[0];
+        \\const rest = Publr.build.getCollection({ type: 'post' }).slice(1);
+        \\const rows = first.data.rows.map(row => row.content + '=' + row.data.content);
+        \\---
+        \\<p>{first.title}|{rest.length}|{rows.join(',')}</p>
+    )}, .{});
+    defer destroy(program);
+    const ctx: TestContext = .{
+        .arena = arena,
+    };
+    const html = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
+    try testing.expect(contains(html, "<p>Second &lt;post&gt;|1|alpha=alpha,beta=beta</p>"));
+
+    const message = try refuse(&.{source("content/index.publr",
+        \\---
+        \\const posts = Publr.build.getCollection({ type: 'post' });
+        \\---
+        \\<ul>{posts.map((post) => (<li>{post.heading}</li>))}</ul>
+    )}, .{});
+    defer testing.allocator.free(message);
+    try testing.expect(contains(message, "`.data.heading`"));
+}
+
 test "JavaScript passes typed props between native and computed components" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -3158,6 +3187,19 @@ test "Publr.build.base() starts an app's own links from its mount, whatever it i
     try testing.expect(std.mem.indexOf(u8, at_pos, "\"/pos/menu\"") != null);
     try testing.expect(std.mem.indexOf(u8, at_pos, "https://mysite.com/pos/menu") != null);
     try testing.expect(std.mem.indexOf(u8, at_root, "\"/menu\"") != null);
+}
+
+test "a link to /style.css is refused: public/style.css is in the page's stylesheet" {
+    const message = try refuse(&.{source("content/index.publr",
+        \\<html><head><link rel="stylesheet" href="/style.css?v=2" /></head></html>
+    )}, .{});
+    defer testing.allocator.free(message);
+    try testing.expect(contains(message, "public/style.css is not a file of its own"));
+
+    const program = try load_test(&.{source("content/index.publr",
+        \\<html><head><link rel="stylesheet" href="/boutique.css" /></head></html>
+    )}, .{});
+    defer destroy(program);
 }
 
 /// `text` written `count` times over.
