@@ -66,6 +66,11 @@ fn bind_optional_int(statement: *db.Statement, index: u31, value: ?i64) db.Error
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, record: []const u8) db.Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (record.len == 0 or record.len > 128) {
+        return null;
+    }
+
     std.debug.assert(record.len > 0);
     std.debug.assert(record.len <= 128);
 
@@ -87,6 +92,11 @@ pub fn type_of(
     arena: std.mem.Allocator,
     record: []const u8,
 ) db.Error!?[]const u8 {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (record.len == 0 or record.len > 128) {
+        return null;
+    }
+
     std.debug.assert(record.len > 0);
     std.debug.assert(record.len <= 128);
 
@@ -110,6 +120,11 @@ pub fn type_of(
 }
 
 pub fn by_key(connection: *db.Db, arena: std.mem.Allocator, key: []const u8) db.Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (key.len == 0 or key.len > 256) {
+        return null;
+    }
+
     std.debug.assert(key.len > 0);
     std.debug.assert(key.len <= 256);
 

@@ -5,6 +5,11 @@ pub const key_len_max: u32 = 128;
 pub const value_len_max: u32 = 64 << 10;
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, key: []const u8) db.Error!?[]const u8 {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (key.len == 0 or key.len > key_len_max) {
+        return null;
+    }
+
     std.debug.assert(key.len > 0);
     std.debug.assert(key.len <= key_len_max);
 

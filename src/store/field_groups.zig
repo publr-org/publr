@@ -43,6 +43,11 @@ pub fn get(
     scope: Scope,
     owner: []const u8,
 ) Error!?Def {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (owner.len == 0 or owner.len > 128) {
+        return null;
+    }
+
     std.debug.assert(owner.len > 0);
     std.debug.assert(owner.len <= 128);
     var statement = try connection.prepare(
