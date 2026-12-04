@@ -97,7 +97,7 @@ pub fn sort_of(ctx: *const sdk.Ctx, def: ?Def, given: ?[]const u8) Error!?store.
     const descending = std.mem.startsWith(u8, text, "-");
     const name = if (descending) text[1..] else text;
 
-    std.debug.assert(text.len <= 1024);
+    std.debug.assert(name.len + @intFromBool(descending) == text.len);
 
     if (name.len == 0) {
         return error.Invalid;
@@ -123,8 +123,11 @@ pub fn sort_of(ctx: *const sdk.Ctx, def: ?Def, given: ?[]const u8) Error!?store.
 /// A field the caller may not read (`.visibility`) filters and orders as one the type does
 /// not have: matching on it would tell its value.
 pub fn readable(ctx: *const sdk.Ctx, def: Def, path: []const u8) Error!void {
-    std.debug.assert(path.len > 0);
     std.debug.assert(def.fields.len <= model.field.fields_max);
+
+    if (path.len == 0) {
+        return error.Invalid;
+    }
 
     const top = path[0 .. std.mem.indexOfScalar(u8, path, '.') orelse path.len];
 

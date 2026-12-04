@@ -66,6 +66,11 @@ pub fn find_by_user_code(
     arena: std.mem.Allocator,
     user_code: []const u8,
 ) db.Error!?Request {
+    // A caller's text: no row is kept under an empty key.
+    if (user_code.len == 0) {
+        return null;
+    }
+
     std.debug.assert(user_code.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 

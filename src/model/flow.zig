@@ -263,7 +263,6 @@ pub fn with_changes(
 }
 
 pub fn reserved(name: []const u8) bool {
-    std.debug.assert(name.len > 0);
     std.debug.assert(reserved_names.len == 6);
 
     for (reserved_names) |taken| {
@@ -307,9 +306,13 @@ pub fn own(flow: Flow) bool {
     return flow.transitions.len > 0 or flow.statuses.len > 0 or flow.start.len > 0;
 }
 
+/// The status of that id, core's or the flow's own; none has an empty id.
 pub fn find(flow: Flow, id: []const u8) ?status.Status {
-    std.debug.assert(id.len > 0);
     std.debug.assert(flow.statuses.len <= status.statuses_max);
+
+    if (id.len == 0) {
+        return null;
+    }
 
     if (status.Core.find(id)) |found| {
         return found;
@@ -468,9 +471,8 @@ pub fn out_of(flow: Flow, from: []const u8, buffer: []Target) []const Target {
     return buffer[0..count];
 }
 
-/// Whether the flow lists a transition named `name`, from anywhere.
+/// Whether the flow lists a transition named `name`, from anywhere; none is named empty.
 pub fn lists(flow: Flow, name: []const u8) bool {
-    std.debug.assert(name.len > 0);
     std.debug.assert(flow.transitions.len <= transitions_max);
 
     for (listed(flow)) |transition| {

@@ -84,8 +84,6 @@ pub const BrowserState = enum {
     answered,
 
     pub fn parse(text: []const u8) ?BrowserState {
-        std.debug.assert(text.len <= 1 << 16);
-
         return std.meta.stringToEnum(BrowserState, text);
     }
 };
@@ -104,8 +102,6 @@ pub const State = enum {
     waiting,
 
     pub fn parse(text: []const u8) ?State {
-        std.debug.assert(text.len <= 1 << 16);
-
         return std.meta.stringToEnum(State, text);
     }
 
@@ -128,8 +124,6 @@ pub const StepKind = enum {
     answered,
 
     pub fn parse(text: []const u8) ?StepKind {
-        std.debug.assert(text.len <= 1 << 16);
-
         return std.meta.stringToEnum(StepKind, text);
     }
 };

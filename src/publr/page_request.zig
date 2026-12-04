@@ -97,7 +97,6 @@ pub const PageRequest = struct {
     /// A value of the address's query as sent, not decoded: `?variation=b` gives `b`.
     pub fn query(request: *const PageRequest, name: []const u8) ?[]const u8 {
         std.debug.assert(name.len > 0);
-        std.debug.assert(request.query_text.len <= 64 << 10);
 
         var parts = std.mem.splitScalar(u8, request.query_text, '&');
 

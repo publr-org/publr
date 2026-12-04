@@ -318,5 +318,7 @@ test {
     if (builtin.os.tag != .wasi) {
         _ = gate;
         _ = @import("server/find_queries.zig");
+        _ = @import("server/edge_inputs.zig");
+        _ = @import("server/mcp.zig");
     }
 }

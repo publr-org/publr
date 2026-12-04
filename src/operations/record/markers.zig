@@ -207,8 +207,6 @@ fn collected(arena: std.mem.Allocator, items: []const Value) Error![]const Marke
 
 /// A marker's link when it is a page of the admin's own, else none.
 fn href_of(href: []const u8) []const u8 {
-    std.debug.assert(href.len <= 64 << 10);
-
     const admin = "/admin/";
     const own = std.mem.startsWith(u8, href, admin) and href.len < 2048;
 
@@ -217,6 +215,8 @@ fn href_of(href: []const u8) []const u8 {
             return "";
         }
     }
+
+    std.debug.assert(!own or href.len >= admin.len);
 
     return if (own and !std.mem.startsWith(u8, href, admin ++ "/")) href else "";
 }
@@ -235,8 +235,6 @@ fn text_of(value: Value, key: []const u8) ?[]const u8 {
 
 /// A tone the editor draws; anything else is `outline`.
 fn tone_of(asked: []const u8) []const u8 {
-    std.debug.assert(asked.len <= 64 << 10);
-
     const known = [_][]const u8{ "outline", "neutral", "success", "danger" };
 
     for (known) |tone| {
@@ -244,6 +242,8 @@ fn tone_of(asked: []const u8) []const u8 {
             return tone;
         }
     }
+
+    std.debug.assert(!std.mem.eql(u8, asked, "outline"));
 
     return "outline";
 }

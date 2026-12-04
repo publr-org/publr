@@ -26,8 +26,6 @@ pub const Speech = struct {
 
     /// The file name a provider that takes files names it by: `speech.webm`.
     pub fn file_name(speech: Speech) []const u8 {
-        std.debug.assert(speech.format.len > 0);
-
         const names = [_][2][]const u8{
             .{ "audio/webm", "speech.webm" },
             .{ "audio/ogg", "speech.ogg" },
@@ -41,6 +39,8 @@ pub const Speech = struct {
                 return pair[1];
             }
         }
+
+        std.debug.assert(!std.mem.eql(u8, speech.format, "audio/wav"));
 
         return "";
     }

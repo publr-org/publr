@@ -24,7 +24,6 @@ pub const form_len_max: u32 = 12 << 10;
 /// lower case segments, nothing after it.
 pub fn valid_relay(url: []const u8) bool {
     std.debug.assert(url_len_max > 0);
-    std.debug.assert(url.len <= 64 << 10);
 
     const rest = after_origin(url) orelse return false;
 
@@ -48,7 +47,6 @@ pub fn valid_relay(url: []const u8) bool {
 /// it returns to nothing but a Publr site's connect address.
 pub fn valid_return(url: []const u8) bool {
     std.debug.assert(url_len_max > 0);
-    std.debug.assert(url.len <= 64 << 10);
 
     const rest = after_origin(url) orelse return false;
     var parts = std.mem.splitScalar(u8, rest, '/');

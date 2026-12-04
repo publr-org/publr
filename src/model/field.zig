@@ -137,8 +137,6 @@ pub fn is_leaf(kind: []const u8) bool {
 
 /// A virtual field: shown and read as if stored, worked out from other records.
 pub fn is_virtual(kind: []const u8) bool {
-    std.debug.assert(kind.len <= 64 << 10);
-
     return std.mem.eql(u8, kind, "virtual");
 }
 
@@ -162,8 +160,6 @@ fn validate_virtual(def: Def, problems: anytype) void {
 
 /// A money field: an amount per currency, `{ "GBP": 850 }`, each in minor units.
 pub fn is_money(kind: []const u8) bool {
-    std.debug.assert(kind.len <= 64 << 10);
-
     return std.mem.eql(u8, kind, "money");
 }
 

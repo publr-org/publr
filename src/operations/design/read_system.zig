@@ -25,7 +25,7 @@ pub const System = struct {
     pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
-        std.debug.assert(in.app.len < 1 << 16);
+        std.debug.assert(ctx.now_ms >= 0);
 
         if (!model_app.valid_name(in.app)) {
             return error.Invalid;

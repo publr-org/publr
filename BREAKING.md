@@ -38,6 +38,23 @@ from a fresh folder first makes its site.
 Before: `publr heartbeat check` in an empty folder made `data/` and answered.
 
 After: it fails, `no Publr site here`; run `publr project init` (or `serve`) first.
+### `call:provider.set`
+
+Each name in `order` and `off` is now 1 to 64 characters, as a plugin's name is; a longer or
+empty one is refused (`Invalid`, named at its field) instead of being kept. Names need still
+not be installed.
+
+### `call:project.set_clock`
+
+A test site's time goes up to the end of year 9999 (`253402300799999` ms): an `at_ms` past
+it, or an `ahead_ms` that reaches past it, is refused (`Invalid`, named at its field) instead
+of being kept and breaking every later call. A negative `ahead_ms` is refused the same way.
+
+### `call:plugin.enable`
+
+The same holds for `plugin.disable`. Each of `names` is now checked to be a plugin's name (lower case letters, digits and
+underscores, up to 64) before anything runs: one that is not is refused (`Invalid` at
+`names`) where it was not found, or crashed when empty.
 
 ### `sdk:host.sign_in_provider`
 

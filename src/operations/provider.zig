@@ -121,6 +121,20 @@ pub const Set = struct {
             return error.Invalid;
         }
 
+        if (!names_fit(in.order)) {
+            return ctx.refuse(&.{.{
+                .field = "order",
+                .message = "Each a provider's plugin name, 1 to 64 characters",
+            }});
+        }
+
+        if (!names_fit(in.off)) {
+            return ctx.refuse(&.{.{
+                .field = "off",
+                .message = "Each a provider's plugin name, 1 to 64 characters",
+            }});
+        }
+
         // An installed plugin sets only the contracts it owns; compiled-in code is as built.
         if (ctx.caller == .plugin) {
             if (ctx.caller.plugin.access) |access| {
@@ -144,6 +158,19 @@ pub const Set = struct {
         };
     }
 };
+
+/// Every name one a plugin may have: the choice is kept whole in one setting.
+fn names_fit(names: []const []const u8) bool {
+    std.debug.assert(names.len <= contract.providers_max);
+
+    for (names) |name| {
+        if (name.len == 0 or name.len > model.sandboxed_plugin.name_len_max) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 fn owns(owned: []const []const u8, name: []const u8) bool {
     std.debug.assert(name.len > 0);

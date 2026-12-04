@@ -166,13 +166,13 @@ fn requests_of(comptime Plugin: type) []const Named {
 
 /// Whether `name` is one of core's roles, which no plugin declares.
 pub fn core_role(name: []const u8) bool {
-    std.debug.assert(name.len <= 1 << 16);
-
     for (role.core) |each| {
         if (std.mem.eql(u8, each.name, name)) {
             return true;
         }
     }
+
+    std.debug.assert(role.core.len > 0);
 
     return false;
 }

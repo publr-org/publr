@@ -180,7 +180,6 @@ pub fn staff_grants(ctx: *const Ctx, grants: []const []const u8) bool {
 /// Whether the stored role `name` is staff; a role not stored grants nothing, so is not.
 pub fn staff(ctx: *const Ctx, name: []const u8) Error!bool {
     std.debug.assert(ctx.now_ms >= 0);
-    std.debug.assert(name.len <= 64 << 10);
 
     if (!try exists(ctx, name)) {
         return false;

@@ -170,6 +170,11 @@ pub fn find_by_email(
     arena: std.mem.Allocator,
     email: []const u8,
 ) db.Error!?Credentials {
+    // A caller's text: no account has an empty address or one longer than any.
+    if (email.len == 0 or email.len > email_len_max) {
+        return null;
+    }
+
     std.debug.assert(email.len > 0);
     std.debug.assert(email.len <= email_len_max);
 
@@ -186,6 +191,11 @@ pub fn find_by_id(
     arena: std.mem.Allocator,
     id: []const u8,
 ) db.Error!?Credentials {
+    // A caller's text: no account has an empty id or one longer than any.
+    if (id.len == 0 or id.len > account.id_len_max) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
     std.debug.assert(id.len <= account.id_len_max);
 

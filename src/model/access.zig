@@ -44,11 +44,11 @@ pub const Who = union(enum) {
     held: []const u8,
 
     pub fn parse(text: []const u8) ?Who {
-        std.debug.assert(text.len <= 64 << 10);
-
         if (text.len == 0 or text.len > who_len_max) {
             return null;
         }
+
+        std.debug.assert(text.len <= who_len_max);
 
         if (std.mem.eql(u8, text, anyone)) {
             return .anyone;
@@ -140,13 +140,13 @@ pub fn valid_who(text: []const u8) bool {
 /// Whether `text` is a who a type's default may name besides anyone (`public`): what a row
 /// may, and a field key.
 pub fn valid_default(text: []const u8) bool {
-    std.debug.assert(text.len <= 64 << 10);
-
     if (std.mem.eql(u8, text, anyone)) {
         return false;
     }
 
     const who = Who.parse(text) orelse return false;
+
+    std.debug.assert(text.len > 0);
 
     return switch (who) {
         .field => |name| valid_name(name),

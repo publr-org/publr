@@ -39,7 +39,7 @@ pub const Values = struct {
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
-        std.debug.assert(in.user.len <= 64 << 10);
+        std.debug.assert(ctx.now_ms >= 0);
 
         var as_core = try AsCore.of(ctx, in.group);
         defer as_core.done();

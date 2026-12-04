@@ -97,7 +97,6 @@ fn roles_of_new(
     named: ?[]const []const u8,
     user_type: []const u8,
 ) Error![]const []const u8 {
-    std.debug.assert(user_type.len <= 1 << 16);
     std.debug.assert(ctx.now_ms >= 0);
 
     if (user_type.len == 0) {
@@ -127,7 +126,6 @@ fn roles_of_new(
 /// A type given is one a plugin registers now.
 fn check_user_type(ctx: *Ctx, user_type: []const u8) Error!void {
     std.debug.assert(ctx.now_ms >= 0);
-    std.debug.assert(user_type.len <= 1 << 16);
 
     if (user_type.len == 0) {
         return;
@@ -422,7 +420,6 @@ pub fn create_pending_user(
     roles: []const []const u8,
 ) Error![]const u8 {
     std.debug.assert(ctx.now_ms >= 0);
-    std.debug.assert(raw_email.len > 0);
 
     return insert_user(ctx, raw_email, raw_display_name, null, roles);
 }
@@ -562,8 +559,9 @@ pub fn hash_token(token: []const u8) ?[store.users.token_hash_len]u8 {
     return digest;
 }
 
+/// The account a caller names by its id or address; null for text no account has, however
+/// long.
 pub fn find_user(ctx: *Ctx, id_or_email: []const u8) Error!?store.users.Credentials {
-    std.debug.assert(id_or_email.len <= 64 << 10);
     std.debug.assert(ctx.now_ms >= 0);
 
     if (id_or_email.len == 0) {

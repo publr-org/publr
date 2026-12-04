@@ -34,7 +34,6 @@ const parse_options: std.json.ParseOptions = .{
 };
 
 pub fn load(ctx: *Ctx, name: []const u8) Error!Decoded {
-    std.debug.assert(name.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
     if (!sandboxed_plugin.valid_name(name)) {

@@ -142,7 +142,6 @@ fn address_buffer(origin: []const u8, name: []const u8) ?Address {
 /// The provider named `name` in the file.
 pub fn find(file: File, name: []const u8) ?*const Provider {
     std.debug.assert(file.providers.len <= providers_max);
-    std.debug.assert(name.len <= 64 << 10);
 
     for (file.providers) |*provider| {
         if (std.mem.eql(u8, provider.name, name)) {

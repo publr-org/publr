@@ -358,7 +358,14 @@ fn owner_named(
     name: []const u8,
     plugin: []const u8,
 ) Error![]const u8 {
-    std.debug.assert(name.len <= 128);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (name.len > model.name_len_max) {
+        return ctx.refuse(&.{.{
+            .field = "name",
+            .message = "An account's name: up to 48 characters",
+        }});
+    }
 
     if (account.len > 0) {
         _ = try readable(ctx, account);

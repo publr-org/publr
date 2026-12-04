@@ -129,6 +129,11 @@ pub fn add(connection: *db.Db, list_id: []const u8, item: NewItem, now_ms: i64) 
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?List {
+    // A caller's text: no row is kept under an empty key.
+    if (id.len == 0) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
 
     var select = try connection.prepare(select_list ++ " WHERE id = ?1");

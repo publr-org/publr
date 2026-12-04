@@ -818,7 +818,7 @@ fn installed_version(ctx: *Ctx, name: []const u8) ?[]const u8 {
 
 /// Stops it: its operations and hooks unload; its grants, content types and records stay.
 pub fn disable(ctx: *Ctx, name: []const u8) Error!state.Decoded {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     var decoded = try state.load(ctx, name);
 
@@ -858,7 +858,7 @@ pub const Change = enum { grant, revoke, deny };
 
 /// Grants, revokes or denies one request, by its key.
 pub fn decide(ctx: *Ctx, name: []const u8, key: []const u8, change: Change) Error!state.Decoded {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     var decoded = try state.load(ctx, name);
     const shown = try state.requests_of(

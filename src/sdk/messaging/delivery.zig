@@ -30,7 +30,6 @@ pub const Sent = struct {
 /// Whether `to` on `channel` is a staff account's address: what a copy of the site mails.
 pub fn staff_address(ctx: *sdk.Ctx, channel: []const u8, to: []const u8) sdk.Error!bool {
     std.debug.assert(channel.len > 0);
-    std.debug.assert(to.len <= 64 << 10);
 
     if (!std.mem.eql(u8, channel, "email")) {
         return false;

@@ -317,10 +317,14 @@ pub fn titled(ctx: *Ctx, case: Case) Error!Case {
     return copy;
 }
 
-/// The case at `target` for `app`; null when there is none.
+/// The case at `target` for `app`; null when there is none, for a target or an app no record
+/// or app is named as included.
 pub fn find(ctx: *Ctx, target: []const u8, app: []const u8) Error!?Case {
-    std.debug.assert(target.len > 0);
-    std.debug.assert(app.len <= app_len_max);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (target.len == 0 or target.len > id_len_max or app.len > app_len_max) {
+        return null;
+    }
 
     const Finder = struct {
         app: []const u8,

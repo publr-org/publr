@@ -107,8 +107,6 @@ fn kept_of(ctx: *const Ctx, text: []const u8) ?*const groq.Prepared {
 }
 
 fn params_of(arena: std.mem.Allocator, text: []const u8) Error!groq.values.Object {
-    std.debug.assert(text.len <= 64 << 10);
-
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
         return error.Invalid;
     };
@@ -118,6 +116,8 @@ fn params_of(arena: std.mem.Allocator, text: []const u8) Error!groq.values.Objec
     }
 
     const converted = groq.values.from_json(arena, parsed) catch return error.OutOfMemory;
+
+    std.debug.assert(converted == .object);
 
     return converted.object;
 }

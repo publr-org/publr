@@ -4,6 +4,7 @@ const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const sandboxed_plugin = @import("../../model/sandboxed_plugin.zig");
 const cli = @import("../cli.zig");
+const json_module = @import("../../lib/json.zig");
 
 const Error = cli.Error;
 const Field = sandboxed_plugin.Field;
@@ -120,7 +121,7 @@ fn value_of(arena: std.mem.Allocator, field: Field, text: []const u8) !std.json.
                 .array = list,
             };
         },
-        .json => try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}),
+        .json => try json_module.parse(std.json.Value, arena, text, .{}),
     };
 }
 
@@ -132,7 +133,7 @@ fn strings_of(arena: std.mem.Allocator, text: []const u8) ![]const []const u8 {
     const trimmed = std.mem.trim(u8, text, " ");
 
     if (std.mem.startsWith(u8, trimmed, "[")) {
-        return std.json.parseFromSliceLeaky([]const []const u8, arena, trimmed, .{});
+        return json_module.parse([]const []const u8, arena, trimmed, .{});
     }
 
     var list: std.ArrayList([]const u8) = .empty;

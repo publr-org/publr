@@ -278,6 +278,11 @@ fn ByName(
             std.debug.assert(granted.allows());
             std.debug.assert(ctx.now_ms >= 0);
 
+            // No plugin has an empty name, nor one longer than any.
+            if (!model.sandboxed_plugin.valid_name(in.name)) {
+                return error.NotFound;
+            }
+
             const acted = try act(ctx, in.name);
 
             return detail_of(ctx, acted);
@@ -356,13 +361,23 @@ test {
 }
 
 fn refuse_names(ctx: *Ctx, names: []const []const u8) error{Invalid}!void {
-    if (names.len >= 1 and names.len <= dependents.together_max) {
+    const counted = names.len >= 1 and names.len <= dependents.together_max;
+    const named = for (names) |name| {
+        if (!model.sandboxed_plugin.valid_name(name)) {
+            break false;
+        }
+    } else true;
+
+    if (counted and named) {
         return;
     }
 
+    std.debug.assert(!counted or names.len > 0);
+
     return ctx.refuse(&.{.{
         .field = "names",
-        .message = std.fmt.comptimePrint("Name 1 to {d} plugins.", .{dependents.together_max}),
+        .message = std.fmt.comptimePrint("Name 1 to {d} plugins, each by its name: lower " ++
+            "case letters, digits and underscores, up to 64.", .{dependents.together_max}),
     }});
 }
 
@@ -451,8 +466,8 @@ pub const Remove = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        try dependents.refuse_left_behind(ctx, &.{in.name}, "remove");
         _ = try state.load(ctx, in.name);
+        try dependents.refuse_left_behind(ctx, &.{in.name}, "remove");
         try data.put_in_trash(ctx, in.name, in.trash);
 
         const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{in.name}) catch {
