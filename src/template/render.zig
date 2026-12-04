@@ -1294,7 +1294,8 @@ fn money(ctx: anytype, owner: anytype, access: ast.Decl.Money) ![]const u8 {
     std.debug.assert(access.key.len > 0);
     std.debug.assert(access.object.len > 0);
 
-    const currency = try ctx.money_code(access.currency) orelse return "";
+    const held = owner.entry.data.getCurrencies(access.key);
+    const currency = try ctx.money_code(access.currency, held) orelse return "";
     const amount = owner.entry.data.getAmount(access.key, currency) orelse return "";
 
     return ctx.money(amount, currency);

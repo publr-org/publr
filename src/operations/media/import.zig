@@ -123,6 +123,7 @@ pub const ImportMany = struct {
     pub const In = shape.In;
     pub const Out = shape.Out;
     pub const Failed = shape.Failed;
+    pub const File = shape.File;
     pub const example = shape.example;
     pub const example_out = shape.example_out;
     pub const field_docs = shape.field_docs;
@@ -132,37 +133,61 @@ pub const ImportMany = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        if (in.urls.len == 0 or in.urls.len > many_max) {
+        const count = in.urls.len + in.files.len;
+
+        if (count == 0 or count > many_max) {
             return error.Invalid;
         }
 
-        var added: std.ArrayList(library.Item) = .empty;
-        var failed: std.ArrayList(Failed) = .empty;
-        const folder = try folder_of(ctx, in.folder);
+        var many: Many = .{
+            .folder = try folder_of(ctx, in.folder),
+        };
 
         for (in.urls) |url| {
-            // Each through the core: a savepoint, so one that fails undoes only itself.
-            const item = registry.SDK.dispatch(ctx, Import, .{
+            try many.add(ctx, .{
                 .url = url,
-                .folder = folder,
-            }) catch |err| {
-                const why = if (ctx.failure) |failure| failure.message else reason_of(err);
-
-                ctx.failure = null;
-                failed.append(ctx.arena, .{
-                    .url = url,
-                    .why = why,
-                }) catch return error.OutOfMemory;
-                continue;
-            };
-
-            added.append(ctx.arena, item) catch return error.OutOfMemory;
+            });
         }
 
+        for (in.files) |file| {
+            try many.add(ctx, file);
+        }
+
+        std.debug.assert(many.added.items.len + many.failed.items.len == count);
+
         return .{
-            .added = added.items,
-            .failed = failed.items,
+            .added = many.added.items,
+            .failed = many.failed.items,
         };
+    }
+};
+
+/// What an `import_many` added so far, and what it could not.
+const Many = struct {
+    folder: ?[]const u8,
+    added: std.ArrayList(library.Item) = .empty,
+    failed: std.ArrayList(ImportMany.Failed) = .empty,
+
+    fn add(many: *Many, ctx: *Ctx, file: ImportMany.File) Error!void {
+        std.debug.assert(many.added.items.len + many.failed.items.len < many_max);
+
+        // Each through the core: a savepoint, so one that fails undoes only itself.
+        const item = registry.SDK.dispatch(ctx, Import, .{
+            .url = file.url,
+            .filename = file.filename,
+            .folder = many.folder,
+        }) catch |err| {
+            const why = if (ctx.failure) |failure| failure.message else reason_of(err);
+
+            ctx.failure = null;
+            many.failed.append(ctx.arena, .{
+                .url = file.url,
+                .why = why,
+            }) catch return error.OutOfMemory;
+            return;
+        };
+
+        many.added.append(ctx.arena, item) catch return error.OutOfMemory;
     }
 };
 
@@ -228,7 +253,8 @@ fn reason_of(err: anyerror) []const u8 {
 const unnamed: sdk.operation.Failure = .{
     .name = "Unnamed",
     .status = 422,
-    .message = "The address names no file of a kind the library keeps: give `filename`",
+    .message = "The address names no file of a kind the library keeps: give `filename` " ++
+        "(`import_many`: the address in `files`, with its `filename`)",
 };
 
 const not_a_file: sdk.operation.Failure = .{
@@ -253,4 +279,32 @@ test "a file is named after its address's last part" {
     try std.testing.expectEqualStrings("logo.png", name_of("https://a.eu/img/logo.png?v=2"));
     try std.testing.expectEqualStrings("", name_of("https://a.eu/"));
     try std.testing.expectEqualStrings("b.jpg", name_of("https://a.eu/b.jpg#top"));
+}
+
+test "import_many takes a name for each address that has none" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var ctx = harness.ctx(.system);
+    try registry.SDK.bootstrap(&ctx);
+
+    const photo = "https://images.example/photo-1?w=800";
+    const many = try registry.SDK.dispatch(&ctx, ImportMany, .{
+        .urls = &.{photo},
+        .files = &.{
+            .{
+                .url = photo,
+                .filename = "quay.jpg",
+            },
+        },
+    });
+
+    try std.testing.expectEqual(1, many.added.len);
+    try std.testing.expectEqualStrings("quay.jpg", many.added[0].filename);
+    try std.testing.expectEqual(1, many.failed.len);
+    try std.testing.expectEqualStrings(photo, many.failed[0].url);
+
+    const none = registry.SDK.dispatch(&ctx, ImportMany, .{});
+    try std.testing.expectError(error.Invalid, none);
 }
