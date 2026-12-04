@@ -384,7 +384,7 @@ rebuilds what read it through the usual `type:<handle>` dependency.
 | `query('*[_type == "variant" && product == $id] \| order(price.GBP) { _id, title, price }', { id: product.id })`: a [GROQ query](queries.md) over what the visitor may read, its answer plain JSON (`variant.title`, not `.data`); a static page that queries rebuilds when any record changes | `query(...)`: the same, per request |
 | | `call('inventory.levels', { product: id })` (or `app.inventory.levels`): a read a plugin made with `publr.operation.define`, with its input, as the visitor; the answer is `.data`, plain JSON |
 | `media(entry.data.photo)`: the file a media field holds, `{ url, alt, title, width, height, key, mime_type }`, null when there is none the visitor may see (a private one, to a visitor); `mediaUrl(entry.data.photo, { w, h, fit: 'cover', q })` its address, resized, empty when none; both start where the site's media is served (`/media/…`, or the address a plugin gives through the mod `media.base`) | `media(...)`, `mediaUrl(...)`: the same, per request |
-| `money(entry.data.price)`: a money field in the site's default currency as the site writes it (`£9.25`); `money(entry.data.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
+| `money(entry.data.price)`: a money field in the site's default currency as the site writes it (`£9.25`), else in the field's first; `money(entry.data.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
 | | `getCollection(...)`, `getReferences(...)`: records, read per request |
 | | `userField('<group>.<field>')`: a custom field of the signed-in user, as text; null when signed out or empty |
 | | `call('<namespace>.<verb>')`: runs an operation that allows frontmatter calls, as the visitor; its output is the entry's `data` |
@@ -445,9 +445,12 @@ and a render reads each record once however many fields point at it.
 
 A money field is written with `money(product.data.price)`: the amount in the site's
 default currency, with the symbol, format and separators the site set for it
-(`money.currencies`), `£1,234.56` or `1 234,56 €`. A second argument names
-another of the site's currencies. A page that writes money depends on the
-currencies, so changing them rebuilds it.
+(`money.currencies`), `£1,234.56` or `1 234,56 €`; a field without that currency is
+written in its first one, as `money text` writes an amount. A second argument names
+another of the site's currencies. Until a plugin names the site's currencies (the
+`currencies` plugin), an amount is written with its code, `EUR6.50`: install it to set a
+symbol and format. A page that writes money depends on the currencies, so changing them
+rebuilds it.
 
 A page that follows a tree of references costs one `record.get` per record it
 reaches, and each of those is tens of kilobytes of arena: a page reaching five

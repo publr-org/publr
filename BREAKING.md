@@ -14,6 +14,14 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `template:Publr.build.money`
+
+`money(price)` writes the amount the way `money text` does: in the site's default currency
+when the field holds it, else in the field's first. Until a plugin names the site's
+currencies it writes the amount with its code (`EUR6.50`) where it wrote nothing, and
+`money(price, 'EUR')` takes any ISO 4217 code. A page that wanted nothing there checks the
+field first.
+
 ### `template:Publr.t`
 
 A message is looked up in the words of whoever wrote it: in a plugin's view, component or

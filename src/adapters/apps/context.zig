@@ -278,6 +278,17 @@ pub const Context = struct {
             return data.document;
         }
 
+        /// The currencies a money field holds amounts in, in its order; none when it is
+        /// empty or not a money field.
+        pub fn getCurrencies(data: Data, key: []const u8) []const []const u8 {
+            std.debug.assert(key.len > 0);
+            std.debug.assert(data.document == .object);
+
+            const field = data.document.object.get(key) orelse return &.{};
+
+            return if (field == .object) field.object.keys() else &.{};
+        }
+
         /// A money field's amount in one currency, in minor units.
         pub fn getAmount(data: Data, key: []const u8, currency: []const u8) ?i64 {
             std.debug.assert(key.len > 0);

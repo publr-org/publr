@@ -43,7 +43,7 @@ fn written(
 ) Error![]const u8 {
     std.debug.assert(listed.len <= site_currencies.currencies_max);
 
-    const shown = chosen(amounts, listed) orelse return "";
+    const shown = try chosen(ctx, amounts, listed) orelse return "";
     var buffer: [128]u8 = undefined;
     const digits: u8 = if (currency.find(shown.entry.code)) |found| found.digits else 2;
     const text = if (plain)
@@ -101,33 +101,26 @@ const Shown = struct {
     entry: model_money.Entry,
 };
 
-/// The site's main currency when the amount has it, else the amount's first; null for an
-/// amount with none, or in a currency that is not one.
-fn chosen(amounts: Amounts, listed: []const model_money.Entry) ?Shown {
+/// The currency the amount is written in, as pages choose it (`site_currencies.shown`); null
+/// for an amount with none, or in a currency that is not one.
+fn chosen(ctx: *Ctx, amounts: Amounts, listed: []const model_money.Entry) Error!?Shown {
     std.debug.assert(listed.len <= site_currencies.currencies_max);
 
-    if (listed.len > 0) {
-        if (amounts.get(listed[0].code)) |amount| {
-            return .{
-                .amount = amount,
-                .entry = listed[0],
-            };
-        }
+    const held = ctx.arena.alloc([]const u8, amounts.amounts.len) catch {
+        return error.OutOfMemory;
+    };
+
+    for (amounts.amounts, held) |amount, *code| {
+        code.* = amount.currency;
     }
 
-    if (amounts.amounts.len == 0) {
-        return null;
-    }
+    const code = site_currencies.shown(listed, null, held) orelse return null;
+    const amount = amounts.get(code) orelse return null;
 
-    const first = amounts.amounts[0];
-    const code = first.currency;
-
-    if (currency.find(code) == null) {
-        return null;
-    }
+    std.debug.assert(code.len > 0);
 
     return .{
-        .amount = first.minor,
+        .amount = amount,
         .entry = site_currencies.entry_of(listed, code) orelse .{
             .code = code,
         },

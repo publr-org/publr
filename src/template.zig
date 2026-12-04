@@ -841,6 +841,13 @@ pub const TestContext = struct {
             )).value;
         }
 
+        pub fn getCurrencies(data: Data, key: []const u8) []const []const u8 {
+            std.debug.assert(key.len > 0);
+            _ = data;
+
+            return if (std.mem.eql(u8, key, "price")) &.{"GBP"} else &.{};
+        }
+
         pub fn getAmount(data: Data, key: []const u8, currency: []const u8) ?i64 {
             std.debug.assert(key.len > 0);
             std.debug.assert(currency.len > 0);
@@ -1073,8 +1080,17 @@ pub const TestContext = struct {
         };
     }
 
-    pub fn money_code(ctx: *const TestContext, wanted: ?[]const u8) !?[]const u8 {
+    pub fn money_code(
+        ctx: *const TestContext,
+        wanted: ?[]const u8,
+        held: []const []const u8,
+    ) !?[]const u8 {
         _ = ctx;
+        std.debug.assert(held.len <= 1);
+
+        if (held.len == 0) {
+            return null;
+        }
 
         return if (wanted == null or std.mem.eql(u8, wanted.?, "GBP")) "GBP" else null;
     }
