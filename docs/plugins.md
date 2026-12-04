@@ -1840,9 +1840,10 @@ A plugin is written in English and ships its template for translators,
 label, description and noun it declares, and the words the admin shows from its doc
 comments (a type's, field's or setting's name and help, an operation's description, its
 own `//!`) and from its operations' field names (`tax_rate` is labelled `Tax rate`), each
-with the files it is in. The build
-writes it: a plugin's first build adds it, and a build stops when the one in the folder is
-out of date, writing it as it is now, to be built again and committed. A plugin never
+with the files it is in. `publr plugin build`
+writes it whenever the one in the folder is missing or out of date, says so and goes on:
+commit it with the plugin. Publr's own build of compiled-in plugins stops on an out-of-date
+one instead, writing it as it is now, to be built again and committed. A plugin never
 ships a PO file; `.translations` on a regular plugin fails the build.
 
 Each language of each plugin is a **translation plugin** of its own, named

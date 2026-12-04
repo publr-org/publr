@@ -235,9 +235,7 @@ pub fn prepared(
         return null;
     }
 
-    if (!try check.template_current(init, request.dir, request.name, files)) {
-        return null;
-    }
+    try check.template_written(init, request.dir, request.name, files);
 
     const docs_path = try std.fmt.allocPrint(arena, "{s}.docs.zig", .{built});
 

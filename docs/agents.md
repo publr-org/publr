@@ -325,8 +325,8 @@ pub const plugin = publr.plugin.define(manifest, .{
   Menu, user)` and `publr.fields.save`.
 - **Its words in other languages.** Write every word in English, through `publr.t("...")`
   (declarations), `ctx.t("...", values)` (code) or `Publr.t('...')` (views and templates).
-  `plugin build` writes the template, `i18n/<plugin>.pot`, and stops when it is out of date:
-  commit it. A plugin never carries a translation. Each language is a translation plugin of
+  `plugin build` writes the template, `i18n/<plugin>.pot`, whenever its words change, and
+  goes on: commit it with the plugin. A plugin never carries a translation. Each language is a translation plugin of
   its own, `language_<plugin>_<locale>` (`language_notes_pl`), whose manifest says
   `.translates = "notes"` and `.locale = "pl"` and which brings only
   `.translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }}`,
