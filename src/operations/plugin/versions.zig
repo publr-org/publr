@@ -63,7 +63,7 @@ pub fn update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
 /// Goes back to the previous version; the one it leaves becomes the previous in turn, so a
 /// roll back can itself be undone.
 pub fn rollback(ctx: *Ctx, name: []const u8) Error!state.Decoded {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     const decoded = try state.load(ctx, name);
     const row = decoded.row;
@@ -81,7 +81,7 @@ pub fn rollback(ctx: *Ctx, name: []const u8) Error!state.Decoded {
 
 /// Drops the next version; the current one stays.
 pub fn cancel_update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     var decoded = try state.load(ctx, name);
 

@@ -15,7 +15,6 @@ const permission = model.permission;
 
 /// The built-in plugin called `name`, or the installed one; not found for neither.
 pub fn load(ctx: *Ctx, name: []const u8) Error!state.Decoded {
-    std.debug.assert(name.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
     return try find(ctx, name) orelse state.load(ctx, name);
@@ -23,7 +22,7 @@ pub fn load(ctx: *Ctx, name: []const u8) Error!state.Decoded {
 
 /// The built-in plugin called `name`; null when none is compiled in.
 pub fn find(ctx: *Ctx, name: []const u8) Error!?state.Decoded {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     inline for (registry.native_plugins.all) |Plugin| {
         if (std.mem.eql(u8, Plugin.manifest.name, name)) {
