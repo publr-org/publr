@@ -11,6 +11,7 @@ const registry = @import("registry.zig");
 const identity_module = @import("../adapters/rest/identity.zig");
 const hosts = @import("hosts.zig");
 const remote = @import("remote.zig");
+const json_module = @import("../lib/json.zig");
 const oauth = @import("oauth.zig");
 const agents = @import("agents.zig");
 const Project = @import("project.zig").Project;
@@ -76,7 +77,7 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
         });
     }
 
-    const message = std.json.parseFromSliceLeaky(Value, ctx.arena, request.body, .{}) catch {
+    const message = message_of(ctx.arena, request.body) orelse {
         return rpc_error(response, .null, -32700, "Parse error");
     };
 
@@ -385,6 +386,31 @@ fn text_result(response: *Response, id: Value, text: []const u8, failed: bool) h
         }},
         .isError = failed,
     });
+}
+
+/// One JSON-RPC message read, nested no deeper than JSON is read at (`lib/json.zig`): what it
+/// carries is written back (its `id`) or passed on (a tool's arguments). Null for anything
+/// else.
+fn message_of(arena: std.mem.Allocator, body: []const u8) ?Value {
+    std.debug.assert(body.len <= body_bytes_max);
+
+    const message = json_module.parse(Value, arena, body, .{}) catch return null;
+
+    std.debug.assert(body.len > 0);
+
+    return message;
+}
+
+test "a message nested past what JSON is read at is not read" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const depth = json_module.depth_max + 1;
+    const deep_id = "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":" ++
+        @as([depth]u8, @splat('[')) ++ @as([depth]u8, @splat(']')) ++ "}";
+
+    try std.testing.expect(message_of(arena, deep_id) == null);
+    try std.testing.expect(message_of(arena, "{\"id\":[[1]]}") != null);
 }
 
 fn result(response: *Response, id: Value, value: anytype) http.Error!void {
