@@ -245,6 +245,10 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(ctx.now_ms >= 0);
 
             if (wanted) |slot| {
+                if (slot.len == 0) {
+                    return error.NotFound;
+                }
+
                 const live_ok = ctx.caller != .anonymous and !live_only;
 
                 if (!live_ok and !std.mem.eql(u8, slot, values.live)) {

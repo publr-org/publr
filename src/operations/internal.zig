@@ -1437,7 +1437,7 @@ fn written_together(
     kind: []const u8,
     ids: []const []const u8,
 ) Error!void {
-    std.debug.assert(kind.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
     std.debug.assert(ids.len <= many_max);
 
     const target = try scope_of(ctx, plugin, app, kind, true);

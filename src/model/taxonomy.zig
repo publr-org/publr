@@ -239,9 +239,10 @@ pub fn field_name_of(arena: std.mem.Allocator, handle: []const u8) error{OutOfMe
 
 /// Whether a field is the implicit one of the taxonomy it names.
 pub fn is_implicit(candidate: field.Def) bool {
-    std.debug.assert(candidate.name.len > 0);
+    // A definition is read here before it is checked: a field may still be unnamed.
+    const terms = std.mem.eql(u8, candidate.kind, "terms");
 
-    if (!candidate.locked or !std.mem.eql(u8, candidate.kind, "terms")) {
+    if (candidate.name.len == 0 or !candidate.locked or !terms) {
         return false;
     }
 
@@ -250,6 +251,8 @@ pub fn is_implicit(candidate: field.Def) bool {
     if (handle.len != candidate.name.len) {
         return false;
     }
+
+    std.debug.assert(handle.len > 0);
 
     for (handle, candidate.name) |wanted, got| {
         if (wanted != got and !(wanted == '.' and got == '_')) {

@@ -452,6 +452,10 @@ pub const Save = struct {
             }
         }
 
+        if (in.id.len == 0) {
+            return error.NotFound;
+        }
+
         // A virtual field's list is written into the records it names before the save keeps
         // its order.
         try virtual_edit.apply(ctx, granted, in.id, in.document.text);
