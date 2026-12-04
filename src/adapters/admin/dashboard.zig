@@ -193,6 +193,7 @@ const change_labels = [_][2][]const u8{
     .{ "apps.write", "Edited" },
     .{ "apps.edit", "Edited" },
     .{ "apps.remove", "Deleted" },
+    .{ "preset.apply", "Added app" },
     .{ "plugin.install", "Added plugin" },
     .{ "plugin.add", "Added plugin" },
     .{ "plugin.enable", "Turned on plugin" },

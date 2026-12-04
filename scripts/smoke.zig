@@ -755,6 +755,33 @@ fn expect_starter(init: std.process.Init, binary: []const u8, work_dir: []const 
         std.debug.print("smoke: starter: admin-only apps holds {s}\n", .{entry.name});
         return error.SmokeFailed;
     }
+
+    try expect_preset(init, binary, admin_only);
+}
+
+/// A project with no app is given one by a preset, refused a second at the same place,
+/// and loads it.
+fn expect_preset(init: std.process.Init, binary: []const u8, dir: []const u8) !void {
+    std.debug.assert(binary.len > 0);
+    std.debug.assert(dir.len > 0);
+
+    const list = [_][]const u8{ "--as-admin", "preset", "list" };
+    const apply = [_][]const u8{ "--as-admin", "preset", "apply", "--preset", "website" };
+    const other = [_][]const u8{
+        "--as-admin",
+        "preset",
+        "apply",
+        "--preset",
+        "move",
+        "--app",
+        "old",
+    };
+
+    try expect_contains(init, binary, dir, &list, "\"name\": \"move\"");
+    try expect_contains(init, binary, dir, &apply, "\"path\": \"/\"");
+    try expect_failure(init, binary, dir, &apply, "already");
+    try expect_contains(init, binary, dir, &other, "\"path\": \"/old\"");
+    try expect_contains(init, binary, dir, &.{ "--as-admin", "apps", "load" }, "true");
 }
 
 /// A Publr with no apps: its `serve` opens the admin at `/`.
@@ -804,7 +831,11 @@ fn expect_bare(init: std.process.Init, binary: []const u8, work_dir: []const u8)
     }
 }
 
-/// The port `serve` announces, past the notices it may print first.
+/// Lines `serve` may print before its port, at most.
+const announce_lines_max: u32 = 4096;
+
+/// The port `serve` announces, past the notices it may print first: one line per page it
+/// builds ahead, so as many as the site has pages.
 pub fn read_port(init: std.process.Init, stderr: std.Io.File) !u16 {
     var buffer: [256]u8 = undefined;
     var reader = stderr.reader(init.io, &buffer);
@@ -812,7 +843,7 @@ pub fn read_port(init: std.process.Init, stderr: std.Io.File) !u16 {
 
     std.debug.assert(buffer.len == 256);
 
-    while (lines < 8) : (lines += 1) {
+    while (lines < announce_lines_max) : (lines += 1) {
         const line = try reader.interface.takeDelimiterInclusive('\n');
 
         std.debug.assert(line.len <= buffer.len);

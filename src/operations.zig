@@ -4,6 +4,7 @@
 
 pub const device = @import("operations/device.zig");
 pub const apps = @import("operations/apps.zig");
+pub const preset = @import("operations/preset.zig");
 pub const heartbeat = @import("operations/heartbeat.zig");
 pub const money = @import("operations/money.zig");
 pub const project = @import("operations/project.zig");

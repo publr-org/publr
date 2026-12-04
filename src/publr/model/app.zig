@@ -71,6 +71,9 @@ pub const Config = struct {
     /// The plugins the app uses: it never reaches a content type another plugin owns, and
     /// the admin narrowed to it shows only theirs beside the project's own. Null: every one.
     plugins: ?[]const []const u8 = null,
+    /// The preset it was made from (`preset.apply`), whose next steps are its own; empty for
+    /// an app made another way.
+    preset: []const u8 = "",
 };
 
 /// The paths that are core's on every host: the admin, the API, the sign-on and the toolbar.

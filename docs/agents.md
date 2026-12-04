@@ -686,7 +686,13 @@ frame, looking like the admin's own. Keep it that way:
 ## Pages: apps
 
 The site people visit is made of apps: folders of templates, never compiled. An app
-answers at a mount and works with what its plugins store and do.
+answers at a mount and works with what its plugins store and do. A project may have
+several apps, or none (then its address opens the admin).
+
+**A new app starts from a preset.** `publr preset list` names the kinds (a website, a
+move from another site); `publr preset apply --preset <name>` writes its app into
+`apps/<app>/` and installs its plugins. A second one takes `--app <name>` and answers at
+`/<name>`. Its `message` says what was set up; build on top of it, never next to it.
 
 **Words in records, layout in templates.** Everything a person would change on the site
 lives in content types and records the templates read: each page's title and body (a
