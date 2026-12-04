@@ -163,3 +163,46 @@ test "production and a copy keep the wall clock and refuse to move it" {
         .ahead_ms = day_ms,
     }));
 }
+
+test "a time past what the clock holds is refused; a stored one past it is read within it" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    const project = project_of(&scenario);
+    const edges = [_]clock.SetClock.In{
+        .{
+            .at_ms = std.math.maxInt(i64),
+        },
+        .{
+            .at_ms = -1,
+        },
+        .{
+            .ahead_ms = std.math.maxInt(i64),
+        },
+        .{
+            .ahead_ms = std.math.minInt(i64),
+        },
+    };
+
+    for (edges) |edge| {
+        try std.testing.expectError(error.Invalid, set_clock(&project, edge));
+    }
+
+    const at_end = try set_clock(&project, .{
+        .at_ms = clock.site_ms_max,
+    });
+
+    try std.testing.expectEqual(clock.site_ms_max, at_end);
+
+    // One kept before the clock had an end still reads as a time.
+    const system = scenario.ctx(.system);
+
+    try @import("../../store.zig").settings.set(
+        system.db,
+        clock.offset_key,
+        "9223372036854775807",
+        0,
+    );
+    try std.testing.expectEqual(clock.site_ms_max, project.now_ms());
+}
