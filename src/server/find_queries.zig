@@ -49,6 +49,58 @@ const pinned = [_]Pinned{
         .query = "add fields to another type",
         .first = "custom_fields create",
     },
+    .{
+        .query = "Show a list of products with prices and photos on the homepage",
+        .first = "Show records on a page",
+    },
+    .{
+        .query = "show my blog posts on the home page",
+        .first = "Show records on a page",
+    },
+    .{
+        .query = "set the site's currencies",
+        .first = "Currencies",
+    },
+    .{
+        .query = "add currencies to my shop",
+        .first = "Currencies",
+    },
+    .{
+        .query = "my shop sells in euro",
+        .first = "Currencies",
+    },
+    .{
+        .query = "change the shop currency to PLN",
+        .first = "Currencies",
+    },
+    .{
+        .query = "make a products content type with a price and photo",
+        .first = "A site's own content types",
+    },
+    .{
+        .query = "list products on a page with price and add to cart",
+        .first = "Show records on a page",
+    },
+    .{
+        .query = "site settings editable in admin",
+        .first = "Site settings",
+    },
+    .{
+        .query = "page per taxonomy term",
+        .first = "A page per term",
+    },
+    .{
+        .query = "app.zon plugins the app's pages may call",
+        .first = "Which plugins an app reaches",
+    },
+    .{
+        .query = "call a plugin operation from a page",
+        .first = "Which plugins an app reaches",
+    },
+    .{
+        .query = "attach a taxonomy to a plugin's content type",
+        .first = "Taxonomies",
+    },
 };
 
 test "each pinned query answers its command first" {
