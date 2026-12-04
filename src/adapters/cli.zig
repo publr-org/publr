@@ -1062,13 +1062,12 @@ fn parse_json(comptime Value: type, arena: std.mem.Allocator, text: []const u8) 
 /// Where and why a JSON value given for a flag does not fit its type
 /// (`fields[1].kind: not one of the values it takes`); null for a value that is not JSON.
 fn misfit_of(comptime Value: type, arena: std.mem.Allocator, text: []const u8) ?[]const u8 {
-    std.debug.assert(text.len <= value_len_max);
-
     const Unwrapped = switch (@typeInfo(Value)) {
         .optional => |optional| optional.child,
         else => Value,
     };
-    const json = text.len > 0 and (text[0] == '{' or text[0] == '[');
+    const json = text.len > 0 and text.len <= value_len_max and
+        (text[0] == '{' or text[0] == '[');
 
     if (!json) {
         return null;
@@ -1079,6 +1078,8 @@ fn misfit_of(comptime Value: type, arena: std.mem.Allocator, text: []const u8) ?
         .pointer => |pointer| pointer.child != u8,
         else => false,
     };
+
+    std.debug.assert(text.len <= value_len_max);
 
     return if (read_as_json) json_module.misfit(Unwrapped, arena, text, .{}) else null;
 }
