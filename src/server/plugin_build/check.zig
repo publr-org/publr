@@ -106,23 +106,24 @@ pub fn reported(dir: []const u8, problems: []const doc_reader.Placed) void {
     }
 }
 
-/// Whether the plugin's template (`i18n/<plugin>.pot`) is as its words are now: when it is
-/// out of date, it is written so and the build stops, to be built again with it; when there
-/// is none yet, it is written and the build goes on. A translation plugin has none.
-pub fn template_current(
+/// Writes the plugin's template (`i18n/<plugin>.pot`) as its words are now when the one in
+/// its folder is not that, or there is none yet, and says so; the build goes on. Whoever
+/// commits the plugin commits it; a catalog's checks hold the committed one current. A
+/// translation plugin has none.
+pub fn template_written(
     init: std.process.Init,
     dir: []const u8,
     plugin: []const u8,
     files: []const doc_reader.File,
-) !bool {
+) !void {
     std.debug.assert(dir.len > 0);
     std.debug.assert(plugin.len > 0);
 
     const arena = init.arena.allocator();
-    const made = try doc_reader.template_check(arena, plugin, files) orelse return true;
+    const made = try doc_reader.template_check(arena, plugin, files) orelse return;
 
     if (made.current) {
-        return true;
+        return;
     }
 
     var root = try std.Io.Dir.cwd().openDir(init.io, dir, .{});
@@ -133,15 +134,10 @@ pub fn template_current(
         .sub_path = made.path,
         .data = made.text,
     });
-    // A plugin's first build writes its template and goes on.
-    if (made.missing) {
-        return true;
-    }
 
-    report.err("{s}/{s} was out of date with the plugin's words: written now; build again " ++
-        "and commit it", .{ dir, made.path });
+    const how = if (made.missing) "written" else "brought up to date with the plugin's words";
 
-    return false;
+    report.info("{s}/{s}: {s}; commit it with the plugin\n", .{ dir, made.path, how });
 }
 
 /// Every Zig and GROQ file under `dir`, read.
