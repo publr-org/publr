@@ -20,6 +20,7 @@ pub const Transition = struct {
         expected_version: ?i64 = null,
     };
     pub const Out = struct {
+        id: []const u8,
         status: []const u8,
         changed: bool,
         version: i64,
@@ -29,6 +30,7 @@ pub const Transition = struct {
         .transition = "publish",
     };
     pub const example_out: Out = .{
+        .id = example_draft_id,
         .status = "published",
         .changed = false,
         .version = 2,
@@ -38,6 +40,15 @@ pub const Transition = struct {
         .transition = "The transition's name, `publish`",
         .expected_version = "The `version` you read; refuse if it changed",
     };
+    pub const output_docs: operation.Docs(Out) = moved_docs;
+};
+
+/// What a transition, a publish and a delete answer.
+const moved_docs: operation.Docs(Transition.Out) = .{
+    .id = "The term id",
+    .status = "Its status now",
+    .changed = "Whether it still has changes waiting for a publish",
+    .version = "Its version now",
 };
 
 pub const Publish = struct {
@@ -53,6 +64,7 @@ pub const Publish = struct {
         .id = example_changed_id,
     };
     pub const example_out: Out = .{
+        .id = example_changed_id,
         .status = "published",
         .changed = false,
         .version = 2,
@@ -61,6 +73,7 @@ pub const Publish = struct {
         .id = "The term id",
         .expected_version = "The `version` you read; refuse if it changed",
     };
+    pub const output_docs: operation.Docs(Out) = moved_docs;
 };
 
 pub const DiscardChanges = struct {
@@ -95,10 +108,12 @@ pub const Delete = struct {
         .id = example_id,
     };
     pub const example_out: Out = .{
+        .id = example_id,
         .status = "trashed",
         .changed = false,
         .version = 2,
     };
+    pub const output_docs: operation.Docs(Out) = moved_docs;
 };
 
 pub const Purge = struct {

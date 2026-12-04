@@ -89,6 +89,7 @@ pub const Create = struct {
     };
     pub const Out = struct {
         id: []const u8,
+        title: []const u8,
         status: []const u8,
         slug: ?[]const u8,
         version: i64,
@@ -102,6 +103,7 @@ pub const Create = struct {
     };
     pub const example_out: Out = .{
         .id = example_id,
+        .title = "Engineering",
         .status = "draft",
         .slug = "engineering",
         .version = 1,
@@ -111,6 +113,14 @@ pub const Create = struct {
         .taxonomy = "The taxonomy, by handle or id",
         .document = "The document as a JSON object",
         .parent = "The parent term's id (hierarchical taxonomies)",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .id = "The new term's id",
+        .title = "Its title, from the taxonomy's `title_field`",
+        .status = "Its status: the flow's first, `draft`",
+        .slug = "Its slug, unique in the taxonomy; null when the taxonomy has no slug field",
+        .version = "Its version, 1",
+        .parent = "The parent term's id; null at the root",
     };
 };
 

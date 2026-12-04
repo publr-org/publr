@@ -28,6 +28,7 @@ pub const Transition = struct {
     pub const example = shape.example;
     pub const example_out = shape.example_out;
     pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(ctx.db.transaction_depth >= 1);
@@ -38,15 +39,19 @@ pub const Transition = struct {
 
         const expected = in.expected_version;
 
-        return moved_out(try lifecycle.transition(ctx, granted, in.id, in.transition, expected));
+        const moved = try lifecycle.transition(ctx, granted, in.id, in.transition, expected);
+
+        return moved_out(in.id, moved);
     }
 };
 
-fn moved_out(moved: Moved) Transition.Out {
+fn moved_out(id: []const u8, moved: Moved) Transition.Out {
+    std.debug.assert(id.len > 0);
     std.debug.assert(moved.status.len > 0);
     std.debug.assert(moved.version >= 1);
 
     return .{
+        .id = id,
         .status = moved.status,
         .changed = moved.changed,
         .version = moved.version,
@@ -62,6 +67,7 @@ pub const Publish = struct {
     pub const Out = shape.Out;
     pub const example = shape.example;
     pub const example_out = shape.example_out;
+    pub const output_docs = shape.output_docs;
     pub const field_docs = shape.field_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
@@ -71,7 +77,7 @@ pub const Publish = struct {
             return error.Invalid;
         }
 
-        return moved_out(try lifecycle.publish(ctx, granted, in.id, in.expected_version));
+        return moved_out(in.id, try lifecycle.publish(ctx, granted, in.id, in.expected_version));
     }
 };
 
@@ -107,6 +113,7 @@ pub const Delete = struct {
     pub const Out = shape.Out;
     pub const example = shape.example;
     pub const example_out = shape.example_out;
+    pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(ctx.db.transaction_depth >= 1);
@@ -115,7 +122,7 @@ pub const Delete = struct {
             return error.Invalid;
         }
 
-        return moved_out(try lifecycle.delete(ctx, granted, in.id, in.expected_version));
+        return moved_out(in.id, try lifecycle.delete(ctx, granted, in.id, in.expected_version));
     }
 };
 
