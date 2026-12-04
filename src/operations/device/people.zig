@@ -299,14 +299,6 @@ pub const Update = struct {
             return error.NotFound;
         }
 
-        // Opening the admin is given only where the device asked for it, on the approve
-        // page; editing access may keep it or take it away, never add it.
-        const had_admin = model.Scope.parse(device.scope) == .admin;
-
-        if (given == .admin and !had_admin) {
-            return error.Invalid;
-        }
-
         if (!try store.devices.set_scope(ctx.db, device.id, @tagName(given))) {
             return error.NotFound;
         }

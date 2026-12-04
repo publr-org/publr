@@ -666,7 +666,7 @@ pub const Ctx = struct {
         const scope = ctx.caller.scope() orelse return false;
 
         return switch (scope) {
-            .publish, .admin => false,
+            .publish => false,
             .write => !ctx.on_copy,
             .read, .production => true,
         };

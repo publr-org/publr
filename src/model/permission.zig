@@ -472,7 +472,7 @@ pub const never = [_][]const u8{
     "role.create",       "role.update",        "role.reset",         "project.set_time_zone",
     "job.schedule",      "role.remove",        "record.markers",     "record.help",
     "project.set_clock", "user.end_sessions",  "connection.list",    "connection.start",
-    "connection.finish", "connection.remove",  "sign_on.issue",      "sign_on.use",
+    "connection.finish", "connection.remove",
 } ++ [_][]const u8{
     "identity.ask", "identity.sign_in_link", "identity.use_link",
 };

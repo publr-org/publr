@@ -3,7 +3,7 @@ import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
 import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
 
 export type DeviceAccessProps = {
-  /** What is chosen now: `read`, `write`, `production`, `publish` or `admin`. */
+  /** What is chosen now: `read`, `write`, `production` or `publish`. */
   scope: string;
   /** The most on offer: what the device asked for; anything more is not shown. */
   limit: string;
@@ -16,13 +16,10 @@ export type DeviceAccessProps = {
 };
 
 /** What a device may do: read only, or read and write; then, each only under the one before,
- * write on production, publish and open the admin on the device (offered only to a device that
- * asked for it, as Publr Desktop does). Posts `access`, `production`, `publish` and `admin`. */
+ * write on production and publish. Posts `access`, `production` and `publish`. */
 export function DeviceAccess({ scope, limit, copies, prefix, stacked = false }: DeviceAccessProps) {
-  const offers_admin = limit === "admin";
-  const offers_publish = limit === "publish" || offers_admin;
-  const offers_production = copies && (limit === "production" || offers_publish);
-  const publishes = scope === "publish" || scope === "admin";
+  const offers_publish = limit === "publish";
+  const offers_production = copies && (limit === "production" || limit === "publish");
   return (
     <div class="group/access flex flex-col gap-4" data-part="device-access">
       <div class={["grid gap-3", stacked ? "" : "sm:grid-cols-2"]}>
@@ -49,7 +46,7 @@ export function DeviceAccess({ scope, limit, copies, prefix, stacked = false }: 
           <CheckboxField
             id={prefix + "-production"}
             name="production"
-            checked={scope === "production" || publishes}
+            checked={scope === "production" || scope === "publish"}
             label={Publr.t("Write on production")}
             description={Publr.t("Let it change the live site too. Its changes wait as drafts for a person.")}
           >
@@ -57,20 +54,10 @@ export function DeviceAccess({ scope, limit, copies, prefix, stacked = false }: 
               <CheckboxField
                 id={prefix + "-publish"}
                 name="publish"
-                checked={publishes}
+                checked={scope === "publish"}
                 label={Publr.t("Publish")}
                 description={Publr.t("Not recommended: changes go live without review.")}
-              >
-                {offers_admin && (
-                  <CheckboxField
-                    id={prefix + "-admin"}
-                    name="admin"
-                    checked={scope === "admin"}
-                    label={Publr.t("Open the admin on this device")}
-                    description={Publr.t("It can do everything you can, in the admin too. Publr Desktop asks for this to open the site signed in.")}
-                  />
-                )}
-              </CheckboxField>
+              />
             )}
           </CheckboxField>
         )}
@@ -78,20 +65,10 @@ export function DeviceAccess({ scope, limit, copies, prefix, stacked = false }: 
           <CheckboxField
             id={prefix + "-publish"}
             name="publish"
-            checked={publishes}
+            checked={scope === "publish"}
             label={Publr.t("Publish")}
             description={Publr.t("Not recommended: changes go live without review.")}
-          >
-            {offers_admin && (
-              <CheckboxField
-                id={prefix + "-admin"}
-                name="admin"
-                checked={scope === "admin"}
-                label={Publr.t("Open the admin on this device")}
-                description={Publr.t("It can do everything you can, in the admin too. Publr Desktop asks for this to open the site signed in.")}
-              />
-            )}
-          </CheckboxField>
+          />
         )}
       </div>
     </div>

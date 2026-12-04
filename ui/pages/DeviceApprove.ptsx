@@ -43,17 +43,11 @@ export function DeviceApprove({ name, code, email, asked, chosen, copies, return
           </Button>
         </div>
       }
-      notice={asked === "admin"
-        ? (
-          <Callout title={Publr.t("It asks to open the admin as you")}>
-            {Publr.t("With Open the admin on this device, it shows this admin signed in as you, where everything you can do is possible. Approve it only on your own computer.")}
-          </Callout>
-        )
-        : (
-          <Callout title={Publr.t("A device never deletes anything for good")}>
-            {Publr.t("Deleting a content type, a user or a plugin, or purging content, is done here by a person, whatever the device may do.")}
-          </Callout>
-        )}
+      notice={
+        <Callout title={Publr.t("A device never deletes anything for good")}>
+          {Publr.t("Deleting a content type, a user or a plugin, or purging content, is done here by a person, whatever the device may do.")}
+        </Callout>
+      }
     >
       <form id="device-approve" method="post" action="/admin/settings/devices/approve" class="space-y-3">
         <input type="hidden" name="csrf" value={Publr.request.session.csrf} />

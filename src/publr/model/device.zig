@@ -13,14 +13,12 @@ const std = @import("std");
 /// What a device may do with its account, each giving what the last did and more: `read`;
 /// `write`, on copies of the site, publishing there included (a site without copies has only
 /// itself: there edits wait as drafts for a person); `production`, on the site itself too,
-/// edits waiting as drafts; `publish`, everything the account may; `admin`, that and opening
-/// the admin on that device, signed in (`sign_on.issue`).
+/// edits waiting as drafts; `publish`, everything the account may.
 pub const Scope = enum {
     read,
     write,
     production,
     publish,
-    admin,
 
     pub fn parse(text: []const u8) ?Scope {
         std.debug.assert(text.len <= 1 << 16);
