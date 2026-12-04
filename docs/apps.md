@@ -727,8 +727,10 @@ Templates are written with Tailwind classes; the page carries short names, one p
 declaration. When the app loads, every declaration of the classes its templates and
 interactive components name gets one, a class is written as its declarations' names, and
 the stylesheet holds each declaration once. The stores import the same names
-(`_app/class-book.js`). A class the stylesheet does not make (a class `style.css` styles)
-is written as it is. In an interactive component a class is never built from a value
+(`_app/class-book.js`). A class the stylesheet does not make is written as it is, and so
+is a class the app's own `style.css` selects (`.grid`), even when a utility has its name:
+the utility still applies under that name, beneath `style.css`, and the app's rule wins
+where both set a property. In an interactive component a class is never built from a value
 (`pl-${n}`): the build fails and says to pick whole classes from a set or to pass the
 value as a CSS variable in `style`.
 
