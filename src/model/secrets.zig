@@ -25,7 +25,6 @@ pub const reserved_names = [_][]const u8{ "PUBLR_SECRET_KEY", "PUBLR_SECRETS_FRO
 /// environment variable of the same name would be; never a reserved one.
 pub fn valid_name(name: []const u8) bool {
     std.debug.assert(name_len_max > 0);
-    std.debug.assert(name.len <= 64 << 10);
 
     if (name.len == 0 or name.len > name_len_max or !std.ascii.isUpper(name[0])) {
         return false;

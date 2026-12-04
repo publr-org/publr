@@ -202,8 +202,6 @@ fn throttle(ctx: *Ctx, provider: []const u8, value: []const u8) Error!void {
 }
 
 fn local_next(path: []const u8) bool {
-    std.debug.assert(path.len <= 1 << 16);
-
     if (path.len == 0 or path.len > 2048 or path[0] != '/') {
         return false;
     }
@@ -218,15 +216,17 @@ fn local_next(path: []const u8) bool {
         }
     }
 
+    std.debug.assert(path[0] == '/');
+
     return true;
 }
 
 fn valid_origin(origin: []const u8) bool {
-    std.debug.assert(origin.len <= 1 << 16);
-
     const scheme_ok = std.mem.startsWith(u8, origin, "https://") or
         std.mem.startsWith(u8, origin, "http://");
     const rest = origin[(std.mem.indexOf(u8, origin, "://") orelse return false) + 3 ..];
+
+    std.debug.assert(rest.len < origin.len);
 
     return scheme_ok and rest.len > 0 and origin.len <= 512 and
         std.mem.indexOfAny(u8, rest, "/?#@ ") == null;
