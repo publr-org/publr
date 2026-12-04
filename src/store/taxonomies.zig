@@ -16,6 +16,7 @@ pub const Brief = definitions.Brief;
 pub const Error = definitions.Error;
 pub const id_len = definitions.id_len;
 pub const list_max = definitions.list_max;
+pub const key_len_max = definitions.key_len_max;
 pub const insert = Store.insert;
 pub const update = Store.update;
 pub const get_by_id = Store.get_by_id;
