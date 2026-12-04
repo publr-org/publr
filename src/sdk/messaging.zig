@@ -204,8 +204,6 @@ test "a preheader goes first in the body, after the doctype and head" {
 }
 
 fn escaped(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}![]const u8 {
-    std.debug.assert(text.len <= 64 << 10);
-
     var out: std.ArrayList(u8) = .empty;
 
     for (text) |char| {
@@ -217,6 +215,8 @@ fn escaped(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}![]cons
             else => try out.append(arena, char),
         }
     }
+
+    std.debug.assert(out.items.len >= text.len);
 
     return out.items;
 }

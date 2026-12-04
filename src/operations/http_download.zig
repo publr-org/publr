@@ -90,8 +90,6 @@ pub fn download(
 /// A host on the web by its name, never this machine or its network: what may be downloaded
 /// from.
 pub fn public_host(host: []const u8) bool {
-    std.debug.assert(host.len <= 64 << 10);
-
     const outside = @import("../model/outside.zig");
 
     return host.len > 0 and !outside.this_machine(host) and !on_its_network(host);
@@ -99,8 +97,6 @@ pub fn public_host(host: []const u8) bool {
 
 /// A private address by its name: never downloaded from on the server's behalf.
 fn on_its_network(host: []const u8) bool {
-    std.debug.assert(host.len <= 64 << 10);
-
     const prefixes = [_][]const u8{ "10.", "192.168.", "169.254.", "0.", "[fc", "[fd", "[fe80" };
 
     for (prefixes) |prefix| {
@@ -116,6 +112,8 @@ fn on_its_network(host: []const u8) bool {
 
         return second >= 16 and second <= 31;
     }
+
+    std.debug.assert(!std.mem.startsWith(u8, host, "10."));
 
     return std.mem.endsWith(u8, host, ".local") or std.mem.endsWith(u8, host, ".internal");
 }

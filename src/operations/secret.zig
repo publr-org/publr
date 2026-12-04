@@ -235,7 +235,6 @@ fn built_in_declares(secret_name: []const u8) bool {
 
 fn named_in(listed: []const u8, secret_name: []const u8) bool {
     std.debug.assert(secret_name.len > 0);
-    std.debug.assert(listed.len <= 64 << 10);
 
     var names = std.mem.tokenizeAny(u8, listed, " ,");
 

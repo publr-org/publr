@@ -251,12 +251,15 @@ pub fn public_only(granted: *const sdk.Grant) bool {
 }
 
 pub fn row_of(ctx: *Ctx, id: []const u8) Error!store.media.Row {
-    std.debug.assert(id.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
-    if (id.len > 64) {
+    if (id.len == 0 or id.len > 64) {
         return error.Invalid;
     }
 
-    return try store.media.get(ctx.db, ctx.arena, id) orelse error.NotFound;
+    const found = try store.media.get(ctx.db, ctx.arena, id) orelse return error.NotFound;
+
+    std.debug.assert(found.size >= 0);
+
+    return found;
 }
