@@ -144,10 +144,11 @@ pub fn rules(ctx: *const Ctx) Error![]const access.Rule {
     return list.items;
 }
 
+/// The rule named `name`; null for a name none has, the empty one included.
 pub fn find_rule(known: []const access.Rule, name: []const u8) ?access.Rule {
-    std.debug.assert(name.len > 0);
-
     for (known) |rule| {
+        std.debug.assert(rule.name.len > 0);
+
         if (std.mem.eql(u8, rule.name, name)) {
             return rule;
         }

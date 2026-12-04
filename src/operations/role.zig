@@ -58,7 +58,7 @@ pub const Get = struct {
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
-        std.debug.assert(in.name.len <= 4096);
+        std.debug.assert(ctx.now_ms >= 0);
 
         return .{
             .role = try rows.listed(ctx, try rows.find(ctx, in.name)),

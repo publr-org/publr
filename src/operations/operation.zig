@@ -201,7 +201,7 @@ pub const Get = struct {
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
-        std.debug.assert(in.name.len <= 4096);
+        std.debug.assert(ctx.now_ms >= 0);
 
         const found = try declared_named(ctx, in.name) orelse return error.NotFound;
         const named = found.described.name;
@@ -297,7 +297,7 @@ pub const Authorize = struct {
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
-        std.debug.assert(in.name.len <= 4096);
+        std.debug.assert(ctx.now_ms >= 0);
 
         const found = try declared_named(ctx, in.name) orelse return error.NotFound;
         const key = try override.authorize_key(ctx.arena, found.described.name);
@@ -364,7 +364,7 @@ pub const Limit = struct {
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
-        std.debug.assert(in.name.len <= 4096);
+        std.debug.assert(ctx.now_ms >= 0);
 
         const found = try declared_named(ctx, in.name) orelse return error.NotFound;
         const key = try override.limit_key(ctx.arena, found.described.name);
@@ -391,7 +391,6 @@ pub const operations = [_]type{ List, Get, Authorize, Limit };
 
 /// The operation `name`, compiled in or installed; null for a name none has.
 fn declared_named(ctx: *Ctx, name: []const u8) Error!?Declared {
-    std.debug.assert(name.len <= 4096);
     std.debug.assert(registry.SDK.operations.len > 0);
 
     if (name.len == 0 or name.len > override.name_len_max) {
