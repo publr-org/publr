@@ -121,6 +121,7 @@ fn chosen_scope(form: anytype) []const u8 {
     const writes = std.mem.eql(u8, access, "write");
     const production = form.text("production") != null;
     const publishes = form.text("publish") != null;
+    const opens_admin = form.text("admin") != null;
 
     if (!writes) {
         return "read";
@@ -131,15 +132,20 @@ fn chosen_scope(form: anytype) []const u8 {
     }
 
     if (publishes) {
-        return "publish";
+        return if (opens_admin) "admin" else "publish";
     }
 
     return if (registry.copies_list != null) "production" else "write";
 }
 
-/// Read and write to begin with, or what it asked for when that is less.
+/// Read and write to begin with, or what it asked for when that is less. A device asking to
+/// open the admin (Publr Desktop) gets it ticked: that is what it is for.
 fn first_choice(asked: []const u8) []const u8 {
     std.debug.assert(asked.len > 0);
+
+    if (std.mem.eql(u8, asked, "admin")) {
+        return "admin";
+    }
 
     return if (std.mem.eql(u8, asked, "read")) "read" else "write";
 }

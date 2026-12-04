@@ -138,7 +138,7 @@ pub fn server(request: *Request, response: *Response, ctx: *Context) http.Error!
         .grant_types_supported = &[_][]const u8{"authorization_code"},
         .code_challenge_methods_supported = &[_][]const u8{"S256"},
         .token_endpoint_auth_methods_supported = &[_][]const u8{"none"},
-        .scopes_supported = &[_][]const u8{ "read", "write", "production", "publish" },
+        .scopes_supported = &[_][]const u8{ "read", "write", "production", "publish", "admin" },
     });
 }
 

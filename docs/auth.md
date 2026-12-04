@@ -184,10 +184,11 @@ person approved:
 | `write` | write as its account may on the site's copies (environments and branches), publishing there included: nothing there is live until a person merges it. On production every write is refused with `WorksOnCopies`, making a copy excepted. On a Publr that keeps no copies, it writes to the site but nothing visitors see changes, as `production` |
 | `production` | also write on production, but nothing visitors see changes: a write that publishes or unpublishes something (a `*.published` or `*.unpublished` event) is refused whole with `DraftsOnly`, so edits wait as drafts for a person |
 | `publish` | everything its account may |
+| `admin` | that, and opening the admin signed in on that device: `sign_on issue` gives it a one-time link (`/auth/sign-on?code=…`, good once and for a minute) for its own account. Only a device that asked for it is offered it, ticked (Publr Desktop asks); Edit access may take it away, never add it |
 
 The admin offers them as Read only or Read and write, then Write on production (a Publr that
-keeps copies only) and Publish, each only under the one before; Read and write is chosen to
-begin with. **Settings › Devices** has Edit access beside Revoke (`device update`): an
+keeps copies only), Publish, and Open the admin on this device, each only under the one before;
+Read and write is chosen to begin with. **Settings › Devices** has Edit access beside Revoke (`device update`): an
 account changes its own devices, an administrator anyone's, never a device itself, and it
 counts from the device's next call.
 
