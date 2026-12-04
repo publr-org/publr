@@ -13,6 +13,7 @@ const rest_auth = @import("../rest/auth.zig");
 const dashboard = @import("dashboard.zig");
 const language_operations = @import("../../operations/user/language.zig");
 const language_module = @import("language.zig");
+const sign_in = @import("../../model/sign_in.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -269,7 +270,7 @@ fn sign_in_elsewhere(session: *const Session) Error!?[]const u8 {
 /// The login behind an identity-aware proxy: straight in through it, unless the person just
 /// signed out (they stay out until they choose to come back) or it refused them (the page
 /// says so). Never a password form: the proxy is the one way in.
-fn proxy_login(session: *Session, provider: *const sdk.provider.SignInProvider) Error!void {
+fn proxy_login(session: *Session, provider: sign_in.Declared) Error!void {
     std.debug.assert(provider.from_request != null);
     std.debug.assert(!session.signed_in());
 
@@ -320,13 +321,11 @@ fn proxy_waiting(session: *Session) Error!void {
 }
 
 /// The sign-in provider read from the request, when one is declared and available.
-fn proxy_provider(session: *const Session) ?*const sdk.provider.SignInProvider {
+fn proxy_provider(session: *const Session) ?sign_in.Declared {
     std.debug.assert(session.ctx.now_ms > 0);
-    std.debug.assert(registry.sign_in_providers.len <= sdk.provider.providers_max);
+    std.debug.assert(session.request.path().len > 0);
 
-    const providers = registry.sign_in_providers;
-
-    return identity_module.proxy_for(providers, session.request, session.arena, session.project);
+    return identity_module.proxy_for(session.request, session.arena, session.project);
 }
 
 /// `<issuer>/sign-on?project=<audience>&return=/admin`, when an issuer is trusted.
@@ -379,7 +378,7 @@ fn render_login(session: *const Session, problem: ?[]const u8) Error!void {
 
     var reading = session.ctx;
     const providers = identity_operations.providers;
-    const offered = providers.offered(&reading, registry.sign_in_providers) catch {
+    const offered = providers.offered(&reading) catch {
         return error.OutOfMemory;
     };
     const buttons = try arena.alloc(views.Login.ProvidersItem, offered.len);
@@ -389,6 +388,7 @@ fn render_login(session: *const Session, problem: ?[]const u8) Error!void {
             .label = provider.label,
             .icon = provider.icon,
             .href = try std.fmt.allocPrint(arena, "{s}?next=/admin", .{provider.path}),
+            .way = provider.way,
         };
     }
 

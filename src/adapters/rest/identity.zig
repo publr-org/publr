@@ -14,6 +14,8 @@ const Project = @import("../../server/project.zig").Project;
 const registry = @import("../../server/registry.zig");
 const identity_store = @import("../../store/identities.zig");
 const provider_operations = @import("../../operations/identity/providers.zig");
+const steps = @import("../../operations/identity/sign_in_steps.zig");
+const sign_in = @import("../../model/sign_in.zig");
 
 const Error = http.Error;
 const Caller = sdk.Caller;
@@ -94,8 +96,7 @@ pub fn identify(
     std.debug.assert(project.connection.transaction_depth == 0);
 
     const on_site = identify_on_site(request, arena, project);
-    const providers = registry.sign_in_providers;
-    const identity = vouched_by_proxy(providers, request, arena, project, on_site);
+    const identity = vouched_by_proxy(request, arena, project, on_site);
 
     if (identity.caller != .user or !project.split() or project.on_admin_host(request)) {
         return identity;
@@ -113,7 +114,6 @@ pub fn identify(
 /// to the session's account, on every request: someone the proxy no longer lets through,
 /// or someone else at the same browser, is nobody. Device tokens are Publr's own and pass.
 pub fn vouched_by_proxy(
-    providers: []const sdk.provider.SignInProvider,
     request: *const http.Request,
     arena: std.mem.Allocator,
     project: *const Project,
@@ -125,53 +125,63 @@ pub fn vouched_by_proxy(
 
     std.debug.assert(session.user_id.len > 0);
 
-    const provider = proxy_for(providers, request, arena, project) orelse return identity;
-    const reading = provider.from_request.?;
+    const provider = proxy_for(request, arena, project) orelse return identity;
     var system = context(project, arena, .system);
-    var asking: @import("../../sdk/plugin/context.zig").HostApi = .{
-        .inner = &system,
-    };
-    const value = request.header(reading.header) orelse return .{};
-    const read = reading.read(asking.ctx(), value) catch return .{};
-    const claims = read orelse return .{};
-
-    if (claims.subject.len == 0 or claims.subject.len > identity_store.id_len_max) {
-        return .{};
-    }
-
+    const claims = proxy_claims(&system, provider, request) orelse return .{};
     const connection = project.connection;
     const linked = identity_store.find(connection, arena, provider.name, claims.subject) catch {
         return .{};
     };
     const row = linked orelse return .{};
-    const same_person = std.mem.eql(u8, claims.provider, provider.name) and
-        std.mem.eql(u8, row.user_id, session.user_id);
 
-    return if (same_person) identity else .{};
+    return if (std.mem.eql(u8, row.user_id, session.user_id)) identity else .{};
+}
+
+/// Who the proxy's header names, as the provider's `read` says; null when the header is
+/// missing, does not check out or names someone for another provider.
+pub fn proxy_claims(
+    ctx: *sdk.Ctx,
+    provider: sign_in.Declared,
+    request: *const http.Request,
+) ?steps.public.Claims {
+    std.debug.assert(provider.from_request != null);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const reading = provider.from_request.?;
+    const value = request.header(reading.header) orelse return null;
+    const read = steps.call(ctx, provider, reading.read, steps.public.Header, .{
+        .provider = provider.name,
+        .value = value,
+    }, steps.public.Read) catch return null;
+    const claims = read.claims orelse return null;
+    const fits = claims.subject.len > 0 and claims.subject.len <= identity_store.id_len_max and
+        std.mem.eql(u8, claims.provider, provider.name);
+
+    return if (fits) claims else null;
 }
 
 /// The provider read from the request that answers for this request: declared, available,
 /// and the request on the admin's host (or anywhere, on a site without one). There it is
 /// the one way in: password sign-in is refused.
 pub fn proxy_for(
-    providers: []const sdk.provider.SignInProvider,
     request: *const http.Request,
     arena: std.mem.Allocator,
     project: *const Project,
-) ?*const sdk.provider.SignInProvider {
-    std.debug.assert(providers.len <= sdk.provider.providers_max);
+) ?sign_in.Declared {
     std.debug.assert(project.connection.transaction_depth == 0);
+    std.debug.assert(request.path().len > 0);
 
     if (project.split() and !project.on_admin_host(request)) {
         return null;
     }
 
-    const provider = sdk.provider.from_request_of(providers) orelse return null;
     var system = context(project, arena, .system);
     // Unreadable settings: as if it were there, so a password is never the way round it.
-    const offered = provider_operations.available(&system, provider) catch true;
+    const declared = provider_operations.all(&system) catch return null;
+    const provider = sign_in.proxy_of(declared) orelse return null;
+    const offered = provider_operations.available(&system, provider.*) catch true;
 
-    return if (offered) provider else null;
+    return if (offered) provider.* else null;
 }
 
 /// Who the site's own pages see (an app's pages, islands and `_actions`, the toolbar): the
@@ -625,6 +635,7 @@ pub fn context(project: *const Project, arena: std.mem.Allocator, caller: Caller
     );
 
     ctx.sandboxed_plugins = project.sandboxed_plugins;
+    ctx.sign_in_stand_in = project.sign_in_stand_in;
     ctx.scratch_set_aside = project.scratch;
     ctx.calls_set_aside = project.call_scratch;
     ctx.plugins_set_aside = project.plugin_memory;

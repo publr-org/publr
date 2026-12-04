@@ -28,6 +28,7 @@ pub const role_declarations = @import("store/role_declarations.zig");
 pub const user_values = @import("store/user_values.zig");
 pub const sessions = @import("store/sessions.zig");
 pub const sign_on_tokens = @import("store/sign_on_tokens.zig");
+pub const sign_in_codes = @import("store/sign_in_codes.zig");
 pub const devices = @import("store/devices.zig");
 pub const device_requests = @import("store/device_requests.zig");
 pub const identities = @import("store/identities.zig");

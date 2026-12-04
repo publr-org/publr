@@ -36,9 +36,7 @@ pub fn sign_in(request: *Request, response: *Response, ctx: *Context) Error!void
     }
 
     // Behind an identity-aware proxy the proxy is the one way in: no password opens a session.
-    const providers = registry.sign_in_providers;
-
-    if (identity_module.proxy_for(providers, request, ctx.arena, project) != null) {
+    if (identity_module.proxy_for(request, ctx.arena, project) != null) {
         return response.json(.forbidden, .{
             .@"error" = "sign_in_through_proxy",
         });

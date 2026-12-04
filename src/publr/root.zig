@@ -279,9 +279,11 @@ pub const webhook = struct {
 /// What queued work (a job) runs with: every call `Ctx` has, and `fetch`, queued work's
 /// alone. Record handles and queries take either.
 pub const QueueCtx = @import("queue_ctx.zig").QueueCtx;
-/// What a sign-in provider's `exchange` runs with: `fetch` to its own domains, within a
-/// short time, and `log`; nothing else.
-pub const ExchangeCtx = @import("exchange_ctx.zig").ExchangeCtx;
+/// Sign-in providers: `define(.sign_in_providers = &.{...})`, each step one of the plugin's
+/// own operations on the shapes here (`publr.sign_in.Callback` in, `Claims` out, ...).
+pub const sign_in = @import("sign_in.zig");
+/// A "Continue with X" button on the login pages, as `define` takes it.
+pub const SignInProvider = sign_in.SignInProvider;
 /// A moment, as a `datetime` field holds it.
 pub const Time = @import("plugin/words.zig").Time;
 /// A day on the calendar (`time.local_date(zone)`).

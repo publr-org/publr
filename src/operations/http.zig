@@ -54,7 +54,18 @@ pub const Fetch = struct {
 
         const fetcher = fetcher_of(ctx) orelse return error.Denied;
 
-        // Nothing a request waits on reaches another server.
+        // Nothing a request waits on reaches another server, but a sign-in provider's
+        // exchange, within its own time.
+        if (@import("identity/sign_in_steps.zig").time_left_ms(ctx)) |left_ms| {
+            if (left_ms == 0) {
+                return error.Unavailable;
+            }
+
+            const limit_ms: u32 = @intCast(@min(left_ms, timed.timeout_ms));
+
+            return fetch_as(ctx, fetcher, in, limit_ms);
+        }
+
         if (ctx.job.len == 0) {
             return ctx.fail(not_queued);
         }

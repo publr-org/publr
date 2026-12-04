@@ -64,9 +64,7 @@ pub fn of(comptime Plugin: type) []const Named {
 
         list = list ++ dimensions_of(Plugin);
 
-        if (plugin_define.has(Plugin, "sign_in_provider")) {
-            const provider = plugin_define.get(Plugin, "sign_in_provider");
-
+        for (@import("sign_in_define.zig").declared_of(Plugin)) |provider| {
             list = list ++ one(.sign_in_provider, provider.name);
         }
 

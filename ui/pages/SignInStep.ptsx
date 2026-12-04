@@ -1,0 +1,145 @@
+import { Publr } from "publr-jsx";
+import { CardPage } from "../layouts/CardPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+
+export type SignInStepProps = {
+  /** `ask`: a field, then a link is sent. `sent`: check your inbox. `confirm`: a link came
+   * back, one click signs in. `prompt`: the browser's passkey prompt. */
+  step: string;
+  /** The provider's button label: "Email me a link". */
+  label: string;
+  /** What went wrong at the ask step: `throttled`, `invalid` or `failed`; shown above the
+   * form in the field's words. */
+  problem?: string;
+  /** Where the form posts. */
+  action: string;
+  /** Where to go once signed in, posted along. */
+  next: string;
+  /** What the ask step's field asks: `email`, `phone` or `text`, and its label. */
+  field?: string;
+  field_label?: string;
+  /** What the person typed: kept in the field, named on the sent page. */
+  value?: string;
+  /** The link's code, posted by the confirm step. */
+  code?: string;
+  /** The passkey prompt: `get` signs in, `create` adds one; its options as JSON. */
+  mode?: string;
+  options?: string;
+  /** The passkey prompt's script. */
+  script?: string;
+  /** Where "Back" goes: the login page. */
+  back: string;
+};
+
+/** A sign-in provider's steps that core draws: asking for an email or a number, telling
+ * the person to check their inbox, confirming a link that came back, a passkey prompt. */
+export function SignInStep({
+  step,
+  label,
+  problem = "",
+  action,
+  next,
+  field = "email",
+  field_label = "",
+  value = "",
+  code = "",
+  mode = "get",
+  options = "",
+  script = "",
+  back,
+}: SignInStepProps) {
+  const creating = mode === "create";
+  const notice =
+    problem === "throttled"
+      ? Publr.t("Too many tries. Wait a minute, then try again.")
+      : problem === "invalid"
+        ? field === "phone"
+          ? Publr.t("Enter a valid phone number.")
+          : field === "email"
+            ? Publr.t("Enter a valid email address.")
+            : Publr.t("Enter what the field asks for.")
+        : problem === "failed"
+          ? Publr.t("Something went wrong. Try again.")
+          : undefined;
+
+  return (
+    <CardPage
+      title={
+        step === "sent"
+          ? Publr.t("Check your inbox")
+          : step === "confirm"
+            ? Publr.t("Sign in")
+            : step === "prompt"
+              ? creating
+                ? Publr.t("Add a passkey")
+                : Publr.t("Sign in with a passkey")
+              : label
+      }
+      description={
+        step === "sent"
+          ? Publr.t("We sent a sign-in link to {value}. It works once, within 15 minutes.", { value })
+          : step === "confirm"
+            ? Publr.t("Continue to sign in with the link you were sent.")
+            : step === "prompt"
+              ? creating
+                ? Publr.t("Your device will ask you to save a passkey for this site.")
+                : Publr.t("Your device will ask you to choose a passkey.")
+              : Publr.t("We'll send you a link that signs you in.")
+      }
+      notice={notice}
+      footer={<Link href={back}>{Publr.t("Back to log in")}</Link>}
+    >
+      {step === "ask" && (
+        <form method="post" action={action} class="flex flex-col gap-4">
+          <input type="hidden" name="next" value={next} />
+          <Field>
+            <FieldLabel htmlFor="value">{field_label}</FieldLabel>
+            <Input
+              id="value"
+              type={field === "phone" ? "tel" : field === "email" ? "email" : "text"}
+              name="value"
+              value={value}
+              required
+              autocomplete={field === "phone" ? "tel" : field === "email" ? "email" : "off"}
+            />
+          </Field>
+          <Button type="submit" size="lg" classes="mt-2 w-full">
+            {Publr.t("Send link")}
+          </Button>
+        </form>
+      )}
+      {step === "confirm" && (
+        <form method="post" action={action} class="flex flex-col gap-4">
+          <input type="hidden" name="next" value={next} />
+          <input type="hidden" name="code" value={code} />
+          <Button type="submit" size="lg" classes="w-full">
+            {Publr.t("Continue")}
+          </Button>
+        </form>
+      )}
+      {step === "prompt" && (
+        <form
+          method="post"
+          action={action}
+          class="flex flex-col gap-4"
+          data-passkey={mode}
+          data-options={options}
+          data-unsupported={Publr.t("This browser has no passkeys.")}
+          data-closed={Publr.t("The passkey prompt was closed.")}
+          data-failed={Publr.t("The passkey did not work. Try again.")}
+        >
+          <input type="hidden" name="next" value={next} />
+          <input type="hidden" name="code" value="" />
+          <Button type="submit" size="lg" classes="w-full">
+            {creating ? Publr.t("Add a passkey") : Publr.t("Continue")}
+          </Button>
+          <script type="module" src={script}></script>
+        </form>
+      )}
+    </CardPage>
+  );
+}

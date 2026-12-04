@@ -1,6 +1,5 @@
 //! What only a built-in plugin's `ctx` does until installed plugins may (the spec's
-//! M8): calling for a person, and a session it vouched for. An installed build that asks
-//! for either does not compile.
+//! M8): calling for a person. An installed build that asks for it does not compile.
 const guest = @import("../../sdk/plugin/guest.zig");
 const Ctx = @import("../ctx.zig").Ctx;
 const Error = @import("../operation.zig").Error;
@@ -21,16 +20,4 @@ pub fn as_person(ctx: *Ctx, person: []const u8) Error!*Ctx {
     }
 
     return host(ctx).as_person(person) catch |err| return public_of(err);
-}
-
-/// A sign-in session for the account `user_id`, made as core's sign-in makes one, for a
-/// built-in plugin that vouched for the person itself (a one-time link another copy of
-/// the site sent). Refused (`BadCredentials`) when the account cannot sign in. An
-/// installed build that asks for it does not compile.
-pub fn start_session(ctx: *Ctx, user_id: []const u8) Error!Ctx.Session {
-    if (comptime guest.mode == .sandboxed) {
-        @compileError("ctx.start_session() is for a built-in plugin's own sign-in");
-    }
-
-    return host(ctx).start_session(user_id) catch |err| return public_of(err);
 }

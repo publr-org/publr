@@ -12,6 +12,9 @@ pub const Unlink = manage.Unlink;
 pub const Summary = manage.Summary;
 pub const Providers = providers.Providers;
 pub const Offered = providers.Offered;
+pub const Ask = @import("identity/links.zig").Ask;
+pub const SignInLink = @import("identity/links.zig").SignInLink;
+pub const UseLink = @import("identity/links.zig").UseLink;
 
 /// What a provider reports, as the operations take it.
 pub const Input = struct {

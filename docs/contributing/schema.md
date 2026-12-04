@@ -606,6 +606,23 @@ and the row is removed.
 | `id` | text, primary key | The token's `jti`, as the issuer set it |
 | `expires_at` | integer | The token's expiry, Unix milliseconds |
 
+## `sign_in_codes`
+
+One-time sign-in links and codes core made for a provider (`/auth/<provider>`, or
+`identity.sign_in_link`). Only the code's hash is stored; the person holds the code. A
+code works once, from any browser, until it expires (15 minutes); using it removes the
+row, and rows past their expiry are removed as others are made.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `code_hash` | blob, primary key | SHA-256 of the code |
+| `provider` | text | The provider it signs in with |
+| `value` | text | What the person typed (an email, a number), or what the plugin named |
+| `asked` | integer | 1 when the person asked for it: using it takes a click on a page of ours first |
+| `expires_at` | integer | When it stops working, Unix milliseconds |
+
+Index: `sign_in_codes_expires_at (expires_at)`.
+
 ## `devices`
 
 Devices a person let act for their account: an agent, a CLI on another machine. The

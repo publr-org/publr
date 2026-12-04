@@ -72,6 +72,8 @@ pub const Project = struct {
     definitions: ?*sdk.DefinitionCache = null,
     /// The installed plugins installed, which every context made for a request carries.
     sandboxed_plugins: ?*const sdk.sandboxed_plugins.SandboxedPlugins = null,
+    /// Tests only: sign-in providers stood in for. Null everywhere else.
+    sign_in_stand_in: ?*const sdk.context.SignInStandIn = null,
     /// Every compiled-in plugin's `State` (`publr.plugin_states.from`), which every context
     /// made for a request carries.
     plugin_states: ?*anyopaque = null,

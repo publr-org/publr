@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS sign_on_tokens (
 
 CREATE INDEX IF NOT EXISTS sign_on_tokens_expires_at ON sign_on_tokens(expires_at);
 
+CREATE TABLE IF NOT EXISTS sign_in_codes (
+    code_hash  BLOB PRIMARY KEY,
+    provider   TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    asked      INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS sign_in_codes_expires_at ON sign_in_codes(expires_at);
+
 CREATE TABLE IF NOT EXISTS devices (
     id           TEXT PRIMARY KEY,
     secret_hash  BLOB NOT NULL,

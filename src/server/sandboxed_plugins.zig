@@ -272,6 +272,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_errors.zig");
     _ = @import("sandboxed_plugins/scenarios_reads.zig");
     _ = @import("sandboxed_plugins/scenarios_domains.zig");
+    _ = @import("sandboxed_plugins/scenarios_sign_in.zig");
     _ = @import("sandboxed_plugins/scenarios_queued.zig");
     _ = @import("sandboxed_plugins/scenarios_taxonomies.zig");
     _ = @import("sandboxed_plugins/scenarios_find.zig");

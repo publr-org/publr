@@ -88,6 +88,10 @@ fn embedded(path: []const u8) ?[]const u8 {
         return class_book_js;
     }
 
+    if (std.mem.eql(u8, path, "passkey.js")) {
+        return @embedFile("passkey.js");
+    }
+
     inline for (client_files.names) |name| {
         if (std.mem.eql(u8, path, name ++ ".js")) {
             return @embedFile(name);

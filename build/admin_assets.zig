@@ -29,6 +29,7 @@ pub fn add(builder: *std.Build, module: *std.Build.Module, inputs: Inputs) std.B
     run.addFileArg(inputs.styles);
     run.addFileArg(inputs.stores);
     run.addFileArg(inputs.class_book);
+    run.addFileArg(builder.path("src/adapters/admin/passkey.js"));
 
     inline for (@import("../src/ui/client_files.zig").names) |name| {
         run.addFileArg(builder.path("../publr-js/dist/" ++ name ++ ".js"));

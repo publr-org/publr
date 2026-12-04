@@ -78,8 +78,23 @@ pub fn up(connection: *db.Db) db.Error!void {
         try connection.exec("ALTER TABLE connections ADD COLUMN relay TEXT NOT NULL DEFAULT ''");
     }
 
+    // A sign-in link or code core made for a provider, single use, until it expires.
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS sign_in_codes (
+        \\    code_hash  BLOB PRIMARY KEY,
+        \\    provider   TEXT NOT NULL,
+        \\    value      TEXT NOT NULL,
+        \\    asked      INTEGER NOT NULL,
+        \\    expires_at INTEGER NOT NULL
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS sign_in_codes_expires_at ON sign_in_codes(expires_at)",
+    );
+
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+    std.debug.assert(try db.schema.has_column(connection, "sign_in_codes", "asked"));
 }

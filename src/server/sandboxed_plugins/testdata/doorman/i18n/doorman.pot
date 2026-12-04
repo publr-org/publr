@@ -1,0 +1,78 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "Email me a link"
+msgstr ""
+
+#: main.zig
+msgid "Your email"
+msgstr ""
+
+#: main.zig
+msgid "Doorman"
+msgstr ""
+
+#: main.zig
+msgid "Lets people in, for the tests of installed sign-in providers"
+msgstr ""
+
+#: main.zig
+msgid "Lets people in, for the tests of installed sign-in providers."
+msgstr ""
+
+#: main.zig
+msgid "A plugin only ever installed. \"Email me a link\" asks for an email and keeps the link core\nmade instead of sending it (`doorman.last` reads it back); its exchange says the person\nis whoever the link was made for. \"Doorman\" sends people to a provider and, coming back,\ntries a request to it: the person it names says how the request ended."
+msgstr ""
+
+#: main.zig
+msgid "A link \"sent\""
+msgstr ""
+
+#: main.zig
+msgid "A link \"sent\"."
+msgstr ""
+
+#: main.zig
+msgid "Keeps the link core made, as an email would carry it"
+msgstr ""
+
+#: main.zig
+msgid "Keeps the link core made, as an email would carry it."
+msgstr ""
+
+#: main.zig
+msgid "Who a link stands for: whoever it was made for"
+msgstr ""
+
+#: main.zig
+msgid "Who a link stands for: whoever it was made for."
+msgstr ""
+
+#: main.zig
+msgid "Where the provider signs people in"
+msgstr ""
+
+#: main.zig
+msgid "Where the provider signs people in."
+msgstr ""
+
+#: main.zig
+msgid "Asks the provider about the code (a port on this machine): the person it names is how the"
+msgstr ""
+
+#: main.zig
+msgid "The link kept last"
+msgstr ""
+
+#: main.zig
+msgid "The link kept last."
+msgstr ""
+
+#: main.zig
+msgid "The link"
+msgstr ""
+

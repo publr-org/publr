@@ -32,10 +32,7 @@ const Context = http.Context;
 
 pub const Project = @import("project.zig").Project;
 /// `/auth/<provider>` and its callback, for every provider a plugin declares.
-pub const provider_routes = rest_providers.Routes(
-    registry.sign_in_providers,
-    rest_providers.compiled,
-);
+pub const provider_routes = rest_providers;
 /// `/_webhooks/<plugin>.<name>`, for every webhook a plugin declares.
 pub const webhook_routes = @import("../adapters/rest/webhooks.zig").Receive(
     registry.webhooks,

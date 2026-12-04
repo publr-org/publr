@@ -7,6 +7,9 @@ export type ProviderButtonProps = {
     /** The provider's mark: one SVG path on a 24 by 24 canvas, drawn in the text colour. */
     icon: string;
     href: string;
+    /** `ask` and `browser` show the label as it is ("Email me a link"); the rest read
+     * "Continue with <label>". */
+    way?: string;
   };
   /** Just signed out: the one way back in, "Sign in again". */
   again?: boolean;
@@ -19,7 +22,11 @@ export function ProviderButton({ provider, again = false }: ProviderButtonProps)
       <svg viewBox="0 0 24 24" class="size-4 shrink-0" fill="currentColor" aria-hidden="true">
         <path d={provider.icon} />
       </svg>
-      {again ? Publr.t("Sign in again") : Publr.t("Continue with {provider}", { provider: provider.label })}
+      {again
+        ? Publr.t("Sign in again")
+        : provider.way === "ask" || provider.way === "browser"
+          ? provider.label
+          : Publr.t("Continue with {provider}", { provider: provider.label })}
     </Button>
   );
 }

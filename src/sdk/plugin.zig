@@ -19,7 +19,7 @@ const kinds = @import("../model/kinds.zig");
 const role = @import("../model/role.zig");
 const user_type = @import("../model/user_type.zig");
 const owned_name = @import("../model/owned_name.zig");
-const provider = @import("provider.zig");
+const sign_in_model = @import("../model/sign_in.zig");
 const runtime = @import("plugin/sandboxed.zig");
 const db = @import("../lib/db.zig");
 
@@ -42,7 +42,7 @@ pub const OwnedCollection = struct {
 pub const Role = role.Declared;
 /// A type of user a plugin registers, in `.user_types`: `.{ .name, .label, .apps }`.
 pub const UserType = user_type.Declared;
-pub const SignInProvider = provider.SignInProvider;
+pub const SignInProvider = sign_in_model.Declared;
 /// What a plugin declares to run in the sandbox: see `plugin/sandboxed.zig`.
 pub const Limits = runtime.Limits;
 pub const Entry = runtime.Entry;
@@ -183,7 +183,7 @@ fn declares_taxonomy(comptime Plugin: type, comptime handle: []const u8) bool {
     }
 }
 
-/// The optional single declarations: `bootstrap` and `sign_in_provider`.
+/// The optional single declaration: `bootstrap`.
 fn validate_entries(comptime Plugin: type, comptime name: []const u8) void {
     comptime {
         std.debug.assert(name.len > 0);
@@ -196,14 +196,6 @@ fn validate_entries(comptime Plugin: type, comptime name: []const u8) void {
             if (Bootstrap != expected) {
                 @compileError("plugin " ++ name ++ ": `bootstrap` is " ++
                     "`pub fn bootstrap(ctx: *publr.Ctx) publr.Error!void`");
-            }
-        }
-
-        if (plugin_define.has(Plugin, "sign_in_provider")) {
-            const declared: SignInProvider = plugin_define.get(Plugin, "sign_in_provider");
-
-            if (provider.problem(declared)) |message| {
-                @compileError("plugin " ++ name ++ ": sign_in_provider: " ++ message);
             }
         }
     }
@@ -924,12 +916,8 @@ pub fn Merged(comptime plugins: anytype) type {
             providers = providers ++ @import("contract.zig").registered_of(Plugin);
             user_types = user_types ++ user_types_of(Plugin);
 
-            if (plugin_define.has(Plugin, "sign_in_provider")) {
-                var declared: SignInProvider = plugin_define.get(Plugin, "sign_in_provider");
-
-                declared.plugin = Plugin.manifest.name;
-                sign_in_providers = sign_in_providers ++ &[_]SignInProvider{declared};
-            }
+            sign_in_providers = sign_in_providers ++
+                @import("plugin/sign_in_define.zig").declared_of(Plugin);
         }
 
         if (user_type.problem(user_types)) |found| {
@@ -941,9 +929,9 @@ pub fn Merged(comptime plugins: anytype) type {
                 std.fmt.comptimePrint("{d}", .{sdk.delivery.gates_max}));
         }
 
-        if (sign_in_providers.len > provider.providers_max) {
+        if (sign_in_providers.len > sign_in_model.providers_max) {
             @compileError("more sign-in providers than the login page holds: " ++
-                std.fmt.comptimePrint("{d}", .{provider.providers_max}));
+                std.fmt.comptimePrint("{d}", .{sign_in_model.providers_max}));
         }
 
         for (sign_in_providers, 0..) |declared, index| {
@@ -954,7 +942,7 @@ pub fn Merged(comptime plugins: anytype) type {
             }
 
             const both_read = declared.from_request != null and
-                provider.from_request_of(sign_in_providers[index + 1 ..]) != null;
+                sign_in_model.proxy_of(sign_in_providers[index + 1 ..]) != null;
 
             if (both_read) {
                 @compileError("two sign-in providers read the request; a site has one proxy");

@@ -1,29 +1,28 @@
-//! `/auth/<provider>` and `/auth/<provider>/callback`: the core's side of signing in with
-//! a provider. The first makes `state` and a PKCE pair, keeps them in a short cookie and
-//! sends the browser to the provider; the second checks the state, runs the provider's
-//! `exchange` (who the code stands for, within a short time), and turns that into a session
-//! (or a link, for someone signed in).
+//! `/auth/<provider>` and `/auth/<provider>/callback`: the core's side of signing in with a
+//! provider, built-in or installed. The start sends the browser to the provider (a state and
+//! a PKCE pair kept in a short cookie), asks for an email or a number, or shows a passkey
+//! prompt (`sign_in_pages.zig`); the callback checks what came back, runs the provider's
+//! `exchange` (who it stands for, within a short time), and turns that into a session (or a
+//! link, for someone signed in).
 
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const identity_operations = @import("../../operations/identity.zig");
+const providers = @import("../../operations/identity/providers.zig");
+const steps = @import("../../operations/identity/sign_in_steps.zig");
+const sign_in = @import("../../model/sign_in.zig");
 const identity_module = @import("identity.zig");
 const rest_auth = @import("auth.zig");
-const ids = @import("../../lib/id.zig");
-const environment = @import("../../lib/environment.zig");
-const sign_on_operations = @import("../../operations/sign_on.zig");
 const http = @import("../../lib/http.zig");
+const pages = @import("sign_in_pages.zig");
 const Project = @import("../../server/project.zig").Project;
 
 const Error = http.Error;
 const Request = http.Request;
 const Response = http.Response;
 const Context = http.Context;
-const SignInProvider = sdk.provider.SignInProvider;
-const Access = @import("../../sdk/plugin_access.zig").Access;
-const exchange_step = @import("../../sdk/plugin/exchange.zig");
-const base64 = std.base64.url_safe_no_pad;
+const Declared = sign_in.Declared;
 
 pub const cookie_name = "publr_auth";
 pub const cookie_lifetime_s = round_trip.cookie_lifetime_s;
@@ -33,140 +32,228 @@ pub const failed_path = "/admin/login?identity=failed";
 pub const verifier_len = round_trip.verifier_len;
 pub const next_len_max = round_trip.next_len_max;
 pub const callback_origin_variable = round_trip.callback_origin_variable;
-const round_trip = @import("round_trip.zig");
+pub const round_trip = @import("round_trip.zig");
 
-/// How the routes run each provider's exchange: the grants its plugin was built with, and
-/// how long it may take.
-pub const Exchange = struct {
-    access_of: *const fn (plugin: []const u8) ?*const Access,
-    limit_ms: u32 = sdk.provider.exchange_ms_max,
-};
+pub const routes_count: u32 = 4;
 
-/// The registry's: each plugin's built grants, `exchange_ms_max`.
-pub const compiled: Exchange = .{
-    .access_of = &registry.SDK.compiled_access,
-};
+pub fn register(router: *http.Router) void {
+    std.debug.assert(router.routes_len < router.routes.len - routes_count);
+    const before = router.routes_len;
 
-/// The two routes over a provider list, so the registry's providers and a test's are the
-/// same code. `register` adds `routes_count` routes.
-pub fn Routes(comptime providers: []const SignInProvider, comptime exchange: Exchange) type {
-    comptime std.debug.assert(exchange.limit_ms <= sdk.provider.exchange_ms_max);
+    router.get("/auth/:provider", &start);
+    router.post("/auth/:provider", &pages.ask);
+    router.get("/auth/:provider/callback", &callback);
+    router.post("/auth/:provider/callback", &posted);
 
-    return struct {
-        pub const routes_count: u32 = 2;
+    std.debug.assert(router.routes_len == before + routes_count);
+}
 
-        pub fn register(router: *http.Router) void {
-            std.debug.assert(router.routes_len < router.routes.len - routes_count);
-            const before = router.routes_len;
+fn start(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .get or request.method() == .head);
+    std.debug.assert(ctx.user_data != null);
 
-            router.get("/auth/:provider", &start);
-            router.get("/auth/:provider/callback", &callback);
+    const arena = ctx.arena;
+    const provider = try offered(request, ctx) orelse return unknown(response);
+    const next = next_of(arena, request.query());
 
-            std.debug.assert(router.routes_len == before + routes_count);
-        }
+    switch (sign_in.way_of(provider)) {
+        .proxy => return from_request(request, response, ctx, provider, next),
+        .redirect => return redirect(request, response, ctx, provider, next),
+        .ask => return pages.ask_page(request, response, ctx, provider, next),
+        .browser => return pages.prompt_page(request, response, ctx, provider, next),
+        .link => return unknown(response),
+    }
+}
 
-        fn start(request: *Request, response: *Response, ctx: *Context) Error!void {
-            std.debug.assert(request.method() == .get or request.method() == .head);
-            std.debug.assert(ctx.user_data != null);
+/// `next` from a query or a form: a path on this site, else `/`.
+pub fn next_of(arena: std.mem.Allocator, source: []const u8) []const u8 {
+    std.debug.assert(next_len_max > 0);
 
-            const arena = ctx.arena;
-            const provider = offered(request, ctx) orelse return unknown(response);
-            const wanted = http.Form.query_param(arena, request.query(), "next") orelse "/";
-            const local = rest_auth.local_path(wanted) and wanted.len <= next_len_max;
-            const next = if (local) wanted else "/";
+    const wanted = http.Form.query_param(arena, source, "next") orelse "/";
+    const local = rest_auth.local_path(wanted) and wanted.len <= next_len_max;
 
-            if (provider.from_request) |reading| {
-                return from_request(request, response, ctx, provider, reading, next);
-            }
+    return if (local) wanted else "/";
+}
 
-            const authorize_url = provider.authorize_url orelse return unknown(response);
-            const io = Project.of(ctx).io;
-            const begun = try round_trip.begin(arena, io, request, cookie_name, next);
-            const location = authorize_url(arena, .{
-                .callback_url = try callback_url(arena, request, provider.name),
-                .state = begun.state,
-                .code_challenge = begun.challenge,
-            }) catch return response.redirect(.see_other, refused_path);
+fn redirect(
+    request: *Request,
+    response: *Response,
+    ctx: *Context,
+    provider: Declared,
+    next: []const u8,
+) Error!void {
+    std.debug.assert(provider.authorize.len > 0);
+    std.debug.assert(next.len > 0 and next[0] == '/');
 
-            try response.set_header("Set-Cookie", begun.cookie);
-            try response.set_header("Cache-Control", "no-store");
-            try response.redirect(.see_other, location);
-        }
+    const arena = ctx.arena;
+    const project = Project.of(ctx);
+    const begun = try round_trip.begin(arena, project.io, request, cookie_name, next);
+    var system = identity_module.context(project, arena, .system);
+    const location = steps.call(&system, provider, provider.authorize, steps.public.Authorize, .{
+        .callback_url = try callback_url(arena, request, provider.name),
+        .state = begun.state,
+        .code_challenge = begun.challenge,
+    }, steps.public.Location) catch return response.redirect(.see_other, refused_path);
 
-        fn callback(request: *Request, response: *Response, ctx: *Context) Error!void {
-            std.debug.assert(request.method() == .get or request.method() == .head);
-            std.debug.assert(ctx.user_data != null);
+    try response.set_header("Set-Cookie", begun.cookie);
+    try response.set_header("Cache-Control", "no-store");
+    try response.redirect(.see_other, location.url);
+}
 
-            const arena = ctx.arena;
-            const provider = offered(request, ctx) orelse return unknown(response);
+fn callback(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .get or request.method() == .head);
+    std.debug.assert(ctx.user_data != null);
 
-            if (provider.from_request != null) {
-                return unknown(response);
-            }
+    const arena = ctx.arena;
+    const provider = try offered(request, ctx) orelse return unknown(response);
+    const query = request.query();
 
-            const project = Project.of(ctx);
-            const cleared = try round_trip.cleared(arena, request, cookie_name);
+    try response.set_header("Cache-Control", "no-store");
 
-            try response.set_header("Cache-Control", "no-store");
-
-            const kept = round_trip.pending(request, arena, cookie_name) orelse {
-                return refuse(response, cleared, "no sign-in cookie came back", null);
-            };
-            const query = request.query();
-            const state = http.Form.query_param(arena, query, "state") orelse "";
+    switch (sign_in.way_of(provider)) {
+        .redirect => {},
+        // A link someone asked for: a page first, so a mail scanner opening it uses nothing.
+        .ask => return pages.confirm_page(request, response, ctx, provider, query),
+        .link => {
             const code = http.Form.query_param(arena, query, "code") orelse "";
-            const same_state = std.mem.eql(u8, state, kept.state);
-            const failed = http.Form.query_param(arena, query, "error") != null;
 
-            if (!same_state or code.len == 0 or failed) {
-                const why = if (failed)
-                    "the provider answered with an error"
-                else if (!same_state) "the state did not match" else "no code came back";
+            return use_link(request, response, ctx, provider, code, next_of(arena, query));
+        },
+        .proxy, .browser => return unknown(response),
+    }
 
-                return refuse(response, cleared, why, null);
-            }
-
-            var system = identity_module.context(project, arena, .system);
-            const claims = exchange_step.run(
-                &system,
-                provider,
-                exchange.access_of(provider.plugin),
-                .{
-                    .callback_url = try callback_url(arena, request, provider.name),
-                    .code = code,
-                    .code_verifier = kept.verifier,
-                },
-                exchange.limit_ms,
-            ) catch return exchange_failed(response, cleared);
-            const in: identity_operations.Input = .{
-                .provider = provider.name,
-                .id = claims.subject,
-                .email = claims.email,
-                .verified = claims.verified,
-                .name = claims.name,
-                .avatar = claims.avatar,
-            };
-
-            try settle(request, response, project, in, kept.next, cleared);
-        }
-
-        /// The route's provider, when it is declared and offered.
-        fn offered(request: *const Request, ctx: *Context) ?*const SignInProvider {
-            comptime std.debug.assert(providers.len <= sdk.provider.providers_max);
-
-            const name = request.params.get("provider") orelse return null;
-
-            std.debug.assert(name.len > 0);
-
-            const provider = sdk.provider.find(providers, name) orelse return null;
-            var reading = identity_module.context(Project.of(ctx), ctx.arena, .system);
-            const offering = identity_operations.providers.available(&reading, provider) catch {
-                return null;
-            };
-
-            return if (offering) provider else null;
-        }
+    const cleared = try round_trip.cleared(arena, request, cookie_name);
+    const kept = round_trip.pending(request, arena, cookie_name) orelse {
+        return refuse(response, cleared, "no sign-in cookie came back", null);
     };
+    const state = http.Form.query_param(arena, query, "state") orelse "";
+    const code = http.Form.query_param(arena, query, "code") orelse "";
+    const same_state = std.mem.eql(u8, state, kept.state);
+    const failed = http.Form.query_param(arena, query, "error") != null;
+
+    if (!same_state or code.len == 0 or failed) {
+        const why = if (failed)
+            "the provider answered with an error"
+        else if (!same_state) "the state did not match" else "no code came back";
+
+        return refuse(response, cleared, why, null);
+    }
+
+    const claims = try exchanged(request, response, ctx, provider, cleared, .{
+        .callback_url = try callback_url(arena, request, provider.name),
+        .code = code,
+        .code_verifier = kept.verifier,
+    }) orelse return;
+
+    try settle(request, response, Project.of(ctx), input_of(provider, claims), kept.next, cleared);
+}
+
+/// A form posted back: a link someone asked for, confirmed with a click, or a passkey
+/// prompt's answer.
+fn posted(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .post);
+    std.debug.assert(ctx.user_data != null);
+
+    const arena = ctx.arena;
+    const provider = try offered(request, ctx) orelse return unknown(response);
+    const body = request.body;
+    const code = http.Form.query_param(arena, body, "code") orelse "";
+    const next = next_of(arena, body);
+
+    try response.set_header("Cache-Control", "no-store");
+
+    if (identity_module.origin_of(request) == .foreign) {
+        return response.text(.forbidden, "cross-origin request refused");
+    }
+
+    switch (sign_in.way_of(provider)) {
+        .ask => return use_link(request, response, ctx, provider, code, next),
+        .browser => return pages.prompted(request, response, ctx, provider, code),
+        .redirect, .proxy, .link => return unknown(response),
+    }
+}
+
+/// A one-time link came back: used up, then the provider says who it was made for.
+fn use_link(
+    request: *Request,
+    response: *Response,
+    ctx: *Context,
+    provider: Declared,
+    code: []const u8,
+    next: []const u8,
+) Error!void {
+    std.debug.assert(next.len > 0 and next[0] == '/');
+    std.debug.assert(provider.exchange.len > 0);
+
+    const arena = ctx.arena;
+    const project = Project.of(ctx);
+    const cleared = try round_trip.cleared(arena, request, cookie_name);
+    var system = identity_module.context(project, arena, .system);
+    const used = registry.SDK.dispatch(&system, identity_operations.links.UseLink, .{
+        .provider = provider.name,
+        .code = code,
+    }) catch |err| return refuse(response, cleared, "the link was used, expired or wrong", err);
+    const claims = try exchanged(request, response, ctx, provider, cleared, .{
+        .callback_url = try callback_url(arena, request, provider.name),
+        .code = code,
+        .value = used.value,
+    }) orelse return;
+
+    try settle(request, response, project, input_of(provider, claims), next, cleared);
+}
+
+/// The provider's claims for `asked`, or null once the browser was sent back with "Try
+/// again".
+pub fn exchanged(
+    request: *const Request,
+    response: *Response,
+    ctx: *Context,
+    provider: Declared,
+    cleared: []const u8,
+    asked: steps.public.Callback,
+) Error!?steps.public.Claims {
+    std.debug.assert(provider.exchange.len > 0);
+    std.debug.assert(request.path().len > 0);
+
+    var system = identity_module.context(Project.of(ctx), ctx.arena, .system);
+    const limit_ms = sign_in.exchange_ms_max;
+    const claims = steps.exchange(&system, provider, asked, limit_ms) catch {
+        try exchange_failed(response, cleared);
+
+        return null;
+    };
+
+    return claims;
+}
+
+pub fn input_of(provider: Declared, claims: steps.public.Claims) identity_operations.Input {
+    std.debug.assert(std.mem.eql(u8, claims.provider, provider.name));
+    std.debug.assert(claims.subject.len > 0);
+
+    return .{
+        .provider = provider.name,
+        .id = claims.subject,
+        .email = claims.email,
+        .verified = claims.verified,
+        .name = claims.name,
+        .avatar = claims.avatar,
+    };
+}
+
+/// The route's provider, when it is declared and offered.
+pub fn offered(request: *const Request, ctx: *Context) Error!?Declared {
+    std.debug.assert(ctx.user_data != null);
+
+    const name = request.params.get("provider") orelse return null;
+
+    std.debug.assert(name.len > 0);
+
+    var reading = identity_module.context(Project.of(ctx), ctx.arena, .system);
+    const provider = providers.find(&reading, name) catch return null;
+    const found = provider orelse return null;
+    const offering = providers.available(&reading, found) catch return null;
+
+    return if (offering) found else null;
 }
 
 /// A provider read from the request: the header the proxy in front set names the person,
@@ -175,8 +262,7 @@ fn from_request(
     request: *Request,
     response: *Response,
     ctx: *Context,
-    provider: *const SignInProvider,
-    reading: sdk.provider.FromRequest,
+    provider: Declared,
     next: []const u8,
 ) Error!void {
     std.debug.assert(next.len > 0 and next[0] == '/');
@@ -184,59 +270,43 @@ fn from_request(
 
     const arena = ctx.arena;
     const project = Project.of(ctx);
+    const reading = provider.from_request.?;
     // Signing in through the proxy ends a sign-out (`signed_out_cookie_name`), whatever the
     // outcome: a refusal says so instead.
     const cleared = try identity_module.signed_out_cookie(request, arena, false);
 
     try response.set_header("Cache-Control", "no-store");
 
-    const value = request.header(reading.header) orelse {
-        return refuse(response, cleared, "the proxy's header is missing", null);
-    };
     var system = identity_module.context(project, arena, .system);
-    var asking: @import("../../sdk/plugin/context.zig").HostApi = .{
-        .inner = &system,
-    };
-    const found = reading.read(asking.ctx(), value) catch |err| {
-        return refuse(response, cleared, "reading the proxy's header", err);
-    };
-    const claims = found orelse {
+    const claims = identity_module.proxy_claims(&system, provider, request) orelse {
         return refuse(response, cleared, "the proxy's header does not check out", null);
     };
+    var new_account_roles: ?[]const []const u8 = null;
 
-    if (!std.mem.eql(u8, claims.provider, provider.name) or claims.subject.len == 0) {
-        return refuse(response, cleared, "the proxy's header named another provider", null);
+    if (reading.organization_member.len > 0) {
+        const member = steps.call(
+            &system,
+            provider,
+            reading.organization_member,
+            steps.public.Claims,
+            claims,
+            steps.public.Member,
+        ) catch |err| {
+            return refuse(response, cleared, "deciding what a new organization member gets", err);
+        };
+
+        new_account_roles = member.roles;
     }
 
-    const decide = reading.organization_member orelse &no_organization_member;
-    const new_account_roles = decide(asking.ctx(), claims) catch |err| {
-        return refuse(response, cleared, "deciding what a new organization member gets", err);
-    };
+    var in = input_of(provider, claims);
 
-    try settle(request, response, project, .{
-        .new_account_roles = new_account_roles,
-        .provider = provider.name,
-        .id = claims.subject,
-        .email = claims.email,
-        .verified = claims.verified,
-        .name = claims.name,
-        .avatar = claims.avatar,
-    }, next, cleared);
-}
+    in.new_account_roles = new_account_roles;
 
-/// A provider without a rule for new organization members: nobody gets an account by arriving.
-fn no_organization_member(
-    _: *@import("../../publr/ctx.zig").Ctx,
-    claims: sdk.provider.Claims,
-) sdk.Error!?[]const []const u8 {
-    std.debug.assert(claims.provider.len > 0);
-    std.debug.assert(claims.subject.len > 0);
-
-    return null;
+    try settle(request, response, project, in, next, cleared);
 }
 
 /// Someone signed in gains the identity; anyone else becomes the account it belongs to.
-fn settle(
+pub fn settle(
     request: *Request,
     response: *Response,
     project: *Project,
@@ -286,7 +356,7 @@ fn settle(
     try response.redirect(.see_other, next);
 }
 
-fn unknown(response: *Response) Error!void {
+pub fn unknown(response: *Response) Error!void {
     std.debug.assert(response.body.len == 0);
     std.debug.assert(refused_path.len > 0);
 
@@ -294,7 +364,12 @@ fn unknown(response: *Response) Error!void {
 }
 
 /// Back to the login form; the server's log says why, as the browser is never told.
-fn refuse(response: *Response, cleared: []const u8, why: []const u8, err: ?anyerror) Error!void {
+pub fn refuse(
+    response: *Response,
+    cleared: []const u8,
+    why: []const u8,
+    err: ?anyerror,
+) Error!void {
     std.debug.assert(cleared.len > cookie_name.len);
     std.debug.assert(refused_path[0] == '/');
 
@@ -319,7 +394,7 @@ fn exchange_failed(response: *Response, cleared: []const u8) Error!void {
 
 /// `<scheme>://<host>/auth/<provider>/callback`, as the provider must send the browser back:
 /// the request's own origin, unless `PUBLR_AUTH_CALLBACK_ORIGIN` names another.
-fn callback_url(
+pub fn callback_url(
     arena: std.mem.Allocator,
     request: *const Request,
     name: []const u8,
@@ -346,21 +421,15 @@ fn callback_url_at(
 }
 
 const user_operations = @import("../../operations/user.zig");
-
-const test_providers = [_]SignInProvider{
-    sdk.provider.testing.trusting,
-    sdk.provider.testing.missing,
-    sdk.provider.testing.forwarded,
-};
-const TestRoutes = Routes(
-    &test_providers,
-    compiled,
-);
+const environment = @import("../../lib/environment.zig");
+const ids = @import("../../lib/id.zig");
 
 const Flow = struct {
     app: http.App,
     project: Project,
     arena: std.mem.Allocator,
+    seen: sdk.provider.testing.Seen = .{},
+    stand_in: sdk.context.SignInStandIn = undefined,
 
     fn init(flow: *Flow, harness: *sdk.testing.Harness, arena: std.mem.Allocator) void {
         std.debug.assert(harness.fixture.connection.transaction_depth == 0);
@@ -374,10 +443,16 @@ const Flow = struct {
             },
             .arena = arena,
         };
+        flow.stand_in = .{
+            .providers = &sdk.provider.testing.without_proxy,
+            .context = &flow.seen,
+            .answer = &sdk.provider.testing.answer,
+        };
+        flow.project.sign_in_stand_in = &flow.stand_in;
         flow.app.user_data = &flow.project;
-        TestRoutes.register(flow.app.router());
+        register(flow.app.router());
 
-        std.debug.assert(flow.app.routes.routes_len == TestRoutes.routes_count);
+        std.debug.assert(flow.app.routes.routes_len == routes_count);
     }
 
     fn get(flow: *Flow, path: []const u8, cookie: []const u8) !http.Response {
@@ -406,6 +481,28 @@ const Flow = struct {
         var request: http.Request = .{
             .inner = &wire,
             .body = "",
+        };
+
+        return flow.app.handle(flow.arena, &request);
+    }
+
+    /// A same-origin form POST.
+    fn post(flow: *Flow, path: []const u8, cookie: []const u8, body: []const u8) !http.Response {
+        std.debug.assert(path[0] == '/');
+        std.debug.assert(body.len < 8 << 10);
+
+        const head = try std.fmt.allocPrint(
+            flow.arena,
+            "POST {s} HTTP/1.1\r\nHost: h\r\nOrigin: http://h\r\nCookie: {s}\r\n" ++
+                "Content-Type: application/x-www-form-urlencoded\r\n" ++
+                "Content-Length: {d}\r\n\r\n",
+            .{ path, cookie, body.len },
+        );
+        const parsed = try http.parse(head);
+        const wire = parsed.complete;
+        var request: http.Request = .{
+            .inner = &wire,
+            .body = body,
         };
 
         return flow.app.handle(flow.arena, &request);
@@ -601,6 +698,7 @@ test "a provider read from the request signs in from the proxy's header alone" {
 
     var flow: Flow = undefined;
     flow.init(&harness, arena_state.allocator());
+    flow.stand_in.providers = &sdk.provider.testing.all;
 
     var system = harness.ctx(.system);
     try user_operations.seed_admin(&system);
@@ -640,6 +738,7 @@ test "behind a proxy a session holds only while the header names its account" {
 
     var flow: Flow = undefined;
     flow.init(&harness, arena);
+    flow.stand_in.providers = &sdk.provider.testing.all;
 
     var system = harness.ctx(.system);
     try user_operations.seed_admin(&system);
@@ -689,23 +788,15 @@ test "behind a proxy a session holds only while the header names its account" {
         const on_site = identity_module.identify_on_site(&request, arena, &flow.project);
         try std.testing.expect(on_site.session != null);
 
-        const checked = identity_module.vouched_by_proxy(
-            &test_providers,
-            &request,
-            arena,
-            &flow.project,
-            on_site,
-        );
+        const checked = identity_module.vouched_by_proxy(&request, arena, &flow.project, on_site);
         try std.testing.expectEqual(case.holds, checked.session != null);
 
         // Without a provider read from the request, nothing changes.
-        const plain = identity_module.vouched_by_proxy(
-            test_providers[0..2],
-            &request,
-            arena,
-            &flow.project,
-            on_site,
-        );
+        var without = flow.stand_in;
+        without.providers = &sdk.provider.testing.without_proxy;
+        flow.project.sign_in_stand_in = &without;
+        const plain = identity_module.vouched_by_proxy(&request, arena, &flow.project, on_site);
+        flow.project.sign_in_stand_in = &flow.stand_in;
         try std.testing.expect(plain.session != null);
     }
 }
@@ -718,7 +809,7 @@ test "a proxy's rule for organization members makes the account with the roles i
     var system = harness.ctx(.system);
     try user_operations.seed_admin(&system);
 
-    const sign_in = identity_operations.SignIn;
+    const signing = identity_operations.SignIn;
     const editor: identity_operations.Input = .{
         .provider = "forwarded",
         .id = "21",
@@ -726,7 +817,7 @@ test "a proxy's rule for organization members makes the account with the roles i
         .verified = true,
         .new_account_roles = &.{"editor"},
     };
-    const made = try registry.SDK.dispatch(&system, sign_in, editor);
+    const made = try registry.SDK.dispatch(&system, signing, editor);
     try std.testing.expect(made.created);
     try std.testing.expectEqualStrings("editor", made.roles[0]);
 
@@ -735,7 +826,7 @@ test "a proxy's rule for organization members makes the account with the roles i
     waiting.id = "22";
     waiting.email = "waiting@example.com";
     waiting.new_account_roles = &.{};
-    const held = try registry.SDK.dispatch(&system, sign_in, waiting);
+    const held = try registry.SDK.dispatch(&system, signing, waiting);
     try std.testing.expect(held.created);
     try std.testing.expectEqual(@as(usize, 0), held.roles.len);
 
@@ -743,14 +834,14 @@ test "a proxy's rule for organization members makes the account with the roles i
     no_such_role.id = "23";
     no_such_role.email = "unknown@example.com";
     no_such_role.new_account_roles = &.{"nobody_role"};
-    const invalid = registry.SDK.dispatch(&system, sign_in, no_such_role);
+    const invalid = registry.SDK.dispatch(&system, signing, no_such_role);
     try std.testing.expectError(error.Invalid, invalid);
 
     var unverified = editor;
     unverified.id = "24";
     unverified.email = "unverified@example.com";
     unverified.verified = false;
-    const refused = registry.SDK.dispatch(&system, sign_in, unverified);
+    const refused = registry.SDK.dispatch(&system, signing, unverified);
     try std.testing.expectError(error.BadCredentials, refused);
 
     // Only the system speaks for the proxy's rule.
@@ -764,14 +855,195 @@ test "a proxy's rule for organization members makes the account with the roles i
     var asked = editor;
     asked.id = "25";
     asked.email = "asked@example.com";
-    try std.testing.expectError(error.Denied, registry.SDK.dispatch(&as_admin, sign_in, asked));
+    try std.testing.expectError(error.Denied, registry.SDK.dispatch(&as_admin, signing, asked));
 
     // An account that exists is linked as it is: the rule never changes its roles.
     var existing = editor;
     existing.id = "26";
     existing.email = "admin@example.com";
     existing.new_account_roles = &.{};
-    const linked = try registry.SDK.dispatch(&system, sign_in, existing);
+    const linked = try registry.SDK.dispatch(&system, signing, existing);
     try std.testing.expect(!linked.created);
     try std.testing.expectEqualStrings("admin", linked.roles[0]);
+}
+
+fn has(text: []const u8, part: []const u8) bool {
+    return std.mem.indexOf(u8, text, part) != null;
+}
+
+test "a provider that asks sends a link that signs in once, from any browser" {
+    std.testing.log_level = .err;
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var flow: Flow = undefined;
+    flow.init(&harness, arena_state.allocator());
+
+    var system = harness.ctx(.system);
+    try user_operations.seed_admin(&system);
+
+    const asked = try flow.get("/auth/mailing?next=/admin/content", "");
+    try std.testing.expectEqual(@as(u16, 200), asked.status.code());
+    try std.testing.expect(has(asked.body, "name=\"value\""));
+
+    const wrong = try flow.post("/auth/mailing", "", "value=not-an-email&next=/admin/content");
+    try std.testing.expectEqual(@as(u16, 400), wrong.status.code());
+    try std.testing.expect(flow.seen.sent == null);
+
+    const body = "value=Admin%40Example.com&next=%2Fadmin%2Fcontent";
+    const sent = try flow.post("/auth/mailing", "", body);
+    try std.testing.expectEqual(@as(u16, 200), sent.status.code());
+    try std.testing.expect(has(sent.body, "admin@example.com"));
+
+    const link = flow.seen.sent.?.link;
+    const code = flow.seen.sent.?.code;
+    try std.testing.expect(std.mem.startsWith(u8, link, "http://h/auth/mailing/callback?code="));
+    try std.testing.expect(std.mem.endsWith(u8, link, "&next=/admin/content"));
+
+    // Opening the link uses nothing: a page with one button.
+    const opened = try flow.get(link["http://h".len..], "");
+    try std.testing.expectEqual(@as(u16, 200), opened.status.code());
+    try std.testing.expect(opened.header("Set-Cookie") == null);
+
+    const confirm = try std.fmt.allocPrint(flow.arena, "code={s}&next=/admin/content", .{code});
+    const signed = try flow.post("/auth/mailing/callback", "", confirm);
+    try std.testing.expectEqual(@as(u16, 303), signed.status.code());
+    try std.testing.expectEqualStrings("/admin/content", signed.header("Location").?);
+    try std.testing.expect(has(signed.header("Set-Cookie").?, identity_module.cookie_name ++ "="));
+
+    const again = try flow.post("/auth/mailing/callback", "", confirm);
+    try std.testing.expectEqualStrings(refused_path, again.header("Location").?);
+
+    // Another site's form is refused.
+    const head = "POST /auth/mailing/callback HTTP/1.1\r\nHost: h\r\nOrigin: http://evil\r\n\r\n";
+    const parsed = try http.parse(head);
+    const wire = parsed.complete;
+    var foreign: http.Request = .{
+        .inner = &wire,
+        .body = confirm,
+    };
+    const refused = flow.app.handle(flow.arena, &foreign);
+    try std.testing.expectEqual(@as(u16, 403), refused.status.code());
+}
+
+test "a link the plugin made signs in at once, and only once" {
+    std.testing.log_level = .err;
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var flow: Flow = undefined;
+    flow.init(&harness, arena_state.allocator());
+
+    var seeding = harness.ctx(.system);
+    try user_operations.seed_admin(&seeding);
+
+    // On the site's clock, as the link is used.
+    var system = identity_module.context(&flow.project, flow.arena, .system);
+
+    const made = try registry.SDK.dispatch(&system, identity_operations.links.SignInLink, .{
+        .provider = "entering",
+        .value = "admin@example.com",
+    });
+    const path = try std.fmt.allocPrint(flow.arena, "{s}&next=/admin", .{made.path});
+    const signed = try flow.get(path, "");
+    try std.testing.expectEqual(@as(u16, 303), signed.status.code());
+    try std.testing.expectEqualStrings("/admin", signed.header("Location").?);
+
+    const again = try flow.get(path, "");
+    try std.testing.expectEqualStrings(refused_path, again.header("Location").?);
+
+    // No button: nothing starts it.
+    try std.testing.expectEqual(@as(u16, 404), (try flow.get("/auth/entering", "")).status.code());
+
+    // A link made for one provider does not open another.
+    const other = try registry.SDK.dispatch(&system, identity_operations.links.SignInLink, .{
+        .provider = "entering",
+        .value = "admin@example.com",
+    });
+    const elsewhere = try std.fmt.allocPrint(flow.arena, "code={s}", .{other.code});
+    const crossed = try flow.post("/auth/mailing/callback", "", elsewhere);
+    try std.testing.expectEqualStrings(refused_path, crossed.header("Location").?);
+}
+
+test "a passkey prompt's answer counts only with the challenge its cookie kept" {
+    std.testing.log_level = .err;
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var flow: Flow = undefined;
+    flow.init(&harness, arena_state.allocator());
+
+    var system = harness.ctx(.system);
+    try user_operations.seed_admin(&system);
+
+    const prompt = try flow.get("/auth/prompting?next=/admin", "");
+    try std.testing.expectEqual(@as(u16, 200), prompt.status.code());
+    try std.testing.expect(has(prompt.body, "data-passkey=\"get\""));
+    try std.testing.expect(has(prompt.body, "passkey.js"));
+
+    const set = prompt.header("Set-Cookie").?;
+    const pair = set[0..std.mem.indexOfScalar(u8, set, ';').?];
+    const verifier = pair[cookie_name.len + 1 + ids.len + 1 ..][0..verifier_len];
+    var buffer: [round_trip.challenge_len]u8 = undefined;
+    const challenge = round_trip.challenge_of(verifier, &buffer);
+    const answer = "{{\"id\":\"pk1\",\"user_handle\":\"admin@example.com\"," ++
+        "\"client_data\":\"{s}\",\"authenticator_data\":\"x\"}}";
+
+    const forged = try std.fmt.allocPrint(flow.arena, "code=" ++ answer, .{"not-it"});
+    const refused = try flow.post("/auth/prompting/callback", pair, forged);
+    try std.testing.expectEqualStrings(failed_path, refused.header("Location").?);
+
+    const good = try std.fmt.allocPrint(flow.arena, "code=" ++ answer, .{challenge});
+    const signed = try flow.post("/auth/prompting/callback", pair, good);
+    try std.testing.expectEqual(@as(u16, 303), signed.status.code());
+    try std.testing.expectEqualStrings("/admin", signed.header("Location").?);
+
+    // Without the cookie the prompt never happened here.
+    const bare = try flow.post("/auth/prompting/callback", "", good);
+    try std.testing.expectEqualStrings(refused_path, bare.header("Location").?);
+}
+
+test "the login page offers every way in but a link's, each with its way" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var seen: sdk.provider.testing.Seen = .{};
+    const stand_in: sdk.context.SignInStandIn = .{
+        .providers = &sdk.provider.testing.all,
+        .context = &seen,
+        .answer = &sdk.provider.testing.answer,
+    };
+    var ctx = harness.ctx(.system);
+    ctx.sign_in_stand_in = &stand_in;
+
+    const list = try providers.offered(&ctx);
+    const expected = [_][2][]const u8{
+        .{ "trusting", "redirect" },
+        .{ "forwarded", "proxy" },
+        .{ "mailing", "ask" },
+        .{ "prompting", "browser" },
+    };
+
+    try std.testing.expectEqual(expected.len, list.len);
+
+    for (expected, list) |want, got| {
+        try std.testing.expectEqualStrings(want[0], got.name);
+        try std.testing.expectEqualStrings(want[1], got.way);
+    }
 }

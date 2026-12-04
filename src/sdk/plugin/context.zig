@@ -88,7 +88,6 @@ pub const HostApi = struct {
     pub const as_plugin = acting_for.as_plugin;
     pub const as_plugin_on = @import("elsewhere.zig").as_plugin_on;
     pub const io = host_powers.io;
-    pub const start_session = host_powers.start_session;
     pub const mark_copy = host_powers.mark_copy;
     pub const said_values = host_powers.said_values;
     pub const reload_plugins = host_powers.reload_plugins;

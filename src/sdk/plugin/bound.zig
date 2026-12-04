@@ -118,6 +118,7 @@ const options_known = [_][]const u8{
     "request",                 "ledger",
     "access_statuses",         "access_transitions",
     "access_keys",             "access_rules",
+    "sign_in_providers",
 };
 
 /// What only a built-in plugin takes outside `.extend`, until each finds its place.

@@ -1,125 +1,39 @@
-//! Sign-in providers as core keeps them: the contract is `publr/extend/sign_in.zig`; here
-//! are its checks and the lookups the login pages make.
-
+//! Sign-in providers as core keeps them (`model/sign_in.zig`), and a stand-in for tests:
+//! providers of every kind, whose steps answer from what they are given.
 const std = @import("std");
-const model = @import("../model/identity.zig");
-const exchange_module = @import("plugin/exchange.zig");
+const model = @import("../model/sign_in.zig");
+const public = @import("../publr/sign_in.zig");
 
-pub const ExchangeCtx = exchange_module.ExchangeCtx;
-const PluginCtx = @import("plugin/context.zig").PluginCtx;
-pub const Error = @import("../publr/operation.zig").Error;
-const public = @import("../publr/extend/sign_in.zig");
-
-pub const providers_max = public.providers_max;
-pub const label_len_max = public.label_len_max;
-pub const icon_len_max = public.icon_len_max;
-pub const exchange_ms_max = public.exchange_ms_max;
-pub const header_len_max = public.header_len_max;
-pub const Authorize = public.Authorize;
-pub const Callback = public.Callback;
-pub const Claims = public.Claims;
-pub const SignInProvider = public.SignInProvider;
-pub const FromRequest = public.FromRequest;
-
-/// The declaration is well-formed; the message names what is not.
-pub fn problem(provider: SignInProvider) ?[]const u8 {
-    comptime std.debug.assert(label_len_max > 0);
-    comptime std.debug.assert(icon_len_max > 0);
-
-    if (!model.valid_provider(provider.name)) {
-        return "`name` is [a-z][a-z0-9_]*, at most 96 characters";
-    }
-
-    if (provider.label.len == 0 or provider.label.len > label_len_max) {
-        return "`label` is 1 to 32 characters";
-    }
-
-    if (provider.icon.len == 0 or provider.icon.len > icon_len_max) {
-        return "`icon` is a path of 1 to 4096 characters";
-    }
-
-    const redirects = provider.authorize_url != null and provider.exchange != null;
-    const half = (provider.authorize_url == null) != (provider.exchange == null);
-
-    if (half or redirects == (provider.from_request != null)) {
-        return "a provider has `authorize_url` and `exchange`, or `from_request`, not both";
-    }
-
-    if (provider.from_request) |reading| {
-        if (!valid_header(reading.header)) {
-            return "`from_request.header` is a lower-case header name, at most 64 characters";
-        }
-    }
-
-    return null;
-}
-
-fn valid_header(header: []const u8) bool {
-    std.debug.assert(header_len_max > 0);
-
-    if (header.len == 0 or header.len > header_len_max) {
-        return false;
-    }
-
-    for (header) |char| {
-        const allowed = std.ascii.isLower(char) or std.ascii.isDigit(char) or char == '-';
-
-        if (!allowed) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-/// The provider read from the request that is declared, when there is one: at most one may
-/// be (`plugin.zig` refuses a second).
-pub fn from_request_of(providers: []const SignInProvider) ?*const SignInProvider {
-    std.debug.assert(providers.len <= providers_max);
-
-    for (providers) |*provider| {
-        if (provider.from_request != null) {
-            return provider;
-        }
-    }
-
-    return null;
-}
-
-/// The provider of that name, when one is declared.
-pub fn find(providers: []const SignInProvider, name: []const u8) ?*const SignInProvider {
-    std.debug.assert(providers.len <= providers_max);
-    std.debug.assert(name.len <= model.provider_len_max + 1);
-
-    for (providers) |*provider| {
-        if (std.mem.eql(u8, provider.name, name)) {
-            return provider;
-        }
-    }
-
-    return null;
-}
+pub const SignInProvider = model.Declared;
+pub const providers_max = model.providers_max;
+pub const exchange_ms_max = model.exchange_ms_max;
+pub const find = model.find;
+pub const proxy_of = model.proxy_of;
 
 pub const testing = struct {
-    /// A provider that trusts whatever the "code" says: `<id>:<email>` verified,
-    /// `<id>:<email>:unverified` not, `refuse` refused, `down` unreachable.
+    const icon = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z";
+
+    /// Sent to the provider and back; the code says who: `<id>:<email>` verified,
+    /// `<id>:<email>:unverified` not, `refuse` refused, `down` unreachable, `other` for
+    /// another provider.
     pub const trusting: SignInProvider = .{
         .name = "trusting",
         .label = "Trusting",
-        .icon = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",
-        .available = &always,
-        .authorize_url = &authorize_url,
-        .exchange = &exchange,
+        .icon = icon,
+        .plugin = "trust",
+        .authorize = "trust.authorize",
+        .exchange = "trust.exchange",
     };
 
-    /// Declared but never offered: no credentials.
+    /// Declared but never offered: its plugin says it is not set up.
     pub const missing: SignInProvider = .{
         .name = "missing",
         .label = "Missing",
         .icon = "M2 2h20v20H2z",
-        .available = &never,
-        .authorize_url = &authorize_url,
-        .exchange = &exchange,
+        .plugin = "trust",
+        .available = "trust.never",
+        .authorize = "trust.authorize",
+        .exchange = "trust.exchange",
     };
 
     /// A proxy in front that trusts whatever `x-test-identity` says: `<id>:<email>`,
@@ -128,53 +42,194 @@ pub const testing = struct {
         .name = "forwarded",
         .label = "Forwarded",
         .icon = "M2 12h20",
-        .available = &always,
+        .plugin = "trust",
         .from_request = .{
             .header = "x-test-identity",
-            .read = &read_forwarded,
+            .read = "trust.read",
         },
     };
 
-    fn always() bool {
-        return true;
-    }
+    /// Asks for an email and "sends" the link: the stand-in keeps the last one.
+    pub const mailing: SignInProvider = .{
+        .name = "mailing",
+        .label = "Email me a link",
+        .icon = icon,
+        .plugin = "trust",
+        .ask = .{
+            .field = .email,
+            .label = "Your email",
+            .send = "trust.send",
+        },
+        .exchange = "trust.linked",
+    };
 
-    fn never() bool {
-        return false;
-    }
+    /// Only a link someone made leads in: no button.
+    pub const entering: SignInProvider = .{
+        .name = "entering",
+        .label = "Entering",
+        .icon = icon,
+        .plugin = "trust",
+        .exchange = "trust.linked",
+    };
 
-    fn read_forwarded(ctx: *PluginCtx, value: []const u8) Error!?Claims {
-        std.debug.assert(ctx.now().ms >= 0);
-        std.debug.assert(value.len <= 64 << 10);
+    /// A prompt in the browser: its answer's `client_data` must be the challenge core made;
+    /// its `id` is who, its `user_handle` their email.
+    pub const prompting: SignInProvider = .{
+        .name = "prompting",
+        .label = "Passkey",
+        .icon = icon,
+        .plugin = "trust",
+        .browser = .{
+            .options = "trust.options",
+        },
+        .exchange = "trust.prompted",
+    };
 
-        const colon = std.mem.indexOfScalar(u8, value, ':') orelse return null;
+    pub const all = [_]SignInProvider{
+        trusting,
+        missing,
+        forwarded,
+        mailing,
+        entering,
+        prompting,
+    };
 
-        if (colon == 0 or colon + 1 == value.len) {
-            return null;
+    /// Every one but the proxy's: a session counts without its header.
+    pub const without_proxy = [_]SignInProvider{
+        trusting,
+        missing,
+        mailing,
+        entering,
+        prompting,
+    };
+
+    /// What the stand-in's steps saw: the last link sent.
+    pub const Seen = struct {
+        sent: ?public.Send = null,
+        buffer: [1024]u8 = undefined,
+        code_buffer: [64]u8 = undefined,
+    };
+
+    pub fn answer(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        operation: []const u8,
+        input: []const u8,
+    ) anyerror![]const u8 {
+        std.debug.assert(operation.len > "trust.".len);
+        std.debug.assert(input.len > 0);
+
+        const seen: *Seen = @ptrCast(@alignCast(context));
+        const step = operation["trust.".len..];
+        const parse = std.json.parseFromSliceLeaky;
+        const options: std.json.ParseOptions = .{
+            .ignore_unknown_fields = true,
+        };
+
+        if (std.mem.eql(u8, step, "never")) {
+            return "{\"available\":false}";
         }
 
-        return .{
-            .provider = forwarded.name,
-            .subject = value[0..colon],
-            .email = value[colon + 1 ..],
-            .verified = true,
+        if (std.mem.eql(u8, step, "authorize")) {
+            const asked = try parse(public.Authorize, arena, input, options);
+
+            return std.json.Stringify.valueAlloc(arena, public.Location{
+                .url = try std.fmt.allocPrint(
+                    arena,
+                    "https://provider.test/authorize?redirect_uri={s}&state={s}" ++
+                        "&code_challenge={s}",
+                    .{ asked.callback_url, asked.state, asked.code_challenge },
+                ),
+            }, .{});
+        }
+
+        if (std.mem.eql(u8, step, "exchange")) {
+            return claims_json(arena, try parse(public.Callback, arena, input, options));
+        }
+
+        if (std.mem.eql(u8, step, "read")) {
+            return read_json(arena, try parse(public.Header, arena, input, options));
+        }
+
+        if (std.mem.eql(u8, step, "send")) {
+            const asked = try parse(public.Send, arena, input, options);
+            const link = try copied(&seen.buffer, asked.link);
+
+            seen.sent = .{
+                .value = "",
+                .link = link,
+                .code = try copied(&seen.code_buffer, asked.code),
+            };
+
+            return "{\"sent\":true}";
+        }
+
+        if (std.mem.eql(u8, step, "linked")) {
+            const asked = try parse(public.Callback, arena, input, options);
+
+            return std.json.Stringify.valueAlloc(arena, public.Claims{
+                .provider = asked.provider,
+                .subject = asked.value,
+                .email = asked.value,
+                .verified = true,
+            }, .{});
+        }
+
+        return prompt_step(arena, step, input);
+    }
+
+    fn prompt_step(arena: std.mem.Allocator, step: []const u8, input: []const u8) ![]const u8 {
+        std.debug.assert(step.len > 0);
+
+        const parse = std.json.parseFromSliceLeaky;
+        const options: std.json.ParseOptions = .{
+            .ignore_unknown_fields = true,
         };
+
+        if (std.mem.eql(u8, step, "options")) {
+            const asked = try parse(public.Challenge, arena, input, options);
+
+            return std.json.Stringify.valueAlloc(arena, public.Prompt{
+                .mode = if (asked.user.len > 0) "create" else "get",
+                .credentials = &.{"pk1"},
+            }, .{});
+        }
+
+        // The stand-in's "signature": the client data is the challenge itself; the user
+        // handle is the person's email.
+        if (std.mem.eql(u8, step, "prompted")) {
+            const asked = try parse(public.Callback, arena, input, options);
+            const passkey = asked.passkey orelse return error.BadCredentials;
+
+            if (!std.mem.eql(u8, passkey.client_data, asked.code_verifier)) {
+                return error.BadCredentials;
+            }
+
+            return std.json.Stringify.valueAlloc(arena, public.Claims{
+                .provider = asked.provider,
+                .subject = passkey.id,
+                .email = passkey.user_handle,
+                .verified = true,
+            }, .{});
+        }
+
+        return error.NotFound;
     }
 
-    fn authorize_url(arena: std.mem.Allocator, request: Authorize) Error![]const u8 {
-        std.debug.assert(request.state.len > 0);
-        std.debug.assert(request.code_challenge.len > 0);
+    fn copied(buffer: []u8, text: []const u8) ![]const u8 {
+        std.debug.assert(buffer.len > 0);
 
-        return std.fmt.allocPrint(
-            arena,
-            "https://provider.test/authorize?redirect_uri={s}&state={s}&code_challenge={s}",
-            .{ request.callback_url, request.state, request.code_challenge },
-        ) catch error.OutOfMemory;
+        if (text.len > buffer.len) {
+            return error.Invalid;
+        }
+
+        @memcpy(buffer[0..text.len], text);
+
+        return buffer[0..text.len];
     }
 
-    fn exchange(_: *ExchangeCtx, callback: Callback) Error!Claims {
-        std.debug.assert(callback.code_verifier.len > 0);
-        std.debug.assert(callback.callback_url.len > 0);
+    fn claims_json(arena: std.mem.Allocator, callback: public.Callback) ![]const u8 {
+        std.debug.assert(callback.code.len > 0);
 
         if (std.mem.eql(u8, callback.code, "refuse")) {
             return error.BadCredentials;
@@ -184,63 +239,40 @@ pub const testing = struct {
             return error.Unavailable;
         }
 
+        if (std.mem.eql(u8, callback.code, "other")) {
+            return "{\"provider\":\"github\",\"subject\":\"1\"}";
+        }
+
         var parts = std.mem.splitScalar(u8, callback.code, ':');
         const id = parts.next() orelse return error.BadCredentials;
         const email = parts.next();
         const unverified = parts.next() != null;
 
-        return .{
-            .provider = trusting.name,
+        return std.json.Stringify.valueAlloc(arena, public.Claims{
+            .provider = callback.provider,
             .subject = id,
             .email = email,
             .verified = email != null and !unverified,
             .name = "Trusted Person",
-        };
+        }, .{});
+    }
+
+    fn read_json(arena: std.mem.Allocator, header: public.Header) ![]const u8 {
+        std.debug.assert(header.provider.len > 0);
+
+        const colon = std.mem.indexOfScalar(u8, header.value, ':') orelse return "{}";
+
+        if (colon == 0 or colon + 1 == header.value.len) {
+            return "{}";
+        }
+
+        return std.json.Stringify.valueAlloc(arena, public.Read{
+            .claims = .{
+                .provider = header.provider,
+                .subject = header.value[0..colon],
+                .email = header.value[colon + 1 ..],
+                .verified = true,
+            },
+        }, .{});
     }
 };
-
-test "a declaration names a valid provider, label and icon" {
-    try std.testing.expect(problem(testing.trusting) == null);
-
-    var bad_name = testing.trusting;
-    bad_name.name = "Git-Hub";
-    try std.testing.expect(problem(bad_name) != null);
-
-    var bad_label = testing.trusting;
-    bad_label.label = "";
-    try std.testing.expect(problem(bad_label) != null);
-
-    var bad_icon = testing.trusting;
-    bad_icon.icon = &@as([icon_len_max + 1]u8, @splat('i'));
-    try std.testing.expect(problem(bad_icon) != null);
-
-    const both = [_]SignInProvider{ testing.trusting, testing.missing };
-    try std.testing.expectEqualStrings("Missing", find(&both, "missing").?.label);
-    try std.testing.expect(find(&both, "github") == null);
-    try std.testing.expect(from_request_of(&both) == null);
-}
-
-test "a provider redirects or reads the request, never both nor half of one" {
-    try std.testing.expect(problem(testing.forwarded) == null);
-
-    var both = testing.forwarded;
-    both.authorize_url = testing.trusting.authorize_url;
-    both.exchange = testing.trusting.exchange;
-    try std.testing.expect(problem(both) != null);
-
-    var half = testing.trusting;
-    half.exchange = null;
-    try std.testing.expect(problem(half) != null);
-
-    var neither = testing.trusting;
-    neither.authorize_url = null;
-    neither.exchange = null;
-    try std.testing.expect(problem(neither) != null);
-
-    var shouting = testing.forwarded;
-    shouting.from_request.?.header = "X-Test-Identity";
-    try std.testing.expect(problem(shouting) != null);
-
-    const declared = [_]SignInProvider{ testing.trusting, testing.forwarded };
-    try std.testing.expectEqualStrings("forwarded", from_request_of(&declared).?.name);
-}

@@ -123,6 +123,8 @@ pub const Manifest = struct {
     access_keys: []const u8 = "",
     /// Its rules (`.access_rules`), each `<plugin>.<rule>` with its own operation.
     access_rules: []const @import("access.zig").DeclaredRule = &.{},
+    /// Its sign-in providers (`.sign_in_providers`), each step one of its operations.
+    sign_in_providers: []const @import("sign_in.zig").Declared = &.{},
     internal_records: []const internal_record.Collection = &.{},
     /// Its ledger (`.ledger`): account names, reasons and units; null without one.
     ledger: ?@import("ledger.zig").Declaration = null,

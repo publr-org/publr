@@ -461,6 +461,7 @@ pub const never = [_][]const u8{
     "user.sign_up",      "user.request_reset", "sign_on.configure",  "sign_on.status",
     "sign_on.redeem",    "identity.sign_in",   "identity.configure", "identity.status",
     "identity.link",     "identity.unlink",    "identity.list",      "identity.providers",
+    "identity.ask",      "identity.sign_in_link", "identity.use_link",
     "project.init",      "role.list",          "view.list",          "view.get",
     "view.create",       "view.update",        "view.delete",        "project.move_app",
     "activity.list",     "errors.list",        "secret.list",        "secret.set",

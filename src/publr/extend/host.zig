@@ -8,7 +8,6 @@ const routing = @import("route.zig");
 const Ctx = @import("../ctx.zig").Ctx;
 const policy_module = @import("policy.zig");
 const delivery = @import("delivery.zig");
-const sign_in = @import("sign_in.zig");
 const admin = @import("admin.zig");
 const powers = @import("powers.zig");
 
@@ -28,7 +27,6 @@ const Given = struct {
     bootstrap: ?type = null,
     serving: ?type = null,
     before_command: ?type = null,
-    sign_in_provider: ?type = null,
     sign_in_at: ?type = null,
     admin_brand: ?type = null,
     app_picker_segment: ?type = null,
@@ -77,7 +75,7 @@ pub const Host = struct {
     pub const Context = routing.Context;
     pub const Status = routing.Status;
     pub const HttpError = routing.Error;
-    /// What `policy`, `delivery_gate` and `sign_in_provider` take.
+    /// What `policy` and `delivery_gate` take.
     pub const Policy = policy_module.Policy;
     pub const PolicyView = policy_module.View;
     pub const PolicyRequest = policy_module.Request;
@@ -86,13 +84,6 @@ pub const Host = struct {
     pub const Delivery = delivery.Delivery;
     pub const Verdict = delivery.Verdict;
     pub const Refusal = delivery.Refusal;
-    pub const SignInProvider = sign_in.SignInProvider;
-    /// What is wrong with a sign-in provider, or null: for a plugin's own test.
-    pub const sign_in_problem = sign_in.problem;
-    pub const Claims = sign_in.Claims;
-    pub const Callback = sign_in.Callback;
-    pub const Authorize = sign_in.Authorize;
-    pub const FromRequest = sign_in.FromRequest;
     /// `publr.Host.database(ctx)`: SQL on the plugin's own tables.
     pub const Database = @import("database.zig").Database;
     pub const Statement = @import("database.zig").Statement;
@@ -172,11 +163,6 @@ pub const Host = struct {
     /// Runs before every command: `fn (*publr.Host.Command) anyerror!void`.
     pub fn before_command(host: *Host, comptime run: anytype) Error!void {
         host.give("before_command", run);
-    }
-
-    /// A "Continue with X" button on the login pages.
-    pub fn sign_in_provider(host: *Host, comptime declared: sign_in.SignInProvider) Error!void {
-        host.give("sign_in_provider", declared);
     }
 
     /// Where someone who must sign in is sent instead of the form.

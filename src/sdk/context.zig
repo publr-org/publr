@@ -232,6 +232,19 @@ pub const AccessStandIn = struct {
     ) anyerror![]const u8,
 };
 
+/// What tests give in place of plugins' sign-in providers: the providers, and what their
+/// steps' operations answer.
+pub const SignInStandIn = struct {
+    providers: []const @import("../model/sign_in.zig").Declared = &.{},
+    context: *anyopaque,
+    answer: *const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        operation: []const u8,
+        input: []const u8,
+    ) anyerror![]const u8,
+};
+
 pub const Ctx = struct {
     dependency_failure: bool = false,
 
@@ -266,6 +279,11 @@ pub const Ctx = struct {
     held_keys: ?*HeldKeys = null,
     /// Tests only: plugins' access keys and rules stood in for. Null everywhere else.
     access_stand_in: ?*const AccessStandIn = null,
+    /// Tests only: sign-in providers and their steps stood in for. Null everywhere else.
+    sign_in_stand_in: ?*const SignInStandIn = null,
+    /// While a sign-in provider's `exchange` runs: when its time is up, on the awake clock.
+    /// Only then may a call reach another server outside queued work (`http.fetch`).
+    sign_in_deadline: ?std.Io.Timestamp = null,
     /// The code a page for a visitor or a preview is at in the dimension with pages of its
     /// own (its language), from the address; empty: the main one.
     address_code: []const u8 = "",

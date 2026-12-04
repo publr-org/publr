@@ -39,8 +39,6 @@ pub const Ctx = opaque {
     /// What `make_file` answers, and what its `done` keeps.
     pub const Making = @import("files.zig").Making;
     pub const Made = @import("files.zig").Made;
-    /// What `start_session` answers.
-    pub const Session = @import("ctx/session.zig").Session;
     /// A value a message names, as `locale.say` takes it.
     pub const Said = @import("ctx/said.zig").Said;
 
@@ -69,7 +67,6 @@ pub const Ctx = opaque {
     pub const time_zone = calls.time_zone;
 
     pub const as_person = built_in.as_person;
-    pub const start_session = built_in.start_session;
 
     /// The same plugin, calling as itself with no person behind it: every call made through
     /// the answer is held to the plugin's own grants, as an installed plugin's calls are,

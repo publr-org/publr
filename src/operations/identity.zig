@@ -342,7 +342,11 @@ pub const List = manage.List;
 pub const Unlink = manage.Unlink;
 pub const Providers = providers.Providers;
 
-pub const operations = [_]type{ SignIn, Configure, Status, Link, List, Unlink, Providers };
+pub const links = @import("identity/links.zig");
+
+pub const operations = [_]type{
+    SignIn, Configure, Status, Link, List, Unlink, Providers,
+} ++ links.operations;
 
 test "an identity signs in its linked account, links by verified email, else is refused" {
     var harness: sdk.testing.Harness = undefined;

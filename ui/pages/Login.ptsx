@@ -17,6 +17,8 @@ export type LoginProps = {
     /** The provider's mark: one SVG path on a 24 by 24 canvas, drawn in the text colour. */
     icon: string;
     href: string;
+    /** How it signs in: `ask` and `browser` show the label as it is. */
+    way?: string;
   }>;
   /** False behind an identity-aware proxy: the proxy signs people in, so there is no form,
    * only the way back in through it. */
