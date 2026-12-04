@@ -664,7 +664,9 @@ fn describe(err: sdk.Error, ctx: *const sdk.Ctx) []const u8 {
 
     const text: []const u8 = switch (err) {
         error.Denied => if (caller == .anonymous)
-            "denied for an anonymous caller; use --as <user> or --as-admin"
+            "denied: a command run here acts as a visitor unless it says who it acts as; " ++
+                "put --as-admin first to act as the site's operator " ++
+                "(publr --as-admin <namespace> <verb>), or --as <email> for that account"
         else
             "denied for this caller",
         error.Invalid => "invalid input",

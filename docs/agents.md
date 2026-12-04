@@ -33,7 +33,8 @@ To find the command for a task, run `publr find "<what you want to do>"` first: 
 commands and guide entries that fit best, the installed plugins' included, as JSON.
 Answers that change a type carry `hints`: a field another API probably fits better (a
 `category` text field is a taxonomy's). They are notes; the change was made as asked.
-`--as-admin` runs a command as an administrator, `--as <email>` as that account.
+`--as-admin` runs a command as an administrator, `--as <email>` as that account; without
+either, a command acts as a visitor and most are refused.
 
 ## Publr's marketplace first
 
