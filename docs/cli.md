@@ -20,8 +20,8 @@ Output is the operation's result as JSON on stdout. Exit code `0` on success,
 given.
 
 The database is `data/publr.db` by default. Only a command that changes something makes it
-where there is none (`serve`, `project init`, a write); `--help`, `find`, a read or an
-unknown command makes nothing there and says there is no site here.
+where there is none (`serve`, `project init`, a write); `--help`, `find` or a read makes
+nothing there and says there is no site here, and an unknown command says it is unknown.
 
 ## Sites
 

@@ -1647,7 +1647,7 @@ test "without a site: docs answer, a write makes one, anything else is refused" 
         try Command.without_site(arena, &.{ "heartbeat", "check" }, &output, refusals),
     );
     try std.testing.expectEqual(
-        @as(?u8, 1),
+        @as(?u8, 2),
         try Command.without_site(arena, &.{ "nope", "verb" }, &output, refusals),
     );
     try std.testing.expectEqual(

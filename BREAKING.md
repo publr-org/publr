@@ -28,9 +28,10 @@ After: no link, or `<link rel="stylesheet" href="/boutique.css" />` beside
 ### `cli:<namespace> <verb>` where there is no site
 
 A command no longer makes a database where there is none unless it changes something
-(`serve`, `project init`, a write run anonymously or with `--as-admin`). A read, an unknown
-command, or a command with `--as` or `--device` in a folder with no `data/publr.db` (or no
-`--db` file) makes nothing and fails with exit 1, saying there is no Publr site here;
+(`serve`, `project init`, a write run anonymously or with `--as-admin`). A read, or a
+command with `--as` or `--device`, in a folder with no `data/publr.db` (or no `--db` file)
+makes nothing and fails with exit 1, saying there is no Publr site here; an unknown command
+makes nothing and fails with exit 2, as it does in a site;
 `--help`, `--commands`, `find` and a command's `--help` answer as before. A script that read
 from a fresh folder first makes its site.
 
