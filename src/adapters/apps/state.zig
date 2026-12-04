@@ -77,6 +77,9 @@ pub fn valid_options(options: Options) bool {
 /// One app as the server holds it: its templates loaded by the engine, its stylesheet
 /// compiled by the JIT, its generated client code under one fingerprint, and its output
 /// folder. Public files stay on disk outside this state.
+/// The most entries the top of an app's output folder holds when a build empties it.
+const output_entries_max: u32 = 1 << 20;
+
 pub const App = struct {
     spec: *const Spec,
     gpa: std.mem.Allocator,
@@ -334,21 +337,39 @@ pub const App = struct {
         app.output = try std.Io.Dir.cwd().createDirPathOpen(app.io, path, .{});
     }
 
-    /// `<output>/<app>/` emptied and opened again: what another version of the app built is
-    /// gone before pages are built on their first visit.
+    /// `<output>/<app>/` emptied, through the folder the app holds open (created when it
+    /// has none): what an earlier build left is gone before this one writes.
     pub fn clear_output(app: *App) !void {
         std.debug.assert(app.options.output_dir.len > 0);
 
-        var buffer: [std.fs.max_path_bytes]u8 = undefined;
-        const path = try app.output_path(&buffer);
-
-        if (app.output) |*dir| {
-            dir.close(app.io);
-            app.output = null;
+        if (app.output == null) {
+            try app.open_output();
         }
 
-        try std.Io.Dir.cwd().deleteTree(app.io, path);
-        try app.open_output();
+        const out = app.output.?;
+        var listing = try out.openDir(app.io, ".", .{
+            .iterate = true,
+        });
+        defer listing.close(app.io);
+
+        var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        var names: std.ArrayList([]const u8) = .empty;
+        var iterator = listing.iterate();
+
+        // Listed whole first: a folder changed while it is read may skip entries.
+        while (try iterator.next(app.io)) |entry| {
+            if (names.items.len == output_entries_max) {
+                return error.TooManyOutputEntries;
+            }
+
+            try names.append(arena, try arena.dupe(u8, entry.name));
+        }
+
+        for (names.items) |name| {
+            try out.deleteTree(app.io, name);
+        }
 
         std.debug.assert(app.output != null);
     }

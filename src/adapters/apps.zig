@@ -1822,3 +1822,27 @@ test "built on visit: a new build judges again every page it found drawn per vis
     _ = try build.build(harness.app, &harness.flow.project);
     try std.testing.expect(!build.per_reader(harness.app, arena, path));
 }
+
+test "a build starts from an emptied folder: a page an earlier one left is drawn again" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    const slug = try harness.publish("Kept");
+    _ = try build.build(harness.app, &harness.flow.project);
+
+    // Built on its first visit by the templates before (`.isr`, or a `[slug]` page whose
+    // records the build does not list): no build writes it, so this one takes it away.
+    try harness.app.output.?.createDirPath(std.testing.io, "left");
+    try harness.app.output.?.writeFile(std.testing.io, .{
+        .sub_path = "left/index.html",
+        .data = "<p>the old template</p>",
+    });
+    _ = try build.build(harness.app, &harness.flow.project);
+
+    const arena = harness.arena_state.allocator();
+    const path = try std.fmt.allocPrint(arena, "/posts/{s}", .{slug});
+
+    try std.testing.expect(build.built_page(harness.app, arena, "/left") == null);
+    try std.testing.expect(build.built_page(harness.app, arena, path) != null);
+}

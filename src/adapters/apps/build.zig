@@ -118,12 +118,12 @@ pub fn build(app: *App, project: *const Project) !Summary {
         try app.open_output();
     }
 
-    // Built on first visit: only the folder is made ready, what another build left gone,
-    // and every page found drawn per visitor judged again on its next visit.
-    if (app.options.on_demand) {
-        try app.clear_output();
-        try forget_per_reader(app);
-    }
+    // What an earlier build left goes first: a page built on its first visit (`.isr`, a
+    // `[slug]` page whose records the build does not list, everything under `--dev`) was
+    // drawn by templates this build may have changed, and is drawn again on its next visit.
+    // Every page found drawn per visitor is judged again then too.
+    try app.clear_output();
+    try forget_per_reader(app);
 
     var summary: Summary = .{};
 
@@ -626,7 +626,7 @@ pub fn per_reader(app: *App, arena: std.mem.Allocator, url: []const u8) bool {
 /// when its first visit finds it reading gated content, and is drawn live from then on
 /// without recording again; a new build of the app may read otherwise.
 fn forget_per_reader(app: *App) !void {
-    std.debug.assert(app.options.on_demand);
+    std.debug.assert(app.output != null);
     std.debug.assert(app.spec.name.len > 0);
 
     var arena_state = std.heap.ArenaAllocator.init(app.gpa);
