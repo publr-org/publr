@@ -13,6 +13,8 @@ const tables_module = @import("tables.zig");
 pub const Def = content_type.Def;
 pub const id_len = content_type.id_len;
 pub const list_max: u32 = 500;
+/// The longest handle or id a definition is looked up by.
+pub const key_len_max: u32 = 128;
 pub const Error = db.Error || error{Invalid};
 
 pub const Row = struct {
@@ -159,7 +161,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
 
         pub fn get_by_id(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) Error!?Row {
             std.debug.assert(id.len > 0);
-            std.debug.assert(id.len <= 128);
+            std.debug.assert(id.len <= key_len_max);
 
             var select = try connection.prepare("SELECT " ++ select_columns ++ " WHERE id = ?1");
             defer select.finalize();
@@ -175,7 +177,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             handle: []const u8,
         ) Error!?Row {
             std.debug.assert(handle.len > 0);
-            std.debug.assert(handle.len <= 128);
+            std.debug.assert(handle.len <= key_len_max);
 
             var select = try connection.prepare(
                 "SELECT " ++ select_columns ++ " WHERE handle = ?1",
@@ -354,7 +356,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             id: []const u8,
         ) Error!?Brief {
             std.debug.assert(id.len > 0);
-            std.debug.assert(id.len <= 128);
+            std.debug.assert(id.len <= key_len_max);
 
             var select = try connection.prepare("SELECT " ++ brief_columns ++ " WHERE id = ?1");
             defer select.finalize();

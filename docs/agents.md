@@ -61,11 +61,13 @@ whether plugins give it already. It decides on its side which of its plugins wha
 person asked needs, and answers them best first, leaving out those installed:
 
 ```sh
-publr plugin find --request "A shop with tea in several sizes, and orders I can manage"
-publr job answer --id <asked>            # again until it is no longer `waiting`
-publr plugin install --name checkout     # with what it requires: orders
-publr job answer --id <asked>            # `done` once they run
+publr --as-admin plugin find --request "A shop with tea in several sizes, and orders I can manage"
+publr --as-admin job answer --id <asked>        # again until it is no longer `waiting`
+publr --as-admin plugin install --name checkout # with what it requires: orders
+publr --as-admin job answer --id <asked>        # `done` once they run
 ```
+
+Both are an administrator's: on this computer `--as-admin` runs them as the site's.
 
 Both ask another server, so both answer at once with an id (`asked`) and do the work in
 the background; `job answer` reads what landed. Each answer says what the plugin gives and

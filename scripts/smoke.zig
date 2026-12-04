@@ -41,6 +41,8 @@ pub fn main(init: std.process.Init) !u8 {
     const version_line = try std.fmt.allocPrint(arena, "publr {s}\n", .{version});
 
     try expect_output(init, binary, work_dir, &.{"--version"}, version_line);
+    try @import("smoke/no_site.zig").expect_no_site(init, binary, work_dir);
+    try expect_auth(init, binary, work_dir);
     try expect_contains(init, binary, work_dir, &check, "\"echo\": \"smoke\"");
     try expect_contains(init, binary, work_dir, &admin_check, "\"caller\": \"system\"");
     try expect_contains(init, binary, work_dir, &.{"--help"}, "heartbeat check");
@@ -49,7 +51,6 @@ pub fn main(init: std.process.Init) !u8 {
     try expect_starter(init, bare, work_dir);
     try expect_contains(init, bare, work_dir, &.{"--help"}, "run `publr agents` first");
     try expect_contains(init, bare, work_dir, &.{"--commands"}, "content_type get --type <text>");
-    try expect_auth(init, binary, work_dir);
     const sandboxed = @import("smoke/sandboxed_plugins.zig");
 
     try sandboxed.expect_sandboxed_plugins(init, binary, work_dir, module);
@@ -660,12 +661,18 @@ fn expect_operator(init: std.process.Init, binary: []const u8, work_dir: []const
     });
     const echo = [_][]const u8{ "heartbeat", "check", "--echo", "forwarded" };
     const second = [_][]const u8{ "serve", "--port", "8093" };
+    // A sentence where a verb goes: refused by the server, which keeps running.
+    const sentence = [_][]const u8{
+        "report",
+        "A long sentence about what went wrong, past the longest name an operation may have",
+    };
 
     std.Io.Dir.cwd().access(init.io, session, .{}) catch {
         std.debug.print("smoke: serve: no session at {s}\n", .{session});
         return error.SmokeFailed;
     };
 
+    try expect_failure(init, binary, work_dir, &sentence, "the `publr` command's");
     try expect_contains(init, binary, work_dir, &echo, "\"echo\": \"forwarded\"");
     try expect_failure(init, binary, work_dir, &second, "already runs");
     try expect_contains(init, binary, work_dir, &.{ "apps", "load" }, "loaded in the running");

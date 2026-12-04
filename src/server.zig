@@ -290,7 +290,7 @@ fn sibling_dir(arena: std.mem.Allocator, db_path: []const u8, name: []const u8) 
     return std.fs.path.join(arena, &.{ if (parent.len == 0) "." else parent, name });
 }
 
-fn exists(io: std.Io, path: []const u8) bool {
+pub fn exists(io: std.Io, path: []const u8) bool {
     std.debug.assert(path.len > 0);
 
     std.Io.Dir.cwd().access(io, path, .{}) catch return false;
