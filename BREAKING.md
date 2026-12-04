@@ -14,6 +14,18 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `template:link /style.css`
+
+A template that links `/style.css` (`<link rel="stylesheet" href="/style.css" />`) is refused
+when the app loads. That address never answered: `public/style.css` goes in the app's
+stylesheet, which every page with a `<head>` carries inline. Remove the link; a stylesheet
+served as it is takes another name.
+
+Before: `<link rel="stylesheet" href="/style.css" />` beside `public/style.css`.
+
+After: no link, or `<link rel="stylesheet" href="/boutique.css" />` beside
+`public/boutique.css`.
+
 ### `sdk:host.sign_in_provider`
 
 Removed: a plugin lists its sign-in providers in `define`, built-in or installed alike, and

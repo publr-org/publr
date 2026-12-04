@@ -393,7 +393,7 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
 
                 if (has_rows) {
                     const rows = try data.getItems(vm.arena, field.key_ptr.*);
-                    try vm.set(object, field.key_ptr.*, try collection_at(vm, frame, rows, depth));
+                    try vm.set(object, field.key_ptr.*, try rows_at(vm, frame, rows, depth));
                 }
             }
 
@@ -402,6 +402,37 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             return object;
+        }
+
+        /// A repeater's rows: each an entry with no identity whose `data` is the row, its
+        /// fields on the row itself too (`row.heading`, as a query answers it).
+        fn rows_at(vm: *VM, frame: *Frame, rows: []const Ctx.Entry, depth: u32) !Value {
+            std.debug.assert(rows.len <= 65536);
+
+            const array = try collection_at(vm, frame, rows, depth);
+            errdefer vm.free(array);
+
+            for (rows, 0..) |row, index| {
+                const object = try vm.item(array, @intCast(index));
+                defer vm.free(object);
+                const data = try vm.get(object, "data");
+                defer vm.free(data);
+                const document = try row.data.javascript_value(vm.arena);
+
+                std.debug.assert(document == .object);
+
+                var fields = document.object.iterator();
+
+                while (fields.next()) |field| {
+                    const key = field.key_ptr.*;
+
+                    if (!std.mem.eql(u8, key, "data")) {
+                        try vm.set(object, key, try vm.get(data, key));
+                    }
+                }
+            }
+
+            return array;
         }
 
         /// Each field of a plugin's kind as its value decoded, printing as the kind's text.

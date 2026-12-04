@@ -1111,8 +1111,9 @@ fn entry_member(compiler: *Compiler, boxed: *const Expr, name: []const u8) Error
     }
 
     return compiler.fail(
-        "an entry has no `{s}` (it has id, type, slug, title, created_at, updated_at, data)",
-        .{name},
+        "an entry has no `{s}` (it has id, type, slug, title, created_at, updated_at, " ++
+            "data); its fields, a repeater row's too, are under data: `.data.{s}`",
+        .{ name, name },
     );
 }
 

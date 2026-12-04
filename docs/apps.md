@@ -34,7 +34,7 @@ apps/www/
   layouts/, components/, dynamic/   templates the pages import; the names are the app's own
   interactive/*.ptsx       PJSX components with client state (optional)
   public/                  served as-is at the mount: public/robots.txt is /robots.txt
-                           (style.css is prepended to the stylesheet instead)
+                           (style.css goes in the stylesheet instead, never at /style.css)
   middleware.zig           runs before every request for the app (optional; see Middleware)
 ```
 
@@ -367,7 +367,9 @@ const cards = home.data.products;
 ```
 
 A repeater field read without a fallback (`home.data.products`) is its rows, each an
-entry with no identity whose `data` is the row. Until the record is published the page
+entry with no identity whose `data` is the row. In a template that runs as script a row
+carries its fields itself too (`card.heading` as well as `card.data.heading`), as `query`
+answers them. Until the record is published the page
 is not found and the build stops, naming the template and the type; publishing it
 rebuilds what read it through the usual `type:<handle>` dependency.
 
@@ -916,7 +918,7 @@ open to some readers only (members-only records), which is never written to a fi
 
 | | at startup | a record changes | a template or app file changes |
 |---|---|---|---|
-| `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the changed ones when some did, the whole app when there is no build or another version of the app made it | the static pages and islands that read it are rebuilt at once; `.isr` pages that read it are dropped | the app is built again, as at startup |
+| `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the changed ones when some did, the whole app when there is no build or another version of the app made it | the static pages and islands that read it are rebuilt at once; `.isr` pages that read it are dropped | the app is built again, as at startup, from an emptied folder: a page built on its first visit (`.isr`) is built again on its next one |
 | `publr serve --dev` | nothing built; a folder `publr serve` built is emptied first | the files that read it are dropped, nothing is rebuilt | every built file is dropped, nothing is rebuilt |
 | `publr serve --dynamic` | no folder opened, nothing built | nothing to drop | nothing to drop |
 
@@ -965,7 +967,9 @@ any other path is a public file before it is a `[slug]` page or the 404. Every b
 copies public files and removes the copies it made of files since deleted, independently
 of page generation; changing an image or a public script requires no Zig compilation and does
 not invalidate generated pages. `public/style.css` is the exception: it is an input to
-the app's compiled stylesheet. A running server reads an app's public files from
+the app's compiled stylesheet, which every page with a `<head>` carries inline, and is never
+served at `/style.css`; a template that links `/style.css` is refused when the app loads.
+A stylesheet served as it is takes another name (`public/boutique.css`). A running server reads an app's public files from
 `apps/<folder>/public` beside it (`--apps <dir>` names another folder).
 
 Behind a CDN that is purged whenever the project changes, `--edge-max-age <s>` lets it keep
