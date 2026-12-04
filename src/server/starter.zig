@@ -4,7 +4,6 @@
 //! none. The page tells a site on Publr Cloud from one running on its own by
 //! `Publr.build.managed()`, so the same files serve both.
 const std = @import("std");
-const time = @import("../lib/time.zig");
 
 /// The project file a site's folder holds, naming it.
 pub const project_file = "publr.zon";
@@ -38,6 +37,26 @@ pub const default: Starter = .{
     },
 };
 
+/// Today as `2026-09-03`, UTC. Written here, not taken from `lib/time.zig`: Publr Cloud builds
+/// this file as a module of its own, which reaches nothing outside `server/`.
+fn today_text(arena: std.mem.Allocator, ms: i64) ![]const u8 {
+    std.debug.assert(ms >= 0);
+
+    const epoch: std.time.epoch.EpochSeconds = .{
+        .secs = @intCast(@divFloor(ms, 1000)),
+    };
+    const year_day = epoch.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const text = try std.fmt.allocPrint(arena, "{d}-{d:0>2}-{d:0>2}", .{
+        year_day.year,
+        month_day.month.numeric(),
+        month_day.day_index + 1,
+    });
+
+    std.debug.assert(text.len >= 10);
+    return text;
+}
+
 /// Writes `starter`'s apps into `apps`, a site's apps folder, made when missing.
 pub fn write(io: std.Io, arena: std.mem.Allocator, apps: []const u8, starter: Starter) !void {
     std.debug.assert(apps.len > 0);
@@ -45,7 +64,7 @@ pub fn write(io: std.Io, arena: std.mem.Allocator, apps: []const u8, starter: St
 
     const cwd = std.Io.Dir.cwd();
     // An app made now is written against today's API.
-    const today = try time.date_text(arena, std.Io.Clock.real.now(io).toMilliseconds());
+    const today = try today_text(arena, std.Io.Clock.real.now(io).toMilliseconds());
 
     for (starter.files) |file| {
         const path = try std.fs.path.join(arena, &.{ apps, file.path });
