@@ -383,7 +383,7 @@ pub fn CLI(comptime SDK: type) type {
                         return error.WriteFailed;
                     return 0;
                 },
-                .unknown_flag => return no_site(options, "", .anonymous),
+                .unknown_flag => return no_site("", .anonymous, options),
                 .command => |found| found,
             };
             const asked = args[command.at..];
@@ -427,13 +427,13 @@ pub fn CLI(comptime SDK: type) type {
                 }
             }
 
-            return no_site(options, asked[0], command.acting);
+            return no_site(asked[0], command.acting, options);
         }
 
         fn no_site(
-            options: NoSiteOptions,
             word: []const u8,
             acting: command_words.Acting,
+            options: NoSiteOptions,
         ) u8 {
             std.debug.assert(options.db_path.len > 0);
             std.debug.assert(word.len <= value_len_max);
@@ -1578,29 +1578,29 @@ test "without a site: docs answer, a write makes one, anything else is refused" 
     const arena = arena_state.allocator();
     var error_buffer: [4096]u8 = undefined;
     var errors: std.Io.Writer = .fixed(&error_buffer);
-    const no_site_options: NoSiteOptions = .{
+    const refusals: NoSiteOptions = .{
         .err = &errors,
     };
 
     try std.testing.expectEqual(
         @as(?u8, 0),
-        try Command.without_site(arena, &.{ "heartbeat", "check", "--help" }, &output, no_site_options),
+        try Command.without_site(arena, &.{ "heartbeat", "check", "--help" }, &output, refusals),
     );
     try std.testing.expectEqual(
         @as(?u8, 0),
-        try Command.without_site(arena, &.{"--commands"}, &output, no_site_options),
+        try Command.without_site(arena, &.{"--commands"}, &output, refusals),
     );
     try std.testing.expectEqual(
         @as(?u8, 1),
-        try Command.without_site(arena, &.{ "heartbeat", "check" }, &output, no_site_options),
+        try Command.without_site(arena, &.{ "heartbeat", "check" }, &output, refusals),
     );
     try std.testing.expectEqual(
         @as(?u8, 1),
-        try Command.without_site(arena, &.{ "nope", "verb" }, &output, no_site_options),
+        try Command.without_site(arena, &.{ "nope", "verb" }, &output, refusals),
     );
     try std.testing.expectEqual(
         @as(?u8, 2),
-        try Command.without_site(arena, &.{ "report", "a sentence" }, &output, no_site_options),
+        try Command.without_site(arena, &.{ "report", "a sentence" }, &output, refusals),
     );
 }
 
