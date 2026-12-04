@@ -2,6 +2,7 @@ const std = @import("std");
 const sdk = @import("../sdk.zig");
 const db = @import("../lib/db.zig");
 const report = @import("../lib/report.zig");
+const json_module = @import("../lib/json.zig");
 const model_role = @import("../model/role.zig");
 
 pub const args_max: u32 = 128;
@@ -829,6 +830,11 @@ pub fn parse_in(
         ) |field_name, FieldType, field_index| {
             if (flag_names(flag[2..], field_name)) {
                 const parsed = parse_value(FieldType, arena, value) catch {
+                    if (misfit_of(FieldType, arena, value)) |why| {
+                        problem.set("invalid --{s}: {s}", .{ field_name, why });
+                        return error.Invalid;
+                    }
+
                     problem.set("invalid value \"{s}\" for --{s} (expected {s})", .{
                         value,
                         field_name,
@@ -1051,6 +1057,30 @@ fn parse_json(comptime Value: type, arena: std.mem.Allocator, text: []const u8) 
     };
 }
 
+/// Where and why a JSON value given for a flag does not fit its type
+/// (`fields[1].kind: not one of the values it takes`); null for a value that is not JSON.
+fn misfit_of(comptime Value: type, arena: std.mem.Allocator, text: []const u8) ?[]const u8 {
+    std.debug.assert(text.len <= value_len_max);
+
+    const Unwrapped = switch (@typeInfo(Value)) {
+        .optional => |optional| optional.child,
+        else => Value,
+    };
+    const json = text.len > 0 and (text[0] == '{' or text[0] == '[');
+
+    if (!json) {
+        return null;
+    }
+
+    const read_as_json = switch (@typeInfo(Unwrapped)) {
+        .@"struct", .@"union" => true,
+        .pointer => |pointer| pointer.child != u8,
+        else => false,
+    };
+
+    return if (read_as_json) json_module.misfit(Unwrapped, arena, text, .{}) else null;
+}
+
 fn parse_list(
     comptime Value: type,
     arena: std.mem.Allocator,
@@ -1159,6 +1189,31 @@ test "parse_in fills fields from flags and applies defaults" {
     try std.testing.expectError(error.Invalid, bad_int);
     const invalid = "invalid value \"x\" for --times (expected integer)";
     try std.testing.expectEqualStrings(invalid, problem.text());
+}
+
+test "parse_in says where a JSON value does not fit, and why" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const Field = struct {
+        name: []const u8,
+        kind: enum { string, money },
+    };
+    const In = struct {
+        definition: struct {
+            handle: []const u8,
+            fields: []const Field,
+        },
+    };
+    var problem: Problem = .{};
+    const text = "{\"handle\":\"a\",\"fields\":[{\"name\":\"t\",\"kind\":\"strin\"}]}";
+    const misfit = parse_in(In, arena, &.{ "--definition", text }, &problem, .{});
+
+    try std.testing.expectError(error.Invalid, misfit);
+    try std.testing.expectEqualStrings(
+        "invalid --definition: fields[0].kind: not one of the values it takes",
+        problem.text(),
+    );
 }
 
 test "run: --help lists operations, unknown operation, --as sets the caller, output is JSON" {
