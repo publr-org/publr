@@ -22,14 +22,6 @@ pub const Front = union(enum) {
 /// `--device <id>`.
 pub const Acting = enum { anonymous, admin, account, device };
 
-/// The `publr` command's own words (`../cli`), which a site's Publr never answers.
-const publr_command_words = [_][]const u8{
-    "new",    "init",   "ls",      "start",   "stop",   "restart",  "open",  "logs",
-    "rm",     "rename", "upgrade", "desktop", "config", "versions", "login", "logout",
-    "whoami", "cloud",  "mcp",     "setup",   "skill",  "zig",      "pack",  "unpack",
-    "clone",  "pull",   "push",    "deploy",  "report",
-};
-
 pub fn front(args: []const []const u8) Front {
     std.debug.assert(args.len <= 1 << 16);
 
@@ -105,24 +97,6 @@ pub fn operation_name_valid(name: []const u8) bool {
     return dotted and !ends and std.mem.indexOf(u8, name, "..") == null;
 }
 
-/// Whether `word` is one of the `publr` command's own, which reaches a site's Publr only when
-/// someone runs a site's binary by itself.
-pub fn publr_command(word: []const u8) bool {
-    std.debug.assert(publr_command_words.len > 0);
-
-    if (word.len == 0) {
-        return false;
-    }
-
-    for (publr_command_words) |own| {
-        if (std.mem.eql(u8, own, word)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 test "front: the global flags, then where the command starts" {
     try std.testing.expectEqual(Front.help, front(&.{ "--as-admin", "--help" }));
     try std.testing.expectEqual(Front.commands, front(&.{"--commands"}));
@@ -156,11 +130,4 @@ test "operation_name_valid: only what could name an operation" {
 
     try std.testing.expect(!operation_name_valid(&long));
     try std.testing.expect(operation_name_valid(long[0..sdk.operation.name_len_max]));
-}
-
-test "publr_command: the publr command's words, never Publr's" {
-    try std.testing.expect(publr_command("report"));
-    try std.testing.expect(publr_command("deploy"));
-    try std.testing.expect(!publr_command("user"));
-    try std.testing.expect(!publr_command(""));
 }

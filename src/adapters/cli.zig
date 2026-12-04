@@ -80,8 +80,10 @@ pub const NoSiteOptions = struct {
     err: ?*std.Io.Writer = null,
 };
 
-const publr_command_message = "unknown command \"{s}\": it is the `publr` command's, " ++
-    "not this Publr's; run `publr {s} ...` with the `publr` command (publr.dev/install.sh)";
+/// A word that names no namespace may be the `publr` command's (`ls`, `start`, ...), reaching
+/// a site's Publr run by itself: said for every such word, so no copy of its list is kept here.
+const publr_command_hint = " If it is the `publr` command's, run it with the `publr` command " ++
+    "(publr.dev/install.sh), not a site's Publr by itself.";
 
 pub fn CLI(comptime SDK: type) type {
     return struct {
@@ -309,10 +311,6 @@ pub fn CLI(comptime SDK: type) type {
                 });
             }
 
-            if (command_words.publr_command(args[index])) {
-                return unknown_command(invocation, args[index]);
-            }
-
             return failf(invocation, "unknown command \"{s}\"; run \"publr --help\"", .{name});
         }
 
@@ -321,14 +319,10 @@ pub fn CLI(comptime SDK: type) type {
             std.debug.assert(word.len > 0);
             std.debug.assert(word.len <= value_len_max);
 
-            if (command_words.publr_command(word) and !namespace_known(word)) {
-                return failf(invocation, publr_command_message, .{ word, word });
-            }
-
             return failf(
                 invocation,
                 "unknown command \"{s}\"; commands are <namespace> <verb>, " ++
-                    "run \"publr --help\"",
+                    "run \"publr --help\"." ++ publr_command_hint,
                 .{word},
             );
         }
@@ -438,11 +432,12 @@ pub fn CLI(comptime SDK: type) type {
             std.debug.assert(options.db_path.len > 0);
             std.debug.assert(word.len <= value_len_max);
 
-            const outside = word.len > 0 and command_words.publr_command(word) and
-                !namespace_known(word);
+            const outside = word.len > 0 and !namespace_known(word) and
+                std.mem.indexOfScalar(u8, word, '.') == null;
 
             if (outside) {
-                return failf_to(options.err, publr_command_message, .{ word, word });
+                return failf_to(options.err, "unknown command \"{s}\"; commands are " ++
+                    "<namespace> <verb>, run \"publr --help\"." ++ publr_command_hint, .{word});
             }
 
             const why: []const u8 = switch (acting) {
