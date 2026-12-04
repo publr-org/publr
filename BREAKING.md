@@ -14,6 +14,19 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `cli:<namespace> <verb>` where there is no site
+
+A command no longer makes a database where there is none unless it changes something
+(`serve`, `project init`, a write run anonymously or with `--as-admin`). A read, an unknown
+command, or a command with `--as` or `--device` in a folder with no `data/publr.db` (or no
+`--db` file) makes nothing and fails with exit 1, saying there is no Publr site here;
+`--help`, `--commands`, `find` and a command's `--help` answer as before. A script that read
+from a fresh folder first makes its site.
+
+Before: `publr heartbeat check` in an empty folder made `data/` and answered.
+
+After: it fails, `no Publr site here`; run `publr project init` (or `serve`) first.
+
 ### `sdk:host.sign_in_provider`
 
 Removed: a plugin lists its sign-in providers in `define`, built-in or installed alike, and
