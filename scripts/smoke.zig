@@ -221,7 +221,7 @@ fn expect_auth(init: std.process.Init, binary: []const u8, work_dir: []const u8)
     try expect_contains(init, binary, work_dir, &login, "\"token\": \"");
     try expect_failure(init, binary, work_dir, &wrong, "wrong email or password");
     try expect_contains(init, binary, work_dir, &list, "smoke@example.com");
-    try expect_failure(init, binary, work_dir, &denied, "denied for an anonymous caller");
+    try expect_failure(init, binary, work_dir, &denied, "acts as a visitor unless");
     try expect_contains(init, binary, work_dir, &generated, "\"password\": \"");
     try expect_contains(init, binary, work_dir, &invited, "/admin/welcome?token=");
     try expect_contains(init, binary, work_dir, &relink, "/admin/welcome?token=");
