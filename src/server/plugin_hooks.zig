@@ -8,15 +8,22 @@ const registry = @import("registry.zig");
 const operator = @import("operator.zig");
 const route = @import("../sdk/plugin/route.zig");
 const Project = @import("project.zig").Project;
+const branches = @import("branches.zig");
+const builtin = @import("builtin");
 
 const process = @import("../publr/extend/process.zig");
 
 pub const Command = process.Command;
 pub const Serving = process.Serving;
 
-/// Every plugin's `before_command`, in name order, each seeing what the one before left.
+/// Core's own first (`--env`, into a branch's folder), then every plugin's
+/// `before_command`, in name order, each seeing what the one before left.
 pub fn before_command(command: *Command) !void {
     std.debug.assert(command.db_path.len > 0);
+
+    if (comptime builtin.os.tag != .wasi) {
+        try branches.before_command(command);
+    }
 
     inline for (registry.before_command) |Plugin| {
         const Hook = @TypeOf(plugin_define.get(Plugin, "before_command"));
@@ -32,10 +39,13 @@ pub fn before_command(command: *Command) !void {
     std.debug.assert(command.db_path.len > 0);
 }
 
-/// Every plugin's `serving`, in name order. One that fails stops `serve` before it answers
-/// anything: a plugin that could not start is not half there.
+/// Core's own first (the branches' addresses and cookies), then every plugin's `serving`,
+/// in name order. One that fails stops `serve` before it answers anything: a plugin that
+/// could not start is not half there.
 pub fn serving(serve: Serving) !void {
     std.debug.assert(serve.port > 0);
+
+    try branches.serving(serve);
 
     inline for (registry.serving) |Plugin| {
         const Hook = @TypeOf(plugin_define.get(Plugin, "serving"));

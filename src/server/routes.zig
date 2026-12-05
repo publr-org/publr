@@ -81,10 +81,7 @@ pub fn register(router: *http.Router) void {
         router.post(operator.route, &operator.handle);
         router.post(apps_load.route, &apps_load.handle);
         router.post(remote.route, &remote.handle);
-        router.post(clone.pack_route, &clone.prepare);
-        router.get(clone.pack_route, &clone.piece);
-        router.get(clone.pack_progress_route, &clone.pack_progress);
-        router.get(clone.size_route, &clone.size);
+        register_moves(router);
         router.get(agent_script.route, &agent_script.handle);
         router.get(oauth.resource_route, app_first(oauth.resource));
         router.get(oauth.resource_mcp_route, app_first(oauth.resource));
@@ -120,6 +117,19 @@ pub fn register(router: *http.Router) void {
     std.debug.assert(router.routes_len == fixed + admin.routes_count + apps_adapter.routes_count +
         media_adapter.routes_count);
     plugin_routes.assert_unshadowed(native_plugin_routes.shadowed(router, first_core));
+}
+
+/// What `publr clone` reads a site with and `publr push` sends a branch to.
+fn register_moves(router: *http.Router) void {
+    const before = router.routes_len;
+
+    router.post(clone.pack_route, &clone.prepare);
+    router.get(clone.pack_route, &clone.piece);
+    router.get(clone.pack_progress_route, &clone.pack_progress);
+    router.get(clone.size_route, &clone.size);
+    @import("branches.zig").register(router);
+
+    std.debug.assert(router.routes_len > before);
 }
 
 /// Router middleware: a response that did not choose a cache policy gets `private, no-store`,

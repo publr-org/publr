@@ -1,11 +1,14 @@
 alert-triangle
 audio
+branch
 calendar-check
 chart
 check
 components
 device-desktop
 duplicate
+environment
+environment-root
 external
 file
 folder
@@ -26,6 +29,7 @@ pattern
 pin
 quote
 replace
+rocket
 settings
 sparkles
 stack

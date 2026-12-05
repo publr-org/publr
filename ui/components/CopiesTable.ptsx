@@ -1,0 +1,219 @@
+import { Publr } from "publr-jsx";
+import { send } from "publr/operations";
+import { IndexSection } from "./IndexSection.ptsx";
+import { CopyDelete } from "./CopyDelete.ptsx";
+import { CopyEdit } from "./CopyEdit.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
+import { DropdownMenuContent } from "@publr/ui/DropdownMenuContent.ptsx";
+import { DropdownMenuItem } from "@publr/ui/DropdownMenuItem.ptsx";
+import { DropdownMenuSeparator } from "@publr/ui/DropdownMenuSeparator.ptsx";
+import { DropdownMenuTrigger } from "@publr/ui/DropdownMenuTrigger.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { TreeGuides } from "@publr/ui/TreeGuides.ptsx";
+
+const DEPTH_CLASSES = {
+  "0": "",
+  "1": "pl-5",
+  "2": "pl-10",
+  "3": "pl-15",
+} as const;
+
+const GUIDES = {
+  none: "none",
+  pass: "pass",
+  tee: "tee",
+  elbow: "elbow",
+  stem: "stem",
+} as const;
+
+const TONES = {
+  live: "success",
+  staging: "info",
+  development: "review",
+  branch: "warning",
+} as const;
+
+
+/** Opens an admin page: the list again after a change, saying why when it was refused. */
+const go = (path: string) => {
+  window.location.href = Publr.url(path);
+};
+
+export const state = Publr.reactive({ sending: false });
+
+/** Sends the fields of the form the button is in to the operation the form names
+ * (`data-operation`) as the person looking, then opens the list again; a refusal opens it
+ * saying why. A button sends it: the frame submits no form. */
+export const sendForm = (event: Event) => {
+  state.sending = true;
+  const form = (event.target as Element).closest("form") as HTMLFormElement;
+  send(form.dataset.operation ?? "", Object.fromEntries(new FormData(form))).then(
+    () => go("/admin/settings/branches"),
+    (error: Error) => go(`/admin/settings/branches?failed=${encodeURIComponent(error.message)}`),
+  );
+};
+
+export type CopiesTableProps = {
+  /** Every copy, as a tree: production first, the copies made from each under it. */
+  copies: Array<{
+    name: string;
+    title: string;
+    /** `live`, `staging`, `development` or `branch`. */
+    kind: string;
+    kind_label: string;
+    base: string;
+    created: string;
+    aliases: string;
+    running: boolean;
+    current: boolean;
+    /** The site's own folder: never removed. */
+    root: boolean;
+    /** How deep in the tree: "0" for an environment, one more per branch level. */
+    depth: string;
+    /** The tree lines in each indent column: `none`, `pass`, `tee` or `elbow`. */
+    guide_1: string;
+    guide_2: string;
+    guide_3: string;
+    guide_4: string;
+    /** `environment-root`, `environment` or `branch`. */
+    icon: string;
+    /** Why it cannot be deleted; empty when it can. */
+    kept: string;
+    /** The copies made from it, which keep it from being deleted. */
+    children: Array<{ title: string; kind: string }>;
+    /** What plugins building on branches offer on this row (review it, merge it). */
+    actions: Array<{ label: string; href: string }>;
+  }>;
+};
+
+/** Settings › Branches' list: every copy of the site with its base, each row's menu
+ * switching to it, starting, changing or deleting it, and what other plugins offer on it. */
+export function CopiesTable({ copies }: CopiesTableProps) {
+  return (
+    <div class="contents">
+      <IndexSection title={Publr.t("Copies of the site")}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{Publr.t("Name")}</TableHead>
+              <TableHead>{Publr.t("Kind")}</TableHead>
+              <TableHead>{Publr.t("Base")}</TableHead>
+              <TableHead>{Publr.t("Created")}</TableHead>
+              <TableHead>{Publr.t("Status")}</TableHead>
+              <TableHead></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {copies.map((row) => (
+              <TableRow>
+                <TableCell>
+                  <div class={["relative flex items-center gap-2.5", DEPTH_CLASSES[row.depth as keyof typeof DEPTH_CLASSES] ?? ""]}>
+                    <TreeGuides
+                      level_1={GUIDES[row.guide_1 as keyof typeof GUIDES] ?? "none"}
+                      level_2={GUIDES[row.guide_2 as keyof typeof GUIDES] ?? "none"}
+                      level_3={GUIDES[row.guide_3 as keyof typeof GUIDES] ?? "none"}
+                      level_4={GUIDES[row.guide_4 as keyof typeof GUIDES] ?? "none"}
+                      extend="table-cell"
+                    />
+                    <Icon name={row.icon === "environment-root" ? "environment-root" : row.icon === "branch" ? "branch" : "environment"} size="sm" classes="shrink-0" />
+                    <div class="min-w-0">
+                      {row.current ? (
+                        <Text as="p" variant="body-sm">{row.title}</Text>
+                      ) : (
+                        <Link href={`/admin/branches/switch/${row.name}?path=/admin`} variant="body-sm" tone="default">{row.title}</Link>
+                      )}
+                      <Text as="p" variant="body-sm" tone="muted">
+                        {row.aliases === "" ? row.name : Publr.t("{name} · also {aliases}", { name: row.name, aliases: row.aliases })}
+                      </Text>
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Status tone={TONES[row.kind as keyof typeof TONES] ?? "neutral"}>{row.kind_label}</Status>
+                </TableCell>
+                <TableCell>
+                  {row.root ? (
+                    <Status tone="neutral">{Publr.t("The site itself")}</Status>
+                  ) : (
+                    <Text as="span" variant="body-sm">{row.base}</Text>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <Text as="span" variant="body-sm" tone="muted">{row.created}</Text>
+                </TableCell>
+                <TableCell>
+                  {row.current ? (
+                    <Status tone="success">{Publr.t("You are here")}</Status>
+                  ) : row.running ? (
+                    <Status tone="success">{Publr.t("Running")}</Status>
+                  ) : (
+                    <Status tone="neutral">{Publr.t("Stopped")}</Status>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <div class="flex justify-end">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="sm" hierarchy="tertiary" label={Publr.t("Actions for {title}", { title: row.title })} title={Publr.t("Actions")}>
+                          <Icon name="more" size="sm" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="right">
+                        {row.current ? (
+                          <DropdownMenuItem disabled>{Publr.t("Switch to")}</DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem href={`/admin/branches/switch/${row.name}?path=/admin/settings/branches`}>{Publr.t("Switch to")}</DropdownMenuItem>
+                        )}
+                        {!row.current && !row.running && (
+                          <form data-operation="branch.open">
+                            <input type="hidden" name="name" value={row.name} />
+                            <DropdownMenuItem type="button" onClick={sendForm}>{Publr.t("Start")}</DropdownMenuItem>
+                          </form>
+                        )}
+                        <CopyEdit
+                                          name={row.name}
+                          title={row.title}
+                          base={row.root ? Publr.t("The site itself") : row.base}
+                          kept={row.kept}
+                          children_list={row.children}
+                          send={sendForm}
+                          block
+                        >
+                          <DropdownMenuItem>{Publr.t("Edit")}</DropdownMenuItem>
+                        </CopyEdit>
+                        {row.actions.map((action) => (
+                          <DropdownMenuItem href={action.href}>{action.label}</DropdownMenuItem>
+                        ))}
+                        <DropdownMenuSeparator />
+                        <CopyDelete
+                                          name={row.name}
+                          title={row.title}
+                          kept={row.kept}
+                          children_list={row.children}
+                          send={sendForm}
+                          block
+                        >
+                          <DropdownMenuItem variant="destructive">{Publr.t("Delete")}</DropdownMenuItem>
+                        </CopyDelete>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </IndexSection>
+    </div>
+  );
+}

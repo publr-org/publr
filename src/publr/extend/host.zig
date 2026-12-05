@@ -30,7 +30,6 @@ const Given = struct {
     sign_in_at: ?type = null,
     admin_brand: ?type = null,
     app_picker_segment: ?type = null,
-    copies: ?type = null,
     hosted: ?type = null,
 };
 
@@ -203,11 +202,6 @@ pub const Host = struct {
             pub const Drawn = View;
             pub const props_of = props;
         });
-    }
-
-    /// This site keeps copies of itself, listed by this operation of the plugin's own.
-    pub fn copies(host: *Host, comptime Operation: type) Error!void {
-        host.give("copies", Operation);
     }
 
     /// The site runs on Publr Cloud.

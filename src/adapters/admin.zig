@@ -207,7 +207,7 @@ pub const routes_count: u32 = 175 + assets.routes_count + @import("admin/ledger.
     rail_pages.routes_count + @import("admin/updates.zig").routes_count +
     provider_pages.routes_count + user_type_pages.routes_count + live_pages.routes_count +
     design_pages.routes_count + @import("admin/plugins/translations.zig").routes_count +
-    @import("admin/connect.zig").routes_count;
+    @import("admin/connect.zig").routes_count + @import("admin/branches.zig").routes_count;
 pub const assets = @import("admin/assets.zig");
 
 const store = @import("../store.zig");
@@ -256,6 +256,7 @@ pub fn register(router: *http.Router) void {
     router.post("/admin/settings/devices/:id/access", &device_pages.update);
     router.get("/admin/settings/devices/approve", &device_pages.approve_page);
     router.post("/admin/settings/devices/approve", &device_pages.decide);
+    @import("admin/branches.zig").register(router);
     register_settings_pages(router);
     @import("admin/plugins.zig").register(router);
     @import("admin/connect.zig").register(router);

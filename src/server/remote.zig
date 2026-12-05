@@ -153,7 +153,7 @@ pub fn run_in(
         return run_words(project, arena, device, args);
     }
 
-    const list = registry.copies_list orelse return refused("This site has no copies");
+    const list = registry.copies_list orelse return refused("Branches are unavailable here");
     const dot = std.mem.indexOfScalar(u8, list, '.').?;
     const words = [_][]const u8{ list[0..dot], list[dot + 1 ..] };
     const listed = try run_words(project, arena, device, &words);
@@ -166,7 +166,7 @@ pub fn run_in(
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
     }) catch return refused("The copies could not be read");
-    const copy = copy_named(parsed.environments, args[1]) orelse {
+    const copy = copy_named(parsed.copies, args[1]) orelse {
         return refused("No environment, branch or alias of that name");
     };
 
@@ -228,7 +228,7 @@ fn run_copy(
     };
 }
 
-/// One copy as `environments list` and `open` answer it: what `--env` needs.
+/// One copy as `branch list` and `open` answer it: what `--env` needs.
 pub const Copy = struct {
     name: []const u8,
     aliases: []const []const u8 = &.{},
@@ -236,7 +236,7 @@ pub const Copy = struct {
     current: bool = false,
 };
 pub const Copies = struct {
-    environments: []const Copy,
+    copies: []const Copy,
 };
 
 /// The copy called `name`, by its slug or an alias; null when none is.

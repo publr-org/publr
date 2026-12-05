@@ -1,0 +1,585 @@
+//! Branches: the site's copies, listed, made, renamed, started, stopped, deleted and switched
+//! to, signed in. The work on disk and the copies' servers are `server/branches/`; these are
+//! the calls. Where the process manages no copies (the browser build) every one refuses:
+//! branches are unavailable here.
+const std = @import("std");
+const sdk = @import("../sdk.zig");
+const store = @import("../store.zig");
+const public = @import("../publr/operations/branch.zig");
+const state = @import("../server/branches/state.zig");
+const actions = @import("../server/branches/actions.zig");
+const place = @import("../server/branches/place.zig");
+const host_module = @import("../server/branches/host.zig");
+const HostApi = @import("../sdk/plugin/context.zig").HostApi;
+
+const Ctx = sdk.Ctx;
+const Grant = sdk.Grant;
+const Error = sdk.Error;
+const Host = host_module.Host;
+
+pub const Entry = public.Entry;
+pub const Kind = public.Kind;
+pub const Role = public.Role;
+pub const Kinds = public.Kinds;
+pub const Located = public.Located;
+
+pub const namespace = public.namespace;
+
+pub const unavailable_here = public.unavailable_here;
+
+/// The file a folder that is a copy of another site keeps, naming that site.
+pub const clone_link = ".publr/clone.json";
+const clone_link_bytes_max: u32 = 64 << 10;
+
+/// The copies this process manages; refused as unavailable where it manages none.
+pub fn host(ctx: *Ctx) Error!*Host {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    return state.of_ctx(ctx) orelse return ctx.fail(unavailable_here);
+}
+
+/// The copy the site's own address serves: production, unless a plugin moves it
+/// (`branch.live`, the copy's name). Never stopped or deleted, and the copy that signs
+/// people in to the others.
+pub fn live_of(ctx: *Ctx) Error![]const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const named = try modded(ctx, public.live_mod, []const u8, &.{place.production});
+
+    if (named[0].len == 0) {
+        return place.production;
+    }
+
+    return named[0];
+}
+
+/// The kinds of copy on offer here: branches always, environments where a plugin offers
+/// them (`branch.kinds`).
+pub fn kinds_of(ctx: *Ctx) Error!Kinds {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const kinds = try modded(ctx, public.kinds_mod, Kinds, &.{Kinds{}});
+
+    return kinds[0];
+}
+
+/// Copies as people see them: what plugins add to each (`branch.entries`: other names for
+/// it, where a branch is reviewed).
+pub fn shown(ctx: *Ctx, entries: []Entry) Error![]Entry {
+    std.debug.assert(entries.len <= 4096);
+
+    if (entries.len == 0) {
+        return entries;
+    }
+
+    const changed = try modded(ctx, public.entries_mod, Entry, entries);
+
+    std.debug.assert(changed.len == entries.len);
+
+    @memcpy(entries, changed);
+
+    return entries;
+}
+
+/// One copy as people see it (`shown`).
+pub fn shown_one(ctx: *Ctx, entry: Entry) Error!Entry {
+    std.debug.assert(entry.name.len > 0);
+
+    var one = [_]Entry{entry};
+
+    _ = try shown(ctx, &one);
+
+    return one[0];
+}
+
+fn modded(
+    ctx: *Ctx,
+    comptime name: []const u8,
+    comptime Value: type,
+    values: []const Value,
+) Error![]const Value {
+    std.debug.assert(values.len > 0);
+
+    var api: HostApi = .{
+        .inner = ctx,
+    };
+
+    return api.mod_all(name, Value, values);
+}
+
+pub const List = struct {
+    pub const shape = public.List;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, _: In, _: *const Grant) Error!Out {
+        const keeper = try host(ctx);
+        const live = try live_of(ctx);
+        const found = try ctx.arena.dupe(Entry, try actions.list(keeper, ctx.arena, live));
+
+        std.debug.assert(found.len > 0);
+        std.debug.assert(std.mem.eql(u8, found[0].name, place.production));
+
+        return .{
+            .copies = try shown(ctx, found),
+        };
+    }
+};
+
+pub const Create = struct {
+    pub const shape = public.Create;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        if (in.kind == .branch and in.role != .none) {
+            return error.Invalid;
+        }
+
+        if (in.kind == .environment and !(try kinds_of(ctx)).environment) {
+            return ctx.fail(public.not_offered);
+        }
+
+        const keeper = try host(ctx);
+
+        if (try copy_of(keeper, ctx.arena)) |site| {
+            return ctx.fail(.{
+                .name = public.in_a_copy.name,
+                .status = public.in_a_copy.status,
+                .message = try in_a_copy_message(ctx.arena, site),
+            });
+        }
+
+        const shorts = try actions.short_for(keeper, ctx.arena, in.from);
+
+        if (if (in.kind == .branch) shorts.branch else shorts.environment) |short| {
+            const said = try short.values(ctx.arena);
+
+            return ctx.fail(.{
+                .name = public.no_room.name,
+                .status = public.no_room.status,
+                .message = try std.fmt.allocPrint(
+                    ctx.arena,
+                    "Not enough space for another copy: it needs about {s} MB and {s} MB " ++
+                        "is free",
+                    .{ said.needed, said.free },
+                ),
+            });
+        }
+
+        const made = actions.create(keeper, ctx.arena, .{
+            .kind = in.kind,
+            .title = std.mem.trim(u8, in.name, " "),
+            .from = in.from,
+            .role = in.role,
+            .made_by = device_name(ctx),
+        }, try live_of(ctx)) catch |err| return switch (err) {
+            error.Conflict => ctx.fail(public.taken),
+            error.Invalid => ctx.fail(public.wrong_base),
+            else => err,
+        };
+
+        return shown_one(ctx, made);
+    }
+};
+
+/// The device making the call, as its person approved it; empty for anyone else.
+fn device_name(ctx: *const Ctx) []const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    return switch (ctx.caller) {
+        .token => |token| token.name,
+        else => "",
+    };
+}
+
+/// The site the folder `host` runs in is a copy of (`.publr/clone.json`); null when it is
+/// a site of its own.
+pub fn copy_of(keeper: *const Host, arena: std.mem.Allocator) Error!?[]const u8 {
+    std.debug.assert(keeper.root_len > 0);
+
+    const path = try std.fs.path.join(arena, &.{ keeper.root_dir(), clone_link });
+    const limit: std.Io.Limit = .limited(clone_link_bytes_max);
+    const text = std.Io.Dir.cwd().readFileAlloc(keeper.io, path, arena, limit) catch |err| {
+        return switch (err) {
+            error.FileNotFound => null,
+            error.OutOfMemory => error.OutOfMemory,
+            // Present but unreadable: still a copy, of a site it cannot name.
+            else => "another site",
+        };
+    };
+    const Link = struct {
+        site: []const u8 = "",
+    };
+    const link = std.json.parseFromSliceLeaky(Link, arena, text, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch return "another site";
+
+    return if (link.site.len > 0) link.site else "another site";
+}
+
+/// What a person reads when a copy is asked for a branch.
+pub fn in_a_copy_message(arena: std.mem.Allocator, site: []const u8) Error![]const u8 {
+    std.debug.assert(site.len > 0);
+
+    return std.fmt.allocPrint(
+        arena,
+        "This folder is a copy of {s}; its work goes up as one branch with `publr push`.",
+        .{site},
+    ) catch error.OutOfMemory;
+}
+
+pub const Update = struct {
+    pub const shape = public.Update;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const keeper = try host(ctx);
+        const title = std.mem.trim(u8, in.title, " ");
+        const role = in.role orelse .none;
+        const live = try live_of(ctx);
+        const changed = actions.update(keeper, ctx.arena, in.name, title, role, live) catch |err| {
+            return switch (err) {
+                error.Invalid => ctx.fail(public.wrong_title),
+                else => err,
+            };
+        };
+
+        return shown_one(ctx, changed);
+    }
+};
+
+pub const Delete = struct {
+    pub const shape = public.Delete;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const keeper = try host(ctx);
+
+        actions.delete(keeper, ctx.arena, in.name, try live_of(ctx)) catch |err| switch (err) {
+            error.Conflict, error.Invalid => return ctx.fail(public.kept),
+            else => return err,
+        };
+
+        return .{
+            .deleted = true,
+        };
+    }
+};
+
+pub const Open = struct {
+    pub const shape = public.Open;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const keeper = try host(ctx);
+        const opened = try actions.open(keeper, ctx.arena, in.name, try live_of(ctx));
+
+        return shown_one(ctx, opened);
+    }
+};
+
+pub const Stop = struct {
+    pub const shape = public.Stop;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const keeper = try host(ctx);
+
+        return .{
+            .stopped = try actions.stop(keeper, ctx.arena, in.name, try live_of(ctx)),
+        };
+    }
+};
+
+pub const Switch = struct {
+    pub const shape = public.Switch;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        // A person, in the browser or through a device acting for them (`publr branch
+        // switch` prints the link for them to open).
+        const user_id = ctx.caller.user_id() orelse return error.Denied;
+        const keeper = try host(ctx);
+        const found = try store.users.find_by_id(ctx.db, ctx.arena, user_id) orelse {
+            return error.Denied;
+        };
+        const email = found.user.email;
+
+        std.debug.assert(email.len > 0);
+
+        const url = try actions.handoff(keeper, ctx.arena, in.name, email, try live_of(ctx));
+        const path = if (local_path(in.path)) in.path else "/admin";
+
+        // The copy answering hands back `/admin`: the page is simply this one.
+        if (std.mem.eql(u8, url, "/admin")) {
+            return .{
+                .url = path,
+            };
+        }
+
+        return .{
+            .url = try std.fmt.allocPrint(ctx.arena, "{s}&next={s}", .{
+                url,
+                try escaped(ctx.arena, path),
+            }),
+        };
+    }
+};
+
+/// A path on this site: one leading slash, not `//` or `/\\` (another host), no control
+/// characters.
+pub fn local_path(path: []const u8) bool {
+    std.debug.assert(path.len <= 1 << 16);
+
+    if (path.len == 0 or path[0] != '/') {
+        return false;
+    }
+
+    if (path.len > 1 and (path[1] == '/' or path[1] == '\\')) {
+        return false;
+    }
+
+    for (path) |char| {
+        if (char < 0x20 or char == 0x7f) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/// A path as one query value: everything but unreserved characters and `/` escaped.
+pub fn escaped(arena: std.mem.Allocator, path: []const u8) Error![]const u8 {
+    std.debug.assert(path.len > 0);
+
+    var out: std.ArrayList(u8) = .empty;
+
+    for (path) |char| {
+        const plain = std.ascii.isAlphanumeric(char) or char == '/' or char == '-' or
+            char == '_' or char == '.' or char == '~';
+
+        if (plain) {
+            try out.append(arena, char);
+        } else {
+            try out.print(arena, "%{X:0>2}", .{char});
+        }
+    }
+
+    return out.items;
+}
+
+pub const Locate = struct {
+    pub const shape = public.Locate;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(in.name.len > 0);
+
+        const keeper = try host(ctx);
+        const live = try live_of(ctx);
+        var found = located(keeper, ctx.arena, in.name, live) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotFound => return error.NotFound,
+            else => {
+                std.log.warn("branch locate: {t}", .{err});
+                return error.Unavailable;
+            },
+        };
+
+        found.entry = try shown_one(ctx, found.entry);
+
+        return found;
+    }
+};
+
+fn located(
+    keeper: *Host,
+    arena: std.mem.Allocator,
+    wanted: []const u8,
+    live: []const u8,
+) !Located {
+    std.debug.assert(keeper.data_dir_len > 0);
+
+    const name = if (wanted.len == 0) keeper.current_name() else wanted;
+    const found = try keeper.locate(arena, name) orelse return error.NotFound;
+    const entry = try keeper.entry_of(arena, name, found, live);
+    const base = try std.fs.path.join(arena, &.{ found.folder, place.base_dir });
+    const based = try std.fs.path.join(arena, &.{ base, place.db_path });
+    const cwd = std.Io.Dir.cwd();
+
+    std.debug.assert(entry.name.len > 0);
+
+    return .{
+        .entry = entry,
+        .folder = try cwd.realPathFileAlloc(keeper.io, found.folder, arena),
+        .db_path = try cwd.realPathFileAlloc(keeper.io, found.db_path, arena),
+        .base = if (found.kind == .branch and place.exists(keeper.io, based))
+            try cwd.realPathFileAlloc(keeper.io, base, arena)
+        else
+            "",
+    };
+}
+
+pub const Exchange = struct {
+    pub const shape = public.Exchange;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.now_ms >= 0);
+
+        if (in.value.len == 0) {
+            return error.BadCredentials;
+        }
+
+        return .{
+            .provider = provider_name,
+            .subject = in.value,
+            .email = in.value,
+            .verified = true,
+        };
+    }
+};
+
+/// Core's sign-in provider for going from one copy to another: no button, only the one-time
+/// link another copy asks this one for (`identity.sign_in_link`) leads in.
+pub const provider_name = "branch";
+
+pub const sign_in_provider: @import("../model/sign_in.zig").Declared = .{
+    .name = provider_name,
+    .label = "Branches",
+    .icon = "M6 3v12M18 3v6M6 15a6 6 0 0 0 12-6",
+    .plugin = provider_name,
+    .exchange = Exchange.name,
+};
+
+pub const operations = [_]type{
+    List,
+    Create,
+    Update,
+    Delete,
+    Open,
+    Stop,
+    Switch,
+    Locate,
+    Exchange,
+};
+
+test "a local path is one slash deep, with nothing that ends a line" {
+    try std.testing.expect(local_path("/admin/content"));
+    try std.testing.expect(!local_path("//evil.example"));
+    try std.testing.expect(!local_path("/\\evil.example"));
+    try std.testing.expect(!local_path("admin"));
+    try std.testing.expect(!local_path("/a\nb"));
+}
+
+test "where no copies are managed, every call refuses: branches are unavailable here" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const registry = @import("../server/registry.zig");
+    var system = harness.ctx(.system);
+
+    try std.testing.expectError(error.Failed, registry.SDK.dispatch(&system, List, .{}));
+    try std.testing.expectEqualStrings(unavailable_here.name, system.failure.?.name);
+}
