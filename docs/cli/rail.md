@@ -1,6 +1,6 @@
 # CLI: `rail`
 
-The rail holds Overview, Content and Media, then the pages the person pinned, in the order
+The rail holds Content, Media and Build, then the pages the person pinned, in the order
 pinned. Nothing else adds to it: plugins register pages (listed under Settings) and
 sections (listed in Content), and each person pins the ones they use, here or with the pin
 at the end of a row in those sidebars. A pin names a page: a core one by its address below

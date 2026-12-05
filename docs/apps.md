@@ -780,7 +780,7 @@ Hiding it is remembered too; a small triangle then appears when the pointer reac
 page's bottom-right corner, and clicking it brings the bar back.
 
 While the bar shows, a paste with nothing focused (what a dictation app does when it stops
-listening) shows the words above it with **Ask in admin**: the admin's Overview opens in a
+listening) shows the words above it with **Ask in admin**: the admin's Build page opens in a
 new tab with them in the prompt and the page's address sent with them, for the person to
 send with Build. The page never starts a turn: its scripts are its author's. Pictures are
 not carried; the bar says to paste them in the admin. Esc or the X dismisses the words.
@@ -793,12 +793,19 @@ session has ended, the script clears the cookie.
 
 A page's scripts are its author's, so they never run as someone who may use the admin. The
 admin always has an origin of its own (`serve --admin-url`; by default `admin.<host>` on the
-site's port, `admin.localhost:<port>` on this machine), so the site's host never sees the
+site's port, `admin.shop.localhost` for a site at `shop.localhost`), so the site's host never sees the
 admin's session: a signed-in administrator gets the page as it is, its storage, cookies and
 other sites' embeds working. The admin's host sends any page opened there to the site's
 host, through `/_publr/staff`, which keeps a pass there for 12 hours. The pass shows the
 toolbar (its links to the admin's host) and opens nothing else. The site's host sends
 `/admin` and `/auth/sign-on` to the admin's.
+
+A browser that holds more cookies for the host than a request can carry (other sites' own,
+left from when several shared the host) is not turned away with a 431: the answer expires
+every cookie of another Publr it can see (`publr_…_<mark>` whose mark is not this site's)
+and sends the browser back to the same address, which then fits. The site's own cookies stay,
+and its session with them. Cookies a branch sets are kept under its path and for a week at
+most.
 
 On the admin's host, a page loaded in a frame (a preview, the editor's canvas) is sandboxed
 without `allow-same-origin`: its origin is opaque, the session cookie is not sent from it,

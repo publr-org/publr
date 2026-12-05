@@ -1,6 +1,6 @@
 //! A sign-in offered to a person's own computer: approved as it is made, by the person signed
 //! in to the admin, and collected once with `device claim` by whoever holds its code within
-//! ten minutes. What the Overview's agent command carries, so setting up a computer is one
+//! ten minutes. What Build's agent command carries, so setting up a computer is one
 //! command with nothing to approve.
 
 const std = @import("std");
@@ -15,7 +15,7 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 
 /// What the device is called until its CLI names it.
-pub const offered_name = "A computer set up from the Overview";
+pub const offered_name = "A computer set up from Build";
 
 pub const Offer = struct {
     pub const shape = public.Offer;

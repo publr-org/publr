@@ -32,19 +32,18 @@ pub const Options = struct {
     section_page: ?[]const u8 = null,
 };
 
-/// `section`: a plugin's part of the admin, its own types in its own sidebar.
-pub const Area = enum { overview, content, media, design, settings, section };
+/// `section`: a plugin's part of the admin, its own types in its own sidebar. `design`: the
+/// design pages, which the rail has no item for.
+pub const Area = enum { build, content, media, design, settings, section };
 
-/// The rail section of an address: the overview, the content and its records, and the
-/// rest (settings, structure, plugins' pages) under Settings.
+/// The rail section of an address: Build and its conversations, the content and its records,
+/// the media, and the rest (settings, structure, plugins' pages) under Settings.
 pub fn area_of(path: []const u8) Area {
     std.debug.assert(path.len > 0);
     std.debug.assert(path[0] == '/');
 
-    const home = std.mem.eql(u8, path, "/admin") or std.mem.eql(u8, path, "/admin/");
-
-    if (home or under(path, "/admin/ai")) {
-        return .overview;
+    if (under(path, "/admin/build") or under(path, "/admin/ai")) {
+        return .build;
     }
 
     if (under(path, "/admin/content")) {
@@ -313,7 +312,7 @@ fn sidebar_of(
     listing.* = session.*;
 
     switch (area) {
-        .overview, .media, .design, .section => return null,
+        .build, .media, .design, .section => return null,
         .content => {
             const kept = try session.arena.create(ContentSidebar);
 
@@ -378,8 +377,10 @@ const SettingsSidebar = struct {
     }
 };
 
-test "area_of: the overview, the content, and everything else under Settings" {
-    try std.testing.expectEqual(Area.overview, area_of("/admin"));
+test "area_of: Build, the content, and everything else under Settings" {
+    try std.testing.expectEqual(Area.build, area_of("/admin/build"));
+    try std.testing.expectEqual(Area.build, area_of("/admin/ai/01a1"));
+    try std.testing.expectEqual(Area.settings, area_of("/admin/builder"));
     try std.testing.expectEqual(Area.content, area_of("/admin/content"));
     try std.testing.expectEqual(Area.content, area_of("/admin/content/42/revisions"));
     try std.testing.expectEqual(Area.media, area_of("/admin/media"));

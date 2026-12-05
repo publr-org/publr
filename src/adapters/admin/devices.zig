@@ -6,7 +6,7 @@ const registry = @import("../../server/registry.zig");
 const device_operations = @import("../../operations/device.zig");
 const people = @import("../../operations/device/people.zig");
 const role = @import("../../model/role.zig");
-const dashboard = @import("dashboard.zig");
+const build = @import("build.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -48,7 +48,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         };
     }
 
-    const mcp = try dashboard.mcp_of(&session);
+    const mcp = try build.mcp_of(&session);
     const pages = try admin.pager.links(
         arena,
         back,
@@ -64,8 +64,8 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .mcp_name = mcp.name,
         .mcp_site = mcp.site,
         .cursor_link = mcp.cursor_link,
-        .reachable = dashboard.reachable(&session),
-        .proxied = dashboard.proxied(&session),
+        .reachable = build.reachable(&session),
+        .proxied = build.proxied(&session),
         .copies = registry.copies_list != null,
         .everyone = everyone,
         .devices = rows,

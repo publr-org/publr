@@ -157,8 +157,9 @@ pub fn summary_of(text: []const u8) []const u8 {
     return clipped(std.mem.trimEnd(u8, trimmed[0..line_end], " \t\r"), summary_len_max);
 }
 
-/// Whether the workspace's preview may show `href`: never the overview, whose prompt
-/// starts a conversation, nor a workspace, so no AI is ever drawn inside its own preview.
+/// Whether the workspace's preview may show `href`: never Build (nor `/admin`, which leads
+/// there with words handed over), whose prompt starts a conversation, nor a workspace, so no
+/// AI is ever drawn inside its own preview.
 pub fn previewable(href: []const u8) bool {
     std.debug.assert(href.len <= href_len_max);
 
@@ -175,11 +176,11 @@ pub fn previewable(href: []const u8) bool {
         return true;
     }
 
-    const overview = std.mem.eql(u8, path, "/admin");
+    const build = std.mem.eql(u8, path, "/admin") or std.mem.eql(u8, path, "/admin/build");
     const workspace = std.mem.eql(u8, path, "/admin/ai") or
         std.mem.startsWith(u8, path, "/admin/ai/");
 
-    return path.len > 0 and !overview and !workspace;
+    return path.len > 0 and !build and !workspace;
 }
 
 /// Whether the corner chat may wrap `page` in its frame while the agent works: an admin
@@ -302,11 +303,13 @@ test "a conversation is over once it finished, stopped or failed" {
     try std.testing.expect(State.parse("paused") == null);
 }
 
-test "the preview never shows the overview or a workspace" {
+test "the preview never shows Build or a workspace" {
     try std.testing.expect(!previewable(""));
     try std.testing.expect(!previewable("/admin"));
     try std.testing.expect(!previewable("/admin/"));
     try std.testing.expect(!previewable("/admin?tool=cursor"));
+    try std.testing.expect(!previewable("/admin/build?ask=Add+a+page"));
+    try std.testing.expect(previewable("/admin/builder"));
     try std.testing.expect(!previewable("/admin/ai"));
     try std.testing.expect(!previewable("/admin/ai/0123456789abcdefghijklmn#fields=x"));
     try std.testing.expect(!previewable("/admin/ai/ask"));

@@ -10,6 +10,7 @@ const http = @import("../lib/http.zig");
 const identity_module = @import("../adapters/rest/identity.zig");
 const admin = @import("../adapters/admin.zig");
 const registry = @import("registry.zig");
+const model_app = @import("../model/app.zig");
 const Project = @import("project.zig").Project;
 
 const Request = http.Request;
@@ -84,6 +85,16 @@ fn routed(
         return to_site(project, request, response, ctx.arena);
     }
 
+    if (old_local_address(project, request)) {
+        const address = try address_of(project, ctx.arena, request);
+
+        try response.set_header("Cache-Control", "no-store");
+        return response.redirect(.found, try std.fmt.allocPrint(ctx.arena, "{s}{s}", .{
+            project.site_origin,
+            address,
+        }));
+    }
+
     if (std.mem.eql(u8, path, staff_path)) {
         return staff(project, request, response, ctx.arena);
     }
@@ -96,6 +107,41 @@ fn routed(
     }
 
     return next.run(request, response, ctx);
+}
+
+/// A page of a site on this computer opened at the shared names local sites had before each
+/// had its own (`localhost:<port>`, `admin.localhost:<port>`), from a bookmark say: sent to
+/// the site's own address, so nothing the site sets lands on a host every site shares. Only a
+/// browser's page: tools and commands that call the port at `localhost` are answered there.
+fn old_local_address(project: *const Project, request: *const Request) bool {
+    std.debug.assert(project.site_origin.len > 0);
+    std.debug.assert(request.path().len > 0);
+
+    const site_name = name_of(model_app.host_of(project.site_origin));
+
+    if (!std.mem.endsWith(u8, site_name, ".localhost")) {
+        return false;
+    }
+
+    const host = name_of(request.header("host") orelse return false);
+    const shared = std.mem.eql(u8, host, "localhost") or std.mem.eql(u8, host, "127.0.0.1") or
+        std.mem.eql(u8, host, "admin.localhost");
+    const method = request.method();
+    const destination = request.header("sec-fetch-dest") orelse "";
+
+    return shared and (method == .get or method == .head) and
+        std.mem.eql(u8, destination, "document") and !admin_side(request.path());
+}
+
+/// A host without its port.
+fn name_of(host: []const u8) []const u8 {
+    std.debug.assert(host.len <= 64 << 10);
+
+    const colon = std.mem.lastIndexOfScalar(u8, host, ':') orelse return host;
+
+    std.debug.assert(colon < host.len);
+
+    return host[0..colon];
 }
 
 /// What the admin's pages and the pages that approve a tool answer with: only a page of

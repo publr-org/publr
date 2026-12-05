@@ -159,7 +159,7 @@ pub fn hearer(ctx: *Ctx) Error!?[]const u8 {
     return first;
 }
 
-/// Whether some provider is installed or scripted, without asking any: for the Overview.
+/// Whether some provider is installed or scripted, without asking any: for Build.
 pub fn any(ctx: *Ctx) bool {
     std.debug.assert(ctx.now_ms >= 0);
 

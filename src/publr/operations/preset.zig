@@ -18,6 +18,28 @@ pub const namespace: operation.Namespace = .{
     ,
 };
 
+/// What a preset asks before an agent starts (the admin's Build box asks it): each answer
+/// goes into the agent's first message as `said` says it.
+pub const Question = struct {
+    /// What the answer is known by: `address`.
+    name: []const u8,
+    /// What people read above it: `Its address`.
+    label: []const u8,
+    /// `words`: the box's own text, several lines; `line`: one line; `address`: a web
+    /// address.
+    kind: Kind,
+    required: bool = false,
+    /// An example of an answer, shown while it is empty.
+    placeholder: []const u8 = "",
+    /// How the first message says an answer: `{answer}` is where it goes.
+    said: []const u8,
+
+    pub const Kind = enum { words, line, address };
+};
+
+/// Where an answer goes in a question's `said`.
+pub const answer_mark = "{answer}";
+
 /// One preset, as `preset.list` shows it.
 pub const Entry = struct {
     name: []const u8,
@@ -26,6 +48,9 @@ pub const Entry = struct {
     app: []const u8,
     plugins: []const []const u8,
     steps: []const []const u8,
+    /// What Build asks for it; the answers, as each `said` puts them and joined by commas,
+    /// are the person's words (`ask`).
+    questions: []const Question = &.{},
 };
 
 pub const List = struct {
@@ -57,7 +82,9 @@ pub const List = struct {
     pub const output_docs: operation.Docs(Out) = .{
         .presets = "Each preset: `name` (for `preset apply`), `label` and `description` " ++
             "(what people see), `app` (the app it adds), `plugins` (installed with it), " ++
-            "`steps` (what a person building by hand does next)",
+            "`steps` (what a person building by hand does next), `questions` (what to ask " ++
+            "first: `name`, `label`, `kind` `words`, `line` or `address`, `required`, " ++
+            "`placeholder`, and `said`, how an answer goes into `ask`, at `{answer}`)",
     };
 };
 

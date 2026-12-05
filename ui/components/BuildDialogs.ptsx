@@ -1,0 +1,104 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { CodeBlock } from "@publr/ui/CodeBlock.ptsx";
+import { CopyButton } from "@publr/ui/CopyButton.ptsx";
+import { Modal } from "@publr/ui/Modal.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { ToolMark } from "./ToolMark.ptsx";
+import { GetPublr } from "./GetPublr.ptsx";
+import { connect_tool_picked, dialog_closed, state } from "./BuildBox.ptsx";
+
+/** Build's dialogs, one at a time: Connect an agent, the text to paste where an agent
+ * cannot be opened from here, and the one-time offer of the extension. */
+export function BuildDialogs() {
+  return (
+    <>
+      {state.dialog === "connect" && (
+        <Modal title={Publr.t("Connect an agent")} size="md" closeLabel={Publr.t("Close")} onClose={dialog_closed}>
+          <div class="flex flex-col gap-4">
+            <div class="grid grid-cols-4 gap-2">
+              <Button id="connect-claude" type="button" hierarchy="secondary" pressed={state.connect_tool === "claude"} size="md" onClick={connect_tool_picked}>
+                <ToolMark tool="claude" />
+                <span>{"Claude Code"}</span>
+              </Button>
+              <Button id="connect-codex" type="button" hierarchy="secondary" pressed={state.connect_tool === "codex"} size="md" onClick={connect_tool_picked}>
+                <ToolMark tool="codex" />
+                <span>{"Codex"}</span>
+              </Button>
+              <Button id="connect-cursor" type="button" hierarchy="secondary" pressed={state.connect_tool === "cursor"} size="md" onClick={connect_tool_picked}>
+                <ToolMark tool="cursor" />
+                <span>{"Cursor"}</span>
+              </Button>
+              <Button id="connect-other" type="button" hierarchy="secondary" pressed={state.connect_tool === "other"} size="md" onClick={connect_tool_picked}>
+                <ToolMark tool="other" />
+                <span>{Publr.t("Other")}</span>
+              </Button>
+            </div>
+            <Text as="p" variant="body-md" tone="muted">
+              {Publr.t("Paste this into {tool}. It signs in to this site, and you approve it here.", { tool: state.connect_name })}
+            </Text>
+            <div class="flex items-start gap-2">
+              <CodeBlock variant="well" classes="max-h-64 min-w-0 flex-1 overflow-auto whitespace-pre-wrap">{state.connect_prompt}</CodeBlock>
+              <CopyButton text={state.connect_prompt} hierarchy="secondary" size="sm">
+                {Publr.t("Copy")}
+              </CopyButton>
+            </div>
+            <Status tone="warning" label="plain">
+              {Publr.t("Waiting for {tool} to ask for approval…", { tool: state.connect_name })}
+            </Status>
+          </div>
+        </Modal>
+      )}
+      {state.dialog === "copy" && (
+        <Modal title={Publr.t("{tool} can't be opened from here", { tool: state.copy_tool })} size="md" closeLabel={Publr.t("Close")} onClose={dialog_closed}>
+          <div class="flex flex-col gap-4">
+            <Text as="p" variant="body-md" tone="muted">
+              {Publr.t("Copy this and paste it into {tool}.", { tool: state.copy_tool })}
+            </Text>
+            <div class="flex items-start gap-2">
+              <CodeBlock variant="well" classes="max-h-64 min-w-0 flex-1 overflow-auto whitespace-pre-wrap">{state.copy_text}</CodeBlock>
+              <CopyButton text={state.copy_text} hierarchy="secondary" size="sm">
+                {Publr.t("Copy")}
+              </CopyButton>
+            </div>
+            {state.chrome ? (
+              <Text as="p" variant="body-sm" tone="muted">
+                <GetPublr as="chrome">{Publr.t("Add Publr to Chrome")}</GetPublr>{" "}
+                {Publr.t("and Build opens {tool} for you next time.", { tool: state.copy_tool })}
+              </Text>
+            ) : (
+              <Text as="p" variant="body-sm" tone="muted">
+                <GetPublr as="desktop">{Publr.t("Get Publr Desktop")}</GetPublr>{" "}
+                {Publr.t("and Build opens {tool} for you next time.", { tool: state.copy_tool })}
+              </Text>
+            )}
+          </div>
+        </Modal>
+      )}
+      {state.dialog === "offer" && (
+        <Modal
+          title={Publr.t("Build with one click")}
+          size="sm"
+          closeLabel={Publr.t("Not now")}
+          onClose={dialog_closed}
+          footerAlign="end"
+          footer={
+            <>
+              <Button type="button" hierarchy="tertiary" size="md" onClick={dialog_closed}>
+                {Publr.t("Not now")}
+              </Button>
+              <GetPublr as="chrome_button">
+                {Publr.t("Add to Chrome")}
+              </GetPublr>
+            </>
+          }
+        >
+          <Text as="p" variant="body-md" tone="muted">
+            {Publr.t("Add Publr to Chrome. Then Build opens your coding agent beside your site and hands it what you asked for.")}
+          </Text>
+        </Modal>
+      )}
+    </>
+  );
+}

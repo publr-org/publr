@@ -48,20 +48,32 @@ export type EditorCtx = ViewCtx & {
 export type DocumentProps = {
   /** The window's title, before " · Publr". */
   title: string;
+  /** The page has the rail, whose state its root carries. */
+  rail?: boolean;
   children?: JSX.Element;
 };
 
 /** The admin's HTML document: the head every page shares, the icon sprite and the shared
  * navigation store. The layouts open with it; pages never do. Its root states the base path
  * the project is served under, which the page's scripts build addresses with. In the plugin
- * frame the body is only as tall as what it shows: the frame is sized to it. */
-export function Document({ title, children }: DocumentProps) {
+ * frame the body is only as tall as what it shows: the frame is sized to it. The rail is
+ * collapsed by default. */
+export function Document({ title, rail = false, children }: DocumentProps) {
   return (
-    <html lang={Publr.request.admin.locale} class="h-full bg-background" data-publr-base={Publr.request.admin.base}>
+    <html
+      lang={Publr.request.admin.locale}
+      class="h-full bg-background"
+      data-publr-base={Publr.request.admin.base}
+      data-rail={rail ? "collapsed" : undefined}
+    >
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="publr-csrf" content={Publr.request.session.csrf} />
+        {/* The rail as the person left it, read before the first paint so it never jumps:
+          `publr.rail` in localStorage over the default the root carries (RailToggle keeps
+          it). */}
+        {rail && <script>{"try{var v=localStorage.getItem('publr.rail');if(v==='expanded'||v==='collapsed')document.documentElement.dataset.rail=v}catch(e){}"}</script>}
         <title>{title} · {Publr.request.admin.brand !== "" ? Publr.request.admin.brand : "Publr"}</title>
         <link rel="stylesheet" href={Publr.request.admin.assets + "/styles.css"} />
         {Publr.request.admin.messages !== "" && <script src={Publr.request.admin.messages}></script>}

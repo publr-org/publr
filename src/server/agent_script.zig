@@ -1,6 +1,6 @@
 //! `GET /api/agent/<code>`: the setup an agent's computer runs, `curl -fsSL <it> | sh`. It
 //! installs the publr command (its installer, `https://publr.dev/install.sh`), signs the
-//! computer in to this site with the sign-in the Overview offered (`device offer`, the code
+//! computer in to this site with the sign-in Build offered (`device offer`, the code
 //! in the address), gives the agent in the folder it runs in the Publr skill, and names the
 //! site in `.publr/site` so the folder's commands go there. Nothing in
 //! it is secret beyond the code, which works once, for ten minutes.
@@ -93,7 +93,7 @@ const template =
     \\
     \\if ! "$bin_dir/publr" login "$site" --claim "$code"; then
     \\    echo "publr: this command was used already or is older than ten minutes;" >&2
-    \\    echo "       copy a new one from your site's Overview" >&2
+    \\    echo "       copy a new one from your site's Build page" >&2
     \\    exit 1
     \\fi
     \\"$bin_dir/publr" skill install

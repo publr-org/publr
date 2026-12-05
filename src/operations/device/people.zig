@@ -310,7 +310,7 @@ pub const Update = struct {
 };
 
 /// The tools connected to this site, on any account, the last used first: `limit` of them,
-/// never the device a conversation here lends itself for a turn. The Overview shows them to
+/// never the device a conversation here lends itself for a turn. Build shows them to
 /// every account that reaches it.
 pub fn recently_used(ctx: *Ctx, limit: u32) Error![]const store.devices.Device {
     std.debug.assert(limit > 0);

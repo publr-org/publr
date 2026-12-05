@@ -85,7 +85,9 @@ pub const Entry = struct {
     running: bool = false,
     /// The device that made it; empty when a person did.
     made_by: []const u8 = "",
-    /// Where a person reviews a branch: its merge review, unless a plugin says another
+    /// Where a person reviews a branch: its merge review on the live admin, which signs them
+    /// in to the branch (`http://admin.localhost:8080/admin/merge/<name>/approve`; only the
+    /// path where no server has said its address), unless a plugin says another
     /// (`branch.entries`); empty for an environment.
     review: []const u8 = "",
 };
@@ -111,6 +113,7 @@ const example_entry: Entry = .{
     .created_at_ms = 1790000000000,
     .address = "http://127.0.0.1:8080/branches/add-courses",
     .running = true,
+    .review = "http://admin.localhost:8080/admin/merge/add-courses/approve",
 };
 
 const entry_docs = "Its slug, title, kind, role, whether it is live, the copy it was made " ++
@@ -428,7 +431,8 @@ const entry_output_docs: operation.Docs(Entry) = .{
     .address = "Its address; empty when it cannot be reached",
     .running = "Its server runs now",
     .made_by = "The device that made it; empty when a person did",
-    .review = "Where a person reviews a branch: its merge review, or where a plugin says",
+    .review = "Where a person reviews a branch: its merge review on the live admin, a whole " ++
+        "address where the admin's is known, or where a plugin says",
 };
 
 pub const Exchange = struct {

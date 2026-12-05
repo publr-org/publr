@@ -3,12 +3,16 @@
 //! its first message for an agent. `preset.list` lists them, `preset.apply` adds one; Desktop,
 //! the `publr` command, Cloud and the admin offer the same list from there.
 const std = @import("std");
+const public = @import("../publr/operations/preset.zig");
 
 pub const File = struct {
     /// Under the app's folder: `content/index.publr`.
     path: []const u8,
     data: []const u8,
 };
+
+pub const Question = public.Question;
+pub const answer_mark = public.answer_mark;
 
 pub const Preset = struct {
     /// What it is known by: `website`.
@@ -31,6 +35,9 @@ pub const Preset = struct {
     message: []const u8,
     /// The first message when the person said nothing about what they want.
     message_unasked: []const u8,
+    /// What Build asks for it, in order; the answers, as each `said` puts them, joined by
+    /// commas, are the person's words in `message`.
+    questions: []const Question,
 };
 
 /// Where the person's words go in a first message.
@@ -70,6 +77,13 @@ pub const all = [_]Preset{
         .message_unasked = "This Publr project was just set up as a website: one app, " ++
             "`www`, answering at `/`, with a starting page to replace. Ask the person what " ++
             "the site is for, then build it." ++ after_message,
+        .questions = &.{.{
+            .name = "describe",
+            .label = "Describe it",
+            .kind = .words,
+            .placeholder = "A bakery site with the daily menu and opening hours",
+            .said = answer_mark,
+        }},
     },
     .{
         .name = "move",
@@ -92,6 +106,23 @@ pub const all = [_]Preset{
             "site: one app, `www`, answering at `/`, with a starting page to replace. Ask " ++
             "the person for the old site's address or an export, then move its pages, " ++
             "posts, pictures and look here." ++ after_message,
+        .questions = &.{
+            .{
+                .name = "address",
+                .label = "Its address",
+                .kind = .address,
+                .required = true,
+                .placeholder = "https://example.com",
+                .said = "the old site is at " ++ answer_mark,
+            },
+            .{
+                .name = "built_with",
+                .label = "What it's built with",
+                .kind = .line,
+                .placeholder = "WordPress, Wix, Squarespace",
+                .said = "it is built with " ++ answer_mark,
+            },
+        },
     },
 };
 
@@ -131,6 +162,16 @@ test "every preset is complete, its name unique and its app one Publr can load" 
         try std.testing.expect(preset.files.len > 0 and preset.steps.len > 0);
         try std.testing.expect(std.mem.indexOf(u8, preset.message, ask_mark) != null);
         try std.testing.expect(std.mem.indexOf(u8, preset.message_unasked, ask_mark) == null);
+        try std.testing.expect(preset.questions.len > 0);
+
+        for (preset.questions, 0..) |question, at| {
+            try std.testing.expect(valid_name(question.name) and question.label.len > 0);
+            try std.testing.expect(std.mem.indexOf(u8, question.said, answer_mark) != null);
+
+            for (preset.questions[at + 1 ..]) |other| {
+                try std.testing.expect(!std.mem.eql(u8, question.name, other.name));
+            }
+        }
 
         for (all[index + 1 ..]) |other| {
             try std.testing.expect(!std.mem.eql(u8, preset.name, other.name));

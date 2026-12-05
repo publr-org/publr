@@ -11,7 +11,7 @@ export type ProviderKeyProps = {
   key_url: string;
   /** What to do to get a key, one sentence after another. */
   key_steps: string;
-  /** `overview` when it sits on the Overview, which the form comes back to. */
+  /** `build` when it sits on Build, which the form comes back to. */
   from?: string;
 };
 

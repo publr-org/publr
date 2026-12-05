@@ -326,6 +326,7 @@ fn attach(listener: *http.App, project: *routes.Project) void {
     std.debug.assert(project.base.len == 0 or project.base[0] == '/');
 
     listener.user_data = project;
+    listener.on_head_too_large = &@import("oversized_head.zig").answer;
     listener.path_base = project.base;
     listener.path_base_exempt = "/_publr/";
 
@@ -336,6 +337,8 @@ fn attach(listener: *http.App, project: *routes.Project) void {
 fn started(init: std.process.Init, project: *routes.Project, port: u16) !void {
     std.debug.assert(port > 0);
     std.debug.assert(project.static_dir == null);
+
+    project.own_port = port;
 
     const arena = init.arena.allocator();
 
@@ -399,8 +402,8 @@ fn name_cookies(arena: std.mem.Allocator, project: *routes.Project) !void {
 }
 
 /// The admin answers on an origin of its own, never the site's: `--admin-url`, else
-/// `admin.<the site's host>` on the site's port (`admin.localhost` for a site on this
-/// machine), and the site's host no longer serves it.
+/// `admin.<the site's host>` on the site's port (`admin.localhost` for a site at bare
+/// `localhost`), and the site's host no longer serves it.
 /// The site's and the admin's origins from the flags (and where the site is synced, when
 /// `--sync-url` names it), checked to be two hosts.
 fn split_hosts(
@@ -444,9 +447,9 @@ fn split_hosts(
     std.debug.assert(project.split());
 }
 
-/// `admin.<host>` on the site's scheme and port; `admin.localhost` for a site on this machine
-/// (`127.0.0.1`, `localhost`, `*.localhost`). A site on another bare address has no name for
-/// one.
+/// `admin.<host>` on the site's scheme and port (`admin.shop.localhost` for `shop.localhost`);
+/// `admin.localhost` for a site at bare `127.0.0.1` or `localhost`. A site on another bare
+/// address has no name for one.
 fn default_admin_url(arena: std.mem.Allocator, site_url: []const u8) ![]const u8 {
     std.debug.assert(site_url.len > 0);
 
@@ -456,8 +459,7 @@ fn default_admin_url(arena: std.mem.Allocator, site_url: []const u8) ![]const u8
     const port_at = std.mem.lastIndexOfScalar(u8, authority, ':');
     const host = if (port_at) |at| authority[0..at] else authority;
     const port = if (port_at) |at| authority[at..] else "";
-    const local = std.mem.eql(u8, host, "127.0.0.1") or std.mem.eql(u8, host, "localhost") or
-        std.mem.endsWith(u8, host, ".localhost");
+    const local = std.mem.eql(u8, host, "127.0.0.1") or std.mem.eql(u8, host, "localhost");
     const dotted = std.mem.indexOfScalar(u8, host, '.') != null;
     const named = dotted and host.len > 0 and !std.ascii.isDigit(host[host.len - 1]);
     const scheme = origin[0 .. scheme_end + 3];
@@ -979,7 +981,7 @@ const help =
     \\                    per request, for telling a build problem from a page's own
     \\  --out <dir>       The built apps to serve from, one folder each (default: output)
     \\  --admin-url <url> The admin's own address, another host or port than the site's
-    \\                    (http://admin.localhost:8080): the site's host then sends /admin
+    \\                    (http://admin.shop.localhost): the site's host then sends /admin
     \\                    there, and a signed-in administrator sees the site as it is; a
     \\                    path under it when the host is shared, the proxy taking it off
     \\  --sync-url <url>  Where other computers clone, pull and push this site, when not its
@@ -1462,7 +1464,7 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     try std.testing.expectEqualStrings("<h1>Recovered homepage</h1>", html);
 }
 
-test "the admin is given an origin of its own: admin.<host>, admin.localhost on this machine" {
+test "the admin is given an origin of its own: admin.<host>, admin.localhost for bare loopback" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1472,7 +1474,7 @@ test "the admin is given an origin of its own: admin.<host>, admin.localhost on 
         try default_admin_url(arena, "http://127.0.0.1:8080"),
     );
     try std.testing.expectEqualStrings(
-        "http://admin.localhost:8080",
+        "http://admin.shop.localhost:8080",
         try default_admin_url(arena, "http://shop.localhost:8080/"),
     );
     try std.testing.expectEqualStrings(
@@ -1487,4 +1489,5 @@ test "the admin is given an origin of its own: admin.<host>, admin.localhost on 
 
 test {
     _ = crowding_module;
+    _ = @import("oversized_head.zig");
 }

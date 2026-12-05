@@ -24,8 +24,9 @@ pub fn Shape(comptime Node: type) type {
             /// the stylesheet, the stores, the runtime and the editor, kept by browsers for a
             /// year.
             assets: []const u8,
-            /// The rail section the page is in: `overview`, `content`, `media`, `settings`, or
-            /// `section` (a plugin's, its sidebar heading in `sidebar_heading`).
+            /// The rail section the page is in: `build`, `content`, `media`, `settings`,
+            /// `design` (no rail item), or `section` (a plugin's, its sidebar heading in
+            /// `sidebar_heading`).
             area: []const u8,
             /// Structure, for whoever may change a content type.
             can_structure: bool,

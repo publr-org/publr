@@ -54,7 +54,9 @@ pub fn base_of(project: *const Project, request: *const Request, arena: std.mem.
 }
 
 /// The address to give a tool: `base_of`, on this machine at `localhost` rather than
-/// `<name>.localhost`, where a tool would refuse to sign in over plain http.
+/// `<name>.localhost`, where a tool would refuse to sign in over plain http. An address with
+/// no port (`http://admin.shop.localhost`, reached through the router on this computer) is
+/// given this server's own port: bare `localhost` names no site.
 pub fn tool_base_of(
     project: *const Project,
     request: *const Request,
@@ -62,12 +64,15 @@ pub fn tool_base_of(
 ) ![]const u8 {
     std.debug.assert(request.path().len > 0);
 
-    return loopback_of(arena, try base_of(project, request, arena));
+    return loopback_of(arena, try base_of(project, request, arena), project.own_port);
 }
 
-/// `http://admin.localhost:8170/x` as `http://localhost:8170/x`; any other address as it is.
-fn loopback_of(arena: std.mem.Allocator, base: []const u8) ![]const u8 {
+/// `http://admin.localhost:8170/x` as `http://localhost:8170/x`, and
+/// `http://admin.shop.localhost/x` as `http://localhost:<own_port>/x`; any other address as it
+/// is.
+fn loopback_of(arena: std.mem.Allocator, base: []const u8, own_port: u16) ![]const u8 {
     std.debug.assert(base.len > 0);
+    std.debug.assert(own_port <= std.math.maxInt(u16));
 
     const scheme = "http://";
 
@@ -82,7 +87,13 @@ fn loopback_of(arena: std.mem.Allocator, base: []const u8) ![]const u8 {
         return base;
     }
 
-    return std.fmt.allocPrint(arena, "{s}localhost{s}", .{ scheme, rest[name_end..] });
+    const after = rest[name_end..];
+
+    if ((after.len == 0 or after[0] != ':') and own_port > 0) {
+        return std.fmt.allocPrint(arena, "{s}localhost:{d}{s}", .{ scheme, own_port, after });
+    }
+
+    return std.fmt.allocPrint(arena, "{s}localhost{s}", .{ scheme, after });
 }
 
 test "a tool is given localhost, never a name under it" {
@@ -92,15 +103,19 @@ test "a tool is given localhost, never a name under it" {
 
     try std.testing.expectEqualStrings(
         "http://localhost:8170",
-        try loopback_of(arena, "http://admin.localhost:8170"),
+        try loopback_of(arena, "http://admin.localhost:8170", 8170),
     );
     try std.testing.expectEqualStrings(
         "https://admin.localhost",
-        try loopback_of(arena, "https://admin.localhost"),
+        try loopback_of(arena, "https://admin.localhost", 0),
     );
     try std.testing.expectEqualStrings(
         "https://ada--admin.publr.app",
-        try loopback_of(arena, "https://ada--admin.publr.app"),
+        try loopback_of(arena, "https://ada--admin.publr.app", 8170),
+    );
+    try std.testing.expectEqualStrings(
+        "http://localhost:8112/admin",
+        try loopback_of(arena, "http://admin.shop.localhost/admin", 8112),
     );
 }
 

@@ -1,6 +1,6 @@
 # CLI: `ai`
 
-A conversation with a model, from the admin's Overview or the CLI. A person asks for
+A conversation with a model, from the admin's Build page or the CLI. A person asks for
 something in plain words; an agent then works on the project in a process of its own
 beside the server (`publr agent`), as a **device** of that person named "Publr agent",
 with their access (`write`, the default; a script may ask for `drafts`, writing but not

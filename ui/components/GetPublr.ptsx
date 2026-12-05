@@ -1,0 +1,49 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { DropdownMenuItem } from "@publr/ui/DropdownMenuItem.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+
+/** The Publr extension in the Chrome Web Store. */
+export const chrome_store_href = "https://chromewebstore.google.com/detail/publr";
+
+/** Where Publr Desktop is downloaded. */
+export const desktop_href = "https://publr.app/download";
+
+export type GetPublrProps = {
+  /** `menu`: the account menu's two items; `chrome` or `desktop`: a link in a line of text
+   * to one of them; `chrome_button`: the extension as a dialog's main action. */
+  as?: "menu" | "chrome" | "desktop" | "chrome_button";
+  children?: JSX.Element;
+};
+
+/** Ways to get more of Publr: the Chrome extension, which lets Build open a coding agent
+ * beside the site, and Publr Desktop. */
+export function GetPublr({ as = "menu", children }: GetPublrProps) {
+  return (
+    <>
+      {as === "menu" && (
+        <DropdownMenuItem href={chrome_store_href}>
+          <Icon name="globe" size="sm" />
+          {Publr.t("Add Publr to Chrome")}
+        </DropdownMenuItem>
+      )}
+      {as === "menu" && (
+        <DropdownMenuItem href={desktop_href}>
+          <Icon name="device-desktop" size="sm" />
+          {Publr.t("Get Publr Desktop")}
+        </DropdownMenuItem>
+      )}
+      {as === "chrome_button" && (
+        <Button href={chrome_store_href} hierarchy="primary" size="md" target="_blank">
+          {children}
+        </Button>
+      )}
+      {(as === "chrome" || as === "desktop") && (
+        <Link href={as === "chrome" ? chrome_store_href : desktop_href} variant="body-sm">
+          {children}
+        </Link>
+      )}
+    </>
+  );
+}

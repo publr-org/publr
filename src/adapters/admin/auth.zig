@@ -10,7 +10,6 @@ const identity_operations = @import("../../operations/identity.zig");
 const identity_module = @import("../rest/identity.zig");
 const visitor_module = @import("../apps/visitor.zig");
 const rest_auth = @import("../rest/auth.zig");
-const dashboard = @import("dashboard.zig");
 const language_operations = @import("../../operations/user/language.zig");
 const language_module = @import("language.zig");
 const sign_in = @import("../../model/sign_in.zig");
@@ -20,9 +19,15 @@ const Response = admin.Response;
 const Context = admin.Context;
 const Error = admin.Error;
 const Session = admin.Session;
+/// Where a tool's steps to connect it are shown (`?tool=`).
+const devices_page = @import("devices.zig").back;
 const Form = admin.Form;
 const views = admin.views;
 
+/// `GET /admin`: setup or login when needed, otherwise Content. Words handed over to build
+/// with (`?ask=`, `?page=`) and a kind to start from (`?kind=`) go on to Build, a tool to
+/// connect (`?tool=`) to its steps on Settings › Devices, through the login when there is one
+/// to pass.
 pub fn home(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
@@ -33,11 +38,27 @@ pub fn home(request: *Request, response: *Response, ctx: *Context) Error!void {
         return response.redirect(.see_other, "/admin/setup");
     }
 
+    const query = request.query();
+    const handed = admin.query_param(&session, "ask") != null or
+        admin.query_param(&session, "kind") != null;
+
+    if (handed) {
+        const build = try std.fmt.allocPrint(session.arena, "/admin/build?{s}", .{query});
+
+        return response.redirect(.see_other, build);
+    }
+
+    if (admin.query_param(&session, "tool") != null) {
+        const steps = try std.fmt.allocPrint(session.arena, "{s}?{s}", .{ devices_page, query });
+
+        return response.redirect(.see_other, steps);
+    }
+
     if (!session.signed_in() or !registry.SDK.reaches_admin(&session.ctx)) {
         return response.redirect(.see_other, "/admin/login");
     }
 
-    try admin.screen(&session, .ok, views.Dashboard, try dashboard.props_of(&session), .{});
+    try response.redirect(.see_other, "/admin/content");
 }
 
 fn initialised(session: *Session) Error!bool {

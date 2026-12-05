@@ -1,0 +1,115 @@
+import { HubPage } from "../layouts/HubPage.ptsx";
+import { BuildBox } from "../components/BuildBox.ptsx";
+import { Publr } from "publr-jsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { IsoField } from "@publr/ui/IsoField.ptsx";
+
+export type BuildProps = {
+  /** The kinds to start from (`preset.list`), each with its first message for an agent
+   * (`{ask}` where the person's words go) and what it asks first. */
+  presets: Array<{
+    name: string;
+    label: string;
+    message: string;
+    message_unasked: string;
+    questions: Array<{
+      name: string;
+      /** What people read above it. */
+      label: string;
+      /** `words` (the box's own text), `line` or `address`. */
+      kind: string;
+      required: boolean;
+      placeholder: string;
+      /** How the message says the answer, at `{answer}`. */
+      said: string;
+    }>;
+  }>;
+  /** The kind already in the box (`?kind=`): Publr Desktop opens Build so after making a
+   * project. Empty for none. */
+  kind: string;
+  /** The agents connected to this site, the last used first; none for a person who is no
+   * administrator. */
+  agents: Array<{
+    /** The device's id. */
+    id: string;
+    /** `claude`, `codex`, `cursor`, `command` or `other`. */
+    tool: string;
+    label: string;
+    /** The computer it runs on; empty when its name does not say. */
+    computer: string;
+    /** How it opens without the extension: `desktop`, `cursor` or `copy`. */
+    opens: string;
+    /** The same in words. */
+    how: string;
+  }>;
+  /** Some Publr Desktop is connected to this site. */
+  desktop: boolean;
+  /** Building here with the model provider connected, named (`Your key`, `Publr AI`); empty
+   * while none is. */
+  here: string;
+  /** The admin's address, which an agent is told the work is for. */
+  site: string;
+  /** The person's newest sessions, from every tool. */
+  sessions: Array<{
+    key: string;
+    /** Whose mark it carries. */
+    tool: string;
+    title: string;
+    /** `working`, `review`, `changes`, `live`, `closed` or `failed`. */
+    status: string;
+    label: string;
+    meta: string;
+    by: string;
+    /** Its review or its conversation; empty for none. */
+    href: string;
+  }>;
+  /** Every session: Settings › AI › Agent sessions. */
+  sessions_href: string;
+  /** Words handed over from a site page (`?ask=`), in the box for the person to send. */
+  asked?: string;
+  /** The page they were said on (`?page=`), sent with them. */
+  asked_on?: string;
+};
+
+/** Build: the one place to build. What to build, in one box: a kind to start from, the
+ * agent it goes to; the person's sessions from every tool below. */
+export function Build({
+  presets,
+  kind,
+  agents,
+  desktop,
+  here,
+  site,
+  sessions,
+  sessions_href,
+  asked = "",
+  asked_on = "",
+}: BuildProps) {
+  return (
+    <HubPage title={Publr.t("Build")} hero>
+      <div class="relative flex flex-1 flex-col">
+        <IsoField />
+        <div class="relative mx-auto flex w-full max-w-5xl flex-1 flex-col items-center gap-8 px-5 pt-24 pb-16">
+          <Heading level={1} size="hero" classes="text-center">
+            {Publr.t("What do you want to build?")}
+          </Heading>
+          {/* A page in a frame (an AI workspace's preview) never starts building itself. */}
+          {!Publr.request.admin.framed && <BuildBox
+            presets={presets}
+            kind={kind}
+            agents={agents}
+            desktop={desktop}
+            here={here}
+            site={site}
+            sessions={sessions}
+            sessions_href={sessions_href}
+            csrf={Publr.request.session.csrf}
+            email={Publr.request.session.email}
+            asked={asked}
+            asked_on={asked_on}
+          />}
+        </div>
+      </div>
+    </HubPage>
+  );
+}

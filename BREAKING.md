@@ -55,6 +55,65 @@ of being kept and breaking every later call. A negative `ahead_ms` is refused th
 The same holds for `plugin.disable`. Each of `names` is now checked to be a plugin's name (lower case letters, digits and
 underscores, up to 64) before anything runs: one that is not is refused (`Invalid` at
 `names`) where it was not found, or crashed when empty.
+### `cli:serve --admin-url`
+
+Without `--admin-url`, a site at a name under `localhost` gets its admin at `admin.` and that
+name: `http://shop.localhost:8080` has its admin at `http://admin.shop.localhost:8080`, no
+longer at `http://admin.localhost:8080`, so each local site's cookies stay on its own hosts.
+A site at bare `localhost` or `127.0.0.1` keeps `admin.localhost`. The `publr` command now
+starts every local site at `http://<name>.localhost` (its admin at
+`http://admin.<name>.localhost`), through a router on port 80, or at those names on the
+site's own port when port 80 cannot be had. A page of such a site opened at the old shared
+addresses (`localhost:<port>`, `admin.localhost:<port>`) is sent to its own. Anything that
+wrote a local site's address by hand writes the one `publr ls` shows.
+
+```
+Before: http://localhost:8112          http://admin.localhost:8112/admin
+After:  http://shop.localhost          http://admin.shop.localhost/admin
+```
+
+### `call:branch.list`, `call:branch.create`
+
+A branch's `review` is a whole address where the server knows its admin's: its merge review
+on the live admin, which takes a person signed in to the site into the branch, signed in.
+Before, it was the path alone. A caller that joined it to an address keeps working when it
+joins only a value starting with `/` (a command run with no server still answers the path).
+
+```
+Before: "review": "/admin/merge/recipes/approve"
+After:  "review": "http://admin.localhost:8080/admin/merge/recipes/approve"
+```
+
+### `http:/admin/build`
+
+Build is one box for every way of building. `?tool=<tool>` no longer shows a tool's setup
+steps there (they stay on Settings › Devices, `/admin/settings/devices?tool=`); Build's
+Connect an agent… gives the prompt that sets one up. `?kind=<preset>` puts a kind from
+`preset list` in the box. Building here is chosen in the box's Build with picker, and the
+box posts to `/admin/ai/ask` as before. `/admin?tool=<tool>` now leads to Settings › Devices
+with the tool, and `/admin?kind=<preset>` to Build with the kind.
+
+```
+Before: <a href={admin + "/build?tool=claude_code"}>
+After:  <a href={admin + "/settings/devices?tool=claude_code"}>   (setup steps)
+        <a href={admin + "/build?kind=website"}>                    (what to build)
+```
+
+### `http:/admin`
+
+The admin's Overview is gone. `/admin` leads on to Content (`/admin/content`), and the
+building it held moved to Build, `/admin/build`, a rail item after Media: connecting a
+tool, the prompt while a model provider is connected, the tools connected and the earlier
+conversations. Its "Waiting for you" and "Recent changes" went with it; the changes are in
+Settings › System › Activity. Words handed over to build with go to Build: `/admin?ask=…`
+(with `page=` or `tool=`) leads there with its query, so old links keep working, but a
+link made now names Build. The rail's Overview and Design items are gone too; the design
+pages stay at their addresses.
+
+```
+Before: <a href={admin + "?ask=" + encodeURIComponent(words)}>
+After:  <a href={admin + "/build?ask=" + encodeURIComponent(words)}>
+```
 
 ### `sdk:host.sign_in_provider`
 

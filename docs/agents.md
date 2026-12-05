@@ -43,9 +43,7 @@ admin. An app that needs logic of its own brings a plugin for it.
 
 `publr start` runs the site and the admin in the background (`publr open` opens the admin,
 signed in; `publr ls` says where each site answers). While it runs, every other `publr`
-command is sent to it and takes effect at once: you never restart it. A site of your own on
-this computer is worked on directly, files and commands alike: make a branch of it only when
-your person asks for one.
+command is sent to it and takes effect at once: you never restart it.
 `publr --help` lists Publr's own commands; installed plugins bring namespaces of their own
 (`publr --as-admin plugin list` names the plugins). `publr <namespace> --help` lists a
 namespace's commands, either kind, and `publr <namespace> <verb> --help` explains one.
@@ -55,6 +53,37 @@ Answers that change a type carry `hints`: a field another API probably fits bett
 `category` text field is a taxonomy's). They are notes; the change was made as asked.
 `--as-admin` runs a command as an administrator, `--as <email>` as that account; without
 either, a command acts as a visitor and most are refused.
+
+## Every session is a branch
+
+You never change the live site. On every site, one on this computer included, a session
+starts by making a branch, a copy of the site to build in, works only there, and ends by
+giving your person the branch's review link: they see what changed, and merge it in one
+click or not. Visitors see none of it until they do.
+
+```sh
+publr --as-admin branch create --name "Recipes section"   # answers name, address, review
+publr --as-admin branch locate --name recipes-section     # answers its folder
+publr --env recipes-section --as-admin record list --type post
+publr --env recipes-section plugin build --name recipes
+publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
+```
+
+- Name the branch after what your person asked. `create` answers its slug (`name`), its
+  preview (`address`, the site as it will be) and its `review`.
+- **Files** live in the branch's folder (`folder` in `branch locate`'s answer, under
+  `data/branches/`): every `apps/`, `plugins/` and `publr.zon` this guide names is there,
+  not in the site's own folder. Run commands from the site's folder, never from the
+  branch's.
+- **Commands** run in the branch with `--env <name>` first: `publr --env <name> <command>`.
+  In it you may do anything, publishing included.
+- **Done:** end with the `review` link, as it is, in your last message, and say what you
+  changed. `publr open <review>` opens it in your person's browser, signed in; anyone signed
+  in to the site's admin opens it too. Merged, the branch's work is live and the branch is
+  gone; for the next task, make a new one.
+- **A copy of a site elsewhere** (a folder with `.publr/clone.json`, below) is already a
+  branch and makes none: work in it, and `publr push` sends it up and answers its review
+  link, which you end with.
 
 ## Publr's marketplace first
 
@@ -1789,10 +1818,8 @@ publr --site https://example.com --help  # its own commands, plugins included
 publr whoami                             # whose device this is, and what it may do
 ```
 
-Every Publr keeps branches: copies of the site to build and check one thing in (the browser
-build excepted). Work on one unless your person let you write on production. Make one for
-each task and name it on every command; in it you may do anything, publishing included, and
-visitors see none of it until the person merges it:
+There too every session is a branch (above), made and named on every command with `--site`
+in front (the browser build keeps none):
 
 ```sh
 publr --site https://example.com branch create --name "Recipes section"
@@ -1800,8 +1827,7 @@ publr --site https://example.com --env recipes-section record list --type post
 ```
 
 Its preview is at `<site>/branches/<name>/`, signed in as on the site. When you are done,
-always end with the address making it answered (`review` where the answer has one): they
-review the branch there and merge it.
+always end with its `review` link: they review the branch there and merge it.
 
 Only when your person asks, a project is brought down to this computer: `publr clone
 <address>` makes a folder you work in as any local site, and `publr push` sends it up as a
@@ -1813,8 +1839,8 @@ it and the copy's work is kept; what both changed is settled on the copy's admin
 merge review page (the copy's server starts, and `pull` prints its address), and until it is
 the copy neither pushes nor pulls again.
 
-The person chooses what you may do: read only; read and write (on copies, where there are
-any); write on production, where your changes wait as drafts; and publish. Never ask them
+The person chooses what you may do: read only; read and write, in branches only (the
+default); write on production, where your changes wait as drafts; and publish. Never ask them
 for a password or a token, and never paste a token anywhere: the link is the only way in.
 Removing is safe: what you delete (a record, a content type, a plugin, a file, a user) goes
 to the trash whole, and the person can restore it (`trash list`, `trash restore`). Only

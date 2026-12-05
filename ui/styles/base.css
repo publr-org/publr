@@ -133,6 +133,73 @@ form:not(:has(#default_now:checked)) [data-when="not-now"] {
 [data-plugin-html] .warning { color: var(--warning); }
 [data-plugin-html] .error { color: var(--destructive); }
 
+/* The rail: each section's icon and name (expanded), or only its icon (collapsed). On a
+   computer the root's `data-rail` says which, set before the first paint (Document.ptsx).
+   Collapsed, a name is still read, but shown only while the pointer or the focus is on its
+   item: the item's pill grows to the right over the page, the rail and the sheet staying as
+   they are. The toggle shows the half that offers the other state. In a phone's menu the
+   rail is expanded, unless the area's sidebar shares the menu with it. */
+[data-part="rail"] [data-part="rail-label"] {
+  min-width: 0;
+  white-space: nowrap;
+}
+:root[data-rail="expanded"] [data-rail-when="collapsed"],
+:root:not([data-rail="expanded"]) [data-rail-when="expanded"] {
+  display: none;
+}
+@media (min-width: 768px) {
+  [data-part="rail"] {
+    width: 3.5rem;
+  }
+  :root[data-rail="expanded"] [data-part="rail"] {
+    width: 14rem;
+  }
+  :root:not([data-rail="expanded"]) [data-part="rail"] :is([data-part="rail-item"], [data-part="trigger"]) {
+    position: relative;
+    width: 2.25rem;
+  }
+  :root:not([data-rail="expanded"]) [data-part="rail"] [data-part="rail-label"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :root:not([data-rail="expanded"]) [data-part="rail"] :is([data-part="rail-item"], [data-part="trigger"]):is(:hover, :focus-visible) {
+    z-index: 50;
+    width: max-content;
+    padding-right: 0.875rem;
+    background: var(--rail-accent);
+    color: var(--rail-foreground);
+    box-shadow: 0 4px 16px oklch(0 0 0 / 0.25);
+  }
+  :root:not([data-rail="expanded"]) [data-part="rail"] :is([data-part="rail-item"], [data-part="trigger"]):is(:hover, :focus-visible) [data-part="rail-label"] {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+@media (max-width: 767.98px) {
+  [data-part="rail"] {
+    width: 14rem;
+  }
+  #admin-nav:has(> aside) > [data-part="rail"] {
+    width: 3.5rem;
+  }
+  #admin-nav:has(> aside) > [data-part="rail"] :is([data-part="rail-item"], [data-part="trigger"]) {
+    width: 2.25rem;
+  }
+  #admin-nav:has(> aside) > [data-part="rail"] [data-part="rail-label"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* With no area sidebar, a sidebar the page draws (a ListDetailList with a heading, the
    design builder's styles) takes its place: lifted beside the top bar, full height, its
    heading band level with the bar, and the crumbs starting after it. */

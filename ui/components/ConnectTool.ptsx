@@ -26,6 +26,13 @@ export type ConnectToolProps = {
  * set up in its own settings. */
 export const state = Publr.reactive({ tool: "terminal" });
 
+/** The one prompt that connects an agent with a shell to the site at `site`: it finds the
+ * publr command or Publr Desktop, installs it when neither is there, reads the guide and
+ * signs in, showing the person the link where they approve it. Build's Connect an agent
+ * gives it too. */
+export const agent_prompt = (site: string) =>
+  Publr.t("Connect to my Publr site at {site}, so you can work on it for me.\n\n1. Check that the publr command answers: publr --version. If it does not, see whether Publr Desktop is installed, which carries it (on a Mac: \"/Applications/Publr Desktop.app/Contents/MacOS/publr\"), and use that one. If neither is there, install it: curl -fsSL https://publr.dev/install.sh | sh\n2. Read all of publr agents: it is how you work with Publr.\n3. Run publr login {site}. It prints a link: show it to me as a link I can open, and wait while I approve this computer there.\n4. Tell me when you are connected and what you can do on the site.", { site });
+
 /** Shows the picked one's steps. In the browser, so a dialog the picker sits in stays open. */
 export const onTool = (event: MouseEvent) => {
   state.tool = (event.currentTarget as HTMLButtonElement).value;
@@ -46,7 +53,7 @@ export function ConnectTool({ site, address, name, cursor_link, reachable, proxi
     { key: "chatgpt", label: "ChatGPT", shown: reachable },
     { key: "other", label: Publr.t("Other app"), shown: !proxied },
   ];
-  const prompt = Publr.t("Connect to my Publr site at {site}, so you can work on it for me.\n\n1. Check that the publr command answers: publr --version. If it does not, see whether Publr Desktop is installed, which carries it (on a Mac: \"/Applications/Publr Desktop.app/Contents/MacOS/publr\"), and use that one. If neither is there, install it: curl -fsSL https://publr.dev/install.sh | sh\n2. Read all of publr agents: it is how you work with Publr.\n3. Run publr login {site}. It prints a link: show it to me as a link I can open, and wait while I approve this computer there.\n4. Tell me when you are connected and what you can do on the site.", { site });
+  const prompt = agent_prompt(site);
 
   return (
     <div class={["flex w-full flex-col gap-6", start ? "items-start" : "items-center"]} data-part="connect-tool">

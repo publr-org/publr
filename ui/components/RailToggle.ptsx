@@ -1,0 +1,45 @@
+import { Publr } from "publr-jsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+
+export const state = Publr.reactive({
+  /** The rail as last toggled here; the root's `data-rail` is what the page shows. */
+  rail: "",
+});
+
+/** Expands or collapses the rail, and keeps the choice in this browser for every page. The
+ * page's root carries it, set before the first paint by the document's head
+ * (`Document.ptsx`). */
+export const onToggle = () => {
+  const root = document.documentElement;
+  const next = root.dataset.rail === "expanded" ? "collapsed" : "expanded";
+
+  root.dataset.rail = next;
+  state.rail = next;
+  try {
+    localStorage.setItem("publr.rail", next);
+  } catch {
+    // A browser that keeps nothing still shows the rail as chosen until the page goes.
+  }
+};
+
+/** The rail's own button: expand it to the sections' names, or collapse it to their icons.
+ * Which it offers follows the root's `data-rail` (`ui/styles/base.css`). */
+export function RailToggle() {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      data-part="rail-item"
+      class="flex h-9 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 text-rail-muted transition-colors hover:bg-rail-accent/60 hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-foreground"
+    >
+      <span data-rail-when="collapsed" class="flex items-center gap-3">
+        <Icon name="chevron-right" size="md" />
+        <span data-part="rail-label" class="truncate text-sm font-medium">{Publr.t("Expand menu")}</span>
+      </span>
+      <span data-rail-when="expanded" class="flex items-center gap-3">
+        <Icon name="chevron-left" size="md" />
+        <span data-part="rail-label" class="truncate text-sm font-medium">{Publr.t("Collapse menu")}</span>
+      </span>
+    </button>
+  );
+}
