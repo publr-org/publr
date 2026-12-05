@@ -224,8 +224,14 @@ pub fn login_page(request: *Request, response: *Response, ctx: *Context) Error!v
         return render_login(&session, null);
     }
 
-    if (try sign_in_elsewhere(&session)) |location| {
-        return response.redirect(.see_other, location);
+    // Just signed out: they stay out until they choose to come back, so nothing that would
+    // sign them straight in again (an issuer that knows them, a plugin's place) runs now.
+    const signed_out = identity_module.signed_out_here(request);
+
+    if (!signed_out) {
+        if (try sign_in_elsewhere(&session)) |location| {
+            return response.redirect(.see_other, location);
+        }
     }
 
     const proxied = proxy_provider(&session);
@@ -238,7 +244,7 @@ pub fn login_page(request: *Request, response: *Response, ctx: *Context) Error!v
 
     // A site that trusts an issuer sends you there first; it sends you back signed in, or
     // with `sign_on` set when it could not, and then the form is the way in.
-    if (admin.query_param(&session, "sign_on") == null) {
+    if (admin.query_param(&session, "sign_on") == null and !signed_out) {
         if (try issuer_login(&session)) |location| {
             return response.redirect(.see_other, location);
         }
@@ -257,6 +263,13 @@ pub fn login_page(request: *Request, response: *Response, ctx: *Context) Error!v
         try session.translated("That account could not be signed in. Try your password.", .{})
     else
         null;
+
+    // Signed out from a site that trusts an issuer: the form, and the issuer one click away.
+    if (signed_out and !declined) {
+        if (try issuer_login(&session)) |location| {
+            return render_login_with(&session, notice, location);
+        }
+    }
 
     try render_login(&session, notice);
 }
@@ -400,6 +413,15 @@ pub fn return_of(session: *const Session) Error![]const u8 {
 pub const wrong_credentials = "wrong email or password";
 
 fn render_login(session: *const Session, problem: ?[]const u8) Error!void {
+    return render_login_with(session, problem, null);
+}
+
+/// The login form; with `issuer`, the issuer's sign-in first among the other ways in.
+fn render_login_with(
+    session: *const Session,
+    problem: ?[]const u8,
+    issuer: ?[]const u8,
+) Error!void {
     const response = session.response;
     const arena = session.arena;
     const base = session.project.admin_path();
@@ -412,9 +434,18 @@ fn render_login(session: *const Session, problem: ?[]const u8) Error!void {
     const offered = providers.offered(&reading) catch {
         return error.OutOfMemory;
     };
-    const buttons = try arena.alloc(views.Login.ProvidersItem, offered.len);
+    const first: u32 = @intFromBool(issuer != null);
+    const buttons = try arena.alloc(views.Login.ProvidersItem, offered.len + first);
 
-    for (offered, buttons) |provider, *button| {
+    if (issuer) |location| {
+        buttons[0] = .{
+            .label = "Publr",
+            .icon = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12z",
+            .href = location,
+        };
+    }
+
+    for (offered, buttons[first..]) |provider, *button| {
         button.* = .{
             .label = provider.label,
             .icon = provider.icon,
@@ -555,6 +586,10 @@ pub fn start_session(
         out.expires_at,
         anonymous.now_ms,
     );
+    try session.response.add_header(
+        "Set-Cookie",
+        try identity_module.signed_out_cookie(session.request, session.arena, false),
+    );
     const then = started.then orelse coming_back(session) orelse "/admin/content";
 
     try session.response.redirect(.see_other, then);
@@ -604,13 +639,12 @@ pub fn logout(request: *Request, response: *Response, ctx: *Context) Error!void 
 
     try identity_module.clear_session_cookie(session.project, request, response, ctx.arena);
 
-    // Behind a proxy the login page would sign the person straight back in: the proxy still
-    // says who they are. They stay signed out until they choose to sign in again.
-    if (proxy_provider(&session) != null) {
-        const mark = try identity_module.signed_out_cookie(request, ctx.arena, true);
+    // The login page would sign the person straight back in: a proxy still says who they
+    // are, an issuer still knows them. They stay signed out until they choose to sign in
+    // again.
+    const mark = try identity_module.signed_out_cookie(request, ctx.arena, true);
 
-        try response.add_header("Set-Cookie", mark);
-    }
+    try response.add_header("Set-Cookie", mark);
 
     try response.redirect(.see_other, "/admin/login");
 }

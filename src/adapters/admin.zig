@@ -1530,12 +1530,41 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expect(std.mem.indexOf(u8, new_post.body, "id=\"field-themes-") != null);
 
     const logout_body = try std.fmt.allocPrint(arena, "csrf={s}", .{csrf_token});
-    _ = try flow.call("POST", "/admin/logout", logout_body);
+    const signed_out = try flow.call("POST", "/admin/logout", logout_body);
     const after = try flow.call("GET", "/admin/content", "");
     // Signed out, the page asked for comes back after the next sign-in.
     const login = "/admin/login?return=/admin/content";
 
     try std.testing.expectEqualStrings(login, after.header("Location").?);
+
+    // Signing out leaves a mark, so a trusted issuer does not sign them straight back in.
+    var marked = false;
+
+    for (signed_out.headers[0..signed_out.headers_len]) |header| {
+        const mark = identity_module.signed_out_cookie_name ++ "=1";
+
+        marked = marked or std.mem.startsWith(u8, header.value, mark);
+    }
+
+    try std.testing.expect(marked);
+
+    var trusting = harness.ctx(.system);
+    _ = try registry.SDK.dispatch(&trusting, @import("../operations/sign_on.zig").Configure, .{
+        .issuer = "https://issuer.test",
+        .public_key = "1111111111111111111111111111111111111111111111111111111111111111",
+        .audience = "site",
+    });
+
+    flow.cookie = identity_module.signed_out_cookie_name ++ "=1";
+    const stays = try flow.call("GET", "/admin/login", "");
+    try std.testing.expectEqual(@as(u16, 200), stays.status.code());
+    try std.testing.expect(std.mem.indexOf(u8, stays.body, "https://issuer.test/sign-on") != null);
+
+    flow.cookie = "";
+    const sent = try flow.call("GET", "/admin/login", "");
+    const issuer = "https://issuer.test";
+
+    try std.testing.expect(std.mem.startsWith(u8, sent.header("Location").?, issuer));
 }
 
 test "a settings type uses the shared editor and publishes only after a guarded write" {

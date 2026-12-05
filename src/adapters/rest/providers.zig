@@ -361,6 +361,12 @@ pub fn settle(
         system.now_ms,
     );
     try response.add_header("Set-Cookie", cleared);
+    // Signed in again by choice: the mark a sign-out left goes.
+    try response.add_header("Set-Cookie", try identity_module.signed_out_cookie(
+        request,
+        arena,
+        false,
+    ));
     try response.redirect(.see_other, next);
 }
 

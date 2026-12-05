@@ -115,6 +115,12 @@ a provider opens an ordinary session, with the same cookie, CSRF token, expiry a
 sign-out; and it raises events like password sign-in (`auth.identity_signed_in`,
 `auth.identity_linked`, `auth.identity_refused`, `auth.identity_unlinked`).
 
+Signing out of the admin leaves a mark in the browser (`publr_signed_out`) until the next
+sign-in: while it is there, the login page sends nobody on by itself (to a proxy, a trusted
+issuer such as the `publr` command's helper or a Cloud dashboard, or a plugin's place), so
+whoever signed out stays out. A trusted issuer is then one button on the form, "Continue
+with Publr".
+
 ### Behind an identity-aware proxy
 
 A proxy in front of the admin (Google IAP, with the `auth_iap` plugin) decides who may

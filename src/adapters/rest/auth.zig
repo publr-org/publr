@@ -102,6 +102,12 @@ pub fn sign_on(request: *Request, response: *Response, ctx: *Context) Error!void
     const expires_at = out.expires_at;
 
     try set_session_cookie(project, request, response, ctx.arena, out.token, expires_at, now_ms);
+    // Signed in again by choice: the mark a sign-out left goes.
+    try response.add_header("Set-Cookie", try identity_module.signed_out_cookie(
+        request,
+        ctx.arena,
+        false,
+    ));
     try response.set_header("Cache-Control", "no-store");
     try response.redirect(.see_other, back);
 }
