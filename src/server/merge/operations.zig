@@ -12,6 +12,7 @@ const work = @import("work.zig");
 const resolutions = @import("resolutions.zig");
 const settling = @import("settling.zig");
 const review_status = @import("review_status.zig");
+const pulled = @import("pulled.zig");
 
 const Ctx = publr.Ctx;
 const Error = publr.Error;
@@ -395,11 +396,121 @@ pub fn accept(ctx: *publr.Ctx, in: shapes.Accept.In) publr.Error!shapes.Accept.O
         found.branch.name,
     ) catch return error.Unavailable;
 
+    // The live site pulled into a copy, all of it in: the copy's base is what was pulled.
+    if (!written.held and left_out == 0 and std.mem.eql(u8, found.branch.name, pulled.name)) {
+        try pulled_in(ctx);
+    }
+
     return .{
         .state = if (written.held) "held" else "applied",
         .merged = @intCast(moves.items.len),
         .left_out = left_out,
     };
+}
+
+/// The live site as pulled into this copy merged here: every change that merges cleanly
+/// written as one change; the ones both changed differently left for the copy's review.
+/// With none left, the copy's base is what was pulled.
+pub fn pull(ctx: *publr.Ctx, in: shapes.Pull.In) publr.Error!shapes.Pull.Out {
+    std.debug.assert(publr.Host.database(ctx).in_transaction());
+
+    _ = in;
+
+    if (try pulled_folder(ctx) == null) {
+        return ctx.fail(.NothingPulled, shapes.nothing_pulled.message, .{});
+    }
+
+    const found = try reviewed(ctx, pulled.name, "");
+    var moves: std.ArrayList(shapes.Move) = .empty;
+    var waiting: u32 = 0;
+
+    for (found.changes) |change| {
+        if (change.unchanged) {
+            continue;
+        }
+
+        if (change.conflicts.len > 0) {
+            waiting += 1;
+            continue;
+        }
+
+        try moves.append(ctx.arena(), .{
+            .unit = change.unit,
+            .label = change.label,
+            .from = change.ours,
+            .to = change.merged,
+        });
+    }
+
+    const written = try ctx.call(calls.Write, .{
+        .title = try std.fmt.allocPrint(ctx.arena(), "Pulled {s}", .{found.branch.title}),
+        .source = "merge",
+        .origin = pulled.name,
+        .moves = moves.items,
+    });
+
+    if (written.conflicts.len > 0) {
+        return ctx.fail(.Conflict, "Changed here since, on both sides: {conflicts}", .{
+            .conflicts = try conflicts_text(ctx.arena(), written.conflicts),
+        });
+    }
+
+    const merged: u32 = if (written.held) 0 else @intCast(moves.items.len);
+
+    if (written.held or waiting > 0) {
+        return .{
+            .state = if (written.held) "held" else "settling",
+            .merged = merged,
+            .conflicts = waiting,
+            .review = pulled.review_path,
+        };
+    }
+
+    try pulled_in(ctx);
+
+    return .{
+        .state = "taken",
+        .merged = merged,
+        .conflicts = 0,
+    };
+}
+
+/// The folder the live site was pulled into, when this copy has one waiting; null for none,
+/// or for a branch of another site that is only named `pulled`.
+fn pulled_folder(ctx: *Ctx) Error!?[]const u8 {
+    std.debug.assert(pulled.name.len > 0);
+
+    const here = try ctx.call(remotes.Locate, .{});
+    const there = ctx.call(remotes.Locate, .{
+        .name = pulled.name,
+    }) catch |err| switch (err) {
+        error.NotFound => return null,
+        else => return err,
+    };
+    const expected = try std.fs.path.join(ctx.arena(), &.{ here.folder, pulled.folder });
+
+    return if (std.mem.eql(u8, there.folder, expected)) there.folder else null;
+}
+
+/// All of what was pulled is in: the copy's base becomes it, and what was settled for it goes.
+fn pulled_in(ctx: *Ctx) Error!void {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    if (try pulled_folder(ctx) == null) {
+        return;
+    }
+
+    const here = try ctx.call(remotes.Locate, .{});
+
+    pulled.finish(publr.Host.io(ctx), ctx.arena(), here.folder) catch |err| {
+        std.log.warn("merge: the copy's base not moved to what was pulled: {t}", .{err});
+
+        return error.Unavailable;
+    };
+    resolutions.drop_branch(
+        publr.Host.database(ctx),
+        pulled.name,
+    ) catch return error.Unavailable;
 }
 
 /// The units changed on both sides, by name, up to what a failure's message holds.

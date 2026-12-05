@@ -76,6 +76,29 @@ pub const Accept = struct {
     }
 };
 
+pub const Pull = struct {
+    pub const shape = public.Pull;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.now_ms >= 0);
+
+        var api = try bridged(ctx);
+
+        return reviews.pull(api.ctx(), in);
+    }
+};
+
 pub const Status = struct {
     pub const shape = public.Status;
     pub const name = shape.name;
@@ -332,6 +355,7 @@ pub const Affected = struct {
 pub const operations = [_]type{
     Review,
     Accept,
+    Pull,
     Status,
     Mark,
     Inspect,

@@ -34,6 +34,18 @@ changed: `ours` (as here), `theirs` (as in the branch) or `values`, a JSON array
 person's own. Choices are kept in this copy against the two states they were made on: the
 review drops any whose change moved on either side since, and accepting checks them again.
 
+## `pull`
+
+Runs in a folder that is a copy of a site elsewhere, after `publr pull` put the site as it is
+now in `.publr/pulled/` because the copy holds work not yet pushed. Merges it into the copy
+three ways against the copy's base (`.publr/base/`, the site as the copy last took it), so
+the copy's work stays: every change that merges cleanly is written as one change. A change
+both made differently waits on the copy's own review, the branch `pulled`
+(`/admin/merge/pulled`), settled and merged there as any branch's (`merge review`, `settle`
+and `accept` take `--branch pulled` too). Once all of it is in, the copy's base becomes what
+was pulled and `.publr/pulled/` goes. It answers `taken`, `settling` (with how many conflicts
+wait and where) or `held`.
+
 ## `mark --branch <slug> --status <status> [--body <text>]` and `status --branch <slug>`
 
 Run in the branch itself. `mark` keeps what a reviewer said: `approved`, `needs_changes`,

@@ -1705,7 +1705,8 @@ copy: it never writes to the live site and makes no branches of its own (the fol
 branch), and an agent opened in it works on the project itself. `publr pull` there takes the
 live site's changes since the copy was made: with work not yet pushed, they are merged into
 it and the copy's work is kept; what both changed is settled on the copy's admin, on the same
-merge review page.
+merge review page (the copy's server starts, and `pull` prints its address), and until it is
+the copy neither pushes nor pulls again.
 
 The person chooses what you may do: read only; read and write (on copies, where there are
 any); write on production, where your changes wait as drafts; and publish. Never ask them

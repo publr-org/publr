@@ -16,6 +16,7 @@ const resolve = @import("merge/resolve.zig");
 const change_page = @import("merge/change.zig");
 const chips = @import("merge/chips.zig");
 const nav = @import("merge/nav.zig");
+const pulled = @import("../../server/merge/pulled.zig");
 
 const admin = publr.Host.admin_pages;
 const Request = publr.Host.Request;
@@ -258,9 +259,9 @@ fn noun_of(count: u64) []const u8 {
 }
 
 /// A branch is offered closing once merged: `Close AAA after merging`. An environment
-/// stays.
+/// stays; the live site pulled into a copy goes by itself once all of it is in.
 pub fn close_label_of(arena: std.mem.Allocator, from: remotes.Entry) Error![]const u8 {
-    if (from.kind != .branch) {
+    if (from.kind != .branch or from.live) {
         return "";
     }
 
@@ -292,9 +293,16 @@ pub fn copies_of(session: *Session, branch: []const u8, into: []const u8) Error!
         return null;
     };
 
+    // The live site pulled into a copy merges into the copy itself.
+    var into_entry = target.entry;
+
+    if (std.mem.eql(u8, from.entry.name, pulled.name) and from.entry.live) {
+        into_entry.title = "This copy";
+    }
+
     return .{
         .from = from.entry,
-        .into = target.entry,
+        .into = into_entry,
     };
 }
 
@@ -461,7 +469,8 @@ fn accept(request: *Request, response: *Response, ctx: *Context) Error!void {
 
         return session.fail(err, back);
     };
-    const path = branches_page;
+    // The live site pulled into a copy: back to the copy's admin, which keeps no branches.
+    const path = if (std.mem.eql(u8, branch, pulled.name)) "/admin" else branches_page;
 
     std.debug.assert(done.merged > 0);
 

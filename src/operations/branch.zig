@@ -10,6 +10,7 @@ const state = @import("../server/branches/state.zig");
 const actions = @import("../server/branches/actions.zig");
 const place = @import("../server/branches/place.zig");
 const host_module = @import("../server/branches/host.zig");
+const pulled = @import("../server/merge/pulled.zig");
 const HostApi = @import("../sdk/plugin/context.zig").HostApi;
 
 const Ctx = sdk.Ctx;
@@ -500,6 +501,18 @@ fn located(
     std.debug.assert(keeper.data_dir_len > 0);
 
     const name = if (wanted.len == 0) keeper.current_name() else wanted;
+
+    // In a copy of a site elsewhere, the site as last pulled waits here to merge.
+    if (std.mem.eql(u8, name, pulled.name)) {
+        if (try copy_of(keeper, arena)) |site| {
+            const current = keeper.current_name();
+
+            if (try pulled.located(keeper.io, arena, keeper.root_dir(), site, current)) |found| {
+                return found;
+            }
+        }
+    }
+
     const found = try keeper.locate(arena, name) orelse return error.NotFound;
     const entry = try keeper.entry_of(arena, name, found, live);
     const base = try std.fs.path.join(arena, &.{ found.folder, place.base_dir });

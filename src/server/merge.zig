@@ -44,4 +44,5 @@ test {
     std.testing.refAllDecls(@import("merge/compare.zig"));
     std.testing.refAllDecls(@import("merge/work.zig"));
     std.testing.refAllDecls(@import("merge/states.zig"));
+    std.testing.refAllDecls(@import("merge/pulled.zig"));
 }

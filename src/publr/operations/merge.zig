@@ -427,6 +427,55 @@ pub const Accept = struct {
     };
 };
 
+pub const nothing_pulled: operation.Failure = .{
+    .name = "NothingPulled",
+    .status = 404,
+    .message = "Nothing pulled waits here: `publr pull` in a copy brings the live site's " ++
+        "changes",
+};
+
+pub const Pull = struct {
+    pub const name = "merge.pull";
+    pub const description = "Merge the live site's changes pulled into this copy";
+    pub const details =
+        \\Administrators only, in a folder that is a copy of a site elsewhere, after `publr
+        \\pull` put the site as it is now beside it (`.publr/pulled/`). Merges it here three
+        \\ways against the copy's base (the site as the copy last took it), keeping the
+        \\copy's own work: every change that merges cleanly is written as one change
+        \\(`merge.write`); a change both made differently waits on this copy's review, the
+        \\branch `pulled` (`/admin/merge/pulled`), settled and merged there as any branch's.
+        \\Once all of it is in, here or there, the copy's base becomes what was pulled.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const failures = [_]operation.Failure{
+        nothing_pulled,
+        conflict,
+        unavailable_here,
+    };
+    pub const In = struct {};
+    pub const Out = struct {
+        state: []const u8,
+        merged: u32,
+        conflicts: u32,
+        review: []const u8 = "",
+    };
+    pub const example: In = .{};
+    pub const example_out: Out = .{
+        .state = "settling",
+        .merged = 4,
+        .conflicts = 1,
+        .review = "/admin/merge/pulled",
+    };
+    pub const field_docs: operation.Docs(In) = .{};
+    pub const output_docs: operation.Docs(Out) = .{
+        .state = "`taken`: all of it is in and the base moved; `settling`: conflicts wait " ++
+            "on the review; `held`: a plugin keeps the write for later",
+        .merged = "How many units were merged",
+        .conflicts = "How many changes wait to be settled",
+        .review = "Where they are settled; empty when none wait",
+    };
+};
+
 pub const Status = struct {
     pub const name = "merge.status";
     pub const description = "What the review of a branch found";
