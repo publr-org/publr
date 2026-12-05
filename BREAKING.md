@@ -14,6 +14,20 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `http:/admin/build`
+
+Build is one box for every way of building. `?tool=<tool>` no longer shows a tool's setup
+steps there (they stay on Settings › Devices, `/admin/settings/devices?tool=`); Build's
+Connect an agent… gives the prompt that sets one up. `?kind=<preset>` puts a kind from
+`preset list` in the box. Building here is chosen in the box's Build with picker, and the
+box posts to `/admin/ai/ask` as before.
+
+```
+Before: <a href={admin + "/build?tool=claude_code"}>
+After:  <a href={admin + "/settings/devices?tool=claude_code"}>   (setup steps)
+        <a href={admin + "/build?kind=website"}>                    (what to build)
+```
+
 ### `http:/admin`
 
 The admin's Overview is gone. `/admin` leads on to Content (`/admin/content`), and the

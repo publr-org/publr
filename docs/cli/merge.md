@@ -60,7 +60,8 @@ A branch's row in Settings › Branches offers **Session review**
 ones, its conversation, the verdict) and **Merge into its base** (`/admin/merge/<branch>`, in
 the copy merged into: every change in a table, the resolver at
 `/admin/merge/<branch>/resolve`, one change at `/admin/merge/<branch>/change`). Settings › AI
-› **Agent sessions** (`/admin/settings/ai/sessions`) lists every branch open for review.
+› **Agent sessions** (`/admin/settings/ai/sessions`) lists every session the admin's Build page
+lists: each branch open for review, each merged since, and the person's conversations.
 Merged whole, a branch is closed when asked; discarded, it is deleted.
 
 ## For plugins
