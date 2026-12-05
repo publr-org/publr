@@ -99,11 +99,17 @@ fn own(plugin: []const u8, operation: []const u8) bool {
         operation[plugin.len] == '.';
 }
 
-/// The declared provider of that name, when there is one.
+/// The declared provider of that name, when there is one; none has an empty name.
 pub fn find(ctx: *const Ctx, name: []const u8) Error!?Declared {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (name.len == 0) {
+        return null;
+    }
 
     const found = sign_in.find(try all(ctx), name) orelse return null;
+
+    std.debug.assert(std.mem.eql(u8, found.name, name));
 
     return found.*;
 }

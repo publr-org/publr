@@ -214,7 +214,7 @@ pub const Remove = struct {
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
-        std.debug.assert(in.plugin.len <= 256);
+        std.debug.assert(ctx.now_ms >= 0);
 
         if (in.plugin.len == 0 or !connections.valid_name(in.name)) {
             return error.Invalid;
@@ -268,7 +268,6 @@ const Found = struct {
 
 fn find(ctx: *Ctx, plugin: []const u8, name: []const u8) Error!?Found {
     std.debug.assert(ctx.now_ms >= 0);
-    std.debug.assert(name.len <= 64 << 10);
 
     if (plugin.len == 0 or !connections.valid_name(name)) {
         return error.Invalid;

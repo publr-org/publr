@@ -37,6 +37,11 @@ pub fn get(
     arena: std.mem.Allocator,
     conversation_id: []const u8,
 ) db.Error!?Activity {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (conversation_id.len == 0 or conversation_id.len > 128) {
+        return null;
+    }
+
     std.debug.assert(conversation_id.len > 0);
     std.debug.assert(conversation_id.len <= 128);
 

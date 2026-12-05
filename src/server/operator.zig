@@ -378,6 +378,20 @@ pub const Commands = struct {
             return code;
         }
 
+        // Only a command that changes something makes a site where there is none.
+        if (commands.local == null and !server.exists(commands.init.io, commands.db_path)) {
+            const arena = commands.init.arena.allocator();
+            const SiteCLI = cli.CLI(registry.SDK);
+
+            const options: cli.NoSiteOptions = .{
+                .db_path = commands.db_path,
+            };
+
+            if (try SiteCLI.without_site(arena, args, out, options)) |code| {
+                return code;
+            }
+        }
+
         const application = try commands.open_local();
         var fixed = std.heap.FixedBufferAllocator.init(commands.arena_bytes);
 

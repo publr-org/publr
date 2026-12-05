@@ -195,6 +195,11 @@ fn touch(connection: *db.Db, id: []const u8, now_ms: i64) db.Error!void {
 
 /// One device by id, revoked or not.
 pub fn find(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?Device {
+    // A caller's text: no row is kept under an empty key.
+    if (id.len == 0) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 

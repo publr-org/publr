@@ -722,7 +722,6 @@ pub fn slug_source(
 
 pub fn find_path(fields: []const field.Def, path: []const u8) ?*const field.Def {
     std.debug.assert(fields.len <= field.fields_max);
-    std.debug.assert(path.len <= 64 << 10);
 
     const dot = std.mem.indexOfScalar(u8, path, '.');
     const key = dimension.split(if (dot) |index| path[0..index] else path);
@@ -748,8 +747,6 @@ pub fn find_path(fields: []const field.Def, path: []const u8) ?*const field.Def 
 }
 
 pub fn parse_int_like(text: []const u8) ?i64 {
-    std.debug.assert(text.len <= 64 << 10);
-
     if (std.mem.eql(u8, text, "true")) {
         return 1;
     }
@@ -758,7 +755,11 @@ pub fn parse_int_like(text: []const u8) ?i64 {
         return 0;
     }
 
-    return std.fmt.parseInt(i64, text, 10) catch null;
+    const parsed = std.fmt.parseInt(i64, text, 10) catch return null;
+
+    std.debug.assert(text.len > 0);
+
+    return parsed;
 }
 
 test "money: one row per currency, assembled back, and its paths" {

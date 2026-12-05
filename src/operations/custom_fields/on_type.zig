@@ -56,7 +56,6 @@ pub fn fields_of(ctx: *sdk.Ctx, handle: []const u8) Error![]const Def {
 /// off the type, as it is never stored there.
 pub fn is_placed(placed: []const Def, candidate: Def) bool {
     std.debug.assert(placed.len <= model.field.fields_max);
-    std.debug.assert(candidate.name.len > 0);
 
     if (!candidate.locked or !std.mem.eql(u8, candidate.kind, "group")) {
         return false;

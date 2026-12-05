@@ -117,6 +117,7 @@ pub const Create = struct {
     pub const example = shape.example;
     pub const example_out = shape.example_out;
     pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(ctx.db.transaction_depth >= 1);
@@ -131,8 +132,11 @@ pub const Create = struct {
             try place(ctx, created.id, if (parent.len == 0) null else parent);
         }
 
+        const made = try terms.get(ctx.db, ctx.arena, created.id) orelse return error.NotFound;
+
         return .{
             .id = created.id,
+            .title = made.title,
             .status = created.status,
             .slug = created.slug,
             .version = created.version,
@@ -507,6 +511,7 @@ test "terms: create with a parent, tree order, save moves, get shows the parent"
         .parent = tech.id,
     });
     try std.testing.expectEqualStrings(tech.id, engineering.parent.?);
+    try std.testing.expectEqualStrings("Engineering", engineering.title);
     const art = try SDK.dispatch(&editor, Create, .{
         .taxonomy = "topics",
         .document = .{
@@ -590,6 +595,12 @@ test "terms: create with a parent, tree order, save moves, get shows the parent"
     try std.testing.expectError(error.NotFound, SDK.dispatch(&anon, Get, .{
         .id = art.id,
     }));
+
+    const live = try SDK.dispatch(&editor, Publish, .{
+        .id = art.id,
+    });
+    try std.testing.expectEqualStrings(art.id, live.id);
+    try std.testing.expectEqualStrings("published", live.status);
 }
 
 test "a flat taxonomy refuses parents; the hierarchy is bounded" {

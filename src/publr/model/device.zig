@@ -21,9 +21,11 @@ pub const Scope = enum {
     publish,
 
     pub fn parse(text: []const u8) ?Scope {
-        std.debug.assert(text.len <= 1 << 16);
+        const found = std.meta.stringToEnum(Scope, text);
 
-        return std.meta.stringToEnum(Scope, text);
+        std.debug.assert(found == null or std.mem.eql(u8, @tagName(found.?), text));
+
+        return found;
     }
 
     /// Whether `scope` gives no more than `limit`.

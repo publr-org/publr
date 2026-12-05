@@ -169,7 +169,6 @@ pub const all = [_]Page{
 
 pub fn find(page: []const u8) ?Page {
     std.debug.assert(all.len > 0);
-    std.debug.assert(page.len <= 1 << 16);
 
     for (all) |one| {
         if (std.mem.eql(u8, one.page, page)) {

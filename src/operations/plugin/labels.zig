@@ -57,7 +57,7 @@ pub const Labels = struct {
 
 /// A plugin's summary, compiled in or installed; empty for a name no plugin has.
 pub fn summary_of(ctx: *const Ctx, name: []const u8) []const u8 {
-    std.debug.assert(name.len <= 1 << 10);
+    std.debug.assert(ctx.now_ms >= 0);
 
     inline for (registry.native_plugins.all) |Plugin| {
         if (std.mem.eql(u8, Plugin.manifest.name, name)) {

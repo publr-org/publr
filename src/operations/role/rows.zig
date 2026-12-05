@@ -14,7 +14,6 @@ pub const locked = public.locked;
 pub const only_role = public.only_role;
 
 pub fn find(ctx: *Ctx, name: []const u8) Error!Row {
-    std.debug.assert(name.len <= 4096);
     std.debug.assert(ctx.now_ms >= 0);
 
     if (!role.valid_name(name)) {
@@ -26,7 +25,7 @@ pub fn find(ctx: *Ctx, name: []const u8) Error!Row {
 
 /// The role `name`, when the site may change it: any but `admin`.
 pub fn changeable(ctx: *Ctx, name: []const u8) Error!Row {
-    std.debug.assert(name.len <= 4096);
+    std.debug.assert(ctx.now_ms >= 0);
     std.debug.assert(role.admin.len > 0);
 
     const found = try find(ctx, name);

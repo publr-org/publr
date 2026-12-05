@@ -121,6 +121,11 @@ pub fn count(connection: *db.Db, conversation_id: []const u8) db.Error!u32 {
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?Entry {
+    // A caller's text: no row is kept under an empty key.
+    if (id.len == 0) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
 
     var select = try connection.prepare(select_entry ++ " WHERE id = ?1");
@@ -136,6 +141,11 @@ pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Erro
 }
 
 pub fn copy_of(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?[]const u8 {
+    // A caller's text: no row is kept under an empty key.
+    if (id.len == 0) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
 
     var select = try connection.prepare("SELECT copy FROM trash WHERE id = ?1");

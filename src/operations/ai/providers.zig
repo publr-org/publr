@@ -184,7 +184,6 @@ pub fn find(ctx: *Ctx, plugin: []const u8) Error!?Listed {
 /// installed, else the first with its key set, so a key pasted in is enough to build.
 fn in_use(ctx: *Ctx, chosen: []const u8) Error![]Listed {
     std.debug.assert(listed_max > 0);
-    std.debug.assert(chosen.len <= 64 << 10);
 
     const listed = try installed(ctx, chosen);
 

@@ -90,96 +90,9 @@ pub fn documents(
         }
     }
 
-    try guide_entries(arena, text, &list);
+    try @import("find/guide.zig").entries(arena, text, &list);
 
     return list.items;
-}
-
-/// The guide's entries: each `- **Title.**` item with the lines indented under it, and each
-/// heading with the first paragraph after it. Code blocks never start one.
-pub fn guide_entries(
-    arena: std.mem.Allocator,
-    text: []const u8,
-    list: *std.ArrayList(Document),
-) Error!void {
-    const Reading = enum { none, item, heading, paragraph };
-
-    var lines = std.mem.splitScalar(u8, text, '\n');
-    var reading: Reading = .none;
-    var title: []const u8 = "";
-    var start: usize = 0;
-    var fenced = false;
-
-    while (lines.next()) |line| {
-        const begins = @intFromPtr(line.ptr) - @intFromPtr(text.ptr);
-        const fence = std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), "```");
-        const inside = fenced;
-
-        if (fence) fenced = !fenced;
-
-        const indented = line.len > 0 and line[0] == ' ';
-        const blank = std.mem.trim(u8, line, " ").len == 0;
-
-        // What is being read ends here.
-        switch (reading) {
-            .item => if (!inside and !fence and !indented) {
-                try add_entry(arena, list, title, text[start..begins]);
-                reading = .none;
-            },
-            .paragraph => if (!inside and !fence and blank) {
-                try add_entry(arena, list, title, text[start..begins]);
-                reading = .none;
-            },
-            .heading => if (!blank) {
-                start = begins;
-                reading = .paragraph;
-            },
-            .none => {},
-        }
-
-        if (inside or fence or reading != .none) continue;
-
-        if (std.mem.startsWith(u8, line, "- **")) {
-            const close = std.mem.indexOfPos(u8, line, 4, "**") orelse continue;
-
-            title = std.mem.trimEnd(u8, line[4..close], ".:");
-            start = begins;
-            reading = .item;
-        } else if (std.mem.startsWith(u8, line, "#")) {
-            title = std.mem.trim(u8, std.mem.trimStart(u8, line, "#"), " ");
-            reading = .heading;
-        }
-    }
-
-    if (reading == .item or reading == .paragraph) {
-        try add_entry(arena, list, title, text[start..]);
-    }
-}
-
-fn add_entry(
-    arena: std.mem.Allocator,
-    list: *std.ArrayList(Document),
-    title: []const u8,
-    body: []const u8,
-) Error!void {
-    const trimmed = std.mem.trim(u8, body, " \n");
-
-    if (title.len == 0 or trimmed.len == 0) {
-        return;
-    }
-
-    var cut = trimmed;
-
-    if (cut.len > entry_len_max) {
-        const end = std.mem.indexOfScalarPos(u8, cut, entry_len_max, '\n') orelse cut.len;
-
-        cut = cut[0..end];
-    }
-
-    try list.append(arena, .{
-        .guide = title,
-        .details = cut,
-    });
 }
 
 /// The best matches for a query, best first, at most `matches_max`.
@@ -193,7 +106,8 @@ pub fn rank(
 
     while (each.next()) |word| {
         if (words.items.len == query_words_max) break;
-        if (stop_word(word)) continue;
+        // A letter alone (the `s` of `site's`) says nothing.
+        if (word.len < 2 or stop_word(word)) continue;
 
         try words.append(arena, try arena.dupe(u8, stem(word)));
     }
@@ -204,11 +118,17 @@ pub fn rank(
         return found.items;
     }
 
+    const rarities = try arena.alloc(f32, words.items.len);
+
+    for (words.items, rarities) |word, *rarity| {
+        rarity.* = rarity_of(all, word);
+    }
+
     for (all) |document| {
         var score: f32 = 0;
 
-        for (words.items) |word| {
-            score += best(document, word);
+        for (words.items, rarities) |word, rarity| {
+            score += best(document, word) * rarity;
         }
 
         if (score > 0) {
@@ -222,6 +142,31 @@ pub fn rank(
     std.mem.sort(Match, found.items, {}, better);
 
     return found.items[0..@min(found.items.len, matches_max)];
+}
+
+/// How much a query word counts: more the fewer documents hold it, so `currencies` outweighs
+/// `set`, which a dozen commands' names hold.
+fn rarity_of(all: []const Document, word: []const u8) f32 {
+    std.debug.assert(word.len > 0);
+
+    var holding: u32 = 0;
+
+    for (all) |document| {
+        if (best(document, word) > 0) {
+            holding += 1;
+        }
+    }
+
+    if (holding == 0) {
+        return 0;
+    }
+
+    const total: f32 = @floatFromInt(all.len);
+    const rarity = 1 + @log(total / @as(f32, @floatFromInt(holding)));
+
+    std.debug.assert(rarity >= 1);
+
+    return rarity;
 }
 
 fn better(_: void, left: Match, right: Match) bool {
@@ -398,4 +343,8 @@ pub fn print(found: []const Match, out: *std.Io.Writer) Error!void {
     }
 
     out.writeAll(if (found.len == 0) "]\n" else "\n]\n") catch return error.WriteFailed;
+}
+
+test {
+    _ = @import("find/guide.zig");
 }

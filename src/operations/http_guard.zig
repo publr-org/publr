@@ -319,12 +319,20 @@ fn certificates_loaded(client: *Client) Error!void {
     std.debug.assert(client.now != null);
 }
 
+/// The longest redirect location followed.
+const location_len_max: u32 = 64 << 10;
+
 /// Where a redirect from `uri` to `location` leads, in `arena`; null when it cannot be read.
 pub fn next(arena: std.mem.Allocator, uri: std.Uri, location: []const u8) ?std.Uri {
-    std.debug.assert(location.len <= 64 << 10);
+    // Another server's header: one past any address is not followed.
+    if (location.len > location_len_max) {
+        return null;
+    }
 
     const buffer = arena.alloc(u8, location.len + 4096) catch return null;
     var rest: []u8 = buffer;
+
+    std.debug.assert(buffer.len > location.len);
 
     @memcpy(buffer[0..location.len], location);
 

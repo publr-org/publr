@@ -21,8 +21,8 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, db_path: []const u8) !u8
         try out.print("This project's server runs at {s} (port {d}); every command run " ++
             "from this folder goes to it.\n\n", .{ url, session.port });
     } else {
-        try out.writeAll("No server runs for this project: start it with `publr serve`, " ++
-            "and it prints its address.\n\n");
+        try out.writeAll("No server runs for this project: `publr start` (the `publr` " ++
+            "command) starts it in the background, and `publr ls` says where it answers.\n\n");
     }
 
     try out.writeAll("The SDK's source: `publr plugin sdk --out <folder>` writes it out.\n");

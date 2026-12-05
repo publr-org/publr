@@ -70,14 +70,18 @@ pub fn download(
             .domains = null,
             .rule = ctx.outside,
         },
-    }, timed.timeout_ms, &trace) catch |err| {
+    }, limit_ms_of(bytes_max), &trace) catch |err| {
         if (err == error.Refused) {
             return ctx.fail(not_public);
         }
 
         std.log.warn("download {s}: {t}", .{ url, err });
 
-        return ctx.fail(unreachable_failure);
+        return ctx.fail(.{
+            .name = unreachable_failure.name,
+            .status = unreachable_failure.status,
+            .message = try why(ctx.arena, url, err, bytes_max),
+        });
     };
 
     return .{
@@ -87,11 +91,48 @@ pub fn download(
     };
 }
 
+/// How long a download of up to `bytes_max` may take: the time any request gets, and a
+/// second more for every 50 KiB it may be, so a large file on a slow line still comes.
+pub fn limit_ms_of(bytes_max: u32) u32 {
+    std.debug.assert(bytes_max > 0);
+
+    const slow_bytes_per_second: u32 = 50 << 10;
+    const limit_ms = timed.timeout_ms + bytes_max / slow_bytes_per_second * 1000;
+
+    std.debug.assert(limit_ms >= timed.timeout_ms);
+
+    return @min(limit_ms, 10 * 60 * 1000);
+}
+
+/// What went wrong with `url`, in words a person can act on.
+fn why(
+    arena: std.mem.Allocator,
+    url: []const u8,
+    err: timed.Error,
+    bytes_max: u32,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(url.len > 0);
+    std.debug.assert(bytes_max > 0);
+
+    return switch (err) {
+        error.TimedOut => std.fmt.allocPrint(arena, "{s} did not arrive in full within {d} " ++
+            "seconds: the connection is slow or the server stopped answering", .{
+            url,
+            limit_ms_of(bytes_max) / 1000,
+        }),
+        error.TooBig => std.fmt.allocPrint(arena, "{s} is larger than {d} bytes", .{
+            url,
+            bytes_max,
+        }),
+        error.OutOfMemory => error.OutOfMemory,
+        error.Unreachable, error.Refused => std.fmt.allocPrint(arena, "{s} could not be " ++
+            "reached: no connection, its name not found, or its certificate refused", .{url}),
+    };
+}
+
 /// A host on the web by its name, never this machine or its network: what may be downloaded
 /// from.
 pub fn public_host(host: []const u8) bool {
-    std.debug.assert(host.len <= 64 << 10);
-
     const outside = @import("../model/outside.zig");
 
     return host.len > 0 and !outside.this_machine(host) and !on_its_network(host);
@@ -99,8 +140,6 @@ pub fn public_host(host: []const u8) bool {
 
 /// A private address by its name: never downloaded from on the server's behalf.
 fn on_its_network(host: []const u8) bool {
-    std.debug.assert(host.len <= 64 << 10);
-
     const prefixes = [_][]const u8{ "10.", "192.168.", "169.254.", "0.", "[fc", "[fd", "[fe80" };
 
     for (prefixes) |prefix| {
@@ -117,7 +156,15 @@ fn on_its_network(host: []const u8) bool {
         return second >= 16 and second <= 31;
     }
 
+    std.debug.assert(!std.mem.startsWith(u8, host, "10."));
+
     return std.mem.endsWith(u8, host, ".local") or std.mem.endsWith(u8, host, ".internal");
+}
+
+test "a download's limit grows with its size, up to ten minutes" {
+    try std.testing.expectEqual(timed.timeout_ms + 1000, limit_ms_of(64 << 10));
+    try std.testing.expect(limit_ms_of(16 << 20) > 5 * 60 * 1000);
+    try std.testing.expectEqual(@as(u32, 10 * 60 * 1000), limit_ms_of(std.math.maxInt(u32)));
 }
 
 test "a public host by name: never this machine or a private network's" {

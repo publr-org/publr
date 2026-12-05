@@ -132,6 +132,11 @@ pub fn get(
     record_id: []const u8,
     id: i64,
 ) Error!?Entry {
+    // A caller's text: no row is kept under an empty key.
+    if (record_id.len == 0) {
+        return null;
+    }
+
     std.debug.assert(record_id.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 

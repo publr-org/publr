@@ -2,6 +2,7 @@ const std = @import("std");
 const sdk = @import("../sdk.zig");
 const db = @import("../lib/db.zig");
 const report = @import("../lib/report.zig");
+const json_module = @import("../lib/json.zig");
 const model_role = @import("../model/role.zig");
 
 pub const args_max: u32 = 128;
@@ -14,6 +15,7 @@ pub const pages_max: u32 = 100_000;
 pub const Error = sdk.Error || error{ UnknownOp, UnknownFlag, MissingValue, WriteFailed };
 
 const runtime_cli = @import("cli/sandboxed_plugins.zig");
+const command_words = @import("cli/words.zig");
 /// The block an agent reads first when it asks for help (`main.zig` prints it).
 pub const agent_help = @import("cli/agent_help.zig");
 pub const find = @import("cli/find.zig");
@@ -71,6 +73,18 @@ const Invocation = struct {
 };
 
 pub const message_len_max: u32 = 512;
+
+/// Where a command runs with no database: the one it would make, and where refusals go
+/// (stderr when null).
+pub const NoSiteOptions = struct {
+    db_path: []const u8 = "data/publr.db",
+    err: ?*std.Io.Writer = null,
+};
+
+/// A word that names no namespace may be the `publr` command's (`ls`, `start`, ...), reaching
+/// a site's Publr run by itself: said for every such word, so no copy of its list is kept here.
+const publr_command_hint = " If it is the `publr` command's, run it with the `publr` command " ++
+    "(publr.dev/install.sh), not a site's Publr by itself.";
 
 pub fn CLI(comptime SDK: type) type {
     return struct {
@@ -149,11 +163,14 @@ pub fn CLI(comptime SDK: type) type {
                     if (index == args.len) {
                         return fail(invocation, "flag \"--device\" needs a device's id");
                     }
-                    caller = try resolve_device(invocation, args[index]) orelse return failf(
-                        invocation,
-                        "no working device \"{s}\"; `publr device list` names them",
-                        .{args[index]},
-                    );
+                    caller = switch (try resolve_device(invocation, args[index])) {
+                        .working => |device| device,
+                        else => |why| return failf(invocation, "{s} \"{s}\": {s}", .{
+                            no_device_prefix,
+                            args[index],
+                            no_device_reason(why),
+                        }),
+                    };
                 } else if (is_help_flag(flag)) {
                     try print_help(out);
                     return 0;
@@ -192,7 +209,9 @@ pub fn CLI(comptime SDK: type) type {
             }
 
             if (std.mem.eql(u8, args[0], "find")) {
-                return find_command(invocation, args[1..], out);
+                const sandboxed = invocation.options.sandboxed_plugins;
+
+                return find_command(invocation.arena, sandboxed, args[1..], out);
             }
 
             const index: u32 = 0;
@@ -207,12 +226,7 @@ pub fn CLI(comptime SDK: type) type {
                         }
                     }
 
-                    return failf(
-                        invocation,
-                        "unknown command \"{s}\"; commands are <namespace> <verb>, " ++
-                            "run \"publr --help\"",
-                        .{args[index]},
-                    );
+                    return unknown_command(invocation, args[index]);
                 }
 
                 try print_namespace_help(args[index], out);
@@ -221,14 +235,15 @@ pub fn CLI(comptime SDK: type) type {
             }
 
             const asked = operation_name(invocation.arena, args[index..]) catch |err| switch (err) {
-                error.UnknownOp => return failf(
-                    invocation,
-                    "unknown command \"{s}\"; commands are <namespace> <verb>, " ++
-                        "run \"publr --help\"",
-                    .{args[index]},
-                ),
+                error.UnknownOp => return unknown_command(invocation, args[index]),
                 else => return err,
             };
+
+            // The caller's words: one that cannot name an operation is refused here.
+            if (!command_words.operation_name_valid(asked)) {
+                return unknown_command(invocation, args[index]);
+            }
+
             const rest = args[index + operation_name_args(args[index..]) ..];
             // A caller written before an operation changed gets it as it was then.
             const name = sdk.call_json.routed_by(
@@ -300,10 +315,24 @@ pub fn CLI(comptime SDK: type) type {
             return failf(invocation, "unknown command \"{s}\"; run \"publr --help\"", .{name});
         }
 
+        /// A command this Publr does not have, saying so when it is the `publr` command's.
+        fn unknown_command(invocation: Invocation, word: []const u8) u8 {
+            std.debug.assert(word.len > 0);
+            std.debug.assert(word.len <= value_len_max);
+
+            return failf(
+                invocation,
+                "unknown command \"{s}\"; commands are <namespace> <verb>, " ++
+                    "run \"publr --help\"." ++ publr_command_hint,
+                .{word},
+            );
+        }
+
         /// `publr find <words>`: the commands and guide entries that fit a task best. Like
         /// `--help`, it needs no sign-in: it names commands, never data.
         fn find_command(
-            invocation: Invocation,
+            arena: std.mem.Allocator,
+            sandboxed: ?*const sdk.sandboxed_plugins.SandboxedPlugins,
             words: []const []const u8,
             out: *std.Io.Writer,
         ) Error!u8 {
@@ -315,15 +344,119 @@ pub fn CLI(comptime SDK: type) type {
                 return if (asked_help) 0 else 2;
             }
 
-            const arena = invocation.arena;
             const query = try std.mem.join(arena, " ", words);
-            const sandboxed = invocation.options.sandboxed_plugins;
             const all = try find.documents(SDK, arena, sandboxed, find.guide);
             const found = try find.rank(arena, all, query);
 
             try find.print(found, out);
 
             return 0;
+        }
+
+        /// A command where there is no database: the binary's own docs answer as they do on
+        /// a site (`--help`, `--commands`, `find`, a namespace's or a command's `--help`, its
+        /// plugins' aside), and null for a write, which makes the site. Anything else makes no
+        /// database and is refused: there is no site here to run it on.
+        pub fn without_site(
+            arena: std.mem.Allocator,
+            args: []const []const u8,
+            out: *std.Io.Writer,
+            options: NoSiteOptions,
+        ) Error!?u8 {
+            @setEvalBranchQuota(100_000);
+
+            std.debug.assert(args.len > 0);
+            std.debug.assert(options.db_path.len > 0);
+
+            const command = switch (command_words.front(args)) {
+                .help => {
+                    try print_help(out);
+                    return 0;
+                },
+                .commands => {
+                    @import("cli/commands.zig").print(SDK, null, out) catch
+                        return error.WriteFailed;
+                    return 0;
+                },
+                .unknown_flag => return no_site("", .anonymous, options),
+                .command => |found| found,
+            };
+            const asked = args[command.at..];
+
+            if (asked.len == 0) {
+                try print_help(out);
+                return 2;
+            }
+
+            if (std.mem.eql(u8, asked[0], "find")) {
+                return try find_command(arena, null, asked[1..], out);
+            }
+
+            const dotless = std.mem.indexOfScalar(u8, asked[0], '.') == null;
+            const help_only = asked.len == 1 or (asked.len == 2 and is_help_flag(asked[1]));
+
+            if (dotless and help_only and namespace_known(asked[0])) {
+                try print_namespace_help(asked[0], out);
+                return if (asked.len == 1) 2 else 0;
+            }
+
+            const name = operation_name(arena, asked) catch "";
+            const rest = asked[@min(asked.len, operation_name_args(asked))..];
+
+            if (command_words.operation_name_valid(name)) {
+                inline for (SDK.operations) |Operation| {
+                    if (std.mem.eql(u8, Operation.name, name)) {
+                        if (rest.len == 1 and is_help_flag(rest[0])) {
+                            try help.command(Operation, out);
+                            return 0;
+                        }
+
+                        // A new site has no account and no device to act as yet.
+                        const nobody_named = command.acting == .anonymous or
+                            command.acting == .admin;
+
+                        if (Operation.kind == .write and nobody_named) {
+                            return null;
+                        }
+                    }
+                }
+            }
+
+            return no_site(asked[0], command.acting, options);
+        }
+
+        fn no_site(
+            word: []const u8,
+            acting: command_words.Acting,
+            options: NoSiteOptions,
+        ) u8 {
+            std.debug.assert(options.db_path.len > 0);
+            std.debug.assert(word.len <= value_len_max);
+
+            const outside = word.len > 0 and !namespace_known(word) and
+                std.mem.indexOfScalar(u8, word, '.') == null;
+
+            if (outside) {
+                return failf_to(options.err, "unknown command \"{s}\"; commands are " ++
+                    "<namespace> <verb>, run \"publr --help\"." ++ publr_command_hint, .{word});
+            }
+
+            const why: []const u8 = switch (acting) {
+                .device => " A device works only on the site that approved it: run the " ++
+                    "command in that site's folder, or reach the site with " ++
+                    "`publr --site <address>`.",
+                .account => " Its accounts are on the site: run the command in its folder.",
+                .anonymous, .admin => "",
+            };
+
+            _ = failf_to(options.err, "no Publr site here: {s} does not exist, and a command " ++
+                "that changes nothing makes none. `publr serve` or `publr project init` makes " ++
+                "a site in this folder; `--db <path>` names another's database.{s}", .{
+                options.db_path,
+                why,
+            });
+
+            return 1;
         }
 
         fn namespace_known(namespace: []const u8) bool {
@@ -595,10 +728,15 @@ pub const Problem = struct {
 };
 
 fn fail(invocation: Invocation, message: []const u8) u8 {
+    return fail_to(invocation.options.err, message);
+}
+
+/// `message` on `errors`, else on stderr; 2, the exit code of a command that could not run.
+fn fail_to(errors: ?*std.Io.Writer, message: []const u8) u8 {
     std.debug.assert(message.len > 0);
     std.debug.assert(message.len <= message_len_max);
 
-    if (invocation.options.err) |err| {
+    if (errors) |err| {
         err.print("publr: {s}\n", .{message}) catch |print_err| {
             std.debug.print("publr: {t}\n", .{print_err});
         };
@@ -610,13 +748,17 @@ fn fail(invocation: Invocation, message: []const u8) u8 {
 }
 
 fn failf(invocation: Invocation, comptime format: []const u8, args: anytype) u8 {
+    return failf_to(invocation.options.err, format, args);
+}
+
+fn failf_to(errors: ?*std.Io.Writer, comptime format: []const u8, args: anytype) u8 {
     var buffer: [message_len_max]u8 = undefined;
     const message = report.format_bounded(&buffer, format, args);
 
     std.debug.assert(message.len > 0);
     std.debug.assert(message.len <= message_len_max);
 
-    return fail(invocation, message);
+    return fail_to(errors, message);
 }
 
 /// The call's refusal, then each problem with the input on a line of its own under it:
@@ -663,7 +805,9 @@ fn describe(err: sdk.Error, ctx: *const sdk.Ctx) []const u8 {
 
     const text: []const u8 = switch (err) {
         error.Denied => if (caller == .anonymous)
-            "denied for an anonymous caller; use --as <user> or --as-admin"
+            "denied: a command run here acts as a visitor unless it says who it acts as; " ++
+                "put --as-admin first to act as the site's operator " ++
+                "(publr --as-admin <namespace> <verb>), or --as <email> for that account"
         else
             "denied for this caller",
         error.Invalid => "invalid input",
@@ -829,6 +973,11 @@ pub fn parse_in(
         ) |field_name, FieldType, field_index| {
             if (flag_names(flag[2..], field_name)) {
                 const parsed = parse_value(FieldType, arena, value) catch {
+                    if (misfit_of(FieldType, arena, value)) |why| {
+                        problem.set("invalid --{s}: {s}", .{ field_name, why });
+                        return error.Invalid;
+                    }
+
                     problem.set("invalid value \"{s}\" for --{s} (expected {s})", .{
                         value,
                         field_name,
@@ -924,32 +1073,68 @@ fn flag_is_bool(comptime In: type, flag: []const u8) bool {
 
 /// A device approved here, as the caller: on this computer its id is enough, as `--as` is
 /// for an account. What it is for is limits and a name in the log, not secrecy.
-fn resolve_device(invocation: Invocation, id: []const u8) Error!?sdk.Caller {
+/// A `--device` as this site knows it: working, or why not.
+const Device = union(enum) {
+    working: sdk.Caller,
+    /// None by that id on this site: devices are each site's own.
+    missing,
+    revoked,
+    /// Its account is gone or deactivated.
+    inactive,
+    /// Its scope is not one this release reads.
+    unreadable,
+};
+
+const no_device_prefix = "no working device";
+
+fn no_device_reason(device: Device) []const u8 {
+    std.debug.assert(device != .working);
+    std.debug.assert(no_device_prefix.len > 0);
+
+    return switch (device) {
+        .missing => "this site has none by that id. A device belongs to the site that " ++
+            "approved it: run the command in that site's folder (or with --db naming its " ++
+            "database); `publr --as <you> device list` names this site's",
+        .revoked => "it was revoked; sign in again for a new one (`publr login`)",
+        .inactive => "the account it acts for is deactivated or gone",
+        .unreadable => "its scope is not one this Publr knows",
+        .working => unreachable,
+    };
+}
+
+fn resolve_device(invocation: Invocation, id: []const u8) Error!Device {
     std.debug.assert(id.len <= value_len_max);
     std.debug.assert(invocation.db.transaction_depth == 0);
 
     if (id.len == 0) {
-        return null;
+        return .missing;
     }
 
     const device_store = @import("../store/devices.zig");
     const user_store = @import("../store/users.zig");
     const device_model = @import("../model/device.zig");
-    const device = try device_store.find(invocation.db, invocation.arena, id) orelse return null;
+    const device = try device_store.find(invocation.db, invocation.arena, id) orelse
+        return .missing;
     const found = try user_store.find_by_id(invocation.db, invocation.arena, device.user_id);
-    const credentials = found orelse return null;
+    const credentials = found orelse return .inactive;
 
-    if (device.revoked_at != null or !credentials.user.active) {
-        return null;
+    if (device.revoked_at != null) {
+        return .revoked;
+    }
+
+    if (!credentials.user.active) {
+        return .inactive;
     }
 
     return .{
-        .token = .{
-            .id = device.id,
-            .user_id = device.user_id,
-            .roles = credentials.user.roles,
-            .scope = device_model.Scope.parse(device.scope) orelse return null,
-            .name = device.name,
+        .working = .{
+            .token = .{
+                .id = device.id,
+                .user_id = device.user_id,
+                .roles = credentials.user.roles,
+                .scope = device_model.Scope.parse(device.scope) orelse return .unreadable,
+                .name = device.name,
+            },
         },
     };
 }
@@ -963,8 +1148,22 @@ fn resolve_user(invocation: Invocation, id_or_email: []const u8) Error!?sdk.Call
     }
 
     const user_module = @import("../store/users.zig");
-    const found = if (std.mem.indexOfScalar(u8, id_or_email, '@') != null) blk: {
+    const id_len_max = @import("../model/account.zig").id_len_max;
+    const emailed = std.mem.indexOfScalar(u8, id_or_email, '@') != null;
+    const len_max = if (emailed) user_module.email_len_max else id_len_max;
+
+    // No account is named by more than an email or an id holds.
+    if (id_or_email.len > len_max) {
+        return null;
+    }
+
+    const found = if (emailed) blk: {
         const email = user_module.normalize_email(invocation.arena, id_or_email) catch return null;
+
+        if (email.len == 0 or email.len > user_module.email_len_max) {
+            return null;
+        }
+
         break :blk try user_module.find_by_email(invocation.db, invocation.arena, email);
     } else blk: {
         break :blk try user_module.find_by_id(invocation.db, invocation.arena, id_or_email);
@@ -1045,10 +1244,36 @@ fn bare_id(text: []const u8) bool {
 fn parse_json(comptime Value: type, arena: std.mem.Allocator, text: []const u8) Error!Value {
     std.debug.assert(text.len <= value_len_max);
 
-    return std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch |err| switch (err) {
+    // Bounded nesting: a value nested past what JSON is read at is refused, never written.
+    return json_module.parse(Value, arena, text, .{}) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => error.Invalid,
     };
+}
+
+/// Where and why a JSON value given for a flag does not fit its type
+/// (`fields[1].kind: not one of the values it takes`); null for a value that is not JSON.
+fn misfit_of(comptime Value: type, arena: std.mem.Allocator, text: []const u8) ?[]const u8 {
+    const Unwrapped = switch (@typeInfo(Value)) {
+        .optional => |optional| optional.child,
+        else => Value,
+    };
+    const json = text.len > 0 and text.len <= value_len_max and
+        (text[0] == '{' or text[0] == '[');
+
+    if (!json) {
+        return null;
+    }
+
+    const read_as_json = switch (@typeInfo(Unwrapped)) {
+        .@"struct", .@"union" => true,
+        .pointer => |pointer| pointer.child != u8,
+        else => false,
+    };
+
+    std.debug.assert(text.len <= value_len_max);
+
+    return if (read_as_json) json_module.misfit(Unwrapped, arena, text, .{}) else null;
 }
 
 fn parse_list(
@@ -1159,6 +1384,57 @@ test "parse_in fills fields from flags and applies defaults" {
     try std.testing.expectError(error.Invalid, bad_int);
     const invalid = "invalid value \"x\" for --times (expected integer)";
     try std.testing.expectEqualStrings(invalid, problem.text());
+}
+
+test "parse_in says where a JSON value does not fit, and why" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const Field = struct {
+        name: []const u8,
+        kind: enum { string, money },
+    };
+    const In = struct {
+        definition: struct {
+            handle: []const u8,
+            fields: []const Field,
+        },
+    };
+    var problem: Problem = .{};
+    const text = "{\"handle\":\"a\",\"fields\":[{\"name\":\"t\",\"kind\":\"strin\"}]}";
+    const misfit = parse_in(In, arena, &.{ "--definition", text }, &problem, .{});
+
+    try std.testing.expectError(error.Invalid, misfit);
+    try std.testing.expectEqualStrings(
+        "invalid --definition: fields[0].kind: not one of the values it takes",
+        problem.text(),
+    );
+}
+
+test "a JSON flag nested past what JSON is read at is refused, never written" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var problem: Problem = .{};
+    const In = struct {
+        document: sdk.operation.Json = .{
+            .text = "{}",
+        },
+        tags: []const []const u8 = &.{},
+    };
+    const depth = json_module.depth_max + 1;
+    const deep = &@as([depth]u8, @splat('[')) ++ &@as([depth]u8, @splat(']'));
+    const shallow = "[[[]]]";
+
+    for ([_][]const u8{ "--document", "--tags" }) |flag| {
+        const given = [_][]const u8{ flag, deep };
+
+        try std.testing.expectError(error.Invalid, parse_in(In, arena, &given, &problem, .{}));
+    }
+
+    const kept = try parse_in(In, arena, &.{ "--document", shallow }, &problem, .{});
+
+    try std.testing.expectEqualStrings(shallow, kept.document.text);
 }
 
 test "run: --help lists operations, unknown operation, --as sets the caller, output is JSON" {
@@ -1323,8 +1599,93 @@ test "empty commands, oversized caller names and a full init alias fail graceful
     try std.testing.expectEqual(@as(u8, 2), long_as);
 }
 
+test "words that cannot name an operation are unknown commands, never a crash" {
+    const heartbeat = @import("../operations/heartbeat.zig");
+    const Command = CLI(sdk.SDK(.{
+        .operations = &heartbeat.operations,
+    }));
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    var output_buffer: [4096]u8 = undefined;
+    var error_buffer: [4096]u8 = undefined;
+    var output: std.Io.Writer = .fixed(&output_buffer);
+    var errors: std.Io.Writer = .fixed(&error_buffer);
+    const options: Options = .{
+        .err = &errors,
+    };
+    const sentence = "A sentence where a verb goes, longer than any operation's name may be, " ++
+        "with spaces and commas in it";
+    const asked = [_][]const []const u8{
+        &.{ "report", sentence },
+        &.{".x"},
+        &.{"heartbeat."},
+        &.{ "heartbeat", "" },
+        &.{"a..b"},
+        &.{ "--api", "2026-01-01", "nope", sentence },
+    };
+
+    for (asked) |args| {
+        errors.end = 0;
+
+        const code = try Command.run(
+            &harness.fixture.connection,
+            std.testing.io,
+            harness.fixed.allocator(),
+            &harness.auth,
+            args,
+            &output,
+            options,
+        );
+
+        try std.testing.expectEqual(@as(u8, 2), code);
+        try std.testing.expect(std.mem.indexOf(u8, errors.buffered(), "unknown command") != null);
+    }
+
+    try std.testing.expect(std.mem.indexOf(u8, error_buffer[0..], "publr") != null);
+}
+
+test "without a site: docs answer, a write makes one, anything else is refused" {
+    const heartbeat = @import("../operations/heartbeat.zig");
+    const Command = CLI(sdk.SDK(.{
+        .operations = &heartbeat.operations,
+    }));
+    var output_buffer: [16 << 10]u8 = undefined;
+    var output: std.Io.Writer = .fixed(&output_buffer);
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var error_buffer: [4096]u8 = undefined;
+    var errors: std.Io.Writer = .fixed(&error_buffer);
+    const refusals: NoSiteOptions = .{
+        .err = &errors,
+    };
+
+    try std.testing.expectEqual(
+        @as(?u8, 0),
+        try Command.without_site(arena, &.{ "heartbeat", "check", "--help" }, &output, refusals),
+    );
+    try std.testing.expectEqual(
+        @as(?u8, 0),
+        try Command.without_site(arena, &.{"--commands"}, &output, refusals),
+    );
+    try std.testing.expectEqual(
+        @as(?u8, 1),
+        try Command.without_site(arena, &.{ "heartbeat", "check" }, &output, refusals),
+    );
+    try std.testing.expectEqual(
+        @as(?u8, 2),
+        try Command.without_site(arena, &.{ "nope", "verb" }, &output, refusals),
+    );
+    try std.testing.expectEqual(
+        @as(?u8, 2),
+        try Command.without_site(arena, &.{ "report", "a sentence" }, &output, refusals),
+    );
+}
+
 test {
     _ = agent_help;
     _ = find;
+    _ = command_words;
     _ = @import("../publr/hint.zig");
 }

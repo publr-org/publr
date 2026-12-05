@@ -58,6 +58,11 @@ pub fn delete(connection: *db.Db, name: []const u8) db.Error!void {
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, name: []const u8) db.Error!?Row {
+    // A caller's text: no row is kept under an empty key.
+    if (name.len == 0) {
+        return null;
+    }
+
     std.debug.assert(name.len > 0);
     std.debug.assert(role.name_len_max > 0);
 

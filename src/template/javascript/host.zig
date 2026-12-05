@@ -5,6 +5,7 @@ const engine = @import("vm.zig");
 const VM = engine.VM;
 const Value = engine.Value;
 const api = engine.api;
+const property_names = @import("render.zig").property_names;
 const time = @import("../../lib/time.zig");
 
 pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
@@ -397,7 +398,7 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
 
                 if (has_rows) {
                     const rows = try data.getItems(vm.arena, field.key_ptr.*);
-                    try vm.set(object, field.key_ptr.*, try collection_at(vm, frame, rows, depth));
+                    try vm.set(object, field.key_ptr.*, try rows_at(vm, frame, rows, depth));
                 }
             }
 
@@ -406,6 +407,37 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             return object;
+        }
+
+        /// A repeater's rows: each an entry with no identity whose `data` is the row, its
+        /// fields on the row itself too (`row.heading`, as a query answers it).
+        fn rows_at(vm: *VM, frame: *Frame, rows: []const Ctx.Entry, depth: u32) !Value {
+            std.debug.assert(rows.len <= 65536);
+
+            const array = try collection_at(vm, frame, rows, depth);
+            errdefer vm.free(array);
+
+            for (rows, 0..) |row, index| {
+                const object = try vm.item(array, @intCast(index));
+                defer vm.free(object);
+                const data = try vm.get(object, "data");
+                defer vm.free(data);
+                const document = try row.data.javascript_value(vm.arena);
+
+                std.debug.assert(document == .object);
+
+                var fields = document.object.iterator();
+
+                while (fields.next()) |field| {
+                    const key = field.key_ptr.*;
+
+                    if (!std.mem.eql(u8, key, "data")) {
+                        try vm.set(object, key, try vm.get(data, key));
+                    }
+                }
+            }
+
+            return array;
         }
 
         /// Each field of a plugin's kind as its value decoded, printing as the kind's text.
@@ -597,8 +629,9 @@ fn option_number(vm: *VM, object: Value, key: []const u8) !?u32 {
     return @intFromFloat(number);
 }
 
-/// `money(price)` or `money(price, "EUR")`: the amount the site's default (or the named)
-/// currency holds in `price`, written as the site writes it; "" when it holds none.
+/// `money(price)` or `money(price, "EUR")`: the amount `price` holds in the named currency,
+/// else the site's default, else its first, written as the site writes it; "" when it holds
+/// none.
 fn money(vm: *VM, ctx: anytype, args: Value) !Value {
     std.debug.assert(api.JS_IsArray(args));
 
@@ -607,11 +640,13 @@ fn money(vm: *VM, ctx: anytype, args: Value) !Value {
     const named = try vm.item(args, 1);
     defer vm.free(named);
     const wanted: ?[]const u8 = if (api.JS_IsString(named)) try string(vm, named) else null;
-    const currency = try ctx.money_code(wanted) orelse return vm.string("");
 
     if (!api.JS_IsObject(price)) {
         return vm.string("");
     }
+
+    const codes = try property_names(vm, price);
+    const currency = try ctx.money_code(wanted, codes) orelse return vm.string("");
 
     const held = try vm.get(price, currency);
     defer vm.free(held);

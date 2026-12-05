@@ -166,7 +166,6 @@ pub fn staff_grants(grants: []const []const u8, members: anytype) bool {
 
 pub fn find(roles: []const Role, name: []const u8) ?*const Role {
     std.debug.assert(roles.len <= roles_max);
-    std.debug.assert(name.len <= 64 << 10);
 
     for (roles) |*candidate| {
         if (std.mem.eql(u8, candidate.name, name)) {

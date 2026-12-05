@@ -179,7 +179,7 @@ pub const Get = struct {
 
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
         std.debug.assert(ctx.caller != .anonymous);
-        std.debug.assert(in.user.len <= 64 << 10);
+        std.debug.assert(ctx.now_ms >= 0);
 
         const found = try user_operations.find_user(ctx, in.user) orelse return error.NotFound;
 
@@ -222,7 +222,8 @@ pub const Validate = struct {
 
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
         std.debug.assert(ctx.caller != .anonymous);
-        std.debug.assert(in.document.text.len <= 64 << 10);
+        // A document past `document_bytes_max` is refused by `check`, named as too large.
+        std.debug.assert(in.document.text.len > 0);
 
         const found = try user_operations.find_user(ctx, in.user) orelse return error.NotFound;
         const defs = try definition(ctx, found.user.id, found.user.roles);

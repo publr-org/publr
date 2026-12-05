@@ -17,8 +17,25 @@ pub fn site_ms(connection: anytype, wall_ms: i64) i64 {
 
     const offset = offset_of(connection) catch 0;
 
-    return @max(0, wall_ms + offset);
+    return std.math.clamp(wall_ms +| offset, 0, site_ms_max);
 }
+
+/// The latest time a test site's clock is set to: the last moment of year 9999.
+pub const site_ms_max: i64 = 253_402_300_799_999;
+
+/// A time set past what the site's clock holds, named at the field that set it.
+const out_of_time = struct {
+    const message = "The site's time goes from 0 to 253402300799999 ms since 1970 " ++
+        "(the end of year 9999)";
+    const at = [_]sdk.operation.Problem{.{
+        .field = "at_ms",
+        .message = message,
+    }};
+    const ahead = [_]sdk.operation.Problem{.{
+        .field = "ahead_ms",
+        .message = message,
+    }};
+};
 
 fn offset_of(connection: anytype) !i64 {
     std.debug.assert(offset_key.len > 0);
@@ -92,16 +109,23 @@ pub const SetClock = struct {
         }
 
         const offset = try offset_of(ctx.db);
-        const wall = ctx.now_ms - offset;
+        const wall = std.math.clamp(ctx.now_ms -| offset, 0, site_ms_max);
         const now: i64 = if (in.at_ms) |at|
             at
         else if (in.ahead_ms) |ahead|
-            ctx.now_ms + ahead
+            ctx.now_ms +| ahead
         else
             wall;
 
-        if (now < 0 or (in.ahead_ms != null and in.ahead_ms.? < 0)) {
-            return error.Invalid;
+        if (in.ahead_ms != null and in.ahead_ms.? < 0) {
+            return ctx.refuse(&.{.{
+                .field = "ahead_ms",
+                .message = "The clock only moves on: 0 or more ms",
+            }});
+        }
+
+        if (now < 0 or now > site_ms_max) {
+            return ctx.refuse(if (in.at_ms != null) &out_of_time.at else &out_of_time.ahead);
         }
 
         var buffer: [24]u8 = undefined;

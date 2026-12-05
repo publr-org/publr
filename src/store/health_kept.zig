@@ -37,6 +37,11 @@ pub fn find(
     target: []const u8,
     app: []const u8,
 ) db.Error!?Kept {
+    // A caller's text: no row is kept under an empty key.
+    if (target.len == 0) {
+        return null;
+    }
+
     std.debug.assert(target.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 

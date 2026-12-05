@@ -39,8 +39,6 @@ pub const Legacy = struct {
 
 /// What `name` says when it is a legacy item's; null for any other name.
 pub fn parse(name: []const u8) ?Legacy {
-    std.debug.assert(name.len <= 1 << 16);
-
     const dot = std.mem.lastIndexOfScalar(u8, name, '.');
     const last = if (dot) |at| name[at + 1 ..] else name;
 
@@ -62,6 +60,8 @@ pub fn parse(name: []const u8) ?Legacy {
     if (!valid_day(&day)) {
         return null;
     }
+
+    std.debug.assert(last.len > marker_len);
 
     return .{
         .day = day,

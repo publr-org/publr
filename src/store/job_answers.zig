@@ -49,6 +49,11 @@ pub fn ask(connection: *db.Db, asked: Asked) db.Error!bool {
 
 /// The answer under `ticket`; null when none was asked or it was cleared.
 pub fn find(connection: *db.Db, arena: std.mem.Allocator, ticket: []const u8) db.Error!?Answer {
+    // A caller's text: no row is kept under an empty key.
+    if (ticket.len == 0) {
+        return null;
+    }
+
     std.debug.assert(ticket.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 

@@ -83,7 +83,7 @@ pub fn lift(comptime In: type, arena: std.mem.Allocator, text: []const u8) ![]co
 }
 
 fn own_field(comptime In: type, name: []const u8) bool {
-    std.debug.assert(name.len <= 64 << 10);
+    comptime std.debug.assert(@typeInfo(In) == .@"struct");
 
     inline for (comptime std.meta.fieldNames(In)) |field_name| {
         if (std.mem.eql(u8, field_name, name)) {

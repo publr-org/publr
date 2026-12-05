@@ -18,10 +18,28 @@ apps/<name>/                        each app: what people use at an address (see
                                     project's own `apps/` is read when it has one
 ```
 
-A **plugin** is what is stored and done: content types and operations. An **app** is what
-people use at an address: a website, a shop, or a whole product with its own sign-in,
-dashboards and forms for its users, separate from Publr's admin. An app that needs logic
-of its own brings a plugin for it.
+A **plugin** is what is done: operations, and the content types and records that need code
+of their own. An **app** is what people use at an address: a website, a shop, or a whole
+product with its own sign-in, dashboards and forms for its users, separate from Publr's
+admin. An app that needs logic of its own brings a plugin for it.
+
+- **A site's own content types.** `publr content_type create --definition '<json>'` makes
+  one, with its fields (`publr content_type create --help` shows the definition); people
+  edit its records in the admin and pages read them. No plugin and no code for that: a
+  plugin declares a type (`publr.record.define`) only when code comes with it (operations
+  on it, hooks, rules beyond its fields' validation). Pick each field's kind: a price is
+  `money`, a picture `media`, a link to another record `reference`, a date and time
+  `datetime`; categories and tags are a taxonomy (`publr taxonomy create`).
+  Find: new content type, add a type, model content, store products, fields, price field,
+  photo field, settings type
+- **Currencies.** Which currencies a site prices in, and how it writes amounts (`1 234,56
+  zł`), are the `currencies` plugin's, from Publr's marketplace: `publr plugin install
+  --name currencies`, then `publr --as-admin currencies save` (`--help` shows it) or
+  Settings › System › Currencies (Shop settings once a shop is there), the default first.
+  Without it a `money` field takes any ISO 4217 code. Amounts are minor units:
+  `{ "PLN": 12300 }` is 123,00 zł.
+  Find: currency, currencies, site currencies, shop currency, set currencies, main currency,
+  default currency, sell in euros, dollars, zloty, pounds, prices in, multi currency
 
 `publr start` runs the site and the admin in the background (`publr open` opens the admin,
 signed in; `publr ls` says where each site answers). While it runs, every other `publr`
@@ -35,7 +53,8 @@ To find the command for a task, run `publr find "<what you want to do>"` first: 
 commands and guide entries that fit best, the installed plugins' included, as JSON.
 Answers that change a type carry `hints`: a field another API probably fits better (a
 `category` text field is a taxonomy's). They are notes; the change was made as asked.
-`--as-admin` runs a command as an administrator, `--as <email>` as that account.
+`--as-admin` runs a command as an administrator, `--as <email>` as that account; without
+either, a command acts as a visitor and most are refused.
 
 ## Publr's marketplace first
 
@@ -44,11 +63,13 @@ whether plugins give it already. It decides on its side which of its plugins wha
 person asked needs, and answers them best first, leaving out those installed:
 
 ```sh
-publr plugin find --request "A shop with tea in several sizes, and orders I can manage"
-publr job answer --id <asked>            # again until it is no longer `waiting`
-publr plugin install --name checkout     # with what it requires: orders
-publr job answer --id <asked>            # `done` once they run
+publr --as-admin plugin find --request "A shop with tea in several sizes, and orders I can manage"
+publr --as-admin job answer --id <asked>        # again until it is no longer `waiting`
+publr --as-admin plugin install --name checkout # with what it requires: orders
+publr --as-admin job answer --id <asked>        # `done` once they run
 ```
+
+Both are an administrator's: on this computer `--as-admin` runs them as the site's.
 
 Both ask another server, so both answer at once with an id (`asked`) and do the work in
 the background; `job answer` reads what landed. Each answer says what the plugin gives and
@@ -89,6 +110,46 @@ pub const Entry = struct {
 pub const Entries = publr.record.define(Entry, .{
     .name = "guestbook.entry",
     .public = true,
+});
+
+/// One rule of the guestbook.
+pub const Rule = struct {
+    /// Rule
+    text: []const u8,
+};
+
+/// Guestbook page
+///
+/// What the guestbook's page says above the entries, edited in the admin.
+pub const Intro = struct {
+    /// Heading
+    heading: []const u8,
+    /// Welcome text
+    welcome: []const u8 = "",
+    /// Picture
+    picture: ?[]const u8 = null,
+    /// House rules
+    rules: []const Rule = &.{},
+};
+
+pub const Page = publr.record.define(Intro, .{
+    .name = "guestbook.page",
+    .kind = .settings,
+    .public = true,
+    .fields = .{
+        .heading = .{
+            .validation = .{
+                .min_len = 1,
+                .max_len = 120,
+            },
+        },
+        .welcome = .{
+            .kind = "text",
+        },
+        .picture = .{
+            .kind = "media",
+        },
+    },
 });
 
 pub const SignIn = struct {
@@ -140,10 +201,16 @@ fn sign(ctx: *publr.Ctx, in: SignIn) publr.Error!SignOut {
 }
 
 pub const plugin = publr.plugin.define(manifest, .{
-    .records = &.{Entries},
+    .records = &.{ Entries, Page },
     .operations = &.{Sign},
 });
 ```
+
+In `plugins/guestbook/main.zig`, `publr plugin check --dir plugins/guestbook` checks it and
+`publr plugin build --name guestbook` builds and installs it. `Entries` is content people
+add to; `Page` is a settings type (`.kind = .settings`): one record, edited in the admin,
+with a text, a media and a repeater field (a list of structs), read by pages as
+`Publr.build.getEntry({ type: 'guestbook.page' })`.
 
 - **One registration.** Everything the plugin brings goes in `publr.plugin.define`, last in
   `main.zig`. Options are struct fields, so a misspelt one fails the build. Write every use
@@ -313,6 +380,8 @@ pub const plugin = publr.plugin.define(manifest, .{
   taxonomy never names types. Terms come back under the name with the dot an underscore
   (`blog_topic`). Pages and GROQ read the terms under the taxonomy's handle
   (`*[_type == "blog.topic"]`, `getCollection({ type: 'blog.topic' })`).
+  Find: attach a taxonomy to a content type, taxonomy on a plugin's type, register
+  taxonomies, categories on products
 - **Fields on other plugins' records and on accounts.** `.register_fields = &.{.{ .fields =
   Menu, .name = "restaurant_menu", .location = &.{.{ .rules = &.{ .{ .field =
   "destination", .value = "content" }, .{ .field = "type", .value = "products.variant" } }
@@ -327,8 +396,8 @@ pub const plugin = publr.plugin.define(manifest, .{
   Menu, user)` and `publr.fields.save`.
 - **Its words in other languages.** Write every word in English, through `publr.t("...")`
   (declarations), `ctx.t("...", values)` (code) or `Publr.t('...')` (views and templates).
-  `plugin build` writes the template, `i18n/<plugin>.pot`, and stops when it is out of date:
-  commit it. A plugin never carries a translation. Each language is a translation plugin of
+  `plugin build` writes the template, `i18n/<plugin>.pot`, whenever its words change, and
+  goes on: commit it with the plugin. A plugin never carries a translation. Each language is a translation plugin of
   its own, `language_<plugin>_<locale>` (`language_notes_pl`), whose manifest says
   `.translates = "notes"` and `.locale = "pl"` and which brings only
   `.translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }}`,
@@ -713,12 +782,16 @@ apps/courses/content/lessons/[slug].publr /learn/lessons/<slug>, one per lesson
 apps/courses/content/faq.md               /learn/faq, written in Markdown
 apps/courses/components/*.publr           parts pages import
 apps/courses/interactive/*.ptsx           parts that keep state in the browser
-apps/courses/public/                      files served as they are, at /learn/<file>
+apps/courses/public/                      files served as they are, at /learn/<file>; but
+                                          style.css, which goes in the page's own stylesheet
 ```
 
-`app.zon`'s `.plugins = .{ "orders", "booking" }` names the plugins an app reaches: their
-operations at its `_actions` address and their components. A plugin it does not list is
-denied there.
+- **Which plugins an app reaches.** Its pages call plugins' operations at
+  `<mount>/_actions/app.<plugin>.<verb>` (never `_api`), and use their components.
+  `app.zon`'s `.plugins = .{ "orders", "booking" }` fences the app in: a plugin it does not
+  list is denied there. Without `.plugins` the app reaches every plugin.
+  Find: app.zon plugins, call an operation from a page, actions address, endpoint, form
+  posts to a plugin, which plugins an app may call
 
 A template is synchronous JavaScript frontmatter over HTML. Imports, Publr reads,
 functions, arrays and seeded computations share scope with the body:
@@ -740,6 +813,27 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 </Base>
 ```
 
+- **Show records on a page.** A page lists records with `Publr.build.getCollection({ type:
+  'product', limit: 50 })` in its frontmatter (`apps/<app>/content/index.publr` is the
+  app's home page); each entry's fields are in `data`. A `money` field is written with
+  `Publr.build.money(item.data.price)`, a `media` field's picture is
+  `Publr.build.mediaUrl(item.data.photo, { w: 600 })`, a reference is followed with
+  `Publr.build.getReferences(item, 'field')`. Visitors read only types open to them
+  (`"public": true` or the type's access) and live records. `publr record list --type
+  product` shows what there is to draw. Buying goes through the shop's plugins' operations
+  (`<mount>/_actions/app.orders.add`, from a form or an island); what differs per visitor,
+  such as the cart's item count, is a dynamic island (`<CartCount dynamic />`) on the built
+  page, never a page drawn per visitor.
+  Find: homepage, home page, front page, show products, list products, prices, photos,
+  images, display records, catalog, listing, template, getCollection, add to cart, cart count
+- **Site settings.** The site's name, phone, address, opening hours, footer text: a settings
+  type, one record, edited in the admin: `publr content_type create --definition
+  '{"handle":"site","name":"Site","kind":"settings","public":true,"fields":[...]}'` (no
+  plugin needed). A page reads it off a slug route with `Publr.build.getEntry({ type:
+  'site' })`, a repeater field as rows (`site.data.hours`, each with `data`). Until its
+  record is published the build stops, naming it.
+  Find: site settings, editable in the admin, site name, phone, address, opening hours,
+  footer, header, global settings, settings page
 - **Reads go in the frontmatter.** `Publr.build.*` and `Publr.request.*` are called in the
   frontmatter, named, and the body uses the names; only `Publr.t('...')` works in the body
   too. `??` is for a value that may be missing and takes a text fallback (`?? ""`); compare
@@ -790,14 +884,21 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   record's terms, and
   `*[_type == "dish" && $id in section]` lists the records filed under one. A Private
   taxonomy's terms are for the roles it names, an internal one's never for pages; a page
-  that reads terms is rebuilt when one changes.
+  that reads terms is rebuilt when one changes. A term is a draft until `publr term publish
+  --id <id>`; pages see only live ones.
+- **A page per term.** `content/topics/[slug].publr` is a page for each live term of
+  `topic`: `const topic = Publr.build.getEntry({ type: 'topic' });` reads the term at that
+  slug, and `Publr.build.query('*[_type == "post" && $id in topic]', { id: topic.id })`
+  the records filed under it. The taxonomy is public and its terms have a slug field.
+  Find: page per term, category page, tag page, taxonomy page, posts in a category, archive
 - **Images.** A media field holds the file's id, not its address:
   `Publr.build.media(lesson.data.photo)` is the file (`url`, `alt`, `title`, `width`,
   `height`), or null when there is none a visitor may see, and
   `Publr.build.mediaUrl(lesson.data.photo, { w: 800, h: 600, fit: 'cover' })` its address,
   resized. Never query the `media` type: it is the admin's library, closed to visitors.
   Bring images in with `media import_many --urls <a>,<b>,…` (up to 20 a call; one with
-  `media import --url`).
+  `media import --url`). An address that names no file (`…/photo-1?w=800`) goes in
+  `--files '[{"url":"…","filename":"quay.jpg"}]'` with the name to keep it under.
 - **Ask with a query when the reads do not fit.** `Publr.build.query(groq, params)` (or
   `Publr.request.query`) reads with GROQ: several types joined, nested lists, any filter,
   counts, order by anything, in one call. `*[_type == "variant" && product == $id] |
@@ -814,6 +915,10 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   ../layouts/base.publr` with the other keys as the layout's props, the Markdown as its
   slot. It suits writing kept with the code (docs, a changelog); words the owner edits stay
   in records.
+- **Styles.** Templates take Tailwind classes, and the page carries a short name for each.
+  `public/style.css` is the app's own stylesheet: a class it styles (`.grid`, `.card`) is
+  written on the page as it is, and a utility of the same name (`grid`) still applies,
+  beneath your rule.
 - **Computed markup.** JavaScript expressions can generate arrays of JSX elements,
   including SVG patterns. Relative `.js` and `.ts` helpers use ES module imports.
   Static pages save the HTML; no browser JavaScript or Node installation is needed.

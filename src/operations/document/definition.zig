@@ -172,7 +172,6 @@ pub fn Of(comptime Domain: type) type {
         }
 
         fn find_uncached(ctx: *Ctx, handle_or_id: []const u8) Error!?Row {
-            std.debug.assert(handle_or_id.len <= 64 << 10);
             std.debug.assert(ctx.now_ms >= 0);
 
             const row = try find_raw(ctx, handle_or_id) orelse return null;
@@ -258,7 +257,8 @@ pub fn Of(comptime Domain: type) type {
 
             std.debug.assert(ctx.now_ms >= 0);
 
-            if (handle_or_id.len == 0) {
+            // No type is named or keyed longer than the store keeps.
+            if (handle_or_id.len == 0 or handle_or_id.len > definitions.key_len_max) {
                 return null;
             }
 

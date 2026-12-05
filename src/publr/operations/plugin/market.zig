@@ -62,7 +62,11 @@ pub const Install = struct {
         \\added, as uploading it does, after every plugin it requires (theirs first), and
         \\each is enabled: low and medium permissions are granted, high ones wait for an
         \\administrator under Settings › Plugins. One installed already is only enabled. All
-        \\or none; the answer lists every plugin installed or enabled, in order.
+        \\or none; the answer lists every plugin installed or enabled, in order. Fails
+        \\`CatalogUnreachable` when the list of plugins cannot be read, and
+        \\`DownloadFailed` naming the plugin's file, its address and what happened (it
+        \\timed out, could not be reached, or answered another status) when one of them
+        \\cannot be downloaded.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {

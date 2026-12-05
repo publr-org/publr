@@ -99,6 +99,11 @@ pub fn insert(connection: *db.Db, io: std.Io, arena: std.mem.Allocator, row: Row
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (id.len == 0 or id.len > 1024) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
     std.debug.assert(id.len <= 1024);
 
@@ -135,6 +140,11 @@ pub fn by_maker(
 
 /// What settled a hold (its post, void or expiry); null while it is open.
 pub fn settle_of(connection: *db.Db, arena: std.mem.Allocator, hold: []const u8) Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (hold.len == 0 or hold.len > 1024) {
+        return null;
+    }
+
     std.debug.assert(hold.len > 0);
     std.debug.assert(hold.len <= 1024);
 

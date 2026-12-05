@@ -58,6 +58,11 @@ pub fn get(
     record: []const u8,
     seq: i64,
 ) db.Error!?Row {
+    // A caller's text: no row is kept under an empty key.
+    if (record.len == 0) {
+        return null;
+    }
+
     std.debug.assert(record.len > 0);
     std.debug.assert(seq >= 0);
 

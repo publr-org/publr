@@ -234,7 +234,6 @@ pub fn gating(ctx: *const sdk.Ctx, path: []const u8) error{OutOfMemory}!?Answeri
 /// A value of `query_text` as sent: `?ref=ada` gives `ada`.
 pub fn query_value(query_text: []const u8, name: []const u8) ?[]const u8 {
     std.debug.assert(name.len > 0);
-    std.debug.assert(query_text.len <= 64 << 10);
 
     var parts = std.mem.splitScalar(u8, query_text, '&');
 
@@ -252,7 +251,6 @@ pub fn query_value(query_text: []const u8, name: []const u8) ?[]const u8 {
 /// A cookie of a `Cookie` header, by name.
 pub fn cookie_value(header: []const u8, name: []const u8) ?[]const u8 {
     std.debug.assert(name.len > 0);
-    std.debug.assert(header.len <= 64 << 10);
 
     var parts = std.mem.splitScalar(u8, header, ';');
 

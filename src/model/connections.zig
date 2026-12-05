@@ -146,7 +146,6 @@ fn problem_of_rest(connection: Connection) ?[]const u8 {
 /// providers' return.
 pub fn valid_name(name: []const u8) bool {
     std.debug.assert(name_len_max > 0);
-    std.debug.assert(name.len <= 64 << 10);
 
     if (name.len == 0 or name.len > name_len_max or !std.ascii.isLower(name[0])) {
         return false;

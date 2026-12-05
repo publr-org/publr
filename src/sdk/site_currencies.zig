@@ -108,6 +108,63 @@ pub fn takes(listed: []const Entry, code: []const u8) bool {
     return listed.len == 0 or entry_of(listed, code) != null;
 }
 
+/// The currency an amount holding `held` (its currencies, in order) is written in, by
+/// `money.text` and by a page's `money(price)` alike: `wanted` when named and the site takes
+/// it; else the site's default when the amount holds it, else the amount's first. Only an ISO
+/// 4217 currency is written, and until a plugin lists the site's currencies any is taken.
+/// Null when none fits: an empty amount, or a named currency the site does not take.
+pub fn shown(
+    listed: []const Entry,
+    wanted: ?[]const u8,
+    held: []const []const u8,
+) ?[]const u8 {
+    std.debug.assert(listed.len <= currencies_max);
+
+    if (wanted) |named| {
+        const taken = named.len > 0 and model.currency.find(named) != null and
+            takes(listed, named);
+
+        return if (taken) named else null;
+    }
+
+    if (listed.len > 0) {
+        for (held) |code| {
+            if (std.mem.eql(u8, code, listed[0].code)) {
+                return code;
+            }
+        }
+    }
+
+    if (held.len == 0 or model.currency.find(held[0]) == null) {
+        return null;
+    }
+
+    std.debug.assert(held[0].len > 0);
+
+    return held[0];
+}
+
+test "an amount is written in the named currency, the default, or its first" {
+    const listed = [_]Entry{
+        .{
+            .code = "PLN",
+        },
+        .{
+            .code = "EUR",
+        },
+    };
+    const held = [_][]const u8{ "EUR", "PLN" };
+
+    try std.testing.expectEqualStrings("PLN", shown(&listed, null, &held).?);
+    try std.testing.expectEqualStrings("EUR", shown(&listed, "EUR", &held).?);
+    try std.testing.expectEqual(null, shown(&listed, "GBP", &held));
+    try std.testing.expectEqualStrings("EUR", shown(&.{}, null, &held).?);
+    try std.testing.expectEqualStrings("GBP", shown(&.{}, "GBP", &held).?);
+    try std.testing.expectEqual(null, shown(&.{}, "ABC", &held));
+    try std.testing.expectEqual(null, shown(&.{}, null, &.{}));
+    try std.testing.expectEqualStrings("EUR", shown(&listed, null, &.{"EUR"}).?);
+}
+
 /// Every money field, at the top or in a group or a repeater's items at any depth, holds
 /// amounts in the site's currencies only (`money.currencies`); any when none are named. The
 /// document is walked with a worklist, one entry per object it holds.

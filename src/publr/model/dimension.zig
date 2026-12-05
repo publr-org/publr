@@ -191,8 +191,6 @@ pub fn valid_dimension(name: []const u8) bool {
 
 /// `title@language=pl` as its field's name and the combination; a plain name has none.
 pub fn split(key: []const u8) Key {
-    std.debug.assert(key.len <= 64 << 10);
-
     const at = std.mem.indexOfScalar(u8, key, separator) orelse return .{
         .name = key,
         .combination = "",
@@ -207,8 +205,6 @@ pub fn split(key: []const u8) Key {
 /// `language=pl,variation=b` read: each a valid name and code, names sorted and each once,
 /// none at its main value. Null for anything else, the empty text included.
 pub fn parse(text: []const u8) ?Combination {
-    std.debug.assert(text.len <= 64 << 10);
-
     if (text.len == 0 or text.len > combination_len_max) {
         return null;
     }
@@ -242,6 +238,8 @@ pub fn parse(text: []const u8) ?Combination {
         combination.pairs[combination.len] = pair;
         combination.len += 1;
     }
+
+    std.debug.assert(combination.len > 0 and combination.len <= key_pairs_max);
 
     return combination;
 }

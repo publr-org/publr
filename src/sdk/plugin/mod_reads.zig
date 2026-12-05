@@ -130,8 +130,6 @@ const kept = if (json_form.sandboxed) @import("mod_reads_laid.zig") else struct 
 pub fn plain(in: record.Get.In) bool {
     const stored = in.purpose == .edit and in.slot == null and in.dimensions.pairs.len == 0;
 
-    std.debug.assert(in.id.len <= 1 << 16);
-
     return stored and in.id.len > 0;
 }
 

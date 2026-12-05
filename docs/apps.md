@@ -34,7 +34,7 @@ apps/www/
   layouts/, components/, dynamic/   templates the pages import; the names are the app's own
   interactive/*.ptsx       PJSX components with client state (optional)
   public/                  served as-is at the mount: public/robots.txt is /robots.txt
-                           (style.css is prepended to the stylesheet instead)
+                           (style.css goes in the stylesheet instead, never at /style.css)
   middleware.zig           runs before every request for the app (optional; see Middleware)
 ```
 
@@ -367,7 +367,9 @@ const cards = home.data.products;
 ```
 
 A repeater field read without a fallback (`home.data.products`) is its rows, each an
-entry with no identity whose `data` is the row. Until the record is published the page
+entry with no identity whose `data` is the row. In a template that runs as script a row
+carries its fields itself too (`card.heading` as well as `card.data.heading`), as `query`
+answers them. Until the record is published the page
 is not found and the build stops, naming the template and the type; publishing it
 rebuilds what read it through the usual `type:<handle>` dependency.
 
@@ -385,7 +387,7 @@ rebuilds what read it through the usual `type:<handle>` dependency.
 | `query('*[_type == "variant" && product == $id] \| order(price.GBP) { _id, title, price }', { id: product.id })`: a [GROQ query](queries.md) over what the visitor may read, its answer plain JSON (`variant.title`, not `.data`); a static page that queries rebuilds when any record changes | `query(...)`: the same, per request |
 | | `call('inventory.levels', { product: id })` (or `app.inventory.levels`): a read a plugin made with `publr.operation.define`, with its input, as the visitor; the answer is `.data`, plain JSON |
 | `media(entry.data.photo)`: the file a media field holds, `{ url, alt, title, width, height, key, mime_type }`, null when there is none the visitor may see (a private one, to a visitor); `mediaUrl(entry.data.photo, { w, h, fit: 'cover', q })` its address, resized, empty when none; both start where the site's media is served (`/media/…`, or the address a plugin gives through the mod `media.base`) | `media(...)`, `mediaUrl(...)`: the same, per request |
-| `money(entry.data.price)`: a money field in the site's default currency as the site writes it (`£9.25`); `money(entry.data.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
+| `money(entry.data.price)`: a money field in the site's default currency as the site writes it (`£9.25`), else in the field's first; `money(entry.data.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
 | | `getCollection(...)`, `getReferences(...)`: records, read per request |
 | | `userField('<group>.<field>')`: a custom field of the signed-in user, as text; null when signed out or empty |
 | | `call('<namespace>.<verb>')`: runs an operation that allows frontmatter calls, as the visitor; its output is the entry's `data` |
@@ -446,9 +448,12 @@ and a render reads each record once however many fields point at it.
 
 A money field is written with `money(product.data.price)`: the amount in the site's
 default currency, with the symbol, format and separators the site set for it
-(`money.currencies`), `£1,234.56` or `1 234,56 €`. A second argument names
-another of the site's currencies. A page that writes money depends on the
-currencies, so changing them rebuilds it.
+(`money.currencies`), `£1,234.56` or `1 234,56 €`; a field without that currency is
+written in its first one, as `money text` writes an amount. A second argument names
+another of the site's currencies. Until a plugin names the site's currencies (the
+`currencies` plugin), an amount is written with its code, `EUR6.50`: install it to set a
+symbol and format. A page that writes money depends on the currencies, so changing them
+rebuilds it.
 
 A page that follows a tree of references costs one `record.get` per record it
 reaches, and each of those is tens of kilobytes of arena: a page reaching five
@@ -737,7 +742,9 @@ the stylesheet holds each declaration once. The stores import the same names
 class in the quoted strings of templates and helper modules, as Tailwind finds them: a class
 a value picks (`class={done ? 'bg-lime-500' : tone}`, `tone` from a helper) is styled on
 every page and island; one built from pieces (`` `bg-${color}-500` ``) is not. A class the
-stylesheet does not make (a class `style.css` styles) is written as it is.
+stylesheet does not make is written as it is, and so is a class the app's own `style.css`
+selects (`.grid`), even when a utility has its name: the utility still applies under that
+name, beneath `style.css`, and the app's rule wins where both set a property.
 In an interactive component a class is never built from a value
 (`pl-${n}`): the build fails and says to pick whole classes from a set or to pass the
 value as a CSS variable in `style`.
@@ -926,7 +933,7 @@ open to some readers only (members-only records), which is never written to a fi
 
 | | at startup | a record changes | a template or app file changes |
 |---|---|---|---|
-| `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the changed ones when some did, the whole app when there is no build or another version of the app made it | the static pages and islands that read it are rebuilt at once; `.isr` pages that read it are dropped | the app is built again, as at startup |
+| `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the changed ones when some did, the whole app when there is no build or another version of the app made it | the static pages and islands that read it are rebuilt at once; `.isr` pages that read it are dropped | the app is built again, as at startup, from an emptied folder: a page built on its first visit (`.isr`) is built again on its next one |
 | `publr serve --dev` | nothing built; a folder `publr serve` built is emptied first | the files that read it are dropped, nothing is rebuilt | every built file is dropped, nothing is rebuilt |
 | `publr serve --dynamic` | no folder opened, nothing built | nothing to drop | nothing to drop |
 
@@ -975,7 +982,9 @@ any other path is a public file before it is a `[slug]` page or the 404. Every b
 copies public files and removes the copies it made of files since deleted, independently
 of page generation; changing an image or a public script requires no Zig compilation and does
 not invalidate generated pages. `public/style.css` is the exception: it is an input to
-the app's compiled stylesheet. A running server reads an app's public files from
+the app's compiled stylesheet, which every page with a `<head>` carries inline, and is never
+served at `/style.css`; a template that links `/style.css` is refused when the app loads.
+A stylesheet served as it is takes another name (`public/boutique.css`). A running server reads an app's public files from
 `apps/<folder>/public` beside it (`--apps <dir>` names another folder).
 
 Behind a CDN that is purged whenever the project changes, `--edge-max-age <s>` lets it keep

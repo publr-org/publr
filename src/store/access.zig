@@ -232,6 +232,11 @@ pub fn put(
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (id.len == 0 or id.len > 128) {
+        return null;
+    }
+
     std.debug.assert(id.len > 0);
     std.debug.assert(id.len <= 128);
 

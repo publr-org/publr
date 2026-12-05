@@ -14,6 +14,48 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `template:link /style.css`
+
+A template that links `/style.css` (`<link rel="stylesheet" href="/style.css" />`) is refused
+when the app loads. That address never answered: `public/style.css` goes in the app's
+stylesheet, which every page with a `<head>` carries inline. Remove the link; a stylesheet
+served as it is takes another name.
+
+Before: `<link rel="stylesheet" href="/style.css" />` beside `public/style.css`.
+
+After: no link, or `<link rel="stylesheet" href="/boutique.css" />` beside
+`public/boutique.css`.
+### `cli:<namespace> <verb>` where there is no site
+
+A command no longer makes a database where there is none unless it changes something
+(`serve`, `project init`, a write run anonymously or with `--as-admin`). A read, or a
+command with `--as` or `--device`, in a folder with no `data/publr.db` (or no `--db` file)
+makes nothing and fails with exit 1, saying there is no Publr site here; an unknown command
+makes nothing and fails with exit 2, as it does in a site;
+`--help`, `--commands`, `find` and a command's `--help` answer as before. A script that read
+from a fresh folder first makes its site.
+
+Before: `publr heartbeat check` in an empty folder made `data/` and answered.
+
+After: it fails, `no Publr site here`; run `publr project init` (or `serve`) first.
+### `call:provider.set`
+
+Each name in `order` and `off` is now 1 to 64 characters, as a plugin's name is; a longer or
+empty one is refused (`Invalid`, named at its field) instead of being kept. Names need still
+not be installed.
+
+### `call:project.set_clock`
+
+A test site's time goes up to the end of year 9999 (`253402300799999` ms): an `at_ms` past
+it, or an `ahead_ms` that reaches past it, is refused (`Invalid`, named at its field) instead
+of being kept and breaking every later call. A negative `ahead_ms` is refused the same way.
+
+### `call:plugin.enable`
+
+The same holds for `plugin.disable`. Each of `names` is now checked to be a plugin's name (lower case letters, digits and
+underscores, up to 64) before anything runs: one that is not is refused (`Invalid` at
+`names`) where it was not found, or crashed when empty.
+
 ### `sdk:host.sign_in_provider`
 
 Removed: a plugin lists its sign-in providers in `define`, built-in or installed alike, and
@@ -55,6 +97,14 @@ Removed, with `publr.Ctx.Session`. A plugin that vouches for someone is a sign-i
 it makes a one-time link with `identity.sign_in_link` (`{ provider, value }`), and its
 `exchange` answers who `value` is; core finds the account and starts the session at
 `/auth/<provider>/callback?code=…`.
+
+### `template:Publr.build.money`
+
+`money(price)` writes the amount the way `money text` does: in the site's default currency
+when the field holds it, else in the field's first. Until a plugin names the site's
+currencies it writes the amount with its code (`EUR6.50`) where it wrote nothing, and
+`money(price, 'EUR')` takes any ISO 4217 code. A page that wanted nothing there checks the
+field first.
 
 ### `template:Publr.t`
 

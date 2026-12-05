@@ -35,6 +35,11 @@ const select_row = "SELECT name, version, hash, manifest, enabled, granted, deni
     "previous_hash, previous_manifest, installed_at, updated_at FROM sandboxed_plugins";
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, name: []const u8) Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (name.len == 0 or name.len > sandboxed_plugin.name_len_max) {
+        return null;
+    }
+
     std.debug.assert(name.len > 0);
     std.debug.assert(name.len <= sandboxed_plugin.name_len_max);
 
@@ -56,6 +61,11 @@ pub fn manifest_of(
     arena: std.mem.Allocator,
     name: []const u8,
 ) Error!?[]const u8 {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (name.len == 0 or name.len > sandboxed_plugin.name_len_max) {
+        return null;
+    }
+
     std.debug.assert(name.len > 0);
     std.debug.assert(name.len <= sandboxed_plugin.name_len_max);
 

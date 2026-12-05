@@ -84,7 +84,11 @@ pub fn read_translations(ctx: *Ctx, locale: []const u8) Error!Index {
     const path = std.fs.path.join(ctx.arena, &.{ from, name }) catch return error.OutOfMemory;
 
     if (on_the_web(from)) {
-        const text = fetched_text(ctx, path, index_bytes_max) catch |err| switch (err) {
+        const text = fetched_text(ctx, .{
+            .url = path,
+            .what = "the list of translations",
+            .bytes_max = index_bytes_max,
+        }) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
                 ctx.failure = null;
@@ -239,7 +243,11 @@ pub fn read(ctx: *Ctx) Error!File {
         return error.OutOfMemory;
     };
     const text = if (on_the_web(from))
-        try fetched_text(ctx, path, catalog_bytes_max)
+        try fetched_text(ctx, .{
+            .url = path,
+            .what = "",
+            .bytes_max = catalog_bytes_max,
+        })
     else
         std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.arena, .limited(catalog_bytes_max)) catch {
             return ctx.fail(unreachable_failure);
@@ -279,10 +287,22 @@ pub fn stage(ctx: *Ctx, entry: Entry) Error!lifecycle.Checked {
     const signature_url = std.fmt.allocPrint(ctx.arena, "{s}.sig", .{manifest_url}) catch {
         return error.OutOfMemory;
     };
-    const manifest = try fetched_text(ctx, manifest_url, manifest_bytes_max);
-    const signature = try fetched_text(ctx, signature_url, signature_len);
+    const manifest = try fetched_text(ctx, .{
+        .url = manifest_url,
+        .what = try piece(ctx, entry, "signed manifest"),
+        .bytes_max = manifest_bytes_max,
+    });
+    const signature = try fetched_text(ctx, .{
+        .url = signature_url,
+        .what = try piece(ctx, entry, "signature"),
+        .bytes_max = signature_len,
+    });
     const allocator = std.heap.page_allocator;
-    const downloaded = try fetched(ctx, allocator, path, model.sandboxed_plugin.bytes_max);
+    const downloaded = try fetched(ctx, allocator, .{
+        .url = path,
+        .what = try piece(ctx, entry, "module"),
+        .bytes_max = model.sandboxed_plugin.bytes_max,
+    });
     defer allocator.free(downloaded.buffer);
 
     const proven = verified(ctx.arena, .{
@@ -354,42 +374,99 @@ fn inside(path: []const u8) bool {
         std.mem.indexOf(u8, path, "..") == null;
 }
 
-fn fetched_text(ctx: *Ctx, url: []const u8, bytes_max: u32) Error![]const u8 {
-    std.debug.assert(url.len > 0);
-    std.debug.assert(bytes_max > 0);
+/// One file of the plugin server's: its address, what it is for a person reading why an
+/// install failed (`orders 0.3.2's module`; empty for the catalog itself), its size at most.
+const Download = struct {
+    url: []const u8,
+    what: []const u8,
+    bytes_max: u32,
+};
+
+fn piece(ctx: *Ctx, entry: Entry, part: []const u8) Error![]const u8 {
+    std.debug.assert(entry.name.len > 0);
+    std.debug.assert(part.len > 0);
+
+    return std.fmt.allocPrint(ctx.arena, "{s} {s}'s {s}", .{
+        entry.name,
+        entry.version,
+        part,
+    }) catch error.OutOfMemory;
+}
+
+fn fetched_text(ctx: *Ctx, download: Download) Error![]const u8 {
+    std.debug.assert(download.url.len > 0);
+    std.debug.assert(download.bytes_max > 0);
 
     const allocator = std.heap.page_allocator;
-    const downloaded = try fetched(ctx, allocator, url, bytes_max);
+    const downloaded = try fetched(ctx, allocator, download);
     defer allocator.free(downloaded.buffer);
 
     return ctx.arena.dupe(u8, downloaded.bytes) catch error.OutOfMemory;
 }
 
-/// What `url` answered with 200, in `allocator`'s memory; any other answer is unreachable.
+/// What the download's address answered with 200, in `allocator`'s memory. Anything else
+/// fails saying which file and what happened: the catalog as `CatalogUnreachable`, any other
+/// file as `DownloadFailed`.
 fn fetched(
     ctx: *Ctx,
     allocator: std.mem.Allocator,
-    url: []const u8,
-    bytes_max: u32,
+    download: Download,
 ) Error!http.Downloaded {
-    std.debug.assert(url.len > 0);
-    std.debug.assert(bytes_max > 0);
+    std.debug.assert(download.url.len > 0);
+    std.debug.assert(download.bytes_max > 0);
 
-    const downloaded = http.download(ctx, allocator, url, bytes_max) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            ctx.failure = null;
-            return ctx.fail(unreachable_failure);
-        },
+    const url = download.url;
+    const downloaded = http.download(ctx, allocator, url, download.bytes_max) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        const said = if (ctx.failure) |failure| failure.message else @errorName(err);
+
+        ctx.failure = null;
+
+        return failed(ctx, download, said);
     };
 
     if (downloaded.status != 200 or downloaded.bytes.len == 0) {
         allocator.free(downloaded.buffer);
 
-        return ctx.fail(unreachable_failure);
+        const said = std.fmt.allocPrint(ctx.arena, "{s} answered {d}{s}", .{
+            download.url,
+            downloaded.status,
+            if (downloaded.status == 200) " with nothing" else "",
+        }) catch return error.OutOfMemory;
+
+        return failed(ctx, download, said);
     }
 
     return downloaded;
+}
+
+fn failed(ctx: *Ctx, download: Download, said: []const u8) Error {
+    std.debug.assert(download.url.len > 0);
+    std.debug.assert(said.len > 0);
+
+    if (download.what.len == 0) {
+        return ctx.fail(.{
+            .name = unreachable_failure.name,
+            .status = unreachable_failure.status,
+            .message = std.fmt.allocPrint(ctx.arena, "{s}: {s}", .{
+                unreachable_failure.message,
+                said,
+            }) catch return error.OutOfMemory,
+        });
+    }
+
+    return ctx.fail(.{
+        .name = "DownloadFailed",
+        .status = 502,
+        .message = std.fmt.allocPrint(ctx.arena, "The list of official plugins was read, " ++
+            "but {s} could not be downloaded from Publr's plugin server: {s}", .{
+            download.what,
+            said,
+        }) catch return error.OutOfMemory,
+    });
 }
 
 test "the catalog defaults to Publr's plugin server" {

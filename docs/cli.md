@@ -19,13 +19,15 @@ Output is the operation's result as JSON on stdout. Exit code `0` on success,
 `1` on failure (the error name is printed on stderr), `2` when no command is
 given.
 
-The database is `data/publr.db` by default and is created on first use.
+The database is `data/publr.db` by default. Only a command that changes something makes it
+where there is none (`serve`, `project init`, a write); `--help`, `find` or a read makes
+nothing there and says there is no site here, and an unknown command says it is unknown.
 
 ## Sites
 
 A site is a folder Publr runs in: `publr.zon`, `apps/`, `plugins/`, and `data/` once it
 first runs. Publr gives a project its starter when it first sets it up (the first `serve`,
-`project init` or any command that makes its database), if `publr.zon` names it and the
+`project init` or any write that makes its database), if `publr.zon` names it and the
 folder has no `apps/` at all: `apps/www`, one page at `/` with links to deploy and to the
 docs, the site's own to change. An empty `apps/` means none, and `/` opens the admin. The
 first admin is made on the admin's setup page, or with `project init`. A Publr checkout is
@@ -176,7 +178,9 @@ push in the folder.
 made with `publr branch create --name <what>`. A device without **Write on production**
 may make one, but every other write to production is refused with `WorksOnCopies`. On
 this computer, `--device <id>` runs a command as a device approved here, with its access
-and under its name in the activity log, as `--as` does for an account.
+and under its name in the activity log, as `--as` does for an account. A device belongs to
+the site that approved it: run the command in that site's folder (or with `--db` naming
+its database); anywhere else there is no such device, and the command says so.
 
 ## While a server runs
 

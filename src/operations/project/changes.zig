@@ -180,7 +180,7 @@ fn published(
 
 /// About to move out of where visitors see it: live, or kept in the archive or the trash.
 fn leaving(ctx: *Ctx, in: *const record_operations.Transition.In) !void {
-    std.debug.assert(in.id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     const record = try records.get(ctx.db, ctx.arena, in.id) orelse return;
 
@@ -291,7 +291,7 @@ fn term_published(
 }
 
 fn term_leaving(ctx: *Ctx, in: *const term_operations.Transition.In) !void {
-    std.debug.assert(in.id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
     const term = try terms.get(ctx.db, ctx.arena, in.id) orelse return;
 
