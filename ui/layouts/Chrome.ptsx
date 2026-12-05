@@ -3,6 +3,7 @@ import { Document } from "./Document.ptsx";
 import { Mark } from "../components/Mark.ptsx";
 import { AskBubble } from "../components/AskBubble.ptsx";
 import { Crumbs } from "../components/Crumbs.ptsx";
+import { GetPublr } from "../components/GetPublr.ptsx";
 import { RailItem } from "../components/RailItem.ptsx";
 import { RailToggle } from "../components/RailToggle.ptsx";
 import { SidebarHeading } from "../components/SidebarHeading.ptsx";
@@ -119,6 +120,8 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                   </Text>
                 </div>
                 {Publr.request.admin.language_menu}
+                <DropdownMenuSeparator />
+                <GetPublr />
                 <DropdownMenuSeparator />
                 <form method="post" action="/admin/logout">
                   <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
