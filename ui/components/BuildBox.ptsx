@@ -199,6 +199,40 @@ const opened = (agent: Agent, text: string, said: string) => {
   ].slice(0, 3);
 };
 
+/** The AI tools Publr Desktop opens on this computer, as it named them on the link it
+ * opened the admin with (`?agents=claude,codex`), kept in this browser: a project made in
+ * Desktop has no agent devices of its own, so these are what Build offers there. */
+export const desktop_agents = () => {
+  let tools: string[] = [];
+  try {
+    const url = new URL(location.href);
+    const named = url.searchParams.get("agents");
+    if (named !== null) {
+      localStorage.setItem("publr.desktop.agents", named);
+      url.searchParams.delete("agents");
+      history.replaceState(history.state, "", url.toString());
+    }
+    tools = (localStorage.getItem("publr.desktop.agents") ?? "").split(",");
+  } catch {
+    return;
+  }
+  const known = ["claude", "codex", "cursor"];
+  const added: Agent[] = tools
+    .filter((tool) => known.includes(tool))
+    .filter((tool) => !state.agents.some((agent) => agent.tool === tool && agent.opens === "desktop"))
+    .map((tool) => ({
+      id: `desktop-${tool}`,
+      tool,
+      label: tool_name(tool),
+      computer: "",
+      opens: "desktop",
+      how: Publr.t("Opens in Publr Desktop"),
+    }));
+  if (added.length === 0) return;
+  state.desktop = true;
+  state.agents = [...added, ...state.agents];
+};
+
 /** On a first visit, where the extension does not answer and this is no Publr Desktop
  * window, once per browser: the offer to add it, unless the person builds only here. */
 export const offer_once = () => {
@@ -473,6 +507,7 @@ export const received = (event: MessageEvent) => {
 const root = Publr.ref<HTMLElement>(() => {
   state.chrome = in_chrome();
   named_as_remembered();
+  desktop_agents();
   choose_first();
   start_kind(state.kind);
   ping().then((there) => {
