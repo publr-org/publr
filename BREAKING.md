@@ -20,7 +20,8 @@ Build is one box for every way of building. `?tool=<tool>` no longer shows a too
 steps there (they stay on Settings › Devices, `/admin/settings/devices?tool=`); Build's
 Connect an agent… gives the prompt that sets one up. `?kind=<preset>` puts a kind from
 `preset list` in the box. Building here is chosen in the box's Build with picker, and the
-box posts to `/admin/ai/ask` as before.
+box posts to `/admin/ai/ask` as before. `/admin?tool=<tool>` now leads to Settings › Devices
+with the tool, and `/admin?kind=<preset>` to Build with the kind.
 
 ```
 Before: <a href={admin + "/build?tool=claude_code"}>
