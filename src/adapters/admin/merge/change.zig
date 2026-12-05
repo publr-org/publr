@@ -99,7 +99,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     props.title = if (dot) |at| label[at + " · ".len ..] else label;
     props.review_href = review_href;
     props.resolve_href = if (conflict) resolve_href else "";
-    props.close_href = "/admin/settings/branches";
+    props.close_href = "/admin/build";
     props.rows = try copy_as(@FieldType(Page.Props, "rows"), arena, try chosen(arena, rows));
     const listed_page = try nav.page_of(
         arena,
@@ -120,9 +120,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .ok,
         Page,
         props,
-        .{
-            .settings_path = "/admin/settings/branches",
-        },
+        .{},
     );
 }
 
@@ -183,7 +181,7 @@ pub fn chosen(arena: std.mem.Allocator, rows: []const values.Row) ![]const value
         const take = row.take;
 
         row.state = take;
-        row.theirs_note = if (std.mem.eql(u8, take, "theirs")) "From the branch" else "";
+        row.theirs_note = if (std.mem.eql(u8, take, "theirs")) "From the session" else "";
         row.ours_note = if (std.mem.eql(u8, take, "ours")) "Kept here" else "";
 
         if (std.mem.eql(u8, take, "values")) {

@@ -21,8 +21,6 @@ pub const namespace: operation.Namespace = .{
     ,
 };
 
-/// The rows of Settings › Branches, for `publr.plugin.RowAction.slot`: each row's `{name}`
-/// is the copy's slug, its kind `branch` or `environment`.
 /// What every call here refuses with where the process manages no copies: the browser
 /// build, which starts no other server.
 pub const unavailable_here: operation.Failure = .{
@@ -31,6 +29,8 @@ pub const unavailable_here: operation.Failure = .{
     .message = "Branches are unavailable here",
 };
 
+/// The rows of a page a plugin draws listing the copies, for `publr.plugin.RowAction.slot`:
+/// each row's `{name}` is the copy's slug, its kind `branch` or `environment`.
 pub const slot = "branches";
 
 /// The mod naming the live copy: the one the site's own address serves. `production`
@@ -40,6 +40,35 @@ pub const live_mod = "branch.live";
 pub const kinds_mod = "branch.kinds";
 /// The mod on each copy as listed (`Entry`): other names for it, where it is reviewed.
 pub const entries_mod = "branch.entries";
+
+/// The mod on the slim bar over a copy's admin and its pages (`Bar`): whether it shows, what
+/// it says, where its links go.
+pub const bar_mod = "branch.bar";
+
+/// The slim bar a person sees inside a copy that is not live. Core shows it in a branch
+/// (a session): whose it is, "Not live", its review and the way back to the live site. A
+/// plugin may show it in other copies too (a staging environment), say other words, point
+/// its links elsewhere, or hide it.
+pub const Bar = struct {
+    /// Shown at all: core's answer is true in a branch that is not live.
+    shown: bool = false,
+    /// The copy this server is: its slug, its name, its kind and whether it is live.
+    copy: []const u8,
+    title: []const u8,
+    kind: Kind,
+    live: bool = false,
+    /// The device working in it (`Claude Code on Ada's Mac`); empty when a person made it.
+    made_by: []const u8 = "",
+    /// What it says; empty for core's own words (`You're looking at Claude Code's session ·
+    /// Not live`).
+    says: []const u8 = "",
+    /// Its review: a path in this copy's admin (`/admin/merge/<name>/approve`) or a whole
+    /// address; empty for none.
+    review: []const u8 = "",
+    /// The live site's admin, and the live site, to go back to; empty where not known.
+    back_admin: []const u8 = "",
+    back_site: []const u8 = "",
+};
 
 /// A branch is made to build and check one thing, then merged or deleted; an environment is
 /// a copy kept for good, made only where a plugin offers it (`branch.kinds`).
@@ -403,6 +432,48 @@ pub const Locate = struct {
         .db_path = "Its database",
         .base = "A branch's base folder; empty for an environment",
     };
+};
+
+pub const Room = struct {
+    pub const name = "branch.room";
+    pub const description = "What a new copy of a copy lacks on the drive";
+    pub const details =
+        \\Administrators only. What making a branch, and an environment, of `from` would
+        \\write, against what the drive holding the site's data has free, so a page offering
+        \\to make one can say beforehand that it does not fit. Zeros where it fits, and where
+        \\the drive's free space cannot be read; `branch create` refuses such a copy anyway.
+    ;
+    pub const kind: operation.Kind = .read;
+    pub const failures = [_]operation.Failure{unavailable_here};
+    pub const In = struct {
+        from: []const u8 = "production",
+    };
+    pub const Out = struct {
+        branch: Lack,
+        environment: Lack,
+    };
+    pub const example: In = .{};
+    pub const example_out: Out = .{
+        .branch = .{},
+        .environment = .{
+            .needed_mb = 420,
+            .free_mb = 310,
+        },
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .from = "The copy it would be made from (default: production)",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .branch = "A branch of it: `needed_mb` and `free_mb`, both 0 where it fits",
+        .environment = "An environment of it, the same",
+    };
+};
+
+/// What a copy that does not fit needs and what is free, in MB (needed rounded up, free
+/// down); both 0 where it fits.
+pub const Lack = struct {
+    needed_mb: u64 = 0,
+    free_mb: u64 = 0,
 };
 
 const Named = struct {

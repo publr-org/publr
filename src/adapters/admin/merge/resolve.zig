@@ -254,7 +254,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     try fill_progress(arena, &props, rows, done, total);
     props.previous_href = try kept_href(arena, branch, previous, back_to);
     props.next_href = try kept_href(arena, branch, next, back_to);
-    props.close_href = "/admin/settings/branches";
+    props.close_href = "/admin/build";
     props.rows = rows;
     try fill_list(session, &props, found, unit, back_to);
 
@@ -262,9 +262,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .ok,
         Page,
         props,
-        .{
-            .settings_path = "/admin/settings/branches",
-        },
+        .{},
     );
 }
 
@@ -302,7 +300,7 @@ fn button_of(arena: std.mem.Allocator, left: u32) Error![]const u8 {
 /// back to the review (or to approving, when it was opened from there) once none is.
 pub fn settle(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .POST);
-    const post = try admin.accept(request, response, ctx, "/admin/settings/branches") orelse return;
+    const post = try admin.accept(request, response, ctx, "/admin/build") orelse return;
     const session = post.page;
     const arena = session.arena();
     const branch = request.param("branch") orelse "";

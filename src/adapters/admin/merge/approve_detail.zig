@@ -38,7 +38,7 @@ pub fn on_branch(session: *Session, branch: []const u8) Error!void {
     std.debug.assert(branch.len > 0);
 
     const arena = session.arena();
-    const back = "/admin/settings/branches";
+    const back = "/admin/build";
     const found = merge.reviewed_on_branch(session.ctx(), branch) catch |err| {
         return session.fail(err, back);
     };
@@ -187,9 +187,7 @@ pub fn show(session: *Session, shown: Shown) Error!void {
         try flipped(arena, kept.items, marks),
     );
 
-    try session.screen(.ok, Page, props, .{
-        .settings_path = "/admin/settings/branches",
-    });
+    try session.screen(.ok, Page, props, .{});
 }
 
 /// The resolver's rows as this view reads them: Production on the left, after approving on

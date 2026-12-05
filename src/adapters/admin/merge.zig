@@ -1,5 +1,5 @@
 //! The merge review at `/admin/merge/<branch>`, in the copy merged into: opened from a
-//! branch's row in Settings › Branches wherever you are, it switches you to the branch's
+//! session in Build wherever you are, it switches you to the branch's
 //! base first. Every change grouped, in unless left out; a change made here too, differently,
 //! is settled in the resolver (`resolve.zig`) first, and the review shows how many are.
 //! Accepting checks again: anything unsettled, or changed since, goes back to the resolver.
@@ -28,7 +28,8 @@ const Page = publr.views.all.MergeReview;
 const Change = shapes.Change;
 
 pub const prefix = "/admin/merge";
-const branches_page = "/admin/settings/branches";
+/// Where a session is left for, or a refusal said: Build, which lists the sessions.
+const sessions_page = "/admin/build";
 
 /// Its pages, answered as the admin's own, and Settings › AI › Agent sessions.
 pub const routes_count: u32 = routes.len + 1;
@@ -116,21 +117,19 @@ fn publish_page(request: *Request, response: *Response, ctx: *Context) Error!voi
         else
             try std.fmt.allocPrint(arena, prefix ++ "/{s}", .{branch}),
         .back_href = try std.fmt.allocPrint(arena, prefix ++ "/{s}/approve", .{branch}),
-    }, .{
-        .settings_path = branches_page,
-    });
+    }, .{});
 }
 
 fn discard(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .POST);
 
-    const post = try admin.accept(request, response, ctx, branches_page) orelse return;
+    const post = try admin.accept(request, response, ctx, sessions_page) orelse return;
     const session = post.page;
     const branch = request.param("branch") orelse "";
 
     _ = session.ctx().call(remotes.Delete, .{
         .name = branch,
-    }) catch |err| return session.fail(err, branches_page);
+    }) catch |err| return session.fail(err, sessions_page);
 
     try response.redirect(.see_other, "/admin");
 }
@@ -206,9 +205,7 @@ fn review(request: *Request, response: *Response, ctx: *Context) Error!void {
         .ok,
         Page,
         props,
-        .{
-            .settings_path = branches_page,
-        },
+        .{},
     );
 }
 
@@ -281,14 +278,14 @@ pub fn copies_of(session: *Session, branch: []const u8, into: []const u8) Error!
     const from = session.ctx().call(remotes.Locate, .{
         .name = branch,
     }) catch |err| {
-        try session.fail(err, branches_page);
+        try session.fail(err, sessions_page);
 
         return null;
     };
     const target = session.ctx().call(remotes.Locate, .{
         .name = into,
     }) catch |err| {
-        try session.fail(err, branches_page);
+        try session.fail(err, sessions_page);
 
         return null;
     };
@@ -321,7 +318,7 @@ pub fn reviewed(
             return null;
         }
 
-        try session.fail(err, branches_page);
+        try session.fail(err, sessions_page);
 
         return null;
     };
@@ -343,13 +340,13 @@ fn switch_to_base(session: *Session, response: *Response, branch: []const u8) Er
             .name = branch,
         },
     ) catch |err| {
-        return session.fail(err, branches_page);
+        return session.fail(err, sessions_page);
     };
     const path = try std.fmt.allocPrint(session.arena(), prefix ++ "/{s}", .{located.entry.name});
     const answer = session.ctx().call(remotes.Switch, .{
         .name = located.entry.from,
         .path = path,
-    }) catch |err| return session.fail(err, branches_page);
+    }) catch |err| return session.fail(err, sessions_page);
 
     try response.redirect(.see_other, answer.url);
 }
@@ -434,7 +431,7 @@ fn key_of(arena: std.mem.Allocator, text: []const u8) Error![]const u8 {
 /// a side that changed since, sends the person back to the resolver. A branch merged whole
 /// is closed when Close after merging is ticked.
 fn accept(request: *Request, response: *Response, ctx: *Context) Error!void {
-    const post = try admin.accept(request, response, ctx, branches_page) orelse return;
+    const post = try admin.accept(request, response, ctx, sessions_page) orelse return;
     const session = post.page;
     const branch = request.param("branch") orelse "";
     const pairs = post.form.pairs;
@@ -470,7 +467,7 @@ fn accept(request: *Request, response: *Response, ctx: *Context) Error!void {
         return session.fail(err, back);
     };
     // The live site pulled into a copy: back to the copy's admin, which keeps no branches.
-    const path = if (std.mem.eql(u8, branch, pulled.name)) "/admin" else branches_page;
+    const path = if (std.mem.eql(u8, branch, pulled.name)) "/admin" else sessions_page;
 
     std.debug.assert(done.merged > 0);
 
@@ -484,7 +481,7 @@ fn accept(request: *Request, response: *Response, ctx: *Context) Error!void {
             const failure = if (err == error.Failed) session.ctx().failure_message() else "";
             const reason = if (failure.len > 0) failure else @errorName(err);
 
-            return session.message("Merged; the branch was kept", reason, path);
+            return session.message("Merged; the session was kept", reason, path);
         };
     }
 

@@ -34,7 +34,8 @@ const drawn_max: u32 = 50;
 
 /// Signs the person in to a copy, as they are here, and opens a page of it.
 const vouch_path = @import("../../../server/branches.zig").vouch_path;
-const branches_page = "/admin/settings/branches";
+/// Where a session is left for, or a refusal said: Build, which lists the sessions.
+const sessions_page = "/admin/build";
 
 /// One review: the branch reviewed here, in itself, and the copy it merges into.
 pub const Review = struct {
@@ -83,7 +84,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     const arena = session.arena();
     const path = try std.fmt.allocPrint(arena, merge_admin.prefix ++ "/{s}/approve", .{branch});
     const here = session.ctx().call(remotes.Locate, .{}) catch |err| {
-        return session.fail(err, branches_page);
+        return session.fail(err, sessions_page);
     };
 
     // Opened anywhere but the branch: the review is the branch's own.
@@ -91,13 +92,13 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         const moved = session.ctx().call(remotes.Switch, .{
             .name = branch,
             .path = path,
-        }) catch |err| return session.fail(err, branches_page);
+        }) catch |err| return session.fail(err, sessions_page);
 
         return response.redirect(.see_other, moved.url);
     }
 
     const found = merge.reviewed_on_branch(session.ctx(), branch) catch |err| {
-        return session.fail(err, branches_page);
+        return session.fail(err, sessions_page);
     };
     const review: Review = .{
         .session = session,
@@ -112,9 +113,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     chips.fill(Approve.Props, &props, pair.from, pair.into);
     try fill_header(review, &props, found, pair.from);
     try fill_standing(review, &props, pair.from.created_at_ms);
-    try session.screen(.ok, Approve, props, .{
-        .settings_path = branches_page,
-    });
+    try session.screen(.ok, Approve, props, .{});
 }
 
 /// The page of changes drawn, every change counted by tab, and the first one both sides
@@ -136,13 +135,13 @@ fn fill_changes(
     const end = @min(ordered.len, start + drawn_max);
     const shown = ordered[start..end];
     const records = records_of(review, shown) catch |err| {
-        try session.fail(err, branches_page);
+        try session.fail(err, sessions_page);
 
         return null;
     };
 
     approve_pages.add(review, &entries, found.changes, records) catch |err| {
-        try session.fail(err, branches_page);
+        try session.fail(err, sessions_page);
 
         return null;
     };
@@ -303,7 +302,7 @@ fn fill_standing(review: Review, props: *Approve.Props, made_ms: i64) Error!void
 pub fn mark(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .POST);
 
-    const post = try admin.accept(request, response, ctx, branches_page) orelse return;
+    const post = try admin.accept(request, response, ctx, sessions_page) orelse return;
     const session = post.page;
     const branch = request.param("branch") orelse "";
     const arena = session.arena();

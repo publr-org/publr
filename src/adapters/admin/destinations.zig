@@ -269,8 +269,6 @@ fn sees(session: *const Session, who: model.admin_pages.Who) bool {
         .structure => registry.SDK.may(&session.ctx, types.Create),
         .update => registry.SDK.may(&session.ctx, update.Status),
         .ledger => registry.SDK.may(&session.ctx, @import("../../operations/ledger.zig").Check),
-        .branches => registry.copies_list != null and
-            registry.SDK.may(&session.ctx, @import("../../operations/branch.zig").List),
     };
 }
 

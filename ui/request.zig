@@ -34,6 +34,9 @@ pub fn Shape(comptime Node: type) type {
             can_settings: bool,
             /// What plugins put in the top bar for this viewer.
             top_bar: ?Node,
+            /// Inside a session (a branch): the bar over the whole admin saying whose it is,
+            /// that it is not live, and the ways to its review and back to the live site.
+            session_bar: ?Node = null,
             /// The pages the person pinned, after the admin's own.
             rail: ?Node = null,
             /// Whose admin it is (a plugin's `admin_brand`): its name in the title, empty for

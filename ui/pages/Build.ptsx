@@ -55,13 +55,19 @@ export type BuildProps = {
     /** Whose mark it carries. */
     tool: string;
     title: string;
-    /** `working`, `review`, `changes`, `live`, `closed` or `failed`. */
+    /** `working`, `review`, `changes`, `untouched`, `live`, `closed` or `failed`. */
     status: string;
     label: string;
     meta: string;
     by: string;
     /** Its review or its conversation; empty for none. */
     href: string;
+    /** An open session's own site, opened signed in; empty for any other. */
+    preview: string;
+    /** Where its work goes live, asked first; empty while it has none. */
+    merge: string;
+    /** Where it is discarded, asked first; empty once it is closed. */
+    discard: string;
   }>;
   /** Every session: Settings › AI › Agent sessions. */
   sessions_href: string;

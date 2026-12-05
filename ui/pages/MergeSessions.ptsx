@@ -1,6 +1,7 @@
 import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { ToolMark } from "../components/ToolMark.ptsx";
+import { SessionActions } from "../components/SessionActions.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { TabNav } from "@publr/ui/TabNav.ptsx";
@@ -24,7 +25,7 @@ export type MergeSessionsProps = {
     tool: string;
     /** What was asked. */
     title: string;
-    /** `working`, `review`, `changes`, `live`, `closed` or `failed`. */
+    /** `working`, `review`, `changes`, `untouched`, `live`, `closed` or `failed`. */
     status: string;
     label: string;
     /** How far it came and when. */
@@ -33,11 +34,18 @@ export type MergeSessionsProps = {
     by: string;
     /** Its review, or its conversation; empty for none. */
     href: string;
+    /** An open session's own site, opened signed in; empty for any other. */
+    preview: string;
+    /** Where its work goes live, asked first; empty while it has none. */
+    merge: string;
+    /** Where it is discarded, asked first; empty once it is closed. */
+    discard: string;
   }>;
 };
 
 /** Settings › AI › Agent sessions: every session, from every tool: who started it, where
- * it stands, how far it came; each opens its review or its conversation. The AI page's
+ * it stands, how far it came; each opens its review or its conversation, and an open one
+ * offers Preview, Review, Merge and Discard. The AI page's
  * first tab. */
 export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
   return (
@@ -59,7 +67,7 @@ export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
       <div class="flex flex-col" data-part="merge-sessions">
         {sessions.length === 0 && (
           <Text variant="body-sm" tone="muted">
-            {Publr.t("No sessions yet. When an agent works on a branch, its changes wait here for your review.")}
+            {Publr.t("No sessions yet. When an agent works in a session, its changes wait here for your review.")}
           </Text>
         )}
         {sessions.length > 0 && (
@@ -70,6 +78,7 @@ export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
                 <TableHead>{Publr.t("Status")}</TableHead>
                 <TableHead>{Publr.t("Started by")}</TableHead>
                 <TableHead>{Publr.t("Progress")}</TableHead>
+                <TableHead></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -87,7 +96,7 @@ export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Status tone={one.status === "working" ? "info" : one.status === "review" ? "review" : one.status === "changes" ? "warning" : one.status === "live" ? "success" : one.status === "failed" ? "error" : "neutral"}>
+                    <Status tone={one.status === "working" ? "info" : one.status === "review" ? "review" : one.status === "changes" || one.status === "untouched" ? "warning" : one.status === "live" ? "success" : one.status === "failed" ? "error" : "neutral"}>
                       {one.label}
                     </Status>
                   </TableCell>
@@ -96,6 +105,9 @@ export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
                   </TableCell>
                   <TableCell>
                     <Text as="span" variant="body-sm" tone="muted">{one.meta}</Text>
+                  </TableCell>
+                  <TableCell>
+                    <SessionActions preview={one.preview} review={one.href} merge={one.merge} discard={one.discard} />
                   </TableCell>
                 </TableRow>
               ))}

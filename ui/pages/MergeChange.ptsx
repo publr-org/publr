@@ -79,7 +79,7 @@ export function MergeChange({
   return (
     <ListDetailPage
       title={window_title}
-      parents={[{ label: Publr.t("Branches"), href: "/admin/settings/branches" }]}
+      parents={[{ label: Publr.t("Build"), href: "/admin/build" }]}
       header={
         <MergeHeader
           branch={branch}

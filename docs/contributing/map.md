@@ -547,7 +547,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `adapters/admin/type_placement.zig` | 140 | A type's settings: where it lives, who it is shared with, Public or Private, drawn and read back |
 | `adapters/admin/health.zig` | 315 | Settings › Site Health: the cases and their actions, one row or the ticked ones |
 | `adapters/admin/health/translations.zig` | 160 | Site Health › Translations: coverage per language and domain, the missing `.pot` |
-| `adapters/admin/top_bar.zig` | 44 | The top bar's items: each compiled-in plugin's, then the app switcher |
+| `adapters/admin/top_bar.zig` | 44 | The top bar's items: each compiled-in plugin's, then the app switcher with what plugins join to it |
 | `adapters/admin/nav.zig` | 158 | The Content sidebar: recent, private and saved views, by status, by type |
 | `adapters/admin/revisions.zig` | 214 | Versions explorer + restore |
 | `adapters/admin/plugins.zig` | 378 | Settings > Plugins: one list with enable, disable, update and remove; the enabling and update reviews; a plugin's page with grant, revoke and roll back |

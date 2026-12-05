@@ -41,7 +41,7 @@ pub fn rows_of(
             .part = part.part,
             .label = part.label,
             .state = part.state,
-            .theirs_note = if (std.mem.eql(u8, part.state, "theirs")) "From the branch" else "",
+            .theirs_note = if (std.mem.eql(u8, part.state, "theirs")) "From the session" else "",
             .ours_note = if (std.mem.eql(u8, part.state, "ours")) "Kept here" else "",
             .mode = part.mode,
             .custom = conflict and input.len > 0,

@@ -24,7 +24,7 @@ pub const Options = struct {
     /// The saved view and filters a content page shows.
     content: nav.Current = .{},
     /// The address whose Settings entry is lit, for a page that belongs under another's
-    /// entry: merging a branch is part of Environments.
+    /// entry.
     settings_path: ?[]const u8 = null,
     /// A plugin's page: the address of the menu entry it is, or of the tabbed page it is a
     /// tab of. A section listing that entry draws the page in its own sidebar, the entry lit:
@@ -36,13 +36,14 @@ pub const Options = struct {
 /// design pages, which the rail has no item for.
 pub const Area = enum { build, content, media, design, settings, section };
 
-/// The rail section of an address: Build and its conversations, the content and its records,
-/// the media, and the rest (settings, structure, plugins' pages) under Settings.
+/// The rail section of an address: Build, its conversations and its sessions' reviews, the
+/// content and its records, the media, and the rest (settings, structure, plugins' pages)
+/// under Settings.
 pub fn area_of(path: []const u8) Area {
     std.debug.assert(path.len > 0);
     std.debug.assert(path[0] == '/');
 
-    if (under(path, "/admin/build") or under(path, "/admin/ai")) {
+    if (under(path, "/admin/build") or under(path, "/admin/ai") or under(path, "/admin/merge")) {
         return .build;
     }
 
@@ -197,6 +198,7 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
             .can_structure = registry.SDK.may(&session.ctx, types.Create),
             .can_settings = registry.SDK.may(&session.ctx, users.List),
             .top_bar = top_bar.of(session),
+            .session_bar = session_bar(session),
             .rail = rail.node,
             .pinned_lit = rail.lit,
             .sidebar = if (in) |section|
@@ -225,6 +227,37 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
     request.admin.language_menu = try @import("language.zig").menu_of(&choosing);
 
     return request;
+}
+
+/// Inside a copy that is not live: the slim bar plugins leave (`branch.bar`), by default in a
+/// branch: whose session it is, its review, and the live site's admin to go back to. Null
+/// where it is not shown, in a frame, and when it fails to render (logged).
+fn session_bar(session: *const Session) ?Node {
+    std.debug.assert(session.signed_in());
+
+    if (sheet_alone(session)) {
+        return null;
+    }
+
+    var asking = session.ctx;
+    const arena = session.arena;
+    const bar = @import("../../operations/branch.zig").bar_of(&asking) catch |err| {
+        std.log.warn("branches: session bar: {t}", .{err});
+        return null;
+    } orelse return null;
+    const who = @import("build/tools.zig").named(bar.made_by);
+
+    std.debug.assert(bar.copy.len > 0);
+
+    return admin.render.view(arena, admin.views.SessionBar, .{
+        .who = if (bar.made_by.len > 0) who.label else "",
+        .says = bar.says,
+        .review = bar.review,
+        .back = bar.back_admin,
+    }) catch |err| {
+        std.log.warn("branches: session bar: {t}", .{err});
+        return null;
+    };
 }
 
 /// Whose admin it is: the first plugin that names a brand; Publr's when none does. A plugin

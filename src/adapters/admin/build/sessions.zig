@@ -28,7 +28,8 @@ pub const Item = struct {
     tool: []const u8,
     /// What was asked: the branch's name, the conversation's first words.
     title: []const u8,
-    /// `working`, `review`, `changes`, `live`, `closed` or `failed`.
+    /// `working`, `review`, `changes`, `untouched` (open, and nobody touched it for a week),
+    /// `live`, `closed` or `failed`.
     status: []const u8,
     /// The status in the person's words.
     label: []const u8,
@@ -39,12 +40,21 @@ pub const Item = struct {
     by: []const u8,
     /// Its review, or its conversation; empty when there is nothing left to open.
     href: []const u8,
+    /// An open session's own site, opened signed in; empty for any other.
+    preview: []const u8 = "",
+    /// Where its work goes live, asked first; empty while it has none.
+    merge: []const u8 = "",
+    /// Where it is discarded, asked first; empty for a session no longer open.
+    discard: []const u8 = "",
     /// For ordering: when it last moved, in milliseconds.
     at_ms: i64,
 };
 
 /// Merges looked back on: the newest of them.
 const merged_max: u32 = 20;
+
+/// An open session nobody touched for this long says so; it never goes by itself.
+const untouched_ms: i64 = 7 * std.time.ms_per_day;
 
 /// Every session, the newest first.
 pub fn list(session: *Session) Error![]Item {
@@ -77,6 +87,9 @@ pub fn as(comptime Shown: type, session: *Session, found: []const Item, limit: u
             .meta = item.meta,
             .by = item.by,
             .href = item.href,
+            .preview = item.preview,
+            .merge = item.merge,
+            .discard = item.discard,
         };
     }
 
@@ -159,7 +172,8 @@ fn merged_before(newer_merges: []const activity.Change, name: []const u8) bool {
 }
 
 /// An open branch: working until its first change, then ready to review; changes asked for
-/// once its review says so; live once merged after its last change.
+/// once its review says so; live once merged after its last change; untouched while open a
+/// week after anything last happened in it.
 fn branch_item(
     session: *Session,
     ctx: *publr.Ctx,
@@ -186,6 +200,10 @@ fn branch_item(
         }
     }
 
+    if (!std.mem.eql(u8, status, "live") and session.ctx.now_ms - last_ms >= untouched_ms) {
+        status = "untouched";
+    }
+
     return .{
         .key = try std.fmt.allocPrint(arena, "branch:{s}", .{entry.name}),
         .tool = tools.of_device(entry.made_by),
@@ -199,6 +217,16 @@ fn branch_item(
             entry.review
         else
             own_review,
+        .preview = try std.fmt.allocPrint(arena, "/admin/branches/switch/{s}?path=/", .{
+            entry.name,
+        }),
+        .merge = if (done.progress.changes == 0)
+            ""
+        else
+            try std.fmt.allocPrint(arena, "/admin/merge/{s}/publish", .{entry.name}),
+        .discard = try std.fmt.allocPrint(arena, "/admin/merge/{s}/publish?discard=1", .{
+            entry.name,
+        }),
         .at_ms = last_ms,
     };
 }
@@ -339,6 +367,7 @@ fn label_of(session: *const Session, status: []const u8) Error![]const u8 {
         .{ "working", try session.translated("Working", .{}) },
         .{ "review", try session.translated("Ready to review", .{}) },
         .{ "changes", try session.translated("Changes requested", .{}) },
+        .{ "untouched", try session.translated("Untouched for a week", .{}) },
         .{ "live", try session.translated("Live", .{}) },
         .{ "closed", try session.translated("Closed", .{}) },
         .{ "failed", try session.translated("Failed", .{}) },

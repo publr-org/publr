@@ -34,8 +34,8 @@ export function MergePublish({ title, into_label, discard, action, back_href }: 
           </Heading>
           <Text as="p" variant="body-sm" tone="muted">
             {discard
-              ? Publr.t("The branch and everything in it are deleted. Nothing on {environment} changes.", { environment: into_label })
-              : Publr.t("Every change you reviewed goes live on {environment} as one change. The branch is closed.", { environment: into_label })}
+              ? Publr.t("The session and everything in it are deleted. Nothing on {environment} changes.", { environment: into_label })
+              : Publr.t("Every change you reviewed goes live on {environment} as one change. The session is closed.", { environment: into_label })}
           </Text>
           <div class="flex justify-end gap-2">
             <Button href={back_href} hierarchy="secondary">{Publr.t("Back to the review")}</Button>

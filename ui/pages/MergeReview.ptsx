@@ -93,7 +93,7 @@ export function MergeReview({
   return (
     <ListDetailPage
       title={title}
-      parents={[{ label: Publr.t("Branches"), href: "/admin/settings/branches" }]}
+      parents={[{ label: Publr.t("Build"), href: "/admin/build" }]}
       header={
         <MergeHeader
           branch={branch}
@@ -107,7 +107,7 @@ export function MergeReview({
           into_icon={into_icon}
           into_live={into_live}
           close_label={close_label}
-          abort_href="/admin/settings/branches"
+          abort_href="/admin/build"
           merge={rows.length > 0}
         />
       }
@@ -117,7 +117,7 @@ export function MergeReview({
       {rows.length === 0 ? (
         <Empty>
           <EmptyTitle>{Publr.t("Nothing to merge")}</EmptyTitle>
-          <EmptyDescription>{Publr.t("Everything the branch changed is here already.")}</EmptyDescription>
+          <EmptyDescription>{Publr.t("Everything the session changed is here already.")}</EmptyDescription>
         </Empty>
       ) : (
         <div class="contents">

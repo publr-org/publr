@@ -9,6 +9,9 @@
 // PublrJS is never fetched. With it, `/_publr/toolbar` says what the bar offers, as the
 // session sees it; a hint the server no longer backs (an expired session) is cleared.
 //
+// Inside a session (a branch's preview, `/branches/<name>/`), a slim bar across the top says
+// whose session it is and that it is not live, with its review and the live site.
+//
 // A theme that wants no toolbar (an app whose users never see the admin) says so in its
 // head: <meta name="publr-toolbar" content="off">.
 //
@@ -135,6 +138,20 @@ const styles = `
     --rail-accent: oklch(0.32 0.012 262);
   }
   .hidden { display: none !important; }
+  .session {
+    position: fixed; z-index: 2147483647; top: 0; left: 0; right: 0; height: 32px;
+    display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px;
+    background: oklch(0.93 0.07 80); color: oklch(0.21 0.034 46);
+    border-bottom: 1px solid oklch(0.7 0.16 65 / 0.4);
+    font: 500 13px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .session svg { width: 16px; height: 16px; flex: none; }
+  .session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session a {
+    display: inline; height: auto; padding: 0; border-radius: 0; text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .session a:hover { background: transparent; color: inherit; }
   .bar {
     position: fixed; z-index: 2147483647; display: flex; align-items: center; gap: 2px;
     padding: 4px; border-radius: 999px; background: var(--rail); color: var(--rail-muted);
@@ -213,6 +230,31 @@ const markup = `
           aria-label="Show the Publr toolbar" data-p-show="$publr-toolbar::hidden"
           data-p-on="click:publr-toolbar::show">${corner}</button>
 `;
+
+// Inside a session (a branch's preview), a slim bar across the top of the page: whose
+// session it is, that nothing here is live, its review and the way back to the live site.
+// Never hidden with the toolbar: it says where the person is.
+const session_height = 32;
+
+const escaped = (text) =>
+  String(text).replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
+
+const in_session = (session) => {
+  if (!session) {
+    return '';
+  }
+
+  const whose = session.who ? `You're looking at ${escaped(session.who)}'s session` :
+    "You're looking at a session";
+  // A plugin may have it say something else (`branch.bar`).
+  const says = session.says ? escaped(session.says) : `${whose} · <strong>Not live</strong>`;
+  const review = session.review ?
+    ` · <a href="${escaped(session.review)}">Review</a>` : '';
+  const back = session.back ?
+    ` · <a href="${escaped(session.back)}">Back to live site</a>` : '';
+
+  return `<div class="session" role="status">${mark}<span>${says}${review}${back}</span></div>`;
+};
 
 // Whether a paste has somewhere of its own to go: a field, an editable region, a frame.
 const pasted_into = (event) => {
@@ -407,7 +449,11 @@ const start = async () => {
     };
   });
 
-  shadow.innerHTML = `<style>${styles}</style>${markup}`;
+  shadow.innerHTML = `<style>${styles}</style>${markup}${in_session(answer.session)}`;
+  if (answer.session) {
+    // The page moves down under the session's bar rather than hide behind it.
+    document.documentElement.style.marginTop = session_height + 'px';
+  }
   document.body.append(host);
   hydrate(shadow);
   dispatchEvent(new CustomEvent('publr:toolbar'));

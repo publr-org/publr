@@ -1,0 +1,31 @@
+import { Publr } from "publr-jsx";
+import { Link } from "@publr/ui/Link.ptsx";
+
+export type SessionActionsProps = {
+  /** Its own site, opened signed in; empty for a session no longer open. */
+  preview: string;
+  /** What it did, to review. */
+  review: string;
+  /** Its work going live, asked first; empty while it has none. */
+  merge: string;
+  /** Throwing it away, asked first; empty for a session no longer open. */
+  discard: string;
+};
+
+/** What a person does with an open session: see it, review it, merge it, discard it. Raised
+ * above a link stretched over its card or row, so each is a link of its own. Nothing for a
+ * session no longer open. */
+export function SessionActions({ preview, review, merge, discard }: SessionActionsProps) {
+  return (
+    <>
+      {discard !== "" && (
+        <div class="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-1" data-part="session-actions">
+          {preview !== "" && <Link href={preview} variant="body-sm" tone="quiet">{Publr.t("Preview")}</Link>}
+          {review !== "" && <Link href={review} variant="body-sm" tone="quiet">{Publr.t("Review")}</Link>}
+          {merge !== "" && <Link href={merge} variant="body-sm" tone="quiet">{Publr.t("Merge")}</Link>}
+          <Link href={discard} variant="body-sm" tone="quiet">{Publr.t("Discard")}</Link>
+        </div>
+      )}
+    </>
+  );
+}

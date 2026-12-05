@@ -27,7 +27,7 @@ export type Preset = { name: string; label: string; message: string; message_una
 /** An agent connected to this site: a device, and how it opens from here. */
 export type Agent = { id: string; tool: string; label: string; computer: string; opens: string; how: string };
 /** One of the person's sessions. */
-export type Session = { key: string; tool: string; title: string; status: string; label: string; meta: string; by: string; href: string };
+export type Session = { key: string; tool: string; title: string; status: string; label: string; meta: string; by: string; href: string; preview: string; merge: string; discard: string };
 
 export const state = Publr.reactive({
   presets: [] as Preset[],
@@ -195,6 +195,9 @@ const opened = (agent: Agent, text: string, said: string) => {
       meta: Publr.t("Just started"),
       by: agent.computer !== "" ? `${agent.label} on ${agent.computer}` : agent.label,
       href: "",
+      preview: "",
+      merge: "",
+      discard: "",
     },
     ...state.sessions,
   ].slice(0, 3);

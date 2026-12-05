@@ -3,8 +3,8 @@
 //! Each a folder under `data/branches/` with its own database, apps, plugins and server,
 //! reached under the site's own address at `/branches/<name>/`, which this server passes to
 //! the branch's (`branches/forward.zig`). Commands run in one with `--env`
-//! (`branches/command.zig`); the admin switches between them, signed in, from the top bar,
-//! and Settings › Branches manages them. A clone of the site sent up from a computer
+//! (`branches/command.zig`); in the admin they are sessions (Build lists them), each opened
+//! signed in through the live site. A clone of the site sent up from a computer
 //! (`publr push`) arrives as a branch (`branches/push.zig`). A branch nobody asks for rests
 //! after 15 minutes and starts again when asked for. The calls are `operations/branch.zig`;
 //! which copy is live, which kinds are on offer and what each shows are the mods

@@ -55,14 +55,17 @@ it was then (`current`), its newest write (`newest`), and every review said.
 
 ## The admin
 
-A branch's row in Settings › Branches offers **Session review**
-(`/admin/merge/<branch>/approve`, in the branch: what it changed, its pages beside the live
-ones, its conversation, the verdict) and **Merge into its base** (`/admin/merge/<branch>`, in
-the copy merged into: every change in a table, the resolver at
-`/admin/merge/<branch>/resolve`, one change at `/admin/merge/<branch>/change`). Settings › AI
-› **Agent sessions** (`/admin/settings/ai/sessions`) lists every session the admin's Build page
-lists: each branch open for review, each merged since, and the person's conversations.
-Merged whole, a branch is closed when asked; discarded, it is deleted.
+People see a branch as a session. Build's Your sessions, and Settings › AI › **Agent
+sessions** (`/admin/settings/ai/sessions`), which lists every session Build lists (each open
+for review, each merged since, and the person's conversations), offer each open one
+**Preview** (its site, signed in), **Review** (`/admin/merge/<branch>/approve`, in the
+branch: what it changed, its pages beside the live ones, its conversation, the verdict),
+**Merge** and **Discard** (`/admin/merge/<branch>/publish`, with `?discard=1`, asked once
+more in the copy it merges into). A session nobody touched for a week says "Untouched for
+a week"; it is never removed by itself. The whole merge, every change in a table, is at
+`/admin/merge/<branch>` in the copy merged into, with the resolver at
+`/admin/merge/<branch>/resolve` and one change at `/admin/merge/<branch>/change`. Merged
+whole, a branch is closed when asked; discarded, it is deleted.
 
 ## For plugins
 

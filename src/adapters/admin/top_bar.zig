@@ -1,6 +1,6 @@
 //! The top bar's items: the entries plugins add (`items.zig`), drawn by the admin, then which
-//! app the admin shows where the project has apps, with which copy of the site this is and
-//! what plugins join to it (`app_picker_segment`); where it has none, those stand alone.
+//! app the admin shows where the project has apps, with what plugins join to it
+//! (`app_picker_segment`); where it has none, those stand alone.
 const std = @import("std");
 const plugin_define = @import("../../sdk/plugin/bound.zig");
 const admin = @import("../admin.zig");
@@ -99,12 +99,6 @@ fn segments_of(session: *const Session, attached: bool, apps: ?Node, into: []Nod
 
     var count: u32 = 0;
 
-    // Core's own first: which copy of the site this is, and switching to another.
-    if (copy_switcher(session, attached, apps)) |node| {
-        into[count] = node;
-        count += 1;
-    }
-
     inline for (registry.app_picker_segment) |Plugin| {
         const given = if (count == 0) apps else null;
         const segment = segment_of(Plugin, session, attached, given) catch |err| blk: {
@@ -152,19 +146,4 @@ fn segment_of(
     }
 
     return try admin.render.view(session.arena, Segment.Drawn, props);
-}
-
-/// Which copy of the site this is, for whoever may switch between copies; null for everyone
-/// else, where the site keeps no copies, and when it fails to render (logged).
-fn copy_switcher(session: *const Session, attached: bool, apps: ?Node) ?Node {
-    std.debug.assert(session.signed_in());
-
-    var props = @import("branches.zig").switcher_props(session, attached) orelse return null;
-
-    props.apps = apps;
-
-    return admin.render.view(session.arena, admin.views.CopySwitcher, props) catch |err| {
-        std.log.warn("branches: copy switcher: {t}", .{err});
-        return null;
-    };
 }

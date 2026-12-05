@@ -47,10 +47,29 @@ live copy, production, the copy answering, or a copy another was made from.
 Where a copy is on this machine: its entry, folder, database and, for a branch, its base.
 What comparing copies (a merge) reads.
 
+## `room [--from <copy>]`
+
+What a branch, and an environment, of `from` (production by default) would lack on the drive:
+`needed_mb` and `free_mb` for each, both 0 where it fits. For a page offering to make a copy
+to say so beforehand; `create` refuses such a copy anyway.
+
+## The admin
+
+A person never makes, renames or deletes a branch in the admin: there a branch is a
+session, born from an agent's work (`create`, or `publr push` from a copy) and gone when it
+is merged or discarded. Build's Your sessions lists the open ones, each with Preview,
+Review, Merge and Discard; inside one, a slim bar over its admin and its pages says whose
+session it is and that it is not live, with its review and the way back to the live site.
+
 ## For plugins
 
-Three mods change what branches show: `branch.live` (the name of the copy the site's own
+Four mods change what branches show: `branch.live` (the name of the copy the site's own
 address serves; production by default), `branch.kinds` (`{ environment }`: whether
-lasting environments may be made too) and `branch.entries` (each copy as listed: other
-names for it, where it is reviewed). A row action on the slot `branches` adds an item to
-each row of Settings › Branches.
+lasting environments may be made too), `branch.entries` (each copy as listed: other names
+for it, where it is reviewed) and `branch.bar` (the slim bar inside a copy: shown or not,
+its words, its review and the way back; core shows it in a branch that is not live).
+
+What core's admin leaves out a plugin adds: a switcher between the copies in the top bar
+(an `app_picker_segment`), a page making, renaming, starting and deleting copies by hand (a
+plugin page over these operations, with `room` to warn first), and on each of its rows the
+row actions on the slot `branches` (`publr.operations.branch.slot`).

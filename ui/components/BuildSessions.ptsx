@@ -5,6 +5,7 @@ import { SectionTitle } from "@publr/ui/SectionTitle.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { ToolMark } from "./ToolMark.ptsx";
+import { SessionActions } from "./SessionActions.ptsx";
 import { state } from "./BuildBox.ptsx";
 
 export type BuildSessionsProps = {
@@ -13,7 +14,8 @@ export type BuildSessionsProps = {
 };
 
 /** Your sessions: the newest three, from every tool, each with its tool's mark, what was
- * asked, where it stands and how far it came; each opens its review or its conversation. */
+ * asked, where it stands and how far it came; each opens its review or its conversation, and
+ * an open one offers Preview, Review, Merge and Discard. */
 export function BuildSessions({ sessions_href }: BuildSessionsProps) {
   return (
     <>
@@ -34,11 +36,12 @@ export function BuildSessions({ sessions_href }: BuildSessionsProps) {
                     ) : (
                       <Text as="span" variant="body-md" classes="min-w-0 flex-1 truncate">{one.title}</Text>
                     )}
-                    <Status tone={one.status === "working" ? "info" : one.status === "review" ? "review" : one.status === "changes" ? "warning" : one.status === "live" ? "success" : one.status === "failed" ? "error" : "neutral"}>
+                    <Status tone={one.status === "working" ? "info" : one.status === "review" ? "review" : one.status === "changes" || one.status === "untouched" ? "warning" : one.status === "live" ? "success" : one.status === "failed" ? "error" : "neutral"}>
                       {one.label}
                     </Status>
                   </div>
                   <Text as="span" variant="body-sm" tone="muted" classes="truncate">{one.meta}</Text>
+                  <SessionActions preview={one.preview} review={one.href} merge={one.merge} discard={one.discard} />
                 </div>
               </Card>
             ))}

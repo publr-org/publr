@@ -55,7 +55,7 @@ export function MergeApproveDeploy({
           </Text>
           <Text as="span" variant="body-sm" tone="muted">
             {changes === 0
-              ? Publr.t("Everything this branch changed is on {environment} already.", { environment: into_label })
+              ? Publr.t("Everything this session changed is on {environment} already.", { environment: into_label })
               : unresolved > 0
                 ? Publr.t("{environment} changed them too, differently. Choose what it keeps, then deploy.", { environment: into_label })
                 : status === "needs_changes"

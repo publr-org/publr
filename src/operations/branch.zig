@@ -111,6 +111,44 @@ pub fn shown_one(ctx: *Ctx, entry: Entry) Error!Entry {
     return one[0];
 }
 
+/// The slim bar over this copy's admin and pages, as plugins leave it (`branch.bar`): core
+/// shows it in a branch that is not live. Null where it is not shown, and where the process
+/// manages no copies.
+pub fn bar_of(ctx: *Ctx) Error!?public.Bar {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const keeper = state.of_ctx(ctx) orelse return null;
+    const arena = ctx.arena;
+    const live = try live_of(ctx);
+    const name = keeper.current_name();
+    const found = keeper.locate(arena, name) catch return error.Unavailable;
+    const entry = keeper.entry_of(arena, name, found orelse return null, live) catch
+        return error.Unavailable;
+    const live_admin = process.live_admin(keeper.addresses) orelse "";
+    const core: public.Bar = .{
+        .shown = entry.kind == .branch and !entry.live,
+        .copy = entry.name,
+        .title = entry.title,
+        .kind = entry.kind,
+        .live = entry.live,
+        .made_by = entry.made_by,
+        .review = if (entry.kind == .branch)
+            try std.fmt.allocPrint(arena, review_path, .{entry.name})
+        else
+            "",
+        .back_admin = if (live_admin.len > 0)
+            try std.mem.concat(arena, u8, &.{ std.mem.trimEnd(u8, live_admin, "/"), "/admin" })
+        else
+            "",
+        .back_site = process.project_address(arena) orelse keeper.addresses.site,
+    };
+    const changed = try modded(ctx, public.bar_mod, public.Bar, &.{core});
+
+    std.debug.assert(changed.len == 1);
+
+    return if (changed[0].shown) changed[0] else null;
+}
+
 fn modded(
     ctx: *Ctx,
     comptime name: []const u8,
@@ -530,6 +568,45 @@ pub const Locate = struct {
     }
 };
 
+pub const Room = struct {
+    pub const shape = public.Room;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        const keeper = try host(ctx);
+        const shorts = try actions.short_for(keeper, ctx.arena, in.from);
+
+        std.debug.assert(keeper.data_dir_len > 0);
+
+        return .{
+            .branch = lack_of(shorts.branch),
+            .environment = lack_of(shorts.environment),
+        };
+    }
+
+    fn lack_of(short: ?actions.space.Short) public.Lack {
+        const lacking = short orelse return .{};
+        const mb: u64 = 1_000_000;
+
+        std.debug.assert(lacking.needed > lacking.free);
+
+        return .{
+            .needed_mb = std.math.divCeil(u64, lacking.needed, mb) catch unreachable,
+            .free_mb = lacking.free / mb,
+        };
+    }
+};
+
 fn located(
     keeper: *Host,
     arena: std.mem.Allocator,
@@ -621,6 +698,7 @@ pub const operations = [_]type{
     Stop,
     Switch,
     Locate,
+    Room,
     Exchange,
 };
 

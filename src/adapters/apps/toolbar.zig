@@ -3,7 +3,9 @@
 //! by its type ("Edit Post"), when the route reads one by its slug and the caller can
 //! read it. Nobody signed in: nothing. An app's member (an account that cannot use the
 //! admin) is signed in, so the page's `signedIn` parts keep drawing for them, and is offered
-//! no admin (`admin` empty): no bar.
+//! no admin (`admin` empty): no bar. Inside a session (this server is a branch), also what
+//! the slim bar over the page says: whose session it is, that it is not live, its review and
+//! the live site.
 
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
@@ -18,6 +20,8 @@ const Project = @import("../../server/project.zig").Project;
 const App = @import("state.zig").App;
 const model_app = @import("../../model/app.zig");
 const split = @import("../../server/split.zig");
+const branch_operations = @import("../../operations/branch.zig");
+const tools = @import("../admin/build/tools.zig");
 
 const Request = http.Request;
 const Response = http.Response;
@@ -36,6 +40,20 @@ const Answer = struct {
     edit: ?[]const u8 = null,
     /// What the edit link says: "Edit" and the record's type.
     edit_label: []const u8 = "",
+    /// Inside a copy that is not live (by default a branch): what the slim bar over the page
+    /// says; null where it is not shown.
+    session: ?InSession = null,
+};
+
+const InSession = struct {
+    /// Who works in it: a tool's name (`Claude Code`); empty when a person made it.
+    who: []const u8,
+    /// What a plugin has it say instead (`branch.bar`); empty for core's own words.
+    says: []const u8,
+    /// Its review; empty for none.
+    review: []const u8,
+    /// The live site; empty where it is not known.
+    back: []const u8,
 };
 
 const Edit = struct {
@@ -104,17 +122,46 @@ pub fn toolbar(request: *Request, response: *Response, ctx: *HttpContext) anyerr
         }
     }
 
+    const admin = try std.fmt.allocPrint(ctx.arena, "{s}{s}{s}", .{
+        project.admin_origin,
+        project.admin_path(),
+        admin_path,
+    });
+
     return response.json(.ok, Answer{
         .signed_in = true,
         .name = if (identity.display_name.len > 0) identity.display_name else identity.email,
-        .admin = try std.fmt.allocPrint(ctx.arena, "{s}{s}{s}", .{
-            project.admin_origin,
-            project.admin_path(),
-            admin_path,
-        }),
+        .admin = admin,
+        .session = in_session(&door, ctx.arena, admin),
         .edit = if (edit) |found| found.url else null,
         .edit_label = if (edit) |found| found.label else "",
     });
+}
+
+/// The slim bar over this copy's pages, as plugins leave it (`branch.bar`): by default in a
+/// branch. Null where it is not shown, and when it cannot be read (logged).
+fn in_session(door: *sdk.Ctx, arena: std.mem.Allocator, admin: []const u8) ?InSession {
+    std.debug.assert(std.mem.endsWith(u8, admin, admin_path));
+
+    const bar = branch_operations.bar_of(door) catch |err| {
+        std.log.warn("branches: session bar: {t}", .{err});
+        return null;
+    } orelse return null;
+    // A path in this copy's admin is reached at the admin's own address.
+    const review = if (std.mem.startsWith(u8, bar.review, "/"))
+        std.mem.concat(arena, u8, &.{ admin[0 .. admin.len - admin_path.len], bar.review }) catch
+            return null
+    else
+        bar.review;
+
+    std.debug.assert(bar.copy.len > 0);
+
+    return .{
+        .who = if (bar.made_by.len > 0) tools.named(bar.made_by).label else "",
+        .says = bar.says,
+        .review = review,
+        .back = bar.back_site,
+    };
 }
 
 /// The admin page for the record `path` renders, found the way the page finds it: the
