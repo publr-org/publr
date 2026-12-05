@@ -14,6 +14,13 @@ const Context = http.Context;
 
 const address_headers = [_][]const u8{ "Location", "Publr-Location" };
 const cookie_path = "Path=";
+/// A branch is served under `/branches/<name>`, and every cookie it sets is kept for that path
+/// alone: each branch adds its own to the browser's cookies for the site's host, and a branch
+/// merged or let go never takes its back. They last no longer than this, so a host that saw
+/// many branches does not go on holding theirs.
+const branches_base = "/branches/";
+const branch_cookie_age_max_s: u32 = 7 * 24 * 60 * 60;
+const max_age = "Max-Age=";
 
 pub fn under_base(
     request: *Request,
@@ -96,7 +103,13 @@ fn value_under(
     }
 
     if (std.ascii.eqlIgnoreCase(name, "Set-Cookie")) {
-        return cookie_under(arena, base, value);
+        const kept = try cookie_under(arena, base, value);
+
+        if (std.mem.startsWith(u8, base, branches_base)) {
+            return capped(arena, kept, branch_cookie_age_max_s);
+        }
+
+        return kept;
     }
 
     return value;
@@ -138,6 +151,59 @@ fn cookie_under(arena: std.mem.Allocator, base: []const u8, cookie: []const u8) 
     }
 
     return cookie;
+}
+
+/// `cookie` kept no longer than `limit_s`: a longer `Max-Age` is cut to it, and a cookie with
+/// none (kept until the browser closes) is left as it is.
+fn capped(arena: std.mem.Allocator, cookie: []const u8, limit_s: u32) ![]const u8 {
+    std.debug.assert(cookie.len > 0);
+    std.debug.assert(limit_s > 0);
+
+    var attributes = std.mem.splitSequence(u8, cookie, "; ");
+    var offset: u32 = 0;
+
+    while (attributes.next()) |attribute| : (offset += @intCast(attribute.len + 2)) {
+        if (!std.ascii.startsWithIgnoreCase(attribute, max_age)) {
+            continue;
+        }
+
+        const text = attribute[max_age.len..];
+        const age = std.fmt.parseInt(i64, text, 10) catch return cookie;
+
+        if (age <= limit_s) {
+            return cookie;
+        }
+
+        const start = offset + max_age.len;
+
+        return std.fmt.allocPrint(arena, "{s}{d}{s}", .{
+            cookie[0..start],
+            limit_s,
+            cookie[start + text.len ..],
+        });
+    }
+
+    return cookie;
+}
+
+test "a branch's cookies are kept under its path, for a week at most" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const base = "/branches/blue";
+
+    try std.testing.expectEqualStrings(
+        "v=1; Path=/branches/blue; Max-Age=604800; HttpOnly",
+        try value_under(arena, base, "Set-Cookie", "v=1; Path=/; Max-Age=31536000; HttpOnly"),
+    );
+    try std.testing.expectEqualStrings(
+        "s=1; Path=/branches/blue; Max-Age=3600",
+        try value_under(arena, base, "Set-Cookie", "s=1; Path=/; Max-Age=3600"),
+    );
+    try std.testing.expectEqualStrings(
+        "v=1; Path=/environments/dev; Max-Age=31536000",
+        try value_under(arena, "/environments/dev", "Set-Cookie", "v=1; Path=/; Max-Age=31536000"),
+    );
 }
 
 test "redirects and cookie paths go under the base, once" {

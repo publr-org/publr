@@ -47,7 +47,7 @@ publr --as-admin branch create --name "Recipes section"   # answers name, addres
 publr --as-admin branch locate --name recipes-section     # answers its folder
 publr --env recipes-section --as-admin record list --type post
 publr --env recipes-section plugin build --name recipes
-publr open http://admin.localhost:8080/admin/merge/recipes-section/approve
+publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
 ```
 
 - Name the branch after what your person asked. `create` answers its slug (`name`), its

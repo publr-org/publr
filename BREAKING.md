@@ -14,6 +14,23 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `cli:serve --admin-url`
+
+Without `--admin-url`, a site at a name under `localhost` gets its admin at `admin.` and that
+name: `http://shop.localhost:8080` has its admin at `http://admin.shop.localhost:8080`, no
+longer at `http://admin.localhost:8080`, so each local site's cookies stay on its own hosts.
+A site at bare `localhost` or `127.0.0.1` keeps `admin.localhost`. The `publr` command now
+starts every local site at `http://<name>.localhost` (its admin at
+`http://admin.<name>.localhost`), through a router on port 80, or at those names on the
+site's own port when port 80 cannot be had. A page of such a site opened at the old shared
+addresses (`localhost:<port>`, `admin.localhost:<port>`) is sent to its own. Anything that
+wrote a local site's address by hand writes the one `publr ls` shows.
+
+```
+Before: http://localhost:8112          http://admin.localhost:8112/admin
+After:  http://shop.localhost          http://admin.shop.localhost/admin
+```
+
 ### `call:branch.list`, `call:branch.create`
 
 A branch's `review` is a whole address where the server knows its admin's: its merge review

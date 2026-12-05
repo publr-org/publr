@@ -1,7 +1,7 @@
 # Admin
 
 The admin, served by the same binary on an origin of its own (`serve --admin-url`; by default
-`admin.<the site's host>` on its port, so `admin.localhost:<port>` on this machine), is a thin adapter over the
+`admin.<the site's host>` on its port, so `admin.shop.localhost` for `shop.localhost`), is a thin adapter over the
 operations, like the CLI and the REST API: every form posts to a handler that
 calls one operation with the signed-in user's grant, then redirects. Its pages
 are authored in PTSX under `ui/` (`layouts/`, `pages/`, `components/`) on the
@@ -82,7 +82,7 @@ form, are `IndexSection`s: a heading row with its own actions, then the list or 
 content.
 
 ```
-publr serve --port 8080      # then open http://admin.localhost:8080/admin
+publr serve --port 8080      # then open http://admin.localhost:8080/admin (bare localhost)
 ```
 
 | Path | What |

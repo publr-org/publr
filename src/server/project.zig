@@ -101,8 +101,10 @@ pub const Project = struct {
     /// own addresses. Said in `/api/health`.
     sync_origin: []const u8 = "",
     /// Where the admin answers when it is not on the site's host (`serve --admin-url`):
-    /// `http://admin.localhost:8080`; empty when the admin is at `/admin` beside the site.
+    /// `http://admin.shop.localhost`; empty when the admin is at `/admin` beside the site.
     admin_origin: []const u8 = "",
+    /// The port this server listens on; 0 when it serves no port (a test's, the browser's).
+    own_port: u16 = 0,
     /// The path the admin answers under on its host (`/spaces/ada/shop` on Publr Cloud, whose
     /// dashboard carries every project's admin); empty when it has none of its own. The proxy
     /// in front takes it off, as the HTTP layer takes `base` off.
@@ -303,8 +305,18 @@ pub const Project = struct {
         }
 
         const host = request.header("host") orelse return false;
+        const admin_host = model_app.host_of(project.admin_origin);
 
-        return std.ascii.eqlIgnoreCase(host, model_app.host_of(project.admin_origin));
+        if (std.ascii.eqlIgnoreCase(host, admin_host)) {
+            return true;
+        }
+
+        // On this computer the admin answers its name on the server's own port too
+        // (`admin.shop.localhost:8112`), beside the address the router reaches it at.
+        const name = host[0 .. std.mem.lastIndexOfScalar(u8, host, ':') orelse host.len];
+
+        return std.mem.endsWith(u8, admin_host, ".localhost") and
+            std.ascii.eqlIgnoreCase(name, admin_host);
     }
 
     /// The loaded app of that name.
