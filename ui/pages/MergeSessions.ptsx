@@ -1,5 +1,6 @@
 import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { ToolMark } from "../components/ToolMark.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { TabNav } from "@publr/ui/TabNav.ptsx";
@@ -15,26 +16,29 @@ import { Text } from "@publr/ui/Text.ptsx";
 export type MergeSessionsProps = {
   /** The AI page's tabs, this one first and lit. */
   tabs: Array<{ label: string; href: string; active: boolean }>;
-  /** Every branch open for review, the most recently changed first. */
+  /** Every session, from every tool, the most recently changed first: as Build lists its
+   * newest. */
   sessions: Array<{
+    key: string;
+    /** Whose mark it carries. */
+    tool: string;
+    /** What was asked. */
     title: string;
-    /** The device that started it; empty when a person did. */
-    made_by: string;
-    /** `YYYY-MM-DD HH:MM`, UTC. */
-    started: string;
-    changed: string;
-    /** For ordering: when it last changed, in milliseconds. */
-    changed_ms: number;
-    /** The verdict standing on it as it is: `approved`, `needs_changes`, or empty for open. */
+    /** `working`, `review`, `changes`, `live`, `closed` or `failed`. */
     status: string;
-    /** Its review, in the branch. */
+    label: string;
+    /** How far it came and when. */
+    meta: string;
+    /** The device or the provider that started it; empty when a person did. */
+    by: string;
+    /** Its review, or its conversation; empty for none. */
     href: string;
   }>;
 };
 
-/** Settings › AI › Agent sessions: every branch open for review, who started it, when it
- * last changed and where its review stands; each opens its review. The AI page's first
- * tab. */
+/** Settings › AI › Agent sessions: every session, from every tool: who started it, where
+ * it stands, how far it came; each opens its review or its conversation. The AI page's
+ * first tab. */
 export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
   return (
     <IndexPage
@@ -55,7 +59,7 @@ export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
       <div class="flex flex-col" data-part="merge-sessions">
         {sessions.length === 0 && (
           <Text variant="body-sm" tone="muted">
-            {Publr.t("No sessions open. When an agent works on a branch, its changes wait here for your review.")}
+            {Publr.t("No sessions yet. When an agent works on a branch, its changes wait here for your review.")}
           </Text>
         )}
         {sessions.length > 0 && (
@@ -63,28 +67,35 @@ export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
             <TableHeader>
               <TableRow>
                 <TableHead>{Publr.t("Session")}</TableHead>
-                <TableHead>{Publr.t("Review")}</TableHead>
+                <TableHead>{Publr.t("Status")}</TableHead>
                 <TableHead>{Publr.t("Started by")}</TableHead>
-                <TableHead>{Publr.t("Last change")}</TableHead>
+                <TableHead>{Publr.t("Progress")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {sessions.map((one) => (
-                <TableRow classes="relative cursor-pointer">
+                <TableRow classes="relative">
                   <TableCell>
-                    {/* The name's link covers the row: anywhere on it opens the review. */}
-                    <Link href={one.href} variant="body-sm" tone="default" classes="after:absolute after:inset-0 after:content-['']">{one.title}</Link>
+                    <div class="flex items-center gap-2">
+                      <ToolMark tool={one.tool} />
+                      {/* The name's link covers the row: anywhere on it opens the session. */}
+                      {one.href !== "" ? (
+                        <Link href={one.href} variant="body-sm" tone="default" classes="after:absolute after:inset-0 after:content-['']">{one.title}</Link>
+                      ) : (
+                        <Text as="span" variant="body-sm">{one.title}</Text>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
-                    <Status tone={one.status === "approved" ? "success" : one.status === "needs_changes" ? "warning" : "info"}>
-                      {one.status === "approved" ? Publr.t("Approved") : one.status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Open")}
+                    <Status tone={one.status === "working" ? "info" : one.status === "review" ? "review" : one.status === "changes" ? "warning" : one.status === "live" ? "success" : one.status === "failed" ? "error" : "neutral"}>
+                      {one.label}
                     </Status>
                   </TableCell>
                   <TableCell>
-                    <Text as="span" variant="body-sm" tone="muted">{one.made_by !== "" ? one.made_by : Publr.t("A person")}</Text>
+                    <Text as="span" variant="body-sm" tone="muted">{one.by !== "" ? one.by : Publr.t("A person")}</Text>
                   </TableCell>
                   <TableCell>
-                    <Text as="span" variant="body-sm" tone="muted">{one.changed}</Text>
+                    <Text as="span" variant="body-sm" tone="muted">{one.meta}</Text>
                   </TableCell>
                 </TableRow>
               ))}

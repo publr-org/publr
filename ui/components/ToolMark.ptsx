@@ -1,0 +1,30 @@
+import { GlyphTile } from "@publr/ui/GlyphTile.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+
+export type ToolMarkProps = {
+  /** `claude`, `codex`, `cursor`, `desktop`, `command`, `ai` (the model provider here),
+   * `person` or `other`. */
+  tool: string;
+  /** `sm` 20px (a session's line), `md` 32px (a picker's row). */
+  size?: "sm" | "md";
+};
+
+/** The mark a tool carries in Build: a session's, an agent's in the picker. A coding agent
+ * is a glyph; Publr's own (building here, Desktop) and a person are icons. */
+export function ToolMark({ tool, size = "sm" }: ToolMarkProps) {
+  return (
+    <>
+      {tool === "ai" || tool === "desktop" || tool === "person" ? (
+        <GlyphTile size={size} framed>
+          <Icon name={tool === "ai" ? "sparkles" : tool === "desktop" ? "device-desktop" : "user"} size="xs" />
+        </GlyphTile>
+      ) : (
+        <GlyphTile
+          size={size}
+          framed
+          glyph={tool === "claude" ? "✻" : tool === "codex" ? "◎" : tool === "cursor" ? "▲" : tool === "command" ? ">_" : "…"}
+        />
+      )}
+    </>
+  );
+}
