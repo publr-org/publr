@@ -35,10 +35,9 @@ sheet, which opens with the crumbs (the area, the page's parents, the page) and 
 plugins' top bar items. The rail is expanded (14rem, each item its icon and its name) or
 collapsed (3.5rem, the icons alone, each name still read by a screen reader and shown in
 the item's pill, grown over the page, while the pointer or the focus is on it). It is
-collapsed by default on a page beside a sidebar and expanded on one without; its toggle
-keeps the person's choice in the browser (`localStorage`: `publr.rail.beside` and
-`publr.rail.alone`), which a small script in the head puts on the root as `data-rail`
-before the first paint. On a phone the rail and the sidebar fold into the Menu's drawer,
+collapsed by default; the toggle at its foot keeps the person's choice in the browser for
+every page (`localStorage`'s `publr.rail`), which a small script in the head puts on the
+root as `data-rail` before the first paint. On a phone the rail and the sidebar fold into the Menu's drawer,
 the rail expanded unless the sidebar is in the drawer with it. There are five areas:
 the content (`/admin/content` and below), the media library (`/admin/media` and below,
 with no sidebar of its own), Build (`/admin/build`, and the conversations under

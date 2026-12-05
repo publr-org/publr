@@ -32,13 +32,13 @@ export type ChromeProps = {
  * pinned, at the bottom the signed-in user and Settings), the area's sidebar unless the page
  * is in focus, and the sheet opening with the crumbs and the plugins' top bar items. Who is
  * signed in, the area and its sidebar come from the request. The rail shows each section's
- * icon and name, or only its icon: collapsed by default beside a sidebar, expanded without
- * one, and as the person last left it on pages of that kind (`RailToggle`). */
+ * icon and name, or only its icon: collapsed by default, and as the person last left it on
+ * every page (`RailToggle`). */
 export function Chrome({ title, parents = [], focus = false, children }: ChromeProps) {
   const beside = !focus && !Publr.request.admin.framed && Publr.request.admin.sidebar;
   const railed = Publr.request.session.email !== "" && !Publr.request.admin.framed;
   return (
-    <Document title={title} rail={railed ? (beside ? "beside" : "alone") : ""}>
+    <Document title={title} rail={railed}>
       <SkipLink target="main">{Publr.t("Skip to content")}</SkipLink>
       <div class={["flex", Publr.request.admin.grows ? "" : "h-dvh overflow-hidden"]}>
         <div id="admin-nav" popover="auto" class="contents" data-part="admin-nav">
@@ -138,7 +138,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
               />
             )}
             <div class="flex flex-col max-md:hidden">
-              <RailToggle place={beside ? "beside" : "alone"} />
+              <RailToggle />
             </div>
           </div>
         </nav>

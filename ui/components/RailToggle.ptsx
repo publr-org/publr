@@ -2,34 +2,29 @@ import { Publr } from "publr-jsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 
 export const state = Publr.reactive({
-  place: "alone",
+  /** The rail as last toggled here; the root's `data-rail` is what the page shows. */
+  rail: "",
 });
 
-/** Expands or collapses the rail, and keeps the choice in this browser for the pages of the
- * same kind: one choice beside a sidebar, one without. The page's root carries it, set
- * before the first paint by the document's head (`Document.ptsx`). */
+/** Expands or collapses the rail, and keeps the choice in this browser for every page. The
+ * page's root carries it, set before the first paint by the document's head
+ * (`Document.ptsx`). */
 export const onToggle = () => {
   const root = document.documentElement;
   const next = root.dataset.rail === "expanded" ? "collapsed" : "expanded";
 
   root.dataset.rail = next;
+  state.rail = next;
   try {
-    localStorage.setItem(`publr.rail.${state.place}`, next);
+    localStorage.setItem("publr.rail", next);
   } catch {
     // A browser that keeps nothing still shows the rail as chosen until the page goes.
   }
 };
 
-export type RailToggleProps = {
-  /** `beside` on a page with a sidebar, `alone` on one without. */
-  place: string;
-};
-
 /** The rail's own button: expand it to the sections' names, or collapse it to their icons.
  * Which it offers follows the root's `data-rail` (`ui/styles/base.css`). */
-export function RailToggle({ place }: RailToggleProps) {
-  state.place = place;
-
+export function RailToggle() {
   return (
     <button
       type="button"
