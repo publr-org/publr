@@ -1,4 +1,4 @@
-//! The Overview's setup for an agent on another computer: one command, run in the folder the
+//! Build's setup for an agent on another computer: one command, run in the folder the
 //! agent works in, carrying a sign-in offered to the person looking (`device offer`), and
 //! a longer prompt saying the same for an agent to run itself.
 const std = @import("std");
@@ -56,7 +56,7 @@ const prompt =
     \\   It installs the publr command in ~/.local/bin, signs this computer in to my site,
     \\   puts the Publr skill in .agents/skills and .claude/skills, and names my site in
     \\   .publr/site. If it says it was used or is too old, ask me for a new prompt from my
-    \\   site's Overview.
+    \\   site's Build page.
     \\2. Read the skill (.claude/skills/build-on-publr/SKILL.md, the same in .agents/skills)
     \\   and run `publr agents` for the whole guide. If `publr` is not found yet, use
     \\   ~/.local/bin/publr.

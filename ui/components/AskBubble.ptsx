@@ -505,7 +505,7 @@ export const expand = () => {
   keep();
 };
 
-/** The conversation leaves the corner; it stays in the list on the Overview. */
+/** The conversation leaves the corner; it stays in the list on Build. */
 export const dismiss = () => {
   unwatch();
   state.chat = "";

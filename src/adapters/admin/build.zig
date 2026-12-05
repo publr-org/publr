@@ -1,3 +1,5 @@
+//! Build: connecting the tool a person builds with, the ask box while a model provider is
+//! connected, the tools connected and the person's earlier conversations.
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
@@ -6,26 +8,33 @@ const hosts = @import("../../server/hosts.zig");
 const ai = @import("../../operations/ai.zig");
 const ai_model = @import("../../model/ai.zig");
 const people = @import("../../operations/device/people.zig");
-const activity = @import("../../operations/activity.zig");
-const health = @import("../../operations/health.zig");
-const statuses = @import("../../operations/status.zig");
 const role = @import("../../model/role.zig");
 const agent_setup = @import("agent_setup.zig");
 const oauth = @import("../../server/oauth.zig");
 
-const Props = admin.views.Dashboard.Props;
-const Earlier = admin.views.Dashboard.EarlierItem;
-const Waiting = admin.views.Dashboard.WaitingItem;
-const Change = admin.views.Dashboard.ChangesItem;
+const Props = admin.views.Build.Props;
+const Earlier = admin.views.Build.EarlierItem;
 
-/// The tools the Overview names, the last used first.
+/// The tools Build names, the last used first.
 const devices_shown_max: u32 = 3;
 
-/// The changes the Overview lists.
-const changes_shown_max: u32 = 6;
+/// `GET /admin/build`: Build, with words handed over from a site page (`?ask=`, `?page=`) in
+/// its prompt.
+pub fn page(
+    request: *admin.Request,
+    response: *admin.Response,
+    ctx: *admin.Context,
+) admin.Error!void {
+    std.debug.assert(request.method() == .get or request.method() == .head);
+    std.debug.assert(ctx.user_data != null);
 
-/// Everything the Overview shows: how to connect a tool, or once one is what changed and what
-/// waits; and the person's conversations.
+    var session = try admin.require(request, response, ctx) orelse return;
+
+    try admin.screen(&session, .ok, admin.views.Build, try props_of(&session), .{});
+}
+
+/// Everything Build shows: how to connect a tool, or once one is the tools connected; and the
+/// person's conversations.
 pub fn props_of(session: *admin.Session) admin.Error!Props {
     std.debug.assert(session.signed_in());
     std.debug.assert(session.project.folder.len == 0 or session.project.binary.len > 0);
@@ -37,9 +46,7 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
         .tool = if (asked.len > 0 or tool_names.len > 0) "" else tool_of(session),
         .connected = connected,
         .tool_names = tool_names,
-        .waiting = &.{},
-        .changes = &.{},
-        .sees_changes = session.ctx.caller.holds(role.admin),
+        .sees_tools = session.ctx.caller.holds(role.admin),
         .asked = asked,
         .asked_on = admin.query_param(session, "page") orelse "",
         .folder_command = "",
@@ -55,11 +62,6 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
         .reachable = reachable(session),
     };
 
-    if (tool_names.len > 0) {
-        props.waiting = try waiting_of(session);
-        props.changes = if (props.sees_changes) try changes_of(session) else &.{};
-    }
-
     if (props.tool.len > 0) {
         const mcp = try mcp_of(session);
 
@@ -74,7 +76,7 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
     return props;
 }
 
-/// `GET /admin/agents`: the Overview's agents step for a tool that opens the agent's terminal
+/// `GET /admin/agents`: Build's agents step for a tool that opens the agent's terminal
 /// itself (the Companion's side panel): the folder to open it in and the commands to run there.
 pub fn agents_step(
     request: *admin.Request,
@@ -96,9 +98,7 @@ pub fn agents_step(
         .tool = "other",
         .connected = false,
         .tool_names = "",
-        .waiting = &.{},
-        .changes = &.{},
-        .sees_changes = false,
+        .sees_tools = false,
         .folder_command = "",
         .install_command = "",
         .login_command = "",
@@ -143,179 +143,6 @@ fn tool_names_of(session: *admin.Session) admin.Error![]const u8 {
     }
 
     return std.mem.join(arena, ", ", names);
-}
-
-/// What only a person can settle: drafts, Site Health's open cases. Only what there is.
-fn waiting_of(session: *admin.Session) admin.Error![]const Waiting {
-    std.debug.assert(session.signed_in());
-
-    const drafts = statuses.drafts_waiting(&session.ctx) catch 0;
-    const counted = registry.SDK.dispatch(&session.ctx, health.Count, .{}) catch null;
-    const issues = if (counted) |found| found.count else 0;
-    var waiting: std.ArrayList(Waiting) = .empty;
-
-    if (drafts > 0) {
-        try waiting.append(session.arena, .{
-            .label = try session.translated_count(
-                "{count} draft not published",
-                "{count} drafts not published",
-                drafts,
-            ),
-            .href = "/admin/content?status=is:draft",
-        });
-    }
-
-    if (issues > 0) {
-        try waiting.append(session.arena, .{
-            .label = try session.translated_count(
-                "{count} issue in Site Health",
-                "{count} issues in Site Health",
-                issues,
-            ),
-            .href = "/admin/health",
-        });
-    }
-
-    return waiting.items;
-}
-
-/// What the Overview lists as a change, and how it says it (`translated_in("change", …)`).
-const change_labels = [_][2][]const u8{
-    .{ "record.create", "Created" },
-    .{ "record.save", "Edited" },
-    .{ "record.publish", "Published" },
-    .{ "record.publish_version", "Published" },
-    .{ "record.transition", "Changed status of" },
-    .{ "record.delete", "Deleted" },
-    .{ "content_type.create", "Added content type" },
-    .{ "content_type.update", "Changed content type" },
-    .{ "content_type.delete", "Removed content type" },
-    .{ "apps.write", "Edited" },
-    .{ "apps.edit", "Edited" },
-    .{ "apps.remove", "Deleted" },
-    .{ "preset.apply", "Added app" },
-    .{ "plugin.install", "Added plugin" },
-    .{ "plugin.add", "Added plugin" },
-    .{ "plugin.enable", "Turned on plugin" },
-    .{ "plugin.disable", "Turned off plugin" },
-    .{ "plugin.remove", "Removed plugin" },
-    .{ "merge.accept", "Merged branch" },
-};
-
-const change_operations = names: {
-    var json: []const u8 = "[";
-
-    for (change_labels, 0..) |pair, index| {
-        json = json ++ (if (index == 0) "\"" else ",\"") ++ pair[0] ++ "\"";
-    }
-
-    break :names json ++ "]";
-};
-
-/// What changed on the site lately, each said in the person's language.
-fn changes_of(session: *admin.Session) admin.Error![]const Change {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(changes_shown_max > 0);
-
-    const arena = session.arena;
-    const found = activity.recent_changes(
-        &session.ctx,
-        change_operations,
-        changes_shown_max,
-    ) catch return error.OutOfMemory;
-    const changes = try arena.alloc(Change, found.len);
-
-    for (found, changes) |change, *row| {
-        const deleted = std.mem.eql(u8, change.operation, "record.delete");
-        const gone = std.mem.startsWith(u8, change.operation, "record.") and
-            change.subject.len == 0;
-
-        row.* = .{
-            .who = try who_of(session, change),
-            .action = try action_of(session, change),
-            .subject = if (gone)
-                try session.translated("Removed record", .{})
-            else
-                change.subject,
-            .href = if (change.record.len > 0 and !deleted)
-                try std.fmt.allocPrint(arena, "/admin/content/{s}", .{change.record})
-            else
-                "",
-            .when = try ago_of(session, change.at),
-        };
-    }
-
-    return changes;
-}
-
-fn who_of(session: *const admin.Session, change: activity.Change) admin.Error![]const u8 {
-    std.debug.assert(change.at >= 0);
-
-    return switch (change.who) {
-        .you => session.translated("You", .{}),
-        // On a host nobody is at the site's own computer: it is the platform's doing.
-        .operator => if (registry.hosted)
-            session.translated("System", .{})
-        else
-            session.translated("Command line", .{}),
-        .named => change.name,
-    };
-}
-
-fn action_of(session: *const admin.Session, change: activity.Change) admin.Error![]const u8 {
-    std.debug.assert(change.operation.len > 0);
-
-    const published = std.mem.eql(u8, change.operation, "record.transition") and
-        std.mem.eql(u8, change.transition, "publish");
-
-    if (published) {
-        return session.translated_in("change", "Published");
-    }
-
-    for (change_labels) |pair| {
-        if (std.mem.eql(u8, pair[0], change.operation)) {
-            return session.translated_in("change", pair[1]);
-        }
-    }
-
-    return change.operation;
-}
-
-/// How long ago, in words for the first week, then the date.
-fn ago_of(session: *const admin.Session, at: i64) admin.Error![]const u8 {
-    std.debug.assert(at >= 0);
-
-    const minutes = @divFloor(session.ctx.now_ms - at, std.time.ms_per_min);
-
-    if (minutes < 1) {
-        return session.translated("Just now", .{});
-    }
-
-    if (minutes < 60) {
-        return session.translated_count(
-            "{count} minute ago",
-            "{count} minutes ago",
-            @intCast(minutes),
-        );
-    }
-
-    if (minutes < 24 * 60) {
-        return session.translated_count(
-            "{count} hour ago",
-            "{count} hours ago",
-            @intCast(@divFloor(minutes, 60)),
-        );
-    }
-
-    if (minutes < 7 * 24 * 60) {
-        return session.translated_count(
-            "{count} day ago",
-            "{count} days ago",
-            @intCast(@divFloor(minutes, 24 * 60)),
-        );
-    }
-
-    return admin.time_text(session.arena, session.local_ms(at))[0.."YYYY-MM-DD".len];
 }
 
 /// The tool picked to connect, its setup shown; none unless `?tool=` names one.
@@ -554,7 +381,7 @@ fn fill_conversations(session: *admin.Session, props: *Props) admin.Error!void {
     props.earlier = earlier;
 }
 
-/// A conversation's state as the Overview words it.
+/// A conversation's state as Build words it.
 fn label_of(session: *const admin.Session, state: []const u8) admin.Error![]const u8 {
     std.debug.assert(state.len <= 64);
 

@@ -1,6 +1,6 @@
 //! A sign-in offered to a person's own computer: approved as it is made, by the person signed
 //! in to the admin, and collected once with `device claim` by whoever holds its code within
-//! ten minutes. What the Overview's agent command carries, so setting up a computer is one
+//! ten minutes. What Build's agent command carries, so setting up a computer is one
 //! command with nothing to approve.
 const operation = @import("../../operation.zig");
 

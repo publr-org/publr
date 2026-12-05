@@ -236,14 +236,14 @@ const external = (path: string) => path.startsWith("https://");
 
 const refusal = Publr.t("The AI workspace can't open inside its own preview");
 
-/** Whether the preview may show `address`: never the overview, whose prompt starts a
- * conversation, nor a workspace, so no AI is ever drawn inside its own preview. The server
+/** Whether the preview may show `address`: never Build (nor `/admin`, which leads there with
+ * words handed over), whose prompt starts a conversation, nor a workspace, so no AI is ever drawn inside its own preview. The server
  * refuses them in a frame too. */
 const previewable = (address: string) => {
   if (external(address)) return true;
   const path = address.split(/[?#]/)[0].replace(/\/+$/, "");
   if (address.startsWith("/") && path === "") return true;
-  return path !== "" && path !== "/admin" && path !== "/admin/ai" && !path.startsWith("/admin/ai/");
+  return path !== "" && path !== "/admin" && path !== "/admin/build" && path !== "/admin/ai" && !path.startsWith("/admin/ai/");
 };
 
 /** No page in the preview: it says what it is for instead. */

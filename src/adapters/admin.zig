@@ -200,7 +200,7 @@ pub const views = @import("views");
 
 pub const form_pairs_max = Form.pairs_max;
 pub const page_bytes_max: u32 = 4 << 20;
-pub const routes_count: u32 = 175 + assets.routes_count + @import("admin/ledger.zig").routes_count +
+pub const routes_count: u32 = 176 + assets.routes_count + @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
     @import("admin/queue.zig").routes_count +
@@ -228,7 +228,7 @@ pub fn register(router: *http.Router) void {
 
     const before = router.routes_len;
 
-    register_overview(router);
+    register_build(router);
     @import("admin/ai.zig").register(router);
     register_assets(router);
     register_record_pages(router);
@@ -326,16 +326,19 @@ fn register_media(router: *http.Router) void {
     std.debug.assert(router.routes_len == before + 5 + preview_pages.routes_count);
 }
 
-/// The Overview, and its agents step for a tool that opens the agent's terminal itself.
-fn register_overview(router: *http.Router) void {
-    std.debug.assert(router.routes_len < router.routes.len - 2);
+/// The admin's own address, which leads on to Content; Build, and its agents step for a tool
+/// that opens the agent's terminal itself.
+fn register_build(router: *http.Router) void {
+    std.debug.assert(router.routes_len < router.routes.len - 3);
 
     const before = router.routes_len;
+    const build = @import("admin/build.zig");
 
     router.get("/admin", &auth_pages.home);
-    router.get("/admin/agents", &@import("admin/dashboard.zig").agents_step);
+    router.get("/admin/build", &build.page);
+    router.get("/admin/agents", &build.agents_step);
 
-    std.debug.assert(router.routes_len == before + 2);
+    std.debug.assert(router.routes_len == before + 3);
 }
 
 /// The pages that register themselves: the settings ones before `/admin/settings/:handle`.
@@ -967,30 +970,46 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expectEqualStrings("/admin/content", created.header("Location").?);
     try std.testing.expect(std.mem.startsWith(u8, flow.cookie, "publr_session="));
 
-    const here = try flow.call("GET", "/admin", "");
-    try std.testing.expect(std.mem.indexOf(u8, here.body, "/admin?tool=cursor") != null);
+    const home = try flow.call("GET", "/admin", "");
+    try std.testing.expectEqualStrings("/admin/content", home.header("Location").?);
 
-    const overview = try flow.call("GET", "/admin?tool=cursor", "");
+    const here = try flow.call("GET", "/admin/build", "");
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "/admin/build?tool=cursor") != null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "href=\"/admin/build\"") != null);
+
+    const old_link = try flow.call("GET", "/admin?tool=cursor", "");
+    try std.testing.expectEqualStrings(
+        "/admin/build?tool=cursor",
+        old_link.header("Location").?,
+    );
+
+    const cursor = try flow.call("GET", "/admin/build?tool=cursor", "");
     const add_link = "cursor://anysphere.cursor-deeplink/mcp/install?name=publr-h&amp;config=";
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, add_link) != null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "publr setup cursor") != null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "this one is http://h.") != null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "Ask in Cursor") != null);
+    try std.testing.expect(std.mem.indexOf(u8, cursor.body, add_link) != null);
+    try std.testing.expect(std.mem.indexOf(u8, cursor.body, "publr setup cursor") != null);
+    try std.testing.expect(std.mem.indexOf(u8, cursor.body, "this one is http://h.") != null);
+    try std.testing.expect(std.mem.indexOf(u8, cursor.body, "Ask in Cursor") != null);
 
-    const claude_code = try flow.call("GET", "/admin?tool=claude_code", "");
+    const claude_code = try flow.call("GET", "/admin/build?tool=claude_code", "");
     const add_command = "claude mcp add --transport http publr-h http://h/mcp";
     try std.testing.expect(std.mem.indexOf(u8, claude_code.body, add_command) != null);
     try std.testing.expect(std.mem.indexOf(u8, claude_code.body, "type /mcp") != null);
 
-    const codex = try flow.call("GET", "/admin?tool=codex", "");
+    const codex = try flow.call("GET", "/admin/build?tool=codex", "");
     try std.testing.expect(std.mem.indexOf(u8, codex.body, "codex mcp add publr-h --url") != null);
     try std.testing.expect(std.mem.indexOf(u8, codex.body, "Ask in Codex") != null);
     try std.testing.expect(std.mem.indexOf(u8, codex.body, "Cursor&#39;s chat") == null);
     try std.testing.expect(std.mem.indexOf(u8, codex.body, "Cursor's chat") == null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "agent-tab-here") == null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "<textarea") == null);
+    try std.testing.expect(std.mem.indexOf(u8, cursor.body, "agent-tab-here") == null);
+    try std.testing.expect(std.mem.indexOf(u8, cursor.body, "<textarea") == null);
 
-    const handed = try flow.call("GET", "/admin?ask=Add+a+page", "");
+    const handed_on = try flow.call("GET", "/admin?ask=Add+a+page&page=%2Fabout", "");
+    try std.testing.expectEqualStrings(
+        "/admin/build?ask=Add+a+page&page=%2Fabout",
+        handed_on.header("Location").?,
+    );
+
+    const handed = try flow.call("GET", "/admin/build?ask=Add+a+page", "");
     try std.testing.expect(std.mem.indexOf(u8, handed.body, "<textarea") != null);
 
     const owner = (try store.users.find_by_email(
@@ -1011,8 +1030,8 @@ test "admin over http: setup, login, types and content through plain forms" {
         1,
     );
 
-    const lending = try flow.call("GET", "/admin", "");
-    try std.testing.expect(std.mem.indexOf(u8, lending.body, "/admin?tool=cursor") != null);
+    const lending = try flow.call("GET", "/admin/build", "");
+    try std.testing.expect(std.mem.indexOf(u8, lending.body, "/admin/build?tool=cursor") != null);
 
     _ = try store.devices.create(
         &harness.fixture.connection,
@@ -1026,8 +1045,8 @@ test "admin over http: setup, login, types and content through plain forms" {
         2,
     );
 
-    const set_up = try flow.call("GET", "/admin?tool=cursor", "");
-    try std.testing.expect(std.mem.indexOf(u8, set_up.body, "/admin?tool=cursor") == null);
+    const set_up = try flow.call("GET", "/admin/build?tool=cursor", "");
+    try std.testing.expect(std.mem.indexOf(u8, set_up.body, "/admin/build?tool=cursor") == null);
     try std.testing.expect(std.mem.indexOf(u8, set_up.body, "mcp/install") == null);
     try std.testing.expect(std.mem.indexOf(u8, set_up.body, "Connect another tool") != null);
 
@@ -1306,12 +1325,9 @@ test "admin over http: setup, login, types and content through plain forms" {
     const location = entry_created.header("Location").?;
     try std.testing.expect(std.mem.startsWith(u8, location, "/admin/content/"));
 
-    const status_page = try flow.call("GET", "/admin", "");
-    try std.testing.expect(std.mem.indexOf(u8, status_page.body, "Recent changes") != null);
-    try std.testing.expect(std.mem.indexOf(u8, status_page.body, ">Hello<") != null);
-    try std.testing.expect(std.mem.indexOf(u8, status_page.body, "You") != null);
-    try std.testing.expect(std.mem.indexOf(u8, status_page.body, "Waiting for you") != null);
-    try std.testing.expect(std.mem.indexOf(u8, status_page.body, "status=is:draft") != null);
+    const build_page = try flow.call("GET", "/admin/build", "");
+    try std.testing.expect(std.mem.indexOf(u8, build_page.body, "Recent changes") == null);
+    try std.testing.expect(std.mem.indexOf(u8, build_page.body, "Waiting for you") == null);
 
     const edit_page = try flow.call("GET", location, "");
     try std.testing.expect(std.mem.indexOf(u8, edit_page.body, "value=\"Hello\"") != null);
@@ -1968,8 +1984,8 @@ pub fn missing(request: *Request, response: *Response, ctx: *Context) Error!void
         .heading = try session.translated("There is no such page", .{}),
         .text = try std.fmt.allocPrint(session.arena, "{s} {s}", .{ nothing_here, why }),
         .problems = &.{},
-        .link_href = "/admin",
-        .link_label = try session.translated("Go to the overview", .{}),
+        .link_href = "/admin/content",
+        .link_label = try session.translated("Go to Content", .{}),
     }, .{});
 }
 

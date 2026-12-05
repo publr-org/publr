@@ -7,7 +7,7 @@ pub const namespace: operation.Namespace = .{
     .area = .background,
     .summary = "The pages a person pins to their rail",
     .details =
-    \\The rail holds Overview, Content and Media, then what the person pinned, in the order
+    \\The rail holds Content, Media and Build, then what the person pinned, in the order
     \\pinned. Nothing else adds to it: a plugin registers pages and sections, and people pin
     \\the ones they use. A pin names a page: a core one by its address below `/admin/`
     \\(`settings/users`, `trash`, `settings/<handle>` for a settings section), or a plugin's

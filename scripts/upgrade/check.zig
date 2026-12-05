@@ -284,9 +284,9 @@ fn expect_admin(check: *Check, port: u16, email: []const u8) !void {
     const start = (std.mem.indexOf(u8, answer, marker) orelse
         return check.fail("signing in as {s} set no cookie: {s}", .{ email, answer })) + marker.len;
     const end = std.mem.indexOfScalarPos(u8, answer, start, ';') orelse answer.len;
-    const page = try smoke.http_get_cookie(check.init, port, "/admin", answer[start..end]);
+    const page = try smoke.http_get_cookie(check.init, port, "/admin/content", answer[start..end]);
 
-    try expect_in(check, "/admin", page, "200 OK");
+    try expect_in(check, "/admin/content", page, "200 OK");
 }
 
 fn expect_write(check: *Check, content_type: []const u8) !void {

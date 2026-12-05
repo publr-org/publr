@@ -13,15 +13,20 @@ export type CrumbsProps = {
 };
 
 /** Where the page stands: the area (from the request), its parents, the page, then the
- * levels open in a drawer, each a way back. The overview is the area itself. */
+ * levels open in a drawer, each a way back. Build and Media are their areas themselves. */
 export function Crumbs({ title, parents }: CrumbsProps) {
   return (
     <div class="flex min-w-0" data-part="crumbs">
       <Breadcrumb>
         <BreadcrumbList>
-          {Publr.request.admin.area === "overview" && (
+          {Publr.request.admin.area === "build" && title === Publr.t("Build") && (
             <BreadcrumbItem classes="shrink-0">
-              <BreadcrumbPage>{Publr.t("Overview")}</BreadcrumbPage>
+              <BreadcrumbPage>{Publr.t("Build")}</BreadcrumbPage>
+            </BreadcrumbItem>
+          )}
+          {Publr.request.admin.area === "build" && title !== Publr.t("Build") && (
+            <BreadcrumbItem classes="shrink-0">
+              <BreadcrumbLink href="/admin/build">{Publr.t("Build")}</BreadcrumbLink>
             </BreadcrumbItem>
           )}
           {Publr.request.admin.area === "content" && (
@@ -59,7 +64,7 @@ export function Crumbs({ title, parents }: CrumbsProps) {
               <BreadcrumbLink href={parent.href}>{parent.label}</BreadcrumbLink>
             </BreadcrumbItem>
           ))}
-          {Publr.request.admin.area !== "overview" && (Publr.request.admin.area !== "media" || title !== "Media") && (
+          {(Publr.request.admin.area !== "build" || title !== Publr.t("Build")) && (Publr.request.admin.area !== "media" || title !== "Media") && (
             <BreadcrumbItem separated>
               <span class="flex min-w-0" hidden={(Publr.stores.navigation as NavigationStore).open}>
                 <BreadcrumbPage>{title}</BreadcrumbPage>

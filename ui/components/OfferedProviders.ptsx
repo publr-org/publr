@@ -58,7 +58,7 @@ Publr.effect(() => {
 });
 
 export type OfferedProvidersProps = {
-  /** `overview` when it sits on the Overview, which the form comes back to. */
+  /** `build` when it sits on Build, which the form comes back to. */
   from?: string;
   /** A heading over the providers, shown only when there are some. */
   title?: string;

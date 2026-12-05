@@ -2,7 +2,7 @@
 //! CLI, its agent started beside the server as a drafts device, a command run as that
 //! device, a destroying one listed for the person instead, the steps recorded, the turn
 //! paused for them and the device revoked; the person keeps everything and the agent
-//! carries on. Then the Overview signed in shows it.
+//! carries on. Then Build signed in shows it.
 const std = @import("std");
 const smoke = @import("../smoke.zig");
 

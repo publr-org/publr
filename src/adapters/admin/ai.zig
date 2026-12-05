@@ -24,7 +24,7 @@ pub fn register(router: anytype) void {
     @import("ai_around.zig").register(router);
 }
 
-/// `POST /admin/ai/ask`: the Overview's prompt. Starts the turn and shows it following.
+/// `POST /admin/ai/ask`: Build's prompt. Starts the turn and shows it following.
 pub fn ask(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);

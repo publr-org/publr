@@ -89,7 +89,7 @@ pub const List = struct {
 
 pub const operations = [_]type{List};
 
-/// Who made a change, as the Overview says it: the person reading, whoever runs the site
+/// Who made a change, as a list of changes says it: the person reading, whoever runs the site
 /// from its own computer, or someone or something by name.
 pub const Who = enum { you, operator, named };
 

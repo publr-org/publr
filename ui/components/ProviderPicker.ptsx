@@ -6,7 +6,7 @@ import { Text } from "@publr/ui/Text.ptsx";
 export type ProviderPickerProps = {
   /** The official providers not installed yet, from Publr's plugin server. */
   offered: Array<{ name: string; label: string; summary: string }>;
-  /** `overview` when it sits on the Overview, which the form comes back to. */
+  /** `build` when it sits on Build, which the form comes back to. */
   from?: string;
 };
 

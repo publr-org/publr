@@ -244,8 +244,8 @@ fn key(request: *Request, response: *Response, ctx: *Context) Error!void {
         return refused(session, err, try session.translated("Paste the whole key.", .{}));
     };
 
-    try response.redirect(.see_other, if (from_overview(&post.form))
-        overview
+    try response.redirect(.see_other, if (from_build(&post.form))
+        build_page
     else
         back ++ "?said=key");
 }
@@ -289,16 +289,16 @@ fn test_provider(request: *Request, response: *Response, ctx: *Context) Error!vo
     try response.redirect(.see_other, next);
 }
 
-/// Where the Overview's forms come back to.
-const overview = "/admin";
+/// Where Build's forms come back to.
+const build_page = "/admin/build";
 
-/// Whether the form was sent from the Overview, which it goes back to.
-fn from_overview(form: *const admin.Form) bool {
+/// Whether the form was sent from Build, which it goes back to.
+fn from_build(form: *const admin.Form) bool {
     std.debug.assert(form.len <= admin.Form.pairs_max);
 
     const from = form.text("from") orelse return false;
 
-    return std.mem.eql(u8, from, "overview");
+    return std.mem.eql(u8, from, "build");
 }
 
 fn set_up(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -330,7 +330,7 @@ fn set_up(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     // They install in the background: the page comes back with its id, and is drawn again
     // once they run.
-    const page = if (from_overview(form)) overview ++ "&" else back ++ "?";
+    const page = if (from_build(form)) build_page ++ "?" else back ++ "?";
     const next = try std.fmt.allocPrint(session.arena, "{s}setting_up={s}", .{
         page,
         set_up_now.asked,

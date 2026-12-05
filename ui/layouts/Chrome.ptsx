@@ -4,6 +4,7 @@ import { Mark } from "../components/Mark.ptsx";
 import { AskBubble } from "../components/AskBubble.ptsx";
 import { Crumbs } from "../components/Crumbs.ptsx";
 import { RailItem } from "../components/RailItem.ptsx";
+import { RailToggle } from "../components/RailToggle.ptsx";
 import { SidebarHeading } from "../components/SidebarHeading.ptsx";
 import { Avatar } from "@publr/ui/Avatar.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
@@ -27,36 +28,39 @@ export type ChromeProps = {
 };
 
 /** The admin around every signed-in page, drawn by the page layouts (IndexPage, FormPage,
- * HubPage), never by a page. A dark icon rail (the mark, the fixed areas and the pages the
- * person pinned, at the bottom the signed-in user and Settings), the area's sidebar unless the page is in focus, and the
- * sheet opening with the crumbs and the plugins' top bar items. Who is signed in, the area
- * and its sidebar come from the request. */
+ * HubPage), never by a page. A dark rail (the mark, the fixed areas and the pages the person
+ * pinned, at the bottom the signed-in user and Settings), the area's sidebar unless the page
+ * is in focus, and the sheet opening with the crumbs and the plugins' top bar items. Who is
+ * signed in, the area and its sidebar come from the request. The rail shows each section's
+ * icon and name, or only its icon: collapsed by default beside a sidebar, expanded without
+ * one, and as the person last left it on pages of that kind (`RailToggle`). */
 export function Chrome({ title, parents = [], focus = false, children }: ChromeProps) {
+  const beside = !focus && !Publr.request.admin.framed && Publr.request.admin.sidebar;
+  const railed = Publr.request.session.email !== "" && !Publr.request.admin.framed;
   return (
-    <Document title={title}>
+    <Document title={title} rail={railed ? (beside ? "beside" : "alone") : ""}>
       <SkipLink target="main">{Publr.t("Skip to content")}</SkipLink>
       <div class={["flex", Publr.request.admin.grows ? "" : "h-dvh overflow-hidden"]}>
         <div id="admin-nav" popover="auto" class="contents" data-part="admin-nav">
-        {Publr.request.session.email !== "" && !Publr.request.admin.framed && (
-        <nav aria-label={Publr.t("Sections")} class="flex w-14 shrink-0 flex-col items-center bg-rail text-rail-foreground">
+        {railed && (
+        <nav aria-label={Publr.t("Sections")} data-part="rail" class="relative z-40 flex shrink-0 flex-col bg-rail text-rail-foreground">
           <a
-            href="/admin"
-            aria-label={Publr.request.admin.brand !== "" ? Publr.request.admin.brand : "Publr"}
-            class="flex h-14 w-full items-center justify-center text-rail-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-rail-foreground"
+            href="/admin/content"
+            data-part="rail-brand"
+            class="flex h-14 shrink-0 items-center gap-3 px-4 text-rail-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-rail-foreground"
           >
-            {Publr.request.admin.brand_mark !== "" ? (
-              <img src={Publr.request.admin.brand_mark} alt="" class="size-7 rounded-full" />
-            ) : (
-              <Mark classes="size-6" />
-            )}
+            <span class="flex size-6 shrink-0 items-center justify-center">
+              {Publr.request.admin.brand_mark !== "" ? (
+                <img src={Publr.request.admin.brand_mark} alt="" class="size-7 max-w-none rounded-full" />
+              ) : (
+                <Mark classes="size-6" />
+              )}
+            </span>
+            <span data-part="rail-label" class="truncate text-base font-semibold">
+              {Publr.request.admin.brand !== "" ? Publr.request.admin.brand : "Publr"}
+            </span>
           </a>
-          <div data-slot="rail" class="flex flex-col items-center gap-1 pt-1">
-            <RailItem
-              href="/admin"
-              label={Publr.t("Overview")}
-              icon_name="home"
-              active={Publr.request.admin.area === "overview" && !Publr.request.admin.pinned_lit}
-            />
+          <div data-slot="rail" class="flex flex-col gap-1 px-2.5 pt-1">
             <RailItem
               href="/admin/content"
               label={Publr.t("Content")}
@@ -70,17 +74,17 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
               active={Publr.request.admin.area === "media" && !Publr.request.admin.pinned_lit}
             />
             <RailItem
-              href="/admin/design/system"
-              label={Publr.t("Design")}
-              icon_name="palette"
-              active={Publr.request.admin.area === "design" && !Publr.request.admin.pinned_lit}
+              href="/admin/build"
+              label={Publr.t("Build")}
+              icon_name="sparkles"
+              active={Publr.request.admin.area === "build" && !Publr.request.admin.pinned_lit}
             />
             {Publr.request.admin.rail}
           </div>
-          <div class="mt-auto flex flex-col items-center gap-1 pb-3">
+          <div class="mt-auto flex flex-col gap-1 px-2.5 pb-3">
             {Publr.request.admin.site_href !== "" && (
               // On phones the top bar has no room to promise the site link; the menu keeps it.
-              <div class="flex md:hidden">
+              <div class="flex flex-col md:hidden">
                 <RailItem
                   href={Publr.request.admin.site_href}
                   label={Publr.t("View site")}
@@ -91,13 +95,19 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
               </div>
             )}
             <DropdownMenu>
-              <DropdownMenuTrigger label={Publr.t("Account")} classes="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 transition-colors hover:bg-rail-accent/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-foreground">
+              <DropdownMenuTrigger
+                label={Publr.request.session.name === "" ? Publr.t("Account") : undefined}
+                classes="flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-1.5 text-left text-rail-muted transition-colors hover:bg-rail-accent/60 hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-foreground"
+              >
                 <Avatar
                   size="sm"
                   name={Publr.request.session.name}
                   email={Publr.request.session.email}
                   src={Publr.request.session.avatar}
                 />
+                <span data-part="rail-label" class="truncate text-sm font-medium">
+                  {Publr.request.session.name}
+                </span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="left" classes="min-w-56">
                 <div class="flex flex-col px-2 py-1.5" data-part="account">
@@ -127,6 +137,9 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                 active={Publr.request.admin.area === "settings" && !Publr.request.admin.pinned_lit}
               />
             )}
+            <div class="flex flex-col max-md:hidden">
+              <RailToggle place={beside ? "beside" : "alone"} />
+            </div>
           </div>
         </nav>
         )}
@@ -155,7 +168,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
         <main
           id="main"
           tabindex="-1"
-          data-sheet={!focus && !Publr.request.admin.framed && Publr.request.admin.sidebar ? "beside" : "alone"}
+          data-sheet={beside ? "beside" : "alone"}
           class={[
             "flex min-w-0 flex-1 flex-col bg-card outline-none",
             // In a plugin's frame the frame grows to the page; elsewhere the sheet scrolls.

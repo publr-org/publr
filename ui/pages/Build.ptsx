@@ -10,7 +10,7 @@ import { Status } from "@publr/ui/Status.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export type DashboardProps = {
+export type BuildProps = {
   /** The tool picked to connect (`claude_code`, `codex`, `cursor`, `windsurf`, `other`), its
    * setup shown; empty when none is, and always once one is connected. */
   tool: string;
@@ -28,12 +28,9 @@ export type DashboardProps = {
   connected: boolean;
   /** The tools connected to this site, named, the last used first; empty until one is. */
   tool_names: string;
-  /** What only a person can settle, each leading there. */
-  waiting: Array<{ label: string; href: string }>;
-  /** What changed on the site lately, newest first. */
-  changes: Array<{ who: string; action: string; subject: string; href: string; when: string }>;
-  /** Whether this person is shown what changed and how to connect more: administrators. */
-  sees_changes: boolean;
+  /** Whether this person is shown the tools connected and how to connect more:
+   * administrators. */
+  sees_tools: boolean;
   /** `cd` into the project's folder; empty unless the admin is open on this machine. */
   folder_command: string;
   /** The project's own binary installing the skill, run from its folder. */
@@ -52,10 +49,10 @@ export type DashboardProps = {
   asked_on?: string;
 };
 
-/** The overview. Until a tool is connected, the quick start: pick it and follow its steps.
- * Then what waits for a person and what changed on the site. The prompt only with a model provider to answer
- * it, or words handed over from a site page to keep. */
-export function Dashboard({
+/** Building the site. Until a tool is connected, the quick start: pick it and follow its
+ * steps. Then the tools connected and the person's earlier conversations. The prompt only
+ * with a model provider to answer it, or words handed over from a site page to keep. */
+export function Build({
   tool,
   mcp_address,
   mcp_name,
@@ -64,9 +61,7 @@ export function Dashboard({
   reachable,
   connected,
   tool_names,
-  waiting,
-  changes,
-  sees_changes,
+  sees_tools,
   folder_command,
   install_command,
   login_command,
@@ -75,11 +70,11 @@ export function Dashboard({
   earlier,
   asked = "",
   asked_on = "",
-}: DashboardProps) {
+}: BuildProps) {
   const prompting = (connected || asked !== "") && !Publr.request.admin.framed;
   const setting_up = tool_names === "";
   return (
-    <HubPage title={Publr.t("Overview")} hero>
+    <HubPage title={Publr.t("Build")} hero>
       <div class="relative flex flex-1 flex-col">
         <IsoField />
         <div class="relative mx-auto flex w-full max-w-2xl flex-1 flex-col items-center gap-8 px-5 pt-24 pb-16">
@@ -99,7 +94,7 @@ export function Dashboard({
           </div>}
           {!prompting && !setting_up && (
             <div class="flex w-full items-center justify-between gap-4">
-              <Heading level={1} size="xl">{Publr.t("Your site")}</Heading>
+              <Heading level={1} size="xl">{Publr.t("Build")}</Heading>
               {Publr.request.admin.site_href !== "" && (
                 <Button href={Publr.request.admin.site_href} hierarchy="secondary" size="sm">
                   {Publr.t("View site")}
@@ -127,7 +122,7 @@ export function Dashboard({
                   {Publr.t("Or build with your own tool")}
                 </Text>
               )}
-              <ConnectTool base="/admin" tool={tool} address={mcp_address} name={mcp_name} site={mcp_site} cursor_link={cursor_link} reachable={reachable} />
+              <ConnectTool base="/admin/build" tool={tool} address={mcp_address} name={mcp_name} site={mcp_site} cursor_link={cursor_link} reachable={reachable} />
             </div>
           )}
           {setting_up && !prompting && !Publr.request.admin.framed && (
@@ -137,53 +132,6 @@ export function Dashboard({
                 {Publr.t("Connect a model provider")}
               </Link>
             </Text>
-          )}
-          {!setting_up && waiting.length > 0 && (
-            <div class="flex w-full flex-col gap-3">
-              <SectionTitle title={Publr.t("Waiting for you")} classes="px-0" />
-              {waiting.map((item) => (
-                <Link href={item.href} variant="body-md">{item.label}</Link>
-              ))}
-            </div>
-          )}
-          {!setting_up && sees_changes && (
-            <div class="flex w-full flex-col gap-3">
-              <SectionTitle title={Publr.t("Recent changes")} classes="px-0" />
-              {changes.length === 0 && (
-                <Text as="p" variant="body-md" tone="muted">
-                  {Publr.t("Ask in your tool, like \"Add a recipes section\".")}
-                </Text>
-              )}
-              {changes.map((change) => (
-                <div class="flex items-baseline gap-4">
-                  <Text as="span" variant="body-sm" tone="muted" classes="w-28 shrink-0 truncate">
-                    {change.who}
-                  </Text>
-                  <div class="flex min-w-0 flex-1 items-baseline gap-1">
-                    <Text as="span" variant="body-md" classes="shrink-0">{change.action}</Text>
-                    {change.href !== "" ? (
-                      <Link href={change.href} variant="body-md" classes="min-w-0 truncate">
-                        {change.subject}
-                      </Link>
-                    ) : (
-                      <Text as="span" variant="body-md" classes="min-w-0 truncate">
-                        {change.subject}
-                      </Text>
-                    )}
-                  </div>
-                  <Text as="span" variant="body-sm" tone="muted" classes="shrink-0">
-                    {change.when}
-                  </Text>
-                </div>
-              ))}
-              {changes.length > 0 && (
-                <div class="flex justify-end">
-                  <Link href="/admin/settings/system/activity" variant="body-sm">
-                    {Publr.t("See all activity")}
-                  </Link>
-                </div>
-              )}
-            </div>
           )}
           {earlier.length > 0 && !Publr.request.admin.framed && (
             <div class="flex w-full flex-col gap-3">
@@ -198,7 +146,7 @@ export function Dashboard({
               ))}
             </div>
           )}
-          {!setting_up && sees_changes && (
+          {!setting_up && sees_tools && (
             <Text as="p" variant="body-sm" tone="muted" classes="text-center">
               {Publr.t("Connected:")} {tool_names} ·{" "}
               <Link href="/admin/settings/devices" variant="body-sm">

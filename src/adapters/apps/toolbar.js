@@ -26,7 +26,7 @@
 // that came later finds the element. Hidden, the bar takes its tools with it.
 //
 // A paste with nothing focused (a dictation app pastes what it heard) shows the words above
-// the bar with "Ask in admin": the Overview opens in a new tab with them and this page's
+// the bar with "Ask in admin": Build opens in a new tab with them and this page's
 // address filled in, for the person to send. The page never starts a turn itself.
 
 // The project's own name for it (`publr_signed_in_<mark>`), from the script tag.
@@ -334,7 +334,7 @@ const start = async () => {
 
           event.preventDefault();
           state.heard = words === '' ? 'Pictures go with an ask in the admin: paste them there.' : words;
-          state.handoff = words === '' ? '' : answer.admin + '?ask=' + encodeURIComponent(words) +
+          state.handoff = words === '' ? '' : answer.admin + '/build?ask=' + encodeURIComponent(words) +
             '&page=' + encodeURIComponent(location.href);
         };
         const escaped = (event) => {
