@@ -304,6 +304,7 @@ runnable example.
 | [`identity`](cli/identity.md) | Signing in with a provider: which accounts, and whether sign-up is open |
 | [`device`](cli/device.md) | Agents and tools acting for an account, signed in by link |
 | [`branch`](cli/branch.md) | Copies of the site to build and check one thing in, then merge or delete |
+| [`merge`](cli/merge.md) | A branch merged into the copy it was made from, reviewed, three ways |
 | [`apps`](cli/apps.md) | The project's apps as files, for agents with no file system |
 | [`content_type`](cli/content_type.md) | Content types: the shapes records are made of |
 | [`record`](cli/record.md) | The content itself: documents, statuses, lists |

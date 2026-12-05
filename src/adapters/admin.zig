@@ -207,7 +207,8 @@ pub const routes_count: u32 = 175 + assets.routes_count + @import("admin/ledger.
     rail_pages.routes_count + @import("admin/updates.zig").routes_count +
     provider_pages.routes_count + user_type_pages.routes_count + live_pages.routes_count +
     design_pages.routes_count + @import("admin/plugins/translations.zig").routes_count +
-    @import("admin/connect.zig").routes_count + @import("admin/branches.zig").routes_count;
+    @import("admin/connect.zig").routes_count + @import("admin/branches.zig").routes_count +
+    @import("admin/merge.zig").routes_count;
 pub const assets = @import("admin/assets.zig");
 
 const store = @import("../store.zig");
@@ -343,6 +344,7 @@ fn register_overview(router: *http.Router) void {
 fn register_settings_pages(router: *http.Router) void {
     std.debug.assert(router.routes_len > 0);
 
+    @import("admin/merge.zig").register(router);
     design_pages.register(router);
     secret_pages.register(router);
     provider_pages.register(router);

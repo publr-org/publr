@@ -46,6 +46,7 @@ pub fn serving(serve: Serving) !void {
     std.debug.assert(serve.port > 0);
 
     try branches.serving(serve);
+    @import("merge.zig").serving(serve);
 
     inline for (registry.serving) |Plugin| {
         const Hook = @TypeOf(plugin_define.get(Plugin, "serving"));

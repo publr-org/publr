@@ -1,0 +1,54 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
+import { Dialog } from "@publr/ui/Dialog.ptsx";
+import { DialogClose } from "@publr/ui/DialogClose.ptsx";
+import { DialogContent } from "@publr/ui/DialogContent.ptsx";
+import { DialogDescription } from "@publr/ui/DialogDescription.ptsx";
+import { DialogTitle } from "@publr/ui/DialogTitle.ptsx";
+import { DialogTrigger } from "@publr/ui/DialogTrigger.ptsx";
+
+export type MergeConfirmProps = {
+  from_label: string;
+  into_label: string;
+  /** For a branch, `Close AAA after merging`, ticked; empty for an environment. */
+  close_label: string;
+};
+
+/** Merge, asked first: what merging does, for a branch whether to close it after, then the
+ * page's `merge` form posts (with whatever its table leaves out). */
+export function MergeConfirm({ from_label, into_label, close_label }: MergeConfirmProps) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button type="button">{Publr.t("Merge into {environment}", { environment: into_label })}</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>{Publr.t("Merge {from} into {environment}?", { from: from_label, environment: into_label })}</DialogTitle>
+        <DialogDescription>
+          {Publr.t("Every change listed is applied to {environment} as one change.", { environment: into_label })}{" "}
+          {Publr.t("Anything left out stays in {from}.", { from: from_label })}
+        </DialogDescription>
+        <div class="mt-5 flex flex-col gap-5">
+          {close_label !== "" && (
+            <CheckboxField
+              id="close-branch"
+              name="close"
+              value="1"
+              checked
+              form="merge"
+              label={close_label}
+              description={Publr.t("Its server stops and its copy is removed, once nothing is left out.")}
+            />
+          )}
+          <div class="flex justify-end gap-2">
+            <DialogClose asChild>
+              <Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button>
+            </DialogClose>
+            <Button type="submit" form="merge">{Publr.t("Merge into {environment}", { environment: into_label })}</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

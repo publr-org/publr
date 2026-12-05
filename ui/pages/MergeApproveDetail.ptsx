@@ -1,0 +1,136 @@
+import { Publr } from "publr-jsx";
+import { AroundPage } from "../layouts/AroundPage.ptsx";
+import { CompareField } from "../components/CompareField.ptsx";
+import type { CompareValue } from "../components/CompareValues.ptsx";
+import { CompareValues } from "../components/CompareValues.ptsx";
+import { Hatched } from "@publr/ui/Hatched.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { StatusButton } from "@publr/ui/StatusButton.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeApproveDetailProps = {
+  /** The two versions, each drawn as the environment switcher draws it. */
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  from_href: string;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  /** The change's name: a record's title, a type's name. */
+  title: string;
+  /** What it is: `Recipe`, `Content type`, `App files`. */
+  kind_label: string;
+  /** `added`, `changed` or `removed`. */
+  change: string;
+  /** For a change made on Production too, still to resolve: the resolver; empty otherwise. */
+  resolve_href: string;
+  /** Parts neither side changed, left out unless `everything`. */
+  hidden: number;
+  everything: boolean;
+  rows: Array<{
+    label: string;
+    state: string;
+    before: Array<CompareValue>;
+    after: Array<CompareValue>;
+    before_changes: Array<{ text: string; mark: string }>;
+    after_changes: Array<{ text: string; mark: string }>;
+  }>;
+};
+
+/** One change an agent made, read only: Production now beside it after approving, what
+ * changed marked, values as they read. It sits in the approval's pane, on its own. */
+export function MergeApproveDetail({
+  from_label,
+  from_tone,
+  from_icon,
+  from_live,
+  into_label,
+  into_tone,
+  into_icon,
+  into_live,
+  title,
+  kind_label,
+  change,
+  resolve_href,
+  hidden,
+  everything,
+  rows,
+}: MergeApproveDetailProps) {
+  return (
+    <AroundPage title={title}>
+      <div class="flex h-screen flex-col" data-part="merge-approve-detail">
+        <div class="flex flex-wrap items-start justify-between gap-4 border-b border-border px-5 py-4">
+          <div class="flex min-w-0 flex-col gap-1">
+            <Text as="p" variant="body-xs" tone="muted">{kind_label}</Text>
+            <Heading level={2} size="md">{title}</Heading>
+            <Text as="p" variant="body-sm" tone="muted">
+              {change === "added"
+                ? Publr.t("New: {environment} does not have it yet.", { environment: into_label })
+                : change === "removed"
+                  ? Publr.t("Removed when you approve.")
+                  : Publr.t("Changed: what {environment} has now, beside it after approving.", { environment: into_label })}
+            </Text>
+          </div>
+          {resolve_href !== "" && (
+            <Text as="p" variant="body-sm" tone="warning">{Publr.t("Changed on Production too, differently: resolve it before approving.")}</Text>
+          )}
+        </div>
+        <div class="grid grid-cols-2 border-b border-border">
+          <div class="px-5 py-2">
+            <StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>
+          </div>
+          <div class="border-l border-border px-5 py-2">
+            <StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>
+          </div>
+        </div>
+        {change === "changed" ? (
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <div class="relative min-h-full">
+              <div class="pointer-events-none absolute inset-y-0 left-1/2 border-l border-border"></div>
+              <div class="flex flex-col divide-y divide-border">
+                {rows.map((row) => (
+                  <CompareField
+                    label={row.label}
+                    left={row.before}
+                    right={row.after}
+                    dim={row.state === "same"}
+                    plain
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : change === "added" ? (
+          <div class="grid min-h-0 flex-1 grid-cols-2">
+            <Hatched label={Publr.t("Not on {environment} yet", { environment: into_label })} />
+            <div class="flex min-h-0 flex-col divide-y divide-border overflow-y-auto border-l border-border">
+              {rows.map((row) => (
+                <div class="flex flex-col gap-2 px-5 py-4">
+                  <Text as="span" variant="body-xs" tone="muted">{row.label}</Text>
+                  <CompareValues values={row.after} plain />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div class="grid min-h-0 flex-1 grid-cols-2">
+            <div class="flex min-h-0 flex-col divide-y divide-border overflow-y-auto">
+              {rows.map((row) => (
+                <div class="flex flex-col gap-2 px-5 py-4">
+                  <Text as="span" variant="body-xs" tone="muted">{row.label}</Text>
+                  <CompareValues values={row.before} plain />
+                </div>
+              ))}
+            </div>
+            <div class="border-l border-border">
+              <Hatched icon="trash" label={Publr.t("Removed when you approve")} />
+            </div>
+          </div>
+        )}
+      </div>
+    </AroundPage>
+  );
+}

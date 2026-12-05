@@ -453,6 +453,7 @@ pub const Request = @import("app_middleware.zig").Request;
 pub const Response = @import("app_middleware.zig").Response;
 pub const operations = struct {
     pub const branch = @import("operations/branch.zig");
+    pub const merge = @import("operations/merge.zig");
     pub const device = @import("operations/device.zig");
     pub const apps = @import("operations/apps.zig");
     pub const preset = @import("operations/preset.zig");

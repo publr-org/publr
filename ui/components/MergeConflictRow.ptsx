@@ -1,0 +1,441 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Dialog } from "@publr/ui/Dialog.ptsx";
+import { DiffText } from "@publr/ui/DiffText.ptsx";
+import { DialogClose } from "@publr/ui/DialogClose.ptsx";
+import { DialogContent } from "@publr/ui/DialogContent.ptsx";
+import { DialogTitle } from "@publr/ui/DialogTitle.ptsx";
+import { DialogTrigger } from "@publr/ui/DialogTrigger.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { Radio } from "@publr/ui/Radio.ptsx";
+import { ReferenceCard } from "@publr/ui/ReferenceCard.ptsx";
+import { StatusButton } from "@publr/ui/StatusButton.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { Textarea } from "@publr/ui/Textarea.ptsx";
+import { CompareValues } from "./CompareValues.ptsx";
+import type { CompareValue } from "./CompareValues.ptsx";
+
+export const state = Publr.reactive({
+  index: "",
+  /** A value of one's own is the choice: the row shows it instead of the two versions. */
+  custom: false,
+  text: "",
+  suggestion: "",
+  items: [] as CompareValue[],
+  pool: [] as CompareValue[],
+  dropping: false,
+  /** The value is one document pointed at, not a list. */
+  one: false,
+  /** Nothing in the value yet: the field's empty state shows. */
+  empty: true,
+  /** The types a reference may point at, by handle. */
+  targets: [] as string[],
+});
+
+const set_items = (items: CompareValue[]) => {
+  state.items = items;
+  state.empty = items.length === 0;
+};
+
+const own_radio = () =>
+  document.querySelector<HTMLInputElement>(`input[name="take_${state.index}"][value="values"]`);
+
+/** The choice changed: the form counts what is still to choose. */
+const announce = (radio: HTMLInputElement | null) => {
+  radio?.dispatchEvent(new Event("change", { bubbles: true }));
+};
+
+export const onText = (event: Event) => {
+  state.text = (event.currentTarget as HTMLTextAreaElement).value;
+};
+
+export const onStartFromBoth = (event: Event) => {
+  event.preventDefault();
+  state.text = state.suggestion;
+};
+
+/** An item put into the value: added to a list; for one document, put in its place. */
+const add = (json: string) => {
+  if (state.items.some((item) => item.json === json)) return;
+  const found = state.pool.find((item) => item.json === json);
+  if (!found) return;
+  const item = { ...found, mark: "same" };
+  set_items(state.one ? [item] : [...state.items, item]);
+};
+
+export const onDragStart = (event: DragEvent) => {
+  const source = (event.target as HTMLElement).closest<HTMLElement>("[data-json]");
+  if (!source || !event.dataTransfer) return;
+  event.dataTransfer.setData("text/plain", source.dataset.json ?? "");
+  event.dataTransfer.effectAllowed = "copy";
+};
+
+export const onDragOver = (event: DragEvent) => {
+  event.preventDefault();
+  state.dropping = true;
+};
+
+export const onDragLeave = () => {
+  state.dropping = false;
+};
+
+export const onDrop = (event: DragEvent) => {
+  event.preventDefault();
+  state.dropping = false;
+  add(event.dataTransfer?.getData("text/plain") ?? "");
+};
+
+/** Without a pointer: a click on an item in either version adds it too. */
+export const onPick = (event: MouseEvent) => {
+  const source = (event.target as HTMLElement).closest<HTMLElement>("[data-json]");
+  if (!source || (event.target as HTMLElement).closest("a")) return;
+  add(source.dataset.json ?? "");
+};
+
+export const onItem = (event: MouseEvent) => {
+  event.preventDefault();
+  const button = event.currentTarget as HTMLButtonElement;
+  const json = button.dataset.json ?? "";
+  const items = [...state.items];
+  const at = items.findIndex((item) => item.json === json);
+  if (at < 0) return;
+  if (button.value === "out") items.splice(at, 1);
+  const to = button.value === "up" ? at - 1 : button.value === "down" ? at + 1 : -1;
+  if (to >= 0 && to < items.length) [items[at], items[to]] = [items[to], items[at]];
+  set_items(items);
+};
+
+/** Every item either version has, at once: the start of a list of one's own. */
+export const onAddBoth = (event: Event) => {
+  event.preventDefault();
+  const present = new Set(state.items.map((item) => item.json));
+  set_items([...state.items, ...state.pool.filter((item) => !present.has(item.json)).map((item) => ({ ...item, mark: "same" }))]);
+};
+
+const STATUS_TONES: Record<string, string> = { published: "success", draft: "neutral", archived: "warning", deleted: "error" };
+
+/** A record picked in the drawer, shown as its card. */
+const picked = async (id: string) => {
+  const response = await fetch(`/api/record.get?id=${encodeURIComponent(id)}`, { credentials: "same-origin" });
+  if (!response.ok) return;
+  const answer = ((await response.json()) as { result: { record: { id: string; title: string; type: string; status: string } } }).result;
+  const record = answer.record;
+  const item: CompareValue = {
+    json: JSON.stringify(record.id),
+    mark: "same",
+    card: true,
+    title: record.title,
+    type_label: record.type.charAt(0).toUpperCase() + record.type.slice(1),
+    status: record.status.charAt(0).toUpperCase() + record.status.slice(1),
+    tone: STATUS_TONES[record.status] ?? "neutral",
+    href: "",
+    segments: [],
+    definition: false,
+    icon: "link",
+    required: false,
+    summary: "",
+    name: "",
+    details: [],
+  };
+  if (state.items.some((existing) => existing.json === item.json)) return;
+  set_items(state.one ? [item] : [...state.items, item]);
+};
+
+/** Link existing item: the edit screen's picker, over this page; the dialog steps aside
+ * while it is open and comes back with the record picked. */
+export const onLinkExisting = (event: Event) => {
+  event.preventDefault();
+  const button = event.currentTarget as HTMLElement;
+  const type = button.dataset.type ?? "";
+  const index = state.index;
+  const panel = button.closest<HTMLElement>('[role="dialog"]');
+  panel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  const reopen = () => document.querySelector<HTMLElement>(`[data-custom-trigger="${index}"]`)?.click();
+  Publr.stores.navigation.openReference({
+    url: `/admin/content/pick?type=${encodeURIComponent(type)}&field=merge`,
+    field: "merge",
+    opener: button,
+    deliver: (id: string) => {
+      void picked(id).then(reopen);
+    },
+  });
+};
+
+/** Use this value: it becomes the choice, when there is one. */
+export const onUse = () => {
+  const empty = state.text === "" && state.items.length === 0;
+  if (empty) return;
+  state.custom = true;
+  queueMicrotask(() => {
+    const radio = own_radio();
+    if (radio) radio.checked = true;
+    announce(radio);
+  });
+};
+
+/** Back to the two versions, nothing chosen. */
+export const onRemove = (event: Event) => {
+  event.preventDefault();
+  state.custom = false;
+  const radio = own_radio();
+  if (radio) radio.checked = false;
+  announce(radio);
+};
+
+export const onEdit = (event: Event) => {
+  event.preventDefault();
+  document.querySelector<HTMLElement>(`[data-custom-trigger="${state.index}"]`)?.click();
+};
+
+export type MergeConflictRowProps = {
+  /** The part's number on the page: the form names its fields by it. */
+  index: string;
+  part: string;
+  label: string;
+  /** `text`, `list` or `single`; a value of one's own for a text or a list only. */
+  mode: string;
+  custom: boolean;
+  /** What a value of one's own is written in: `line`, `text`, `list` or `one`. */
+  input: string;
+  /** For a reference, the types it may point at, by handle. */
+  targets: string[];
+  take: string;
+  theirs: Array<CompareValue>;
+  ours: Array<CompareValue>;
+  /** What each side changed against the version before both, read beside the field. */
+  theirs_diff: Array<{ text: string; mark: string }>;
+  ours_diff: Array<{ text: string; mark: string }>;
+  pool: Array<CompareValue>;
+  /** Both changes put together, when they do not touch; empty when they do. */
+  suggestion: string;
+  own_text: string;
+  own_items: Array<CompareValue>;
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+};
+
+/** A field both versions changed: the branch's beside this copy's, a choice of either, and
+ * between them a button for a value of one's own, which then takes the row's place until
+ * removed. */
+export function MergeConflictRow({
+  index,
+  part,
+  label,
+  mode,
+  custom,
+  input,
+  targets,
+  take,
+  theirs,
+  ours,
+  theirs_diff,
+  ours_diff,
+  pool,
+  suggestion,
+  own_text,
+  own_items,
+  from_label,
+  from_tone,
+  from_icon,
+  from_live,
+  into_label,
+  into_tone,
+  into_icon,
+  into_live,
+}: MergeConflictRowProps) {
+  state.index = index;
+  state.custom = take === "values";
+  state.text = own_text;
+  state.suggestion = suggestion;
+  state.items = own_items;
+  state.pool = pool;
+  state.one = input === "one";
+  state.empty = own_items.length === 0;
+  state.targets = targets;
+
+  return (
+    <div class="relative [&:not(:has(:checked))]:bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--warning)_12%,transparent)_0_2px,transparent_2px_6px)]" data-conflict="true" data-quiet="false" data-part="merge-conflict">
+      <input type="hidden" name={`part_${index}`} value={part} />
+      <input type="radio" name={`take_${index}`} value="values" checked={take === "values"} hidden />
+      <div class="grid grid-cols-2 [&:has(:checked)>label:not(:has(:checked))]:opacity-50" hidden={state.custom}>
+        <label class="flex flex-col gap-2 px-5 py-5 has-[:checked]:bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--success)_10%,transparent)_0_2px,transparent_2px_6px)]">
+          <div class="flex h-6 items-center gap-2">
+            <Radio name={`take_${index}`} value="theirs" checked={take === "theirs"} required />
+            <Text as="span" variant="body-xs" tone="muted">{label}</Text>
+            {theirs_diff.length > 0 && <DiffText segments={theirs_diff} classes="ml-auto" />}
+          </div>
+          <CompareValues values={theirs} />
+        </label>
+        <label class="flex flex-col gap-2 border-l border-border px-5 py-5 has-[:checked]:bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--success)_10%,transparent)_0_2px,transparent_2px_6px)]">
+          <div class="flex h-6 items-center gap-2">
+            <Radio name={`take_${index}`} value="ours" checked={take === "ours"} required />
+            <Text as="span" variant="body-xs" tone="muted">{label}</Text>
+            {ours_diff.length > 0 && <DiffText segments={ours_diff} classes="ml-auto" />}
+          </div>
+          <CompareValues values={ours} />
+        </label>
+      </div>
+      {/* The strip down the middle opens a value of one's own: at rest its button is level
+          with the first value's box (the cell's padding, its label line and gap, half a box);
+          pointed at, the row is covered and the button moves to its centre. */}
+      {custom && (
+        <div class={["peer group/strip absolute inset-y-0 left-1/2 z-20 w-12 -translate-x-1/2", state.custom ? "hidden" : ""]}>
+          <div class="absolute left-1/2 top-[72px] -translate-x-1/2 -translate-y-1/2 transition-[top] duration-150 group-hover/strip:top-1/2">
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button type="button" size="lg" hierarchy="secondary" data-custom-trigger={index} label={Publr.t("Provide custom value")}>
+                <Icon name="edit" size="sm" />
+                <span class="hidden whitespace-nowrap group-hover/strip:inline">{Publr.t("Provide custom value")}</span>
+              </Button>
+            </DialogTrigger>
+            <DialogContent classes="max-w-5xl">
+              <DialogTitle>{Publr.t("Custom value: {field}", { field: label })}</DialogTitle>
+              <div class="mt-4 grid gap-4 md:grid-cols-2" onDragStart={onDragStart} onClick={onPick}>
+                <div class="flex min-w-0 flex-col gap-2">
+                  <div class="flex items-center gap-3">
+                    <StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>
+                    {theirs_diff.length > 0 && <DiffText segments={theirs_diff} classes="ml-auto" />}
+                  </div>
+                  <CompareValues values={theirs} draggable={input !== "line" && input !== "text"} />
+                </div>
+                <div class="flex min-w-0 flex-col gap-2">
+                  <div class="flex items-center gap-3">
+                    <StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>
+                    {ours_diff.length > 0 && <DiffText segments={ours_diff} classes="ml-auto" />}
+                  </div>
+                  <CompareValues values={ours} draggable={input !== "line" && input !== "text"} />
+                </div>
+              </div>
+              <div class="mt-6 flex flex-col gap-2">
+                <Text as="span" variant="eyebrow-xs" tone="muted">{Publr.t("Custom value")}</Text>
+                {(input === "line" || input === "text") && (
+                  <div class="flex flex-col gap-2">
+                    {input === "line" ? (
+                      <Input value={state.text} placeholder={Publr.t("Write what it should say")} onInput={onText} />
+                    ) : (
+                      <Textarea value={state.text} rows={4} placeholder={Publr.t("Write what it should say")} onInput={onText} />
+                    )}
+                    {suggestion !== "" && (
+                      <div>
+                        <Button type="button" size="sm" hierarchy="tertiary" onClick={onStartFromBoth}>{Publr.t("Start from both changes")}</Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {input !== "line" && input !== "text" && (
+                  <div class="flex flex-col gap-3">
+                    <div
+                      class={["flex min-h-24 flex-col gap-2 rounded-lg border-2 border-dashed p-3", state.dropping ? "border-primary bg-primary/5" : "border-border bg-muted/20"]}
+                      onDragOver={onDragOver}
+                      onDragLeave={onDragLeave}
+                      onDrop={onDrop}
+                    >
+                      {state.items.map((item) => (
+                        <div>
+                          {item.card ? (
+                            <ReferenceCard type_label={item.type_label} title={item.title} status={item.status} tone={item.tone} href="">
+                              <span class="flex flex-col items-center gap-0.5" hidden={state.one}>
+                                <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Move up")} title={Publr.t("Move up")} value="up" data-json={item.json} onClick={onItem}>
+                                  <Icon name="chevron-up" size="xs" />
+                                </Button>
+                                <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Move down")} title={Publr.t("Move down")} value="down" data-json={item.json} onClick={onItem}>
+                                  <Icon name="chevron-down" size="xs" />
+                                </Button>
+                              </span>
+                              <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Remove")} title={Publr.t("Remove")} value="out" data-json={item.json} onClick={onItem}>
+                                <Icon name="x-close" size="xs" />
+                              </Button>
+                            </ReferenceCard>
+                          ) : (
+                            <div class="flex items-center gap-1">
+                              <DiffText text={item.title} boxed classes="min-w-0 flex-1" />
+                              <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Move up")} title={Publr.t("Move up")} value="up" data-json={item.json} onClick={onItem}>
+                                <Icon name="chevron-up" size="xs" />
+                              </Button>
+                              <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Move down")} title={Publr.t("Move down")} value="down" data-json={item.json} onClick={onItem}>
+                                <Icon name="chevron-down" size="xs" />
+                              </Button>
+                              <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Remove")} title={Publr.t("Remove")} value="out" data-json={item.json} onClick={onItem}>
+                                <Icon name="x-close" size="xs" />
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      <div class="flex flex-wrap items-center justify-center gap-2 py-2">
+                        {targets.map((target) => (
+                          <Button type="button" hierarchy="secondary" data-type={target} onClick={onLinkExisting}>
+                            <Icon name="plus" size="sm" />
+                            <span>{targets.length === 1 ? Publr.t("Link existing item") : Publr.t("Link existing {type}", { type: target })}</span>
+                          </Button>
+                        ))}
+                        {input !== "one" && (
+                          <Button type="button" hierarchy="secondary" onClick={onAddBoth}>
+                            <span>{Publr.t("Add both versions' items")}</span>
+                          </Button>
+                        )}
+                      </div>
+                      {state.empty && (
+                        <Text as="p" variant="body-xs" tone="muted" classes="text-center">
+                          {Publr.t("Or drag an item here from either version above.")}
+                        </Text>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div class="mt-6 flex justify-end gap-2" onClick={onUse}>
+                <DialogClose asChild>
+                  <Button type="button">{Publr.t("Use this value")}</Button>
+                </DialogClose>
+              </div>
+            </DialogContent>
+          </Dialog>
+          </div>
+        </div>
+      )}
+      {custom && (
+        <div class="pointer-events-none absolute inset-0 z-10 bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--warning)_22%,var(--card))_0_2px,var(--card)_2px_6px)] opacity-0 transition-opacity duration-150 peer-hover:opacity-100"></div>
+      )}
+      <div hidden={!state.custom}>
+        <div class="flex flex-col gap-2 px-5 py-5 bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--success)_10%,transparent)_0_2px,transparent_2px_6px)]">
+          <div class="flex items-center gap-2">
+            <Text as="span" variant="body-xs" tone="muted">{label}</Text>
+            <Text as="span" variant="body-xs" tone="accent">{Publr.t("Custom value")}</Text>
+            <span class="ml-auto flex gap-1">
+              <Button type="button" size="xs" hierarchy="tertiary" onClick={onEdit}>{Publr.t("Edit")}</Button>
+              <Button type="button" size="xs" hierarchy="tertiary" onClick={onRemove}>{Publr.t("Remove")}</Button>
+            </span>
+          </div>
+          {(input === "line" || input === "text") && <DiffText text={state.text} boxed />}
+          {input !== "line" && input !== "text" && (
+            <div class="flex flex-col gap-2">
+              {state.items.map((item) => (
+                <div>
+                  {item.card ? (
+                    <ReferenceCard type_label={item.type_label} title={item.title} status={item.status} tone={item.tone} href="" />
+                  ) : (
+                    <DiffText text={item.title} boxed />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {(input === "line" || input === "text") && <input type="hidden" name={`text_${index}`} value={state.text} />}
+      {input !== "line" && input !== "text" && (
+        <div class="contents">
+          {state.items.map((item) => <input type="hidden" name={`item_${index}`} value={item.json} />)}
+        </div>
+      )}
+    </div>
+  );
+}

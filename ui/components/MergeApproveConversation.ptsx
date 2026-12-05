@@ -1,0 +1,125 @@
+import { Publr } from "publr-jsx";
+import { GlyphTile } from "@publr/ui/GlyphTile.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { Timeline } from "@publr/ui/Timeline.ptsx";
+import { TimelineHeader } from "@publr/ui/TimelineHeader.ptsx";
+import { TimelineItem } from "@publr/ui/TimelineItem.ptsx";
+import { TimelineTime } from "@publr/ui/TimelineTime.ptsx";
+
+export type MergeApproveConversationProps = {
+  title: string;
+  /** The review just submitted, `approved`, `needs_changes` or `commented`: the newest is lit. */
+  reviewed: string;
+  timeline: Array<{
+    kind: string;
+    who: string;
+    when: string;
+    count: number;
+    lines: Array<{ verb: string; what: string }>;
+    more: number;
+    status: string;
+    body: string;
+    outdated: boolean;
+    withdrawn: boolean;
+    withdrew: string;
+  }>;
+};
+
+/** What was done to something, as a sentence's start: `Published Recipe “Soup”`. */
+const did = (verb: string, what: string) =>
+  verb === "added"
+    ? Publr.t("Added {what}", { what })
+    : verb === "published"
+      ? Publr.t("Published {what}", { what })
+      : verb === "unpublished"
+        ? Publr.t("Unpublished {what}", { what })
+        : verb === "removed"
+          ? Publr.t("Removed {what}", { what })
+          : Publr.t("Changed {what}", { what });
+
+/** The review's conversation: what happened on the branch, oldest first. */
+export function MergeApproveConversation({
+  title,
+  reviewed,
+  timeline,
+}: MergeApproveConversationProps) {
+  return (
+    <div class="flex flex-col" data-part="merge-conversation">
+      <Timeline>
+        {timeline.map((item, index) => (
+          <TimelineItem>
+            <GlyphTile size="md" framed>
+              <Icon
+                name={item.kind === "made" ? "branch" : item.kind === "work" ? "sparkles" : item.status === "approved" ? "check" : item.status === "commented" ? "quote" : item.status === "withdrawn" ? "undo" : "alert-triangle"}
+                size="sm"
+                classes={item.kind !== "review" || item.withdrawn ? "" : item.status === "approved" ? "text-success" : item.status === "needs_changes" ? "text-warning" : ""}
+              />
+            </GlyphTile>
+            <div
+              class={[
+                "flex min-w-0 flex-1 flex-col gap-2 rounded-lg pt-0.5 transition-colors duration-700",
+                reviewed !== "" && index === timeline.length - 1 ? "-mx-3 -my-2 bg-ui-accent px-3 py-2" : "",
+              ]}
+              data-part={item.kind === "review" && index === timeline.length - 1 ? "merge-latest-review" : undefined}
+            >
+              <TimelineHeader>
+                <Text as="span" variant="body-sm" classes="min-w-0 flex-1">
+                  {item.kind === "made"
+                    ? item.who !== ""
+                      ? Publr.t("{device} started {name}", { device: item.who, name: title })
+                      : Publr.t("{name} was started", { name: title })
+                    : item.kind === "work"
+                      ? item.who !== ""
+                        ? item.count === 1
+                          ? Publr.t("{device} made one change", { device: item.who })
+                          : Publr.t("{device} made {count} changes", { device: item.who, count: item.count })
+                        : item.count === 1
+                          ? Publr.t("One change made")
+                          : Publr.t("{count} changes made", { count: item.count })
+                      : item.status === "approved"
+                        ? item.who === "you" ? Publr.t("You approved these changes") : Publr.t("A reviewer approved these changes")
+                        : item.status === "commented"
+                          ? item.who === "you" ? Publr.t("You commented") : Publr.t("A reviewer commented")
+                        : item.status === "withdrawn"
+                          ? item.withdrew === "approved"
+                            ? item.who === "you" ? Publr.t("You withdrew your approval") : Publr.t("A reviewer withdrew their approval")
+                            : item.who === "you" ? Publr.t("You withdrew your request for changes") : Publr.t("A reviewer withdrew their request for changes")
+                          : item.who === "you" ? Publr.t("You asked for changes") : Publr.t("A reviewer asked for changes")}
+                </Text>
+                {item.withdrawn && <Status tone="neutral">{Publr.t("Withdrawn")}</Status>}
+                {item.kind === "review" && !item.withdrawn && item.status !== "withdrawn" && (
+                  <Status tone={item.status === "approved" ? "success" : item.status === "needs_changes" ? "warning" : "neutral"}>
+                    {item.status === "approved" ? Publr.t("Approved") : item.status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Comment")}
+                  </Status>
+                )}
+                {item.outdated && <Status tone="neutral">{Publr.t("Outdated")}</Status>}
+                <TimelineTime>{item.when}</TimelineTime>
+              </TimelineHeader>
+              {item.body !== "" && (
+                <div class="rounded-lg border border-border bg-card px-4 py-3">
+                  <Text as="p" variant="body-sm" classes="whitespace-pre-wrap">{item.body}</Text>
+                </div>
+              )}
+              {item.lines.length > 0 && (
+                <ul class="flex flex-col gap-1">
+                  {item.lines.map((line) => (
+                    <li>
+                      <Text as="span" variant="body-sm" tone="muted">{did(line.verb, line.what)}</Text>
+                    </li>
+                  ))}
+                  {item.more > 0 && (
+                    <li>
+                      <Text as="span" variant="body-sm" tone="muted">{Publr.t("and {count} more", { count: item.more })}</Text>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+          </TimelineItem>
+        ))}
+      </Timeline>
+    </div>
+  );
+}

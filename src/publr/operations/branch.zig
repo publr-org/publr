@@ -85,8 +85,8 @@ pub const Entry = struct {
     running: bool = false,
     /// The device that made it; empty when a person did.
     made_by: []const u8 = "",
-    /// Where a person reviews a branch, as a plugin says (`branch.entries`); empty when
-    /// none does.
+    /// Where a person reviews a branch: its merge review, unless a plugin says another
+    /// (`branch.entries`); empty for an environment.
     review: []const u8 = "",
 };
 
@@ -428,7 +428,7 @@ const entry_output_docs: operation.Docs(Entry) = .{
     .address = "Its address; empty when it cannot be reached",
     .running = "Its server runs now",
     .made_by = "The device that made it; empty when a person did",
-    .review = "Where a person reviews it, as a plugin says; empty when none does",
+    .review = "Where a person reviews a branch: its merge review, or where a plugin says",
 };
 
 pub const Exchange = struct {

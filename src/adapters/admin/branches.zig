@@ -6,6 +6,7 @@ const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const branch = @import("../../operations/branch.zig");
+const merge = @import("../../operations/merge.zig");
 const public = @import("../../publr/operations/branch.zig");
 const rows = @import("branches/rows.zig");
 const actions = @import("../../server/branches/actions.zig");
@@ -124,7 +125,8 @@ fn mark(
     }
 }
 
-/// Each row with what plugins building on branches offer on it (reviewing it, merging it).
+/// Each row with what is offered on it: a branch's review and its merge, then what plugins
+/// building on branches add.
 fn with_actions(
     session: *const Session,
     shown: []const Page.CopiesItem,
@@ -139,19 +141,48 @@ fn with_actions(
         const entry = rows.find(entries, row.name) orelse continue;
         const kind = @tagName(entry.kind);
         const links = try admin.row_actions(&session.ctx, public.slot, kind, row.name);
-        const offered = try arena.alloc(Page.ActionsItem, links.len);
+        var offered: std.ArrayList(Page.ActionsItem) = .empty;
 
-        for (links, offered) |link, *action| {
-            action.* = .{
-                .label = link.label,
-                .href = link.href,
-            };
+        if (entry.kind == .branch) {
+            try merge_actions(session, &offered, row.name);
         }
 
-        row.actions = offered;
+        for (links) |link| {
+            try offered.append(arena, .{
+                .label = link.label,
+                .href = link.href,
+            });
+        }
+
+        row.actions = offered.items;
     }
 
     return filled;
+}
+
+/// A branch's own: its session review, and its merge into its base, for whoever may.
+fn merge_actions(
+    session: *const Session,
+    offered: *std.ArrayList(Page.ActionsItem),
+    name: []const u8,
+) Error!void {
+    std.debug.assert(name.len > 0);
+
+    const arena = session.arena;
+
+    if (registry.SDK.may(&session.ctx, merge.Review)) {
+        try offered.append(arena, .{
+            .label = try session.translated("Session review", .{}),
+            .href = try std.fmt.allocPrint(arena, branch.review_path, .{name}),
+        });
+    }
+
+    if (registry.SDK.may(&session.ctx, merge.Accept)) {
+        try offered.append(arena, .{
+            .label = try session.translated("Merge into its base", .{}),
+            .href = try std.fmt.allocPrint(arena, "/admin/merge/{s}", .{name}),
+        });
+    }
 }
 
 /// `/admin/branches/switch/<name>?path=`: the one-time address that signs you in there,

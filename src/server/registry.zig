@@ -64,6 +64,8 @@ const link_operations = @import("../operations/link.zig");
 const messaging_operations = @import("../operations/messaging.zig");
 const request_operations = @import("../operations/request.zig");
 const branch_operations = @import("../operations/branch.zig");
+const merge_operations = @import("../operations/merge.zig");
+const merge = @import("merge.zig");
 const branches = @import("branches.zig");
 const messaging = @import("../sdk/messaging.zig");
 
@@ -212,9 +214,10 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     provider_operations.operations ++ money_operations.operations ++ ledger_operations.operations ++
     user_type_operations.operations ++ link_operations.operations ++
     messaging_operations.operations ++ request_operations.operations ++
-    branch_operations.operations;
+    branch_operations.operations ++ merge_operations.operations;
 const core_namespaces = [_]sdk.operation.Namespace{
     branch_operations.namespace,
+    merge_operations.namespace,
     heartbeat.namespace,
     project.namespace,
     custom_fields.namespace,
@@ -552,15 +555,18 @@ fn core_owners(comptime count: u32) [count][]const u8 {
     return @splat("");
 }
 
+const core_hooks_len = project.hooks.len + messaging.hooks.len + branches.hooks.len +
+    merge.hooks.len;
+
 pub const registry: sdk.Registry = .{
     .operations = &core_operations ++ native_plugins.merged_operations,
     .namespaces = &core_namespaces ++ native_plugins.merged_namespaces,
     .policies = native_plugins.merged_policies,
-    .hooks = &project.hooks ++ messaging.hooks ++ branches.hooks ++
+    .hooks = &project.hooks ++ messaging.hooks ++ branches.hooks ++ merge.hooks ++
         native_plugins.merged_hooks,
     .operation_owners = &core_owners(core_operations.len) ++
         native_plugins.merged_operation_owners,
-    .hook_owners = &core_owners(project.hooks.len + messaging.hooks.len + branches.hooks.len) ++
+    .hook_owners = &core_owners(core_hooks_len) ++
         native_plugins.merged_hook_owners,
     .jobs = native_plugins.merged_jobs,
     .job_owners = native_plugins.merged_job_owners,

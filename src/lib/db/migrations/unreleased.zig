@@ -55,7 +55,19 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\) STRICT
     );
 
-    // A plugin's connections to accounts elsewhere (OAuth 2), their tokens sealed.
+    try connections(connection);
+    try sign_in_codes(connection);
+    try merge_tables(connection);
+    std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
+    std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
+    std.debug.assert(try db.schema.has_column(connection, "access", "who"));
+    std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+}
+
+/// A plugin's connections to accounts elsewhere (OAuth 2), their tokens sealed.
+fn connections(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
     try connection.exec(
         \\CREATE TABLE IF NOT EXISTS connections (
         \\    plugin       TEXT NOT NULL,
@@ -77,12 +89,49 @@ pub fn up(connection: *db.Db) db.Error!void {
     if (!try db.schema.has_column(connection, "connections", "relay")) {
         try connection.exec("ALTER TABLE connections ADD COLUMN relay TEXT NOT NULL DEFAULT ''");
     }
+}
 
-    try sign_in_codes(connection);
-    std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
-    std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
-    std.debug.assert(try db.schema.has_column(connection, "access", "who"));
-    std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+/// Merging's own: every unit state a merge read or made, kept once by hash; how people
+/// settled a branch's conflicts, until it is merged; what its reviewers said, in the branch.
+fn merge_tables(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS merge_states (
+        \\    hash  TEXT PRIMARY KEY,
+        \\    state TEXT NOT NULL
+        \\) STRICT
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS merge_resolutions (
+        \\    branch TEXT NOT NULL,
+        \\    unit   TEXT NOT NULL,
+        \\    part   TEXT NOT NULL,
+        \\    take   TEXT NOT NULL,
+        \\    chosen TEXT NOT NULL DEFAULT '',
+        \\    ours   TEXT NOT NULL,
+        \\    theirs TEXT NOT NULL,
+        \\    at     INTEGER NOT NULL,
+        \\    by     TEXT,
+        \\    PRIMARY KEY (branch, unit, part)
+        \\) STRICT
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS merge_reviews (
+        \\    id     INTEGER PRIMARY KEY,
+        \\    branch TEXT NOT NULL,
+        \\    status TEXT NOT NULL,
+        \\    body   TEXT NOT NULL DEFAULT '',
+        \\    seq    INTEGER NOT NULL,
+        \\    at     INTEGER NOT NULL,
+        \\    by     TEXT
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS merge_reviews_branch ON merge_reviews (branch, id)",
+    );
+
+    std.debug.assert(try db.schema.has_column(connection, "merge_reviews", "seq"));
 }
 
 /// A sign-in link or code core made for a provider, single use, until it expires.

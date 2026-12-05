@@ -1,0 +1,47 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { Progress } from "@publr/ui/Progress.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeRecordBarProps = {
+  /** The record resolved here: its type and its title. */
+  type_label: string;
+  title: string;
+  /** `Resolved 1 / 4`, and the bar's filled share. */
+  progress: string;
+  width: string;
+  done: number;
+  total: number;
+  previous_href: string;
+  next_href: string;
+};
+
+/** The record being resolved, how far along resolving all of them is, and the way to the
+ * others: Previous and Next go round. */
+export function MergeRecordBar({
+  type_label,
+  title,
+  progress,
+  width,
+  done,
+  total,
+  previous_href,
+  next_href,
+}: MergeRecordBarProps) {
+  return (
+    <div class="flex flex-wrap items-center justify-between gap-6 border-b border-border px-5 py-4" data-part="merge-record">
+      <div class="flex min-w-0 flex-col">
+        <Text as="span" variant="eyebrow-xs" tone="muted">{type_label}</Text>
+        <Heading level={2} size="md">{title}</Heading>
+      </div>
+      <div class="flex items-center gap-6">
+        <Progress value={done} max={total} width={width} label={progress} classes="w-40" />
+        <div class="flex items-center gap-2">
+          <Button href={previous_href} hierarchy="secondary">‹ {Publr.t("Previous")}</Button>
+          <Button href={next_href} hierarchy="secondary">{Publr.t("Next")} ›</Button>
+        </div>
+      </div>
+    </div>
+  );
+}

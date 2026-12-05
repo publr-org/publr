@@ -1,0 +1,174 @@
+import { Publr } from "publr-jsx";
+import { ListDetailPage } from "../layouts/ListDetailPage.ptsx";
+import { MergeList } from "../components/MergeList.ptsx";
+import { MergeApprovePager } from "../components/MergeApprovePager.ptsx";
+import { MergeRecordBar } from "../components/MergeRecordBar.ptsx";
+import { ReferenceDrawer } from "../components/ReferenceDrawer.ptsx";
+import { MergeHeader } from "../components/MergeHeader.ptsx";
+import { MergeResolveForm } from "../components/MergeResolveForm.ptsx";
+import type { CompareValue } from "../components/CompareValues.ptsx";
+
+export type MergeResolveProps = {
+  branch: string;
+  /** `Merge AAA into Production`, for the window's title. */
+  window_title: string;
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  from_href: string;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  /** The record: its type and its title. */
+  type_label: string;
+  title: string;
+  unit: string;
+  /** `approve` when opened from approving what an agent did: confirming goes back there. */
+  back_to: string;
+  /** `Resolved 1 / 4`, and the bar's share. */
+  progress: string;
+  width: string;
+  done: number;
+  total: number;
+  /** Every field both versions changed has a choice; the Resolve button's words. */
+  complete: boolean;
+  button: string;
+  conflicts: number;
+  quiet: number;
+  previous_href: string;
+  next_href: string;
+  close_href: string;
+  /** The records both sides changed, grouped, the open one marked, resolved ones checked:
+   * a page of them at a time, the one holding this record unless another is asked for. */
+  groups: Array<{
+    label: string;
+    items: Array<{ label: string; href: string; current: boolean; marker: string }>;
+  }>;
+  /** The list's items drawn, from 1, of `list_count`; its first page and the next, empty
+   * when this is it, or the last. */
+  list_count: number;
+  list_from: number;
+  list_to: number;
+  list_first_href: string;
+  list_next_href: string;
+  rows: Array<{
+    index: string;
+    part: string;
+    label: string;
+    state: string;
+    /** A word on each version's value: `From the branch`, `Kept here`. */
+    theirs_note: string;
+    ours_note: string;
+    mode: string;
+    custom: boolean;
+    input: string;
+    targets: string[];
+    take: string;
+    theirs: Array<CompareValue>;
+    ours: Array<CompareValue>;
+    theirs_diff: Array<{ text: string; mark: string }>;
+    ours_diff: Array<{ text: string; mark: string }>;
+    pool: Array<CompareValue>;
+    suggestion: string;
+    own_text: string;
+    own_items: Array<CompareValue>;
+  }>;
+};
+
+/** A merge with records changed on both sides opens here, at the first one still to
+ * resolve: the header counts them, the record's bar shows how far along resolving is, then
+ * one record at a time, the branch's version beside this copy's. Previous and Next go round without
+ * keeping anything; Resolve keeps the choices and opens the next one still to resolve, or,
+ * once none is, everything the merge applies. */
+export function MergeResolve({
+  branch,
+  window_title,
+  from_label, from_tone, from_icon, from_live, from_href, into_label, into_tone, into_icon, into_live,
+  type_label,
+  title,
+  unit,
+  back_to,
+  progress,
+  width,
+  done,
+  total,
+  complete,
+  button,
+  conflicts,
+  quiet,
+  previous_href,
+  next_href,
+  close_href,
+  groups,
+  list_count,
+  list_from,
+  list_to,
+  list_first_href,
+  list_next_href,
+  rows,
+}: MergeResolveProps) {
+  return (
+    <ListDetailPage
+      title={window_title}
+      parents={[{ label: Publr.t("Branches"), href: "/admin/settings/branches" }]}
+      header={
+        <MergeHeader
+          branch={branch}
+          from_label={from_label}
+          from_tone={from_tone}
+          from_icon={from_icon}
+          from_live={from_live}
+          from_href={from_href}
+          into_label={into_label}
+          into_tone={into_tone}
+          into_icon={into_icon}
+          into_live={into_live}
+          conflicts
+          abort_href={close_href}
+        />
+      }
+      list_label={Publr.t("Conflicts")}
+      list={
+        <div class="contents">
+          <MergeList groups={groups} />
+          {(list_first_href !== "" || list_next_href !== "") && (
+            <MergeApprovePager shown_from={list_from} shown_to={list_to} change_count={list_count} first_href={list_first_href} next_href={list_next_href} />
+          )}
+        </div>
+      }
+    >
+      <MergeRecordBar
+        type_label={type_label}
+        title={title}
+        progress={progress}
+        width={width}
+        done={done}
+        total={total}
+        previous_href={previous_href}
+        next_href={next_href}
+      />
+      <MergeResolveForm
+        branch={branch}
+        unit={unit}
+        back_to={back_to}
+        complete={complete}
+        button={button}
+        conflicts={conflicts}
+        quiet={quiet}
+        from_label={from_label}
+        from_tone={from_tone}
+        from_icon={from_icon}
+        from_live={from_live}
+        from_href={from_href}
+        into_label={into_label}
+        into_tone={into_tone}
+        into_icon={into_icon}
+        into_live={into_live}
+        rows={rows}
+      />
+      <ReferenceDrawer />
+    </ListDetailPage>
+  );
+}

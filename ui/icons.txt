@@ -4,6 +4,7 @@ branch
 calendar-check
 chart
 check
+code
 components
 device-desktop
 duplicate
@@ -37,6 +38,7 @@ sync
 tag
 text-align-left
 trash
+undo
 upload
 user
 users

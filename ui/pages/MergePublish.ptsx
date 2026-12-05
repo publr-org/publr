@@ -1,0 +1,52 @@
+import { Publr } from "publr-jsx";
+import { AroundPage } from "../layouts/AroundPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergePublishProps = {
+  /** The branch's name. */
+  title: string;
+  /** The copy it goes into. */
+  into_label: string;
+  /** Discarding the branch, not publishing it. */
+  discard: boolean;
+  /** Where the form posts: the merge, or the discard. */
+  action: string;
+  /** Back to the review, in the branch. */
+  back_href: string;
+};
+
+/** Publishing what an agent did, or discarding it, asked once more in the copy it merges
+ * into: the review was in the branch; what changes this copy is done here. */
+export function MergePublish({ title, into_label, discard, action, back_href }: MergePublishProps) {
+  return (
+    <AroundPage title={title}>
+      <div class="flex min-h-screen items-center justify-center" data-part="merge-publish">
+        <form method="post" action={action} class="flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-6">
+          <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+          <input type="hidden" name="close" value="1" />
+          <input type="hidden" name="approved" value="1" />
+          <Heading level={1} size="md">
+            {discard
+              ? Publr.t("Discard {name}?", { name: title })
+              : Publr.t("Deploy {name} to {environment}?", { name: title, environment: into_label })}
+          </Heading>
+          <Text as="p" variant="body-sm" tone="muted">
+            {discard
+              ? Publr.t("The branch and everything in it are deleted. Nothing on {environment} changes.", { environment: into_label })
+              : Publr.t("Every change you reviewed goes live on {environment} as one change. The branch is closed.", { environment: into_label })}
+          </Text>
+          <div class="flex justify-end gap-2">
+            <Button href={back_href} hierarchy="secondary">{Publr.t("Back to the review")}</Button>
+            {discard ? (
+              <Button type="submit" intent="destructive">{Publr.t("Discard")}</Button>
+            ) : (
+              <Button type="submit">{Publr.t("Deploy to {environment}", { environment: into_label })}</Button>
+            )}
+          </div>
+        </form>
+      </div>
+    </AroundPage>
+  );
+}

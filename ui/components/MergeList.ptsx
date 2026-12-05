@@ -1,0 +1,26 @@
+import { ListDetailGroup } from "./ListDetailGroup.ptsx";
+import { ListDetailItem } from "./ListDetailItem.ptsx";
+
+export type MergeListProps = {
+  /** What the merge carries, grouped by what it is: each item where it is dealt with, the
+   * open one marked, a conflict checked once resolved. */
+  groups: Array<{
+    label: string;
+    items: Array<{ label: string; href: string; current: boolean; marker: string }>;
+  }>;
+};
+
+/** The list beside a merge: Content types, each type's records, and the rest. */
+export function MergeList({ groups }: MergeListProps) {
+  return (
+    <div class="contents" data-part="merge-list">
+      {groups.map((group) => (
+        <ListDetailGroup label={group.label}>
+          {group.items.map((item) => (
+            <ListDetailItem label={item.label} href={item.href} current={item.current} marker={item.marker} />
+          ))}
+        </ListDetailGroup>
+      ))}
+    </div>
+  );
+}

@@ -25,6 +25,9 @@ pub const Located = public.Located;
 
 pub const namespace = public.namespace;
 
+/// Where a branch is reviewed: its merge review, in the branch (`adapters/admin/merge.zig`).
+pub const review_path = "/admin/merge/{s}/approve";
+
 pub const unavailable_here = public.unavailable_here;
 
 /// The file a folder that is a copy of another site keeps, naming that site.
@@ -63,13 +66,19 @@ pub fn kinds_of(ctx: *Ctx) Error!Kinds {
     return kinds[0];
 }
 
-/// Copies as people see them: what plugins add to each (`branch.entries`: other names for
-/// it, where a branch is reviewed).
+/// Copies as people see them: each branch with where it is reviewed (its merge review), and
+/// what plugins add to each (`branch.entries`: other names for it, another review).
 pub fn shown(ctx: *Ctx, entries: []Entry) Error![]Entry {
     std.debug.assert(entries.len <= 4096);
 
     if (entries.len == 0) {
         return entries;
+    }
+
+    for (entries) |*entry| {
+        if (entry.kind == .branch and entry.review.len == 0) {
+            entry.review = try std.fmt.allocPrint(ctx.arena, review_path, .{entry.name});
+        }
     }
 
     const changed = try modded(ctx, public.entries_mod, Entry, entries);
@@ -463,7 +472,7 @@ pub const Locate = struct {
     pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
-        std.debug.assert(in.name.len > 0);
+        std.debug.assert(in.name.len <= 255);
 
         const keeper = try host(ctx);
         const live = try live_of(ctx);
