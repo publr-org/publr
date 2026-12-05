@@ -18,8 +18,8 @@ const Error = sdk.Error;
 pub const works_on_copies: sdk.operation.Failure = .{
     .name = "WorksOnCopies",
     .status = 403,
-    .message = "This device works on branches: `publr branch create --name <what>`, then " ++
-        "`--env <name>`",
+    .message = "This device can't change the live site. Make the change in a branch for " ++
+        "your person to review: `publr branch create --name <what>`, then `--env <name>`",
 };
 
 pub const hooks = [_]type{ OnLive, SignedOut };
