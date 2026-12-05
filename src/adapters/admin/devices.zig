@@ -48,8 +48,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         };
     }
 
-    const tool = dashboard.tool_of(&session);
-    const mcp: dashboard.Mcp = if (tool.len > 0) try dashboard.mcp_of(&session) else .{};
+    const mcp = try dashboard.mcp_of(&session);
     const pages = try admin.pager.links(
         arena,
         back,
@@ -60,19 +59,42 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.Devices, .{
-        .tool = tool,
+        .notice = try notice_of(&session),
         .mcp_address = mcp.address,
         .mcp_name = mcp.name,
         .mcp_site = mcp.site,
-        .reachable = dashboard.reachable(&session),
-        .copies = registry.copies_list != null,
         .cursor_link = mcp.cursor_link,
+        .reachable = dashboard.reachable(&session),
+        .proxied = dashboard.proxied(&session),
+        .copies = registry.copies_list != null,
         .everyone = everyone,
         .devices = rows,
         .range = pages.range,
         .previous_href = pages.previous_href,
         .next_href = pages.next_href,
     }, .{});
+}
+
+/// What the last decision on this page left to say, from `?said=`: the device approved
+/// shows in the list once it collects its token, a few seconds later.
+fn notice_of(session: *admin.Session) Error![]const u8 {
+    std.debug.assert(session.signed_in());
+    std.debug.assert(back.len > 0);
+
+    const said = admin.query_param(session, "said") orelse return "";
+
+    if (std.mem.eql(u8, said, "approved")) {
+        return session.translated(
+            "Device approved. Go back to it; it shows here once it connects.",
+            .{},
+        );
+    }
+
+    if (std.mem.eql(u8, said, "denied")) {
+        return session.translated("Device turned away. It cannot act for you.", .{});
+    }
+
+    return "";
 }
 
 pub fn revoke(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -180,7 +202,9 @@ pub fn decide(request: *Request, response: *Response, ctx: *Context) Error!void 
     const session = &post.session;
     const code = post.form.text("code") orelse "";
     const approving = std.mem.eql(u8, post.form.text("decision") orelse "", "approve");
-    const asked = registry.SDK.dispatch(&session.ctx, people.Request, .{
+
+    // Still waiting: approved, denied or lapsed already is said plainly.
+    _ = registry.SDK.dispatch(&session.ctx, people.Request, .{
         .code = code,
     }) catch {
         return gone(session);
@@ -198,20 +222,7 @@ pub fn decide(request: *Request, response: *Response, ctx: *Context) Error!void 
             return session.response.redirect(.see_other, approved.sent_back);
         }
 
-        const acts = try session.translated(
-            "{device} can act for you now.",
-            .{
-                .values = &.{.{
-                    .name = "device",
-                    .value = asked.name,
-                }},
-            },
-        );
-        const close = try session.translated("Go back to it; this page can be closed.", .{});
-        const text = try std.fmt.allocPrint(session.arena, "{s} {s}", .{ acts, close });
-        const heading = try session.translated("Device approved", .{});
-
-        return admin.message(session, heading, text, &[_]Problem{}, back, .{});
+        return session.response.redirect(.see_other, back ++ "?said=approved");
     }
 
     const denied = registry.SDK.dispatch(&session.ctx, people.Deny, .{
@@ -224,18 +235,7 @@ pub fn decide(request: *Request, response: *Response, ctx: *Context) Error!void 
         return session.response.redirect(.see_other, denied.sent_back);
     }
 
-    const text = try session.translated(
-        "{device} was turned away.",
-        .{
-            .values = &.{.{
-                .name = "device",
-                .value = asked.name,
-            }},
-        },
-    );
-    const heading = try session.translated("Device denied", .{});
-
-    try admin.message(session, heading, text, &[_]Problem{}, back, .{});
+    try session.response.redirect(.see_other, back ++ "?said=denied");
 }
 
 const Problem = struct {

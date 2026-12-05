@@ -165,6 +165,10 @@ session cookie, and then needs no CSRF token. The token comes from signing in by
 `POST /api/device.poll` until `approved`, then `POST /api/device.claim` once
 ([Authentication: Devices](auth.md#devices)).
 
+Behind an identity-aware proxy that takes its own bearer token (oauth2-proxy with Google, for
+the `publr` command signed in to Google), `Authorization` carries the proxy's token and the
+device's token goes in `X-Publr-Device: <token>`, which is read first.
+
 ## Authentication
 
 | Route | What |

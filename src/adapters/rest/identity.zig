@@ -194,6 +194,10 @@ pub fn identify_on_site(
 ) Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
 
+    if (request.header(device_header)) |token| {
+        return identify_device_token(std.mem.trim(u8, token, " "), arena, project);
+    }
+
     if (request.header("authorization")) |authorization| {
         return identify_device(authorization, arena, project);
     }
@@ -342,6 +346,10 @@ pub fn identify_staff(
     };
 }
 
+/// Where a device's token goes when `Authorization` is taken by an identity-aware proxy in
+/// front of the site (its own bearer, a Google ID token): read before `Authorization`.
+pub const device_header = "x-publr-device";
+
 /// A device's request: `Authorization: Bearer <token>`. It carries no session, so no CSRF
 /// token either: nothing sends the header on its own, as a browser sends a cookie. Anything
 /// else in the header, or a token that does not work, is anonymous.
@@ -361,6 +369,19 @@ fn identify_device(
     }
 
     const token = std.mem.trim(u8, authorization[prefix.len..], " ");
+
+    return identify_device_token(token, arena, project);
+}
+
+/// The device a token names, from either header; a token that does not work is anonymous.
+fn identify_device_token(
+    token: []const u8,
+    arena: std.mem.Allocator,
+    project: *const Project,
+) Identity {
+    std.debug.assert(project.connection.transaction_depth == 0);
+    std.debug.assert(token.len <= 64 << 10);
+
     const now_ms = sdk.context.wall_clock_ms(project.io);
     const connection = project.connection;
     const device = device_module.validate(connection, arena, token, now_ms) catch return .{};
@@ -769,6 +790,48 @@ test "a device's bearer token: its account, its scope, no CSRF; revoked, anonymo
     const malformed = "GET /api/device.list HTTP/1.1\r\nHost: h\r\n" ++
         "Authorization: Basic x\r\n\r\n";
     try std.testing.expectEqual(@as(u16, 403), (try flow.call(malformed, "")).status.code());
+}
+
+test "behind a proxy: the device's token in X-Publr-Device, the proxy's bearer beside it" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const routes = @import("../../server/routes.zig");
+    var flow: routes.testing.Flow = undefined;
+    flow.init(.{
+        .connection = &harness.fixture.connection,
+        .auth = &harness.auth,
+        .io = std.testing.io,
+    }, arena_state.allocator());
+
+    var system = harness.ctx(.system);
+    try @import("../../operations/user.zig").seed_editor(&system);
+
+    const email = "editor@example.com";
+    const editor = (try user_module.find_by_email(system.db, flow.arena, email)).?;
+    const created = try device_module.create(system.db, std.testing.io, flow.arena, .{
+        .user_id = editor.user.id,
+        .name = "laptop",
+        .scope = "production",
+    }, 1);
+    const template = "GET /api/device.list HTTP/1.1\r\nHost: h\r\n" ++
+        "Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.e30.c2ln\r\nX-Publr-Device: {s}\r\n\r\n";
+
+    const listed = try flow.call(try flow.head(template, .{created.token_text()}), "");
+    try std.testing.expectEqual(@as(u16, 200), listed.status.code());
+    try std.testing.expect(std.mem.indexOf(u8, listed.body, "\"current\":true") != null);
+
+    // The proxy's bearer alone is no device of this site's.
+    const bearer_only = "GET /api/device.list HTTP/1.1\r\nHost: h\r\n" ++
+        "Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.e30.c2ln\r\n\r\n";
+    try std.testing.expectEqual(@as(u16, 403), (try flow.call(bearer_only, "")).status.code());
+
+    const wrong = try flow.head(template, .{"not-a-token"});
+    try std.testing.expectEqual(@as(u16, 403), (try flow.call(wrong, "")).status.code());
 }
 
 test "a project's cookie names: its own, stable, and apart from another's" {

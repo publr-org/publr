@@ -10,8 +10,8 @@ const activity = @import("../../operations/activity.zig");
 const health = @import("../../operations/health.zig");
 const statuses = @import("../../operations/status.zig");
 const role = @import("../../model/role.zig");
-const agent_setup = @import("agent_setup.zig");
 const oauth = @import("../../server/oauth.zig");
+const identity = @import("../rest/identity.zig");
 
 const Props = admin.views.Dashboard.Props;
 const Earlier = admin.views.Dashboard.EarlierItem;
@@ -34,7 +34,6 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
     const asked = admin.query_param(session, "ask") orelse "";
     const tool_names = try tool_names_of(session);
     var props: Props = .{
-        .tool = if (asked.len > 0 or tool_names.len > 0) "" else tool_of(session),
         .connected = connected,
         .tool_names = tool_names,
         .waiting = &.{},
@@ -45,14 +44,13 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
         .folder_command = "",
         .install_command = "",
         .login_command = "",
-        .agent_command = "",
-        .agent_prompt = "",
         .earlier = &.{},
         .mcp_address = "",
         .mcp_name = "",
         .mcp_site = "",
         .cursor_link = "",
         .reachable = reachable(session),
+        .proxied = proxied(session),
     };
 
     if (tool_names.len > 0) {
@@ -60,14 +58,12 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
         props.changes = if (props.sees_changes) try changes_of(session) else &.{};
     }
 
-    if (props.tool.len > 0) {
-        const mcp = try mcp_of(session);
+    const mcp = try mcp_of(session);
 
-        props.mcp_address = mcp.address;
-        props.mcp_name = mcp.name;
-        props.mcp_site = mcp.site;
-        props.cursor_link = mcp.cursor_link;
-    }
+    props.mcp_address = mcp.address;
+    props.mcp_name = mcp.name;
+    props.mcp_site = mcp.site;
+    props.cursor_link = mcp.cursor_link;
 
     try fill_conversations(session, &props);
 
@@ -93,7 +89,6 @@ pub fn agents_step(
     }
 
     var props: Props = .{
-        .tool = "other",
         .connected = false,
         .tool_names = "",
         .waiting = &.{},
@@ -102,14 +97,13 @@ pub fn agents_step(
         .folder_command = "",
         .install_command = "",
         .login_command = "",
-        .agent_command = "",
-        .agent_prompt = "",
         .earlier = &.{},
         .mcp_address = "",
         .mcp_name = "",
         .mcp_site = "",
         .cursor_link = "",
         .reachable = false,
+        .proxied = false,
     };
 
     try fill_agents(&session, &props);
@@ -318,34 +312,6 @@ fn ago_of(session: *const admin.Session, at: i64) admin.Error![]const u8 {
     return admin.time_text(session.arena, session.local_ms(at))[0.."YYYY-MM-DD".len];
 }
 
-/// The tool picked to connect, its setup shown; none unless `?tool=` names one.
-pub fn tool_of(session: *admin.Session) []const u8 {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(tools.len > 1);
-
-    const asked = admin.query_param(session, "tool") orelse return "";
-
-    return known_tool(asked) orelse "";
-}
-
-/// The tools with their own steps to connect.
-const tools = [_][]const u8{
-    "claude_code", "codex", "cursor", "windsurf", "claude_ai", "chatgpt", "other",
-};
-
-fn known_tool(text: []const u8) ?[]const u8 {
-    std.debug.assert(text.len <= 64 << 10);
-    std.debug.assert(tools.len > 1);
-
-    for (tools) |tool| {
-        if (std.mem.eql(u8, text, tool)) {
-            return tool;
-        }
-    }
-
-    return null;
-}
-
 /// The commands that set an agent to work on this project. Opened on this machine, with
 /// the folder `serve` runs in known and no host running it (`registry.hosted`): work in
 /// that folder with its own binary. Otherwise:
@@ -362,10 +328,7 @@ fn fill_agents(session: *admin.Session, props: *Props) admin.Error!void {
     if (registry.hosted or project.folder.len == 0 or !hosts.host_on_this_machine(host)) {
         const host_url = try definitions.host_url_of(session);
         const site = try std.fmt.allocPrint(arena, "{s}{s}", .{ host_url, project.admin_path() });
-        const agent = try agent_setup.of(session, site);
 
-        props.agent_command = agent.command;
-        props.agent_prompt = agent.prompt;
         props.login_command = try std.fmt.allocPrint(arena, "publr login {s}", .{site});
 
         return;
@@ -378,24 +341,36 @@ fn fill_agents(session: *admin.Session, props: *Props) admin.Error!void {
     props.install_command = try std.fmt.allocPrint(arena, "{s} skill install", .{binary});
 }
 
-/// Whether this site's address answers from the internet: where it is on this computer, a chat
-/// app's servers cannot add it.
+/// Whether an identity-aware proxy stands in front of the admin: it lets only its own people
+/// through, so a tool given the address goes through the publr command or not at all.
+pub fn proxied(session: *const admin.Session) bool {
+    std.debug.assert(session.signed_in());
+
+    return identity.proxy_for(session.request, session.arena, session.project) != null;
+}
+
+/// Whether a chat app's servers can add this site: its address answers from the internet,
+/// and no sign-in stands in front of it.
 pub fn reachable(session: *const admin.Session) bool {
     std.debug.assert(session.signed_in());
 
-    return !hosts.host_on_this_machine(session.request.header("host") orelse "");
+    const host = session.request.header("host") orelse "";
+
+    return !hosts.host_on_this_machine(host) and !proxied(session);
 }
 
 pub const Mcp = struct {
+    /// This site's MCP address, `<admin address>/mcp`, which an app adds.
     address: []const u8 = "",
-    /// What a tool calls this site (`publr-<site>`), so several sites sit side by side.
+    /// What an app calls this site (`publr-<site>`), so several sites sit side by side.
     name: []const u8 = "",
-    /// The admin's address, which an agent links a folder to.
+    /// The admin's address, which an agent signs in to.
     site: []const u8 = "",
+    /// Cursor's link that adds this site's MCP server.
     cursor_link: []const u8 = "",
 };
 
-/// This site's MCP address, which every tool adds, and Cursor's link that adds it.
+/// This site's MCP address, what an app calls it, and Cursor's link that adds it.
 pub fn mcp_of(session: *admin.Session) admin.Error!Mcp {
     std.debug.assert(session.signed_in());
     std.debug.assert(cursor_install.len > 0);
@@ -603,11 +578,4 @@ test "a path becomes one shell word" {
     try std.testing.expectEqualStrings("/sites/blog", try quoted(arena, "/sites/blog"));
     try std.testing.expectEqualStrings("'/my sites/blog'", try quoted(arena, "/my sites/blog"));
     try std.testing.expectEqualStrings("'/Dawid'\\''s'", try quoted(arena, "/Dawid's"));
-}
-
-test "only the tools offered are remembered" {
-    try std.testing.expectEqualStrings("cursor", known_tool("cursor").?);
-    try std.testing.expect(known_tool("here") == null);
-    try std.testing.expect(known_tool("keys") == null);
-    try std.testing.expect(known_tool("") == null);
 }

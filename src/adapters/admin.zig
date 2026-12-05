@@ -970,28 +970,18 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expectEqualStrings("/admin/content", created.header("Location").?);
     try std.testing.expect(std.mem.startsWith(u8, flow.cookie, "publr_session="));
 
+    // Until a tool is connected, the Overview gives one prompt that sets any agent up and
+    // signs it in at this site, and a chat app this site's MCP address.
     const here = try flow.call("GET", "/admin", "");
-    try std.testing.expect(std.mem.indexOf(u8, here.body, "/admin?tool=cursor") != null);
-
-    const overview = try flow.call("GET", "/admin?tool=cursor", "");
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "Copy prompt") != null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "Run publr login http://h.") != null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "http://h/mcp") != null);
+    // Apps set up in their own settings keep their steps: Cursor's link, the chat apps' own.
     const add_link = "cursor://anysphere.cursor-deeplink/mcp/install?name=publr-h&amp;config=";
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, add_link) != null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "publr setup cursor") != null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "this one is http://h.") != null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "Ask in Cursor") != null);
-
-    const claude_code = try flow.call("GET", "/admin?tool=claude_code", "");
-    const add_command = "claude mcp add --transport http publr-h http://h/mcp";
-    try std.testing.expect(std.mem.indexOf(u8, claude_code.body, add_command) != null);
-    try std.testing.expect(std.mem.indexOf(u8, claude_code.body, "type /mcp") != null);
-
-    const codex = try flow.call("GET", "/admin?tool=codex", "");
-    try std.testing.expect(std.mem.indexOf(u8, codex.body, "codex mcp add publr-h --url") != null);
-    try std.testing.expect(std.mem.indexOf(u8, codex.body, "Ask in Codex") != null);
-    try std.testing.expect(std.mem.indexOf(u8, codex.body, "Cursor&#39;s chat") == null);
-    try std.testing.expect(std.mem.indexOf(u8, codex.body, "Cursor's chat") == null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "agent-tab-here") == null);
-    try std.testing.expect(std.mem.indexOf(u8, overview.body, "<textarea") == null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, add_link) != null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "choose Add custom connector") != null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "agent-tab-here") == null);
+    try std.testing.expect(std.mem.indexOf(u8, here.body, "<textarea") == null);
 
     const handed = try flow.call("GET", "/admin?ask=Add+a+page", "");
     try std.testing.expect(std.mem.indexOf(u8, handed.body, "<textarea") != null);
@@ -1015,7 +1005,7 @@ test "admin over http: setup, login, types and content through plain forms" {
     );
 
     const lending = try flow.call("GET", "/admin", "");
-    try std.testing.expect(std.mem.indexOf(u8, lending.body, "/admin?tool=cursor") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lending.body, "Copy prompt") != null);
 
     _ = try store.devices.create(
         &harness.fixture.connection,
@@ -1029,15 +1019,14 @@ test "admin over http: setup, login, types and content through plain forms" {
         2,
     );
 
-    const set_up = try flow.call("GET", "/admin?tool=cursor", "");
-    try std.testing.expect(std.mem.indexOf(u8, set_up.body, "/admin?tool=cursor") == null);
-    try std.testing.expect(std.mem.indexOf(u8, set_up.body, "mcp/install") == null);
+    const set_up = try flow.call("GET", "/admin", "");
+    try std.testing.expect(std.mem.indexOf(u8, set_up.body, "Copy prompt") == null);
     try std.testing.expect(std.mem.indexOf(u8, set_up.body, "Connect another tool") != null);
 
-    const devices_page = try flow.call("GET", "/admin/settings/devices?tool=cursor", "");
-    try std.testing.expect(std.mem.indexOf(u8, devices_page.body, "mcp/install") != null);
+    const devices_page = try flow.call("GET", "/admin/settings/devices", "");
+    try std.testing.expect(std.mem.indexOf(u8, devices_page.body, "Connect a tool") != null);
     try std.testing.expect(
-        std.mem.indexOf(u8, devices_page.body, "/admin/settings/devices?tool=codex") != null,
+        std.mem.indexOf(u8, devices_page.body, "Run publr login http://h.") != null,
     );
 
     const structure = try flow.call("GET", "/admin/structure", "");

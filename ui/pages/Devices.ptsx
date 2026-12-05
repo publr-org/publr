@@ -5,6 +5,13 @@ import { DeviceAccess } from "../components/DeviceAccess.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { ConfirmAction } from "../components/ConfirmAction.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Dialog } from "@publr/ui/Dialog.ptsx";
+import { DialogClose } from "@publr/ui/DialogClose.ptsx";
+import { DialogContent } from "@publr/ui/DialogContent.ptsx";
+import { DialogDescription } from "@publr/ui/DialogDescription.ptsx";
+import { DialogTitle } from "@publr/ui/DialogTitle.ptsx";
+import { DialogTrigger } from "@publr/ui/DialogTrigger.ptsx";
 import { Drawer } from "@publr/ui/Drawer.ptsx";
 import { DrawerClose } from "@publr/ui/DrawerClose.ptsx";
 import { DrawerContent } from "@publr/ui/DrawerContent.ptsx";
@@ -14,7 +21,6 @@ import { DrawerTrigger } from "@publr/ui/DrawerTrigger.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
-import { SectionTitle } from "@publr/ui/SectionTitle.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { Table } from "@publr/ui/Table.ptsx";
@@ -25,19 +31,20 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
 
 export type DevicesProps = {
-  /** The tool picked to connect (`claude_code`, `codex`, `cursor`, `windsurf`, `other`), its
-   * setup shown; empty when none is. */
-  tool: string;
-  /** This site's MCP address, `<admin address>/mcp`, which every tool adds. */
+  /** What the last decision here left to say: a device approved or turned away. */
+  notice: string;
+  /** This site's MCP address, `<admin address>/mcp`, which an app adds. */
   mcp_address: string;
-  /** What a tool calls this site, `publr-<site>`. */
+  /** What an app calls this site, `publr-<site>`. */
   mcp_name: string;
-  /** The admin's address, which an agent links a project folder to. */
+  /** The admin's address, which an agent signs in to. */
   mcp_site: string;
   /** Cursor's link that adds this site's MCP server. */
   cursor_link: string;
-  /** The address can be reached from the internet, so chat apps can add it. */
+  /** The internet reaches the site with no sign-in in front, so chat apps can add it. */
   reachable: boolean;
+  /** A sign-in stands in front of the site: an app given the address cannot get through. */
+  proxied: boolean;
   /** The site keeps copies of itself, so writing on it is a choice of its own. */
   copies: boolean;
   /** Every account's devices, for an administrator; else only the viewer's own. */
@@ -64,28 +71,40 @@ export type DevicesProps = {
 };
 
 /** The agents and tools acting for an account, each under the scope its person chose, and a
- * way to stop each one. A tool is connected from its own side, its steps here, and approved
- * in the browser. */
-export function Devices({ tool, mcp_address, mcp_name, mcp_site, cursor_link, reachable, copies, everyone, devices, range, previous_href, next_href }: DevicesProps) {
+ * way to stop each one. An agent connects itself from the prompt in the Connect a tool
+ * dialog, and is approved in the browser. */
+export function Devices({ notice, mcp_address, mcp_name, mcp_site, cursor_link, reachable, proxied, copies, everyone, devices, range, previous_href, next_href }: DevicesProps) {
   return (
     <IndexPage
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
       title={Publr.t("Devices")}
       description={Publr.t("Agents and tools that act for an account. Each does only what its person approved, and never deletes anything for good.")}
-      notice={
-        <div class="flex flex-col gap-3">
-          <SectionTitle title={Publr.t("Connect a tool")} classes="px-0" />
-          <div class="w-full max-w-2xl">
-            <ConnectTool base="/admin/settings/devices" tool={tool} address={mcp_address} name={mcp_name} site={mcp_site} cursor_link={cursor_link} reachable={reachable} start />
-          </div>
-        </div>
+      actions={
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button type="button">{Publr.t("Connect a tool")}</Button>
+          </DialogTrigger>
+          <DialogContent size="lg">
+            <DialogTitle>{Publr.t("Connect a tool")}</DialogTitle>
+            <DialogDescription>{Publr.t("Pick what you use. You approve it here, in the browser it opens.")}</DialogDescription>
+            <div class="mt-5">
+              <ConnectTool site={mcp_site} address={mcp_address} name={mcp_name} cursor_link={cursor_link} reachable={reachable} proxied={proxied} start />
+            </div>
+            <div class="mt-6 flex justify-end">
+              <DialogClose asChild>
+                <Button type="button" hierarchy="secondary">{Publr.t("Close")}</Button>
+              </DialogClose>
+            </div>
+          </DialogContent>
+        </Dialog>
       }
+      notice={notice !== "" && <Callout title={notice} />}
       empty={
         devices.length === 0 && (
           <Empty>
             <EmptyTitle>{Publr.t("No devices")}</EmptyTitle>
             <EmptyDescription>
-              {Publr.t("Connect a tool above; you approve it in the browser it opens.")}
+              {Publr.t("Use Connect a tool; you approve it in the browser it opens.")}
             </EmptyDescription>
           </Empty>
         )
