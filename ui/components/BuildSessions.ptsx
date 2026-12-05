@@ -1,0 +1,50 @@
+import { Publr } from "publr-jsx";
+import { Card } from "@publr/ui/Card.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { SectionTitle } from "@publr/ui/SectionTitle.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { ToolMark } from "./ToolMark.ptsx";
+import { state } from "./BuildBox.ptsx";
+
+export type BuildSessionsProps = {
+  /** Every session: Settings › AI › Agent sessions. */
+  sessions_href: string;
+};
+
+/** Your sessions: the newest three, from every tool, each with its tool's mark, what was
+ * asked, where it stands and how far it came; each opens its review or its conversation. */
+export function BuildSessions({ sessions_href }: BuildSessionsProps) {
+  return (
+    <>
+      {state.sessions.length > 0 && (
+        <section class="flex w-full flex-col gap-3" aria-label={Publr.t("Your sessions")}>
+          <div class="flex items-center justify-between gap-4">
+            <SectionTitle title={Publr.t("Your sessions")} classes="px-0" />
+            <Link href={sessions_href} variant="body-sm">{Publr.t("See all")}</Link>
+          </div>
+          <div class="grid gap-3 md:grid-cols-3">
+            {state.sessions.map((one) => (
+              <Card key={one.key} size="compact" classes="relative">
+                <div class="flex flex-col gap-2 p-4">
+                  <div class="flex items-center gap-2">
+                    <ToolMark tool={one.tool} />
+                    {one.href !== "" ? (
+                      <Link href={one.href} variant="body-md" tone="default" classes="min-w-0 flex-1 truncate after:absolute after:inset-0 after:content-['']">{one.title}</Link>
+                    ) : (
+                      <Text as="span" variant="body-md" classes="min-w-0 flex-1 truncate">{one.title}</Text>
+                    )}
+                    <Status tone={one.status === "working" ? "info" : one.status === "review" ? "review" : one.status === "changes" ? "warning" : one.status === "live" ? "success" : one.status === "failed" ? "error" : "neutral"}>
+                      {one.label}
+                    </Status>
+                  </div>
+                  <Text as="span" variant="body-sm" tone="muted" classes="truncate">{one.meta}</Text>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

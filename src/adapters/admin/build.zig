@@ -1,22 +1,24 @@
-//! Build: connecting the tool a person builds with, the ask box while a model provider is
-//! connected, the tools connected and the person's earlier conversations.
+//! Build: the one place to build. What to start from, the agent to build with (each
+//! connected one, and the model provider here), and the person's sessions from every tool.
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const definitions = @import("definitions.zig");
 const hosts = @import("../../server/hosts.zig");
 const ai = @import("../../operations/ai.zig");
-const ai_model = @import("../../model/ai.zig");
-const people = @import("../../operations/device/people.zig");
 const role = @import("../../model/role.zig");
+const presets = @import("../../server/presets.zig");
 const agent_setup = @import("agent_setup.zig");
 const oauth = @import("../../server/oauth.zig");
+const frame_pages = @import("frame/pages.zig");
+const picker = @import("build/picker.zig");
+const sessions = @import("build/sessions.zig");
 
 const Props = admin.views.Build.Props;
-const Earlier = admin.views.Build.EarlierItem;
-
-/// The tools Build names, the last used first.
-const devices_shown_max: u32 = 3;
+const Preset = admin.views.Build.PresetsItem;
+const Question = admin.views.Build.QuestionsItem;
+const AgentItem = admin.views.Build.AgentsItem;
+const SessionItem = admin.views.Build.SessionsItem;
 
 /// `GET /admin/build`: Build, with words handed over from a site page (`?ask=`, `?page=`) in
 /// its prompt.
@@ -33,51 +35,71 @@ pub fn page(
     try admin.screen(&session, .ok, admin.views.Build, try props_of(&session), .{});
 }
 
-/// Everything Build shows: how to connect a tool, or once one is the tools connected; and the
-/// person's conversations.
+/// Everything Build shows: what to start from, the agents to build with and how each opens,
+/// building here while a model provider is connected, and the person's sessions.
 pub fn props_of(session: *admin.Session) admin.Error!Props {
     std.debug.assert(session.signed_in());
     std.debug.assert(session.project.folder.len == 0 or session.project.binary.len > 0);
 
-    const connected = ai.connected(&session.ctx);
-    const asked = admin.query_param(session, "ask") orelse "";
-    const tool_names = try tool_names_of(session);
-    var props: Props = .{
-        .tool = if (asked.len > 0 or tool_names.len > 0) "" else tool_of(session),
-        .connected = connected,
-        .tool_names = tool_names,
-        .sees_tools = session.ctx.caller.holds(role.admin),
-        .asked = asked,
+    const found = try picker.agents(session);
+    const kind = admin.query_param(session, "kind") orelse "";
+    const listed = try sessions.list(session);
+    const admin_here = session.ctx.caller.holds(role.admin);
+
+    return .{
+        .presets = try picker.presets_as(Preset, Question, session),
+        .kind = if (presets.find(kind) != null) kind else "",
+        .agents = if (admin_here) try agents_as(session, found.agents) else &.{},
+        .desktop = found.desktop,
+        .here = try picker.here_label(session, ai.connected(&session.ctx)),
+        .site = try site_of(session),
+        .sessions = try sessions.as(SessionItem, session, listed, sessions_shown_max),
+        .sessions_href = frame_pages.ai_sessions_address,
+        .asked = admin.query_param(session, "ask") orelse "",
         .asked_on = admin.query_param(session, "page") orelse "",
-        .folder_command = "",
-        .install_command = "",
-        .login_command = "",
-        .agent_command = "",
-        .agent_prompt = "",
-        .earlier = &.{},
-        .mcp_address = "",
-        .mcp_name = "",
-        .mcp_site = "",
-        .cursor_link = "",
-        .reachable = reachable(session),
     };
-
-    if (props.tool.len > 0) {
-        const mcp = try mcp_of(session);
-
-        props.mcp_address = mcp.address;
-        props.mcp_name = mcp.name;
-        props.mcp_site = mcp.site;
-        props.cursor_link = mcp.cursor_link;
-    }
-
-    try fill_conversations(session, &props);
-
-    return props;
 }
 
-/// `GET /admin/agents`: Build's agents step for a tool that opens the agent's terminal
-/// itself (the Companion's side panel): the folder to open it in and the commands to run there.
+/// The sessions Build shows; Settings › AI › Agent sessions lists them all.
+const sessions_shown_max: u32 = 3;
+
+fn agents_as(session: *admin.Session, found: []const picker.Agent) admin.Error![]AgentItem {
+    std.debug.assert(session.signed_in());
+
+    const shown = try session.arena.alloc(AgentItem, found.len);
+
+    for (found, shown) |agent, *one| {
+        one.* = .{
+            .id = agent.id,
+            .tool = agent.tool,
+            .label = agent.label,
+            .computer = agent.computer,
+            .opens = agent.opens,
+            .how = agent.how,
+        };
+    }
+
+    std.debug.assert(shown.len == found.len);
+
+    return shown;
+}
+
+/// The admin's address, which Build hands an agent with what to build.
+fn site_of(session: *admin.Session) admin.Error![]const u8 {
+    std.debug.assert(session.signed_in());
+
+    const host_url = try definitions.host_url_of(session);
+
+    return std.fmt.allocPrint(session.arena, "{s}{s}", .{
+        host_url,
+        session.project.admin_path(),
+    });
+}
+
+/// `GET /admin/agents`: how an agent gets to work on this site. For a tool that opens the
+/// agent's terminal itself (the Companion's side panel): the folder to open it in and the
+/// commands to run there. With `?prompt=1`, Build's Connect an agent: the prompt that sets an
+/// agent up anywhere, carrying a sign-in offered now (`device offer`).
 pub fn agents_step(
     request: *admin.Request,
     response: *admin.Response,
@@ -94,56 +116,41 @@ pub fn agents_step(
         });
     }
 
-    var props: Props = .{
-        .tool = "other",
-        .connected = false,
-        .tool_names = "",
-        .sees_tools = false,
-        .folder_command = "",
-        .install_command = "",
-        .login_command = "",
-        .agent_command = "",
-        .agent_prompt = "",
-        .earlier = &.{},
-        .mcp_address = "",
-        .mcp_name = "",
-        .mcp_site = "",
-        .cursor_link = "",
-        .reachable = false,
-    };
+    var steps: Steps = .{};
 
-    try fill_agents(&session, &props);
+    try fill_agents(&session, &steps);
 
-    const here = props.folder_command.len > 0;
+    const here = steps.folder_command.len > 0;
+    const asked = std.mem.eql(u8, admin.query_param(&session, "prompt") orelse "", "1");
+
+    if (asked and steps.agent_prompt.len == 0) {
+        steps.agent_prompt = (try agent_setup.of(&session, try site_of(&session))).prompt;
+    }
 
     try response.json(.ok, .{
         .folder = if (here) session.project.folder else null,
         .binary = if (here) session.project.binary else null,
-        .folder_command = props.folder_command,
+        .folder_command = steps.folder_command,
         // The Companion runs it in the folder it opened: only the site's own folder has it.
-        .install_command = if (here) props.install_command else "",
-        .login_command = props.login_command,
+        .install_command = if (here) steps.install_command else "",
+        .login_command = steps.login_command,
+        .prompt = if (asked) steps.agent_prompt else "",
     });
 }
 
-/// The tools connected to this site, whoever connected them, named; empty means it is still
-/// to set up.
-fn tool_names_of(session: *admin.Session) admin.Error![]const u8 {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(devices_shown_max > 0);
-
-    const arena = session.arena;
-    const found = people.recently_used(&session.ctx, devices_shown_max) catch {
-        return error.OutOfMemory;
-    };
-    const names = try arena.alloc([]const u8, found.len);
-
-    for (found, names) |device, *name| {
-        name.* = device.name;
-    }
-
-    return std.mem.join(arena, ", ", names);
-}
+/// The commands that set an agent to work on this project, as `fill_agents` finds them.
+const Steps = struct {
+    /// `cd` into the project's folder; empty unless the admin is open on this machine.
+    folder_command: []const u8 = "",
+    /// The project's own binary installing the skill, run from its folder.
+    install_command: []const u8 = "",
+    /// Signing an agent in at this site's address; empty when it works in the folder.
+    login_command: []const u8 = "",
+    /// Away from the folder: the one command that sets the agent's computer up.
+    agent_command: []const u8 = "",
+    /// Away from the folder: the same for an agent to run itself, explained.
+    agent_prompt: []const u8 = "",
+};
 
 /// The tool picked to connect, its setup shown; none unless `?tool=` names one.
 pub fn tool_of(session: *admin.Session) []const u8 {
@@ -178,9 +185,9 @@ fn known_tool(text: []const u8) ?[]const u8 {
 /// that folder with its own binary. Otherwise:
 /// the publr command, signed in at the address the browser used, the skill in the agent's
 /// own folder.
-fn fill_agents(session: *admin.Session, props: *Props) admin.Error!void {
+fn fill_agents(session: *admin.Session, steps: *Steps) admin.Error!void {
     std.debug.assert(session.signed_in());
-    std.debug.assert(props.login_command.len == 0);
+    std.debug.assert(steps.login_command.len == 0);
 
     const arena = session.arena;
     const project = session.project;
@@ -191,9 +198,9 @@ fn fill_agents(session: *admin.Session, props: *Props) admin.Error!void {
         const site = try std.fmt.allocPrint(arena, "{s}{s}", .{ host_url, project.admin_path() });
         const agent = try agent_setup.of(session, site);
 
-        props.agent_command = agent.command;
-        props.agent_prompt = agent.prompt;
-        props.login_command = try std.fmt.allocPrint(arena, "publr login {s}", .{site});
+        steps.agent_command = agent.command;
+        steps.agent_prompt = agent.prompt;
+        steps.login_command = try std.fmt.allocPrint(arena, "publr login {s}", .{site});
 
         return;
     }
@@ -201,8 +208,8 @@ fn fill_agents(session: *admin.Session, props: *Props) admin.Error!void {
     const folder = try quoted(arena, project.folder);
     const binary = try quoted(arena, project.binary);
 
-    props.folder_command = try std.fmt.allocPrint(arena, "cd {s}", .{folder});
-    props.install_command = try std.fmt.allocPrint(arena, "{s} skill install", .{binary});
+    steps.folder_command = try std.fmt.allocPrint(arena, "cd {s}", .{folder});
+    steps.install_command = try std.fmt.allocPrint(arena, "{s} skill install", .{binary});
 }
 
 /// Whether this site's address answers from the internet: where it is on this computer, a chat
@@ -355,52 +362,6 @@ test "a tool names each site after its folder or its address" {
     for (cases) |case| {
         try std.testing.expectEqualStrings(case.name, try server_name(arena, case.site));
     }
-}
-
-/// The person's conversations, newest first, each leading to its workspace.
-fn fill_conversations(session: *admin.Session, props: *Props) admin.Error!void {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(props.earlier.len == 0);
-
-    const arena = session.arena;
-    const listed = registry.SDK.dispatch(&session.ctx, ai.List, .{}) catch |err| switch (err) {
-        error.Denied => return,
-        else => return error.OutOfMemory,
-    };
-    const earlier = try arena.alloc(Earlier, listed.conversations.len);
-
-    for (listed.conversations, earlier) |conversation, *item| {
-        item.* = .{
-            .id = conversation.id,
-            .prompt = ai_model.summary_of(conversation.prompt),
-            .label = try label_of(session, conversation.state),
-            .href = try std.fmt.allocPrint(arena, "/admin/ai/{s}", .{conversation.id}),
-        };
-    }
-
-    props.earlier = earlier;
-}
-
-/// A conversation's state as Build words it.
-fn label_of(session: *const admin.Session, state: []const u8) admin.Error![]const u8 {
-    std.debug.assert(state.len <= 64);
-
-    const labels = [_][2][]const u8{
-        .{ "running", try session.translated("Working", .{}) },
-        .{ "stopping", try session.translated("Stopping", .{}) },
-        .{ "finished", try session.translated("Done", .{}) },
-        .{ "stopped", try session.translated("Stopped", .{}) },
-        .{ "waiting", try session.translated("Waiting for you", .{}) },
-        .{ "failed", try session.translated("Failed", .{}) },
-    };
-
-    for (labels) |pair| {
-        if (std.mem.eql(u8, pair[0], state)) {
-            return pair[1];
-        }
-    }
-
-    return state;
 }
 
 /// A path as a shell word: as it is when nothing in it needs quoting, else in single quotes.
