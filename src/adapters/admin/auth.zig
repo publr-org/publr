@@ -19,12 +19,15 @@ const Response = admin.Response;
 const Context = admin.Context;
 const Error = admin.Error;
 const Session = admin.Session;
+/// Where a tool's steps to connect it are shown (`?tool=`).
+const devices_page = @import("devices.zig").back;
 const Form = admin.Form;
 const views = admin.views;
 
 /// `GET /admin`: setup or login when needed, otherwise Content. Words handed over to build
-/// with (`?ask=`, `?page=`) and a tool to connect (`?tool=`) go on to Build, through the login
-/// when there is one to pass.
+/// with (`?ask=`, `?page=`) and a kind to start from (`?kind=`) go on to Build, a tool to
+/// connect (`?tool=`) to its steps on Settings › Devices, through the login when there is one
+/// to pass.
 pub fn home(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
@@ -37,12 +40,18 @@ pub fn home(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     const query = request.query();
     const handed = admin.query_param(&session, "ask") != null or
-        admin.query_param(&session, "tool") != null;
+        admin.query_param(&session, "kind") != null;
 
     if (handed) {
         const build = try std.fmt.allocPrint(session.arena, "/admin/build?{s}", .{query});
 
         return response.redirect(.see_other, build);
+    }
+
+    if (admin.query_param(&session, "tool") != null) {
+        const steps = try std.fmt.allocPrint(session.arena, "{s}?{s}", .{ devices_page, query });
+
+        return response.redirect(.see_other, steps);
     }
 
     if (!session.signed_in() or !registry.SDK.reaches_admin(&session.ctx)) {

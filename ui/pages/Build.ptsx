@@ -93,7 +93,8 @@ export function Build({
           <Heading level={1} size="hero" classes="text-center">
             {Publr.t("What do you want to build?")}
           </Heading>
-          <BuildBox
+          {/* A page in a frame (an AI workspace's preview) never starts building itself. */}
+          {!Publr.request.admin.framed && <BuildBox
             presets={presets}
             kind={kind}
             agents={agents}
@@ -106,7 +107,7 @@ export function Build({
             email={Publr.request.session.email}
             asked={asked}
             asked_on={asked_on}
-          />
+          />}
         </div>
       </div>
     </HubPage>
