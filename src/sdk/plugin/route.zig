@@ -148,6 +148,79 @@ pub fn operator_commands_of(comptime Plugin: type) []const DeclaredCommand {
     }
 }
 
+pub const Forward = public.Forward;
+
+/// A path prefix another server on this machine answers, with the plugin that names it.
+pub const DeclaredForward = struct {
+    owner: []const u8,
+    forward: Forward,
+};
+
+/// The core's own paths: no plugin hands them to another server.
+const core_prefixes = [_][]const u8{ "/admin/", "/api/", "/auth/", "/media/", "/_publr/" };
+
+/// The path prefixes a plugin hands to other servers (`host.forward`), each checked: it
+/// starts and ends with `/`, names something, and is none of the core's.
+pub fn forwards_of(comptime Plugin: type) []const DeclaredForward {
+    comptime {
+        const name = Plugin.manifest.name;
+
+        std.debug.assert(name.len > 0);
+
+        if (!plugin_define.has(Plugin, "forwards")) {
+            return &.{};
+        }
+
+        const forwards: []const Forward = plugin_define.get(Plugin, "forwards");
+        var list: []const DeclaredForward = &.{};
+
+        for (forwards) |forward| {
+            const prefix = forward.prefix;
+            const shaped = prefix.len >= 3 and prefix[0] == '/' and prefix[prefix.len - 1] == '/';
+
+            if (!shaped) {
+                @compileError("plugin " ++ name ++ ": forward " ++ prefix ++
+                    " is a path that starts and ends with /, as /branches/");
+            }
+
+            for (core_prefixes) |core| {
+                if (std.mem.startsWith(u8, prefix, core) or std.mem.startsWith(u8, core, prefix)) {
+                    @compileError("plugin " ++ name ++ ": forward " ++ prefix ++
+                        " would take the core's " ++ core);
+                }
+            }
+
+            list = list ++ &[_]DeclaredForward{.{
+                .owner = name,
+                .forward = forward,
+            }};
+        }
+
+        return list;
+    }
+}
+
+/// No prefix is another's, or under it: each path goes to one server.
+pub fn assert_forwards_distinct(comptime declared: []const DeclaredForward) void {
+    comptime {
+        std.debug.assert(declared.len <= routes_max * 64);
+
+        for (declared, 0..) |one, index| {
+            for (declared[index + 1 ..]) |other| {
+                const mine = one.forward.prefix;
+                const theirs = other.forward.prefix;
+                const overlap = std.mem.startsWith(u8, mine, theirs) or
+                    std.mem.startsWith(u8, theirs, mine);
+
+                if (overlap) {
+                    @compileError("plugins " ++ one.owner ++ " and " ++ other.owner ++
+                        " both forward " ++ mine ++ " and " ++ theirs);
+                }
+            }
+        }
+    }
+}
+
 fn plain_name(comptime name: []const u8) bool {
     comptime {
         std.debug.assert(operator_commands_max > 0);

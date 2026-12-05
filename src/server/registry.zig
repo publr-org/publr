@@ -916,6 +916,7 @@ pub const hosted = native_plugins.merged_hosted;
 pub const translations = native_plugins.merged_translations;
 pub const stateful_plugins = native_plugins.merged_stateful;
 pub const operator_commands = native_plugins.merged_operator_commands;
+pub const forwards = native_plugins.merged_forwards;
 pub const before_command = native_plugins.merged_before_command;
 pub const serving = native_plugins.merged_serving;
 

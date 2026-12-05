@@ -710,6 +710,7 @@ pub fn Merged(comptime plugins: anytype) type {
         var hosted = false;
         var translations: []const OwnedTranslation = &.{};
         var operator_commands: []const route.DeclaredCommand = &.{};
+        var forwards: []const route.DeclaredForward = &.{};
         var before_command: []const type = &.{};
         var serving: []const type = &.{};
 
@@ -867,6 +868,7 @@ pub fn Merged(comptime plugins: anytype) type {
             }
 
             operator_commands = operator_commands ++ route.operator_commands_of(Plugin);
+            forwards = forwards ++ route.forwards_of(Plugin);
 
             if (plugin_define.has(Plugin, "before_command")) {
                 before_command = before_command ++ &[_]type{Plugin};
@@ -972,6 +974,7 @@ pub fn Merged(comptime plugins: anytype) type {
         }
 
         route.assert_distinct(routes);
+        route.assert_forwards_distinct(forwards);
 
         for (content_types, 0..) |declared, index| {
             for (content_types[index + 1 ..]) |other| {
@@ -1107,6 +1110,8 @@ pub fn Merged(comptime plugins: anytype) type {
             /// The plugins that keep a `State`, in name order.
             pub const merged_stateful = state.stateful(plugins);
             pub const merged_operator_commands = operator_commands;
+            /// The path prefixes plugins hand to other servers on this machine, in name order.
+            pub const merged_forwards = forwards;
             /// The plugins with a CLI pre-command hook, in name order.
             pub const merged_before_command = before_command;
             /// The plugins with a hook for when `serve` listens, in name order.

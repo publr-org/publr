@@ -42,11 +42,20 @@ pub const webhook_routes = @import("../adapters/rest/webhooks.zig").Receive(
 pub const native_plugin_routes = plugin_routes.Routes(registry.plugin_routes);
 /// What compiled-in plugins answer the CLI next to the server, behind the operator key.
 pub const plugin_operator_commands = plugin_hooks.OperatorCommands(registry.operator_commands);
+/// The paths compiled-in plugins hand to other servers on this machine; none in the browser
+/// build, which reaches no other server.
+pub const native_forwards = if (builtin.os.tag == .wasi)
+    @import("forward.zig").Forwarding(&.{})
+else
+    @import("forward.zig").Forwarding(registry.forwards);
 
 pub fn register(router: *http.Router) void {
     std.debug.assert(router.routes_len == 0);
 
-    // First of all, so it runs last: under a base path, the addresses sent back get it.
+    // Before the core's own: a path another server answers goes there and back untouched.
+    native_forwards.register(router);
+
+    // Then, so it runs last: under a base path, the addresses sent back get it.
     router.use(&base.under_base);
     // Then, so it runs after the rest: whatever they leave without a cache policy is private.
     router.use(&private_by_default);

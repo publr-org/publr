@@ -60,6 +60,13 @@ fn State(comptime Plugin: type) type {
     return @import("../../server/plugin_states.zig").StateOf(Plugin);
 }
 
+/// A server's addresses, without a trailing `/`: `http://127.0.0.1:8080` and
+/// `http://admin.localhost:8080`.
+pub const Addresses = struct {
+    site: []const u8,
+    admin: []const u8,
+};
+
 /// The server `serve` runs, as a built-in plugin acts on it.
 pub const Server = struct {
     /// Publr's own.
@@ -84,6 +91,28 @@ pub const Server = struct {
         std.debug.assert(inner.caller == .system);
 
         return host.ctx();
+    }
+
+    /// Where this server is reached: its site as visitors reach it (`--url`, else
+    /// `http://127.0.0.1:<port>`), its base path included, and its admin (`--admin-url`,
+    /// else `admin.<the site's host>` on the site's port), in `arena`. A server another
+    /// answers paths for (`host.forward`) is started under one of them: `--url
+    /// <site>/branches/dev` and `--admin-url <admin>`, its base taken off on both hosts.
+    pub fn addresses(server: Server, arena: std.mem.Allocator) error{OutOfMemory}!Addresses {
+        const project_served = server.project();
+
+        std.debug.assert(project_served.site_origin.len > 0);
+
+        return .{
+            .site = try std.fmt.allocPrint(arena, "{s}{s}", .{
+                project_served.site_origin,
+                project_served.base,
+            }),
+            .admin = try std.fmt.allocPrint(arena, "{s}{s}", .{
+                project_served.admin_origin,
+                project_served.admin_base,
+            }),
+        };
     }
 
     /// The apps read again from their folder: after the plugin wrote them.
