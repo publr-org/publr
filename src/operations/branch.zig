@@ -110,6 +110,13 @@ fn modded(
 ) Error![]const Value {
     std.debug.assert(values.len > 0);
 
+    // Core's own mods, applied as core whoever called: a plugin listing the copies hears
+    // every plugin's modifiers too.
+    const calling = ctx.plugin;
+
+    ctx.plugin = "";
+    defer ctx.plugin = calling;
+
     var api: HostApi = .{
         .inner = ctx,
     };
