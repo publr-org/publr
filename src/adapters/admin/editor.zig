@@ -1133,7 +1133,7 @@ pub fn Editor(comptime domain: Domain) type {
             }
 
             const title = if (shape.loaded) |full|
-                (if (full.row.title.len > 0) full.row.title else full.row.id)
+                (try display.titles(&session.ctx, &.{full.row}))[0]
             else
                 try session.translated("New {type}", .{
                     .values = try nouns.values(session, def),
@@ -1559,10 +1559,8 @@ pub fn Editor(comptime domain: Domain) type {
                     .type_href = try type_href_of(session, def, taxonomy),
                     .title = if (def.kind == .settings)
                         def.name
-                    else if (row.title.len > 0)
-                        row.title
                     else
-                        row.id,
+                        (try display.titles(&session.ctx, &.{row}))[0],
                     .expected_version = try print(arena, "{d}", .{row.version}),
                     .access_href = access.href,
                     .access_summary = access.summary,
