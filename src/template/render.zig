@@ -348,6 +348,9 @@ pub fn Renderer(comptime Ctx: type) type {
                 .session => .{
                     .session = try ctx.session(),
                 },
+                .visitor => .{
+                    .string = ctx.visitor(),
+                },
                 .header => |name| .{
                     .opt_string = ctx.header(name),
                 },

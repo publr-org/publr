@@ -449,6 +449,10 @@ fn publr_call(compiler: *Compiler, name: []const u8, rhs: []const u8) Error!void
         return session_call(compiler, name, request);
     }
 
+    if (std.mem.eql(u8, call, "visitor")) {
+        return visitor_id_call(compiler, name, request);
+    }
+
     if (call_of(call, "header(")) |literal| {
         return header_call(compiler, name, request, literal);
     }
@@ -772,6 +776,21 @@ fn session_call(compiler: *Compiler, name: []const u8, request: bool) Error!void
     }
 
     return declare(compiler, name, .session, .session);
+}
+
+fn visitor_id_call(compiler: *Compiler, name: []const u8, request: bool) Error!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(compiler.decls.items.len <= compiler.locals.items.len);
+
+    if (!request) {
+        return compiler.fail(
+            "Publr.build.visitor — the visitor is only known per request: " ++
+                "Publr.request.visitor",
+            .{},
+        );
+    }
+
+    return declare(compiler, name, .string, .visitor);
 }
 
 fn header_call(

@@ -1250,41 +1250,186 @@ fn past_newline(source: []const u8, end: u32) u32 {
     return index;
 }
 
+/// Where `top_level` is while it walks: code (with its bracket depth), an opening or a
+/// closing tag, or an element's content, whose text is words, never code.
+const Mode = enum { code, open_tag, closing_tag, children };
+
+const Frame = struct {
+    mode: Mode,
+    depth: u32 = 0,
+};
+
+/// What one byte does to the walk's stack of frames.
+const Step = enum { none, push_code, push_tag, push_closing, pop, become_children, close };
+
+/// How deep markup and code may nest inside one expression before the walk gives up.
+const frames_max = 64;
+
 /// The index of `needle` at nesting depth zero (outside parentheses, braces, brackets,
-/// strings and template literals) or null. A `?` that is part of `??` does not count.
+/// strings, template literals and markup: a branch's `<li>Note: it's here</li>`) or null.
+/// A `?` that is part of `??` does not count.
 pub fn top_level(text: []const u8, needle: u8) ?u32 {
     std.debug.assert(needle != '(' and needle != ')');
+    std.debug.assert(needle != '<' and needle != '>');
 
-    var depth: u32 = 0;
-    var quote: u8 = 0;
+    var stack: [frames_max]Frame = undefined;
+    var height: u32 = 1;
     var index: u32 = 0;
 
+    stack[0] = .{
+        .mode = .code,
+    };
+
     while (index < text.len) : (index += 1) {
-        const byte = text[index];
+        const frame = &stack[height - 1];
+        const outermost = height == 1 and frame.depth == 0;
 
-        if (quote != 0) {
-            if (byte == '\\') {
-                index += 1;
-            } else if (byte == quote) {
-                quote = 0;
-            }
-
-            continue;
+        if (outermost and text[index] == needle and !is_nullish_pair(text, index, needle)) {
+            return index;
         }
 
-        switch (byte) {
-            '\'', '"', '`' => quote = byte,
-            '(', '[', '{' => depth += 1,
-            ')', ']', '}' => depth -|= 1,
-            else => {
-                if (depth == 0 and byte == needle and !is_nullish_pair(text, index, needle)) {
-                    return index;
+        const step = switch (frame.mode) {
+            .code => code_step(text, &index, frame),
+            .open_tag => tag_step(text, &index, false),
+            .closing_tag => tag_step(text, &index, true),
+            .children => children_step(text, index),
+        };
+
+        switch (step) {
+            .none => {},
+            .push_code, .push_tag, .push_closing => {
+                if (height == frames_max) {
+                    return null;
                 }
+
+                stack[height] = .{
+                    .mode = switch (step) {
+                        .push_code => .code,
+                        .push_tag => .open_tag,
+                        else => .closing_tag,
+                    },
+                };
+                height += 1;
             },
+            .pop => height = @max(height - 1, 1),
+            .close => height = @max(height -| 2, 1),
+            .become_children => frame.mode = .children,
         }
     }
 
     return null;
+}
+
+/// One byte of code: strings are stepped over whole, brackets counted, a `}` that closes an
+/// expression inside markup ends it, and a `<` that opens an element starts its markup.
+fn code_step(text: []const u8, index: *u32, frame: *Frame) Step {
+    std.debug.assert(index.* < text.len);
+    std.debug.assert(frame.mode == .code);
+
+    const byte = text[index.*];
+
+    switch (byte) {
+        '\'', '"', '`' => index.* = string_end(text, index.*),
+        '(', '[', '{' => frame.depth += 1,
+        ')', ']' => frame.depth -|= 1,
+        '}' => {
+            if (frame.depth == 0) {
+                return .pop;
+            }
+
+            frame.depth -= 1;
+        },
+        '<' => {
+            if (opens_markup(text, index.*)) {
+                return .push_tag;
+            }
+        },
+        else => {},
+    }
+
+    return .none;
+}
+
+/// One byte inside `<…>`: quoted attribute values are stepped over, `{` starts code, and `>`
+/// ends the tag (a closing tag ends its element, `/>` the element itself).
+fn tag_step(text: []const u8, index: *u32, closing: bool) Step {
+    std.debug.assert(index.* < text.len);
+    std.debug.assert(index.* > 0);
+
+    switch (text[index.*]) {
+        '\'', '"' => index.* = string_end(text, index.*),
+        '{' => return .push_code,
+        '>' => {
+            if (closing) {
+                return .close;
+            }
+
+            return if (text[index.* - 1] == '/') .pop else .become_children;
+        },
+        else => {},
+    }
+
+    return .none;
+}
+
+/// One byte of an element's content: words, `{code}`, or a tag.
+fn children_step(text: []const u8, index: u32) Step {
+    std.debug.assert(index < text.len);
+    std.debug.assert(text.len > 0);
+
+    return switch (text[index]) {
+        '{' => .push_code,
+        '<' => if (index + 1 < text.len and text[index + 1] == '/') .push_closing else .push_tag,
+        else => .none,
+    };
+}
+
+/// The index of the quote that closes the string opening at `start`, or the text's last byte.
+fn string_end(text: []const u8, start: u32) u32 {
+    std.debug.assert(start < text.len);
+    std.debug.assert(text.len > 0);
+
+    const quote = text[start];
+    var index = start + 1;
+
+    while (index < text.len) : (index += 1) {
+        if (text[index] == '\\') {
+            index += 1;
+        } else if (text[index] == quote) {
+            return index;
+        }
+    }
+
+    return @intCast(text.len - 1);
+}
+
+/// Whether the `<` at `index` opens an element (`<li`, `<>`) rather than compares: an element
+/// starts where no value stands before it (a name, a number, `)` or `]`).
+fn opens_markup(text: []const u8, index: u32) bool {
+    std.debug.assert(index < text.len);
+    std.debug.assert(text[index] == '<');
+
+    const next = if (index + 1 < text.len) text[index + 1] else ' ';
+
+    if (!std.ascii.isAlphabetic(next) and next != '>') {
+        return false;
+    }
+
+    var before = index;
+
+    while (before > 0 and std.ascii.isWhitespace(text[before - 1])) {
+        before -= 1;
+    }
+
+    if (before == 0) {
+        return true;
+    }
+
+    const previous = text[before - 1];
+    const value = std.ascii.isAlphanumeric(previous) or previous == '_' or previous == '$' or
+        previous == ')' or previous == ']';
+
+    return !value;
 }
 
 fn is_nullish_pair(text: []const u8, index: u32, needle: u8) bool {
@@ -1360,6 +1505,14 @@ test "top-level operators skip nesting, strings and the ?? pair" {
     try std.testing.expectEqual(@as(?u32, null), top_level("(a ? b : c)", '?'));
     try std.testing.expectEqual(@as(?u32, null), top_level("'?' + `?`", '?'));
     try std.testing.expectEqual(@as(?u32, 4), top_level("(a) : c", ':'));
+
+    const branch = "n === 0 ? <li class=\"x\">Note: it's here</li> : null";
+    try std.testing.expectEqual(@as(?u32, 45), top_level(branch, ':'));
+
+    const nested = "ok ? <p>a: <b>{x ? 'y' : 'z'}</b></p> : <br />";
+    try std.testing.expectEqual(@as(?u32, 38), top_level(nested, ':'));
+    try std.testing.expectEqual(@as(?u32, 6), top_level("a < b ? c : d", '?'));
+    try std.testing.expectEqual(@as(?u32, 4), top_level("a<b ? <i>x</i> : d", '?'));
     try std.testing.expect(is_identifier("post_1$"));
     try std.testing.expect(!is_identifier("1post"));
     try std.testing.expect(!is_identifier(""));

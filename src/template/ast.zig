@@ -187,6 +187,9 @@ pub const Decl = struct {
         request_now,
         /// `Publr.request.session`
         session,
+        /// `Publr.request.visitor`: the id Publr keeps for this visitor, signed in or not, the one
+        /// operations see as `ctx.caller().visitor`; empty in a build or a prerender.
+        visitor,
         /// `Publr.request.header('<name>')`
         header: []const u8,
         /// `Publr.request.cookie('<name>')`

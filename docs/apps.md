@@ -376,6 +376,7 @@ rebuilds what read it through the usual `type:<handle>` dependency.
 | Static, `Publr.build.*` | Dynamic, `Publr.request.*` |
 |---|---|
 | `getEntry()`: the live record this `[slug]` page is for; `getEntry({ type: 'post' })` another type at this slug, or, off a `[slug]` route, the type's one record; `getEntry({ type: 'page', slug: 'home' })` one record by slug | `session`: who is signed in (`.email`, or null) |
+| | `visitor`: the id Publr keeps for this visitor in a cookie, signed in or not: the one operations see as `ctx.caller().visitor` (a cart is kept by it); empty in a dynamic island's prerender |
 | `getCollection({ type, limit, offset })`: live records, newest first | `header('name')`, `cookie('name')` |
 | `getReferences(entry, 'field')`: the live records a reference field points at, in the order stored; `getReference(entry, 'field')` the first as an entry, blank when none; `entry.data.rows` with no fallback: a repeater's rows as entries | `now()`: the clock, per request, the same shape |
 | `now()`: the clock of the build, `YYYY-MM-DD HH:MM:SS` UTC | `random(n)`: a number in `[0, n)` |
@@ -645,10 +646,14 @@ The fragment says what it read and as of which change. The page keeps one WebSoc
 the server tells the page the moment any of it changes, whoever changed it (a visitor, the
 admin, a webhook, a job), and the page fetches the island again as the visitor, the server
 checking everything as on the first fetch. What it showed stays until the new one arrives.
-Nothing is asked on a timer; a page without a `live` island opens no socket. `live` without
-`dynamic` is a build error. What the island read includes what the plugin operations it
-calls read (`Publr.request.call('app.orders.status')`), compiled in or installed: an order
-turning paid redraws it.
+Nothing is asked on a timer; a page without a `live` island opens no socket. What the island
+read includes what the plugin operations it calls read
+(`Publr.request.call('app.orders.status')`), compiled in or installed: an order turning paid
+redraws it.
+
+A static island can be `live` too (`<LatestPosts island live />`): the page watches its
+built file over the same socket, and fetches it again the moment the server builds it again
+after a change, so an open page shows the new list without a reload.
 
 ### Drawing islands again from the page
 
@@ -661,7 +666,8 @@ Publr.islands.refresh(button);          // the island an element sits in
 ```
 
 The island is fetched again past every cache, its own `cache` included; what it showed stays
-until the new one arrives.
+until the new one arrives. A script may call it before the island loader has arrived (it loads after
+the page): the call is held, and answered once it has.
 
 `Publr.call` runs one of the app's operations as the visitor, the way a form does, and
 draws again each dynamic island on the page that read what the call changed:
@@ -727,8 +733,12 @@ Templates are written with Tailwind classes; the page carries short names, one p
 declaration. When the app loads, every declaration of the classes its templates and
 interactive components name gets one, a class is written as its declarations' names, and
 the stylesheet holds each declaration once. The stores import the same names
-(`_app/class-book.js`). A class the stylesheet does not make (a class `style.css` styles)
-is written as it is. In an interactive component a class is never built from a value
+(`_app/class-book.js`). The classes found are those in `class` attributes and every whole
+class in the quoted strings of templates and helper modules, as Tailwind finds them: a class
+a value picks (`class={done ? 'bg-lime-500' : tone}`, `tone` from a helper) is styled on
+every page and island; one built from pieces (`` `bg-${color}-500` ``) is not. A class the
+stylesheet does not make (a class `style.css` styles) is written as it is.
+In an interactive component a class is never built from a value
 (`pl-${n}`): the build fails and says to pick whole classes from a set or to pass the
 value as a CSS variable in `style`.
 

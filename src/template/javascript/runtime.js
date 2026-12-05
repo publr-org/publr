@@ -32,6 +32,7 @@ globalThis.__publr = (() => {
     managed: () => host(scope + ".managed", []),
     money: (price, currency) => host(scope + ".money", [price, currency]),
     get session() { return host(scope + ".session", []); },
+    get visitor() { return host(scope + ".visitor", []); },
     header: name => host(scope + ".header", [name]),
     cookie: name => host(scope + ".cookie", [name]),
     param: name => host(scope + ".param", [name]),

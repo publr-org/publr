@@ -25,9 +25,9 @@ pub const functions = [_]Feature{
     function("mediaUrl"),     function("money"),         function("now"),
     function("locale"),       function("languages"),     function("managed"),
     function("base"),         function("baseUrl"),       function("session"),
-    function("header"),       function("cookie"),        function("param"),
-    function("random"),       function("userField"),     function("call"),
-    function("redirect"),
+    function("visitor"),      function("header"),        function("cookie"),
+    function("param"),        function("random"),        function("userField"),
+    function("call"),         function("redirect"),
 };
 
 /// Everything else a template or an app's folder names, each read from where it is handled,

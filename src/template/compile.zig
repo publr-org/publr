@@ -384,6 +384,8 @@ pub const Compiler = struct {
 
         template.compiling = true;
 
+        try @import("markup.zig").collect_quoted_classes(compiler, template.source);
+
         if (template.kind == .module) {
             return @import("javascript/compile.zig").module(compiler);
         }

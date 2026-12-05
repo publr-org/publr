@@ -142,7 +142,14 @@ fn passthrough(compiler: *Compiler, rest: []const u8) Error!bool {
         };
         const taken: u32 = if (script) try script_source(compiler, rest[0..end]) else 0;
 
+        // Its text is code, written as it is: never collapsed with the markup around it, so
+        // a `//` comment ends where its line does.
+        try compiler.flush();
+        compiler.literal_depth += 1;
         try take_static(compiler, rest[taken..], @intCast(end + closing.len - taken));
+        try compiler.flush();
+        compiler.literal_depth -= 1;
+        compiler.pending_space = false;
 
         return true;
     }
@@ -732,6 +739,58 @@ pub fn collect_classes(compiler: *Compiler, classes: []const u8) Error!void {
     while (tokens.next()) |class| {
         try compiler.classes.append(compiler.arena, class);
     }
+}
+
+/// The class names the quoted strings in `source` may hold (`'bg-lime-500'`, a template
+/// literal's text): candidates for the app's stylesheet, found as Tailwind finds them, so a
+/// class a value chooses, or a helper module keeps, is styled like one in a `class` attribute.
+/// A word that is no class (`Your`) makes no style.
+pub fn collect_quoted_classes(compiler: *Compiler, source: []const u8) Error!void {
+    std.debug.assert(compiler.template.compiling);
+    std.debug.assert(source.len <= std.math.maxInt(u32));
+
+    var index: u32 = 0;
+
+    while (index < source.len) : (index += 1) {
+        const quote = source[index];
+
+        if (quote != '\'' and quote != '"' and quote != '`') {
+            continue;
+        }
+
+        const end = std.mem.indexOfScalarPos(u8, source, index + 1, quote) orelse return;
+        var words = std.mem.tokenizeAny(u8, source[index + 1 .. end], " \t\r\n");
+
+        while (words.next()) |word| {
+            if (class_like(word)) {
+                try compiler.classes.append(compiler.arena, word);
+            }
+        }
+
+        index = @intCast(end);
+    }
+}
+
+/// Whether `word` is made only of what a class name holds: `sm:grid-cols-2`, `w-[52px]`,
+/// `bg-ink/15`; never a piece of code (`${dot}`, `<li`, `a=b`).
+fn class_like(word: []const u8) bool {
+    std.debug.assert(word.len > 0);
+    std.debug.assert(word.len <= std.math.maxInt(u32));
+
+    if (word.len > 120 or !(std.ascii.isLower(word[0]) or word[0] == '-')) {
+        return false;
+    }
+
+    for (word) |byte| {
+        const allowed = std.ascii.isAlphanumeric(byte) or
+            std.mem.indexOfScalar(u8, "-_:/[]().%#!,", byte) != null;
+
+        if (!allowed) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /// ` name="..."` from an expression: strings escaped, optionals only when present,

@@ -186,7 +186,7 @@ fn dynamic_island(
         .deps = &watched.deps,
         .watched = &watched,
         .live = true,
-        .caller = Context.visitor(project, app, ctx.arena, request),
+        .caller = Context.caller_of(project, app, ctx.arena, request),
         .visitor_id = try visitor.ensure(project, request, response, ctx.arena),
     });
 
@@ -222,7 +222,7 @@ fn batch(
         return;
     }
 
-    const caller = Context.visitor(project, app, ctx.arena, request);
+    const caller = Context.caller_of(project, app, ctx.arena, request);
     var out: std.Io.Writer.Allocating = .init(ctx.arena);
     // One id for the whole batch: the first dynamic island sets it, the rest reuse it.
     var visitor_id: []const u8 = "";
@@ -322,7 +322,7 @@ fn private_island(
         .place = place,
         .live = found.dynamic,
         .caller = if (found.dynamic)
-            Context.visitor(project, app, ctx.arena, request)
+            Context.caller_of(project, app, ctx.arena, request)
         else
             .anonymous,
     });

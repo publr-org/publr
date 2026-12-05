@@ -12,6 +12,7 @@ const identity_module = @import("../rest/identity.zig");
 const media_base_module = @import("../../sdk/media_base.zig");
 const user_types = @import("../../sdk/user_types.zig");
 const model_dimension = @import("../../model/dimension.zig");
+const access_model = @import("../../model/access.zig");
 const record_operations = @import("../../operations/record.zig");
 const term_operations = @import("../../operations/term.zig");
 const user_operations = @import("../../operations/user.zig");
@@ -120,6 +121,28 @@ pub const Deps = struct {
         }
 
         deps.add(key);
+    }
+
+    /// `reads`, for a render drawn for nobody: every key but the reader's.
+    pub fn reads_for_nobody(deps: *Deps) sdk.Reads {
+        std.debug.assert(deps.app.len > 0);
+        std.debug.assert(deps.keys.items.len <= keys_max);
+
+        return .{
+            .context = deps,
+            .read = read_for_nobody,
+        };
+    }
+
+    fn read_for_nobody(context: *anyopaque, key: []const u8) void {
+        std.debug.assert(key.len > 0);
+        std.debug.assert(access_model.reader_key.len > 0);
+
+        if (std.mem.eql(u8, key, access_model.reader_key)) {
+            return;
+        }
+
+        read(context, key);
     }
 
     pub fn record_type(deps: *Deps, handle: []const u8) void {
@@ -414,6 +437,9 @@ pub const Context = struct {
     params: Params = .{},
     /// Set by the static build to learn what the page read.
     deps: ?*Deps = null,
+    /// A dynamic island's prerender, drawn for nobody: what it reads is the same for every
+    /// reader, so its reads never make the page around it one drawn per visitor.
+    for_nobody: bool = false,
     /// A dynamic island learning what it read, for a page watching it (`live`): its
     /// `deps` are these.
     watched: ?*Watched = null,
@@ -465,8 +491,19 @@ pub const Context = struct {
             .place = ctx.place,
             .caller = if (ctx.preview) ctx.caller else .anonymous,
             .deps = ctx.deps,
+            .for_nobody = !ctx.preview,
             .memo = ctx.memo,
         };
+    }
+
+    /// Where the SDK calls of this render write the keys they read; null when nothing learns.
+    pub fn reads(ctx: *const Context) ?sdk.Reads {
+        std.debug.assert(!ctx.for_nobody or !ctx.preview);
+        std.debug.assert(ctx.app.pages().templates.len > 0);
+
+        const deps = ctx.deps orelse return null;
+
+        return if (ctx.for_nobody) deps.reads_for_nobody() else deps.reads();
     }
 
     /// A static island's prerender pass: the same minus `deps`, so what it is placed in (a
@@ -1327,7 +1364,7 @@ pub const Context = struct {
 
     /// The caller a per-request render reads records as: the request's session user, within
     /// that user's grant and live records only (see `sdk_context`).
-    pub fn visitor(
+    pub fn caller_of(
         project: *const Project,
         app: *const App,
         arena: std.mem.Allocator,
@@ -1351,6 +1388,15 @@ pub const Context = struct {
         return .{
             .email = if (identity.email.len > 0) identity.email else null,
         };
+    }
+
+    /// `Publr.request.visitor`: the id Publr keeps for this visitor; empty without a request
+    /// (a build, a prerender).
+    pub fn visitor(ctx: *const Context) []const u8 {
+        std.debug.assert(ctx.visitor_id.len <= 64);
+        std.debug.assert(ctx.request != null or ctx.visitor_id.len == 0);
+
+        return ctx.visitor_id;
     }
 
     /// `Publr.request.query('error')`: a value from the address's query string, decoded;
@@ -1442,9 +1488,7 @@ pub const Context = struct {
         sdk_ctx.app_reach = ctx.app.spec.name;
         sdk_ctx.visitor = ctx.visitor_id;
 
-        if (ctx.deps) |deps| {
-            sdk_ctx.reads = deps.reads();
-        }
+        sdk_ctx.reads = ctx.reads();
 
         sdk_ctx.held_keys = if (ctx.memo) |memo| &memo.held else null;
 
@@ -1577,9 +1621,7 @@ pub const Context = struct {
             ctx.place.chosen,
         );
 
-        if (ctx.deps) |deps| {
-            sdk_ctx.reads = deps.reads();
-        }
+        sdk_ctx.reads = ctx.reads();
 
         return sdk_ctx;
     }
@@ -1760,23 +1802,32 @@ fn write_preloads(writer: *std.Io.Writer, base: []const u8, page: *const engine.
 /// names the browser conditions its `dynamic-if` islands wait on, with `signedIn` (Publr's
 /// own hint, kept in sync with the session by the server) already there; and `whenReady`,
 /// which the loader runs its conditional islands through once every script on the page
-/// has run, so a condition is never judged missing only because its script came later.
+/// has run, so a condition is never judged missing only because its script came later; and
+/// `refresh`, held until the loader (an async script) arrives and draws the islands again.
 const island_conditions =
     "<script>(()=>{{const publr=window.Publr??={{}};const islands=publr.islands??={{}};" ++
     "const conditions=islands.conditions??={{}};let ready=false;const waiting=[];" ++
     "islands.condition=(name,test)=>{{conditions[name]=test}};" ++
     "islands.whenReady=(run)=>ready?run():waiting.push(run);" ++
+    "islands.refresh??=(target)=>(islands.held??=[]).push(target);" ++
     "document.addEventListener('DOMContentLoaded',()=>{{ready=true;" ++
     "for(const run of waiting.splice(0))run()}});" ++
     "islands.condition('signedIn',()=>document.cookie.split('; ')" ++
     ".includes('{s}=1'))}})()</script>";
 
-/// `--dev`: every placed island tinted so the boundaries are visible.
+/// `--dev`: every placed island tinted so the boundaries are visible; a `live` one, which
+/// redraws itself while the page is open, is outlined solid and labelled "live".
 const island_tint = "<style>" ++
     "[data-island-kind=\"static\"] { outline: 2px dashed yellowgreen; outline-offset: 2px; " ++
     "box-shadow: inset 0 0 0 100vmax rgba(154, 205, 50, .12); }" ++
     "[data-island-kind=\"dynamic\"] { outline: 2px dashed rebeccapurple; outline-offset: 2px; " ++
     "box-shadow: inset 0 0 0 100vmax rgba(102, 51, 153, .12); }" ++
+    "[data-island-kind][data-island-live] { outline-style: solid; position: relative; }" ++
+    "[data-island-kind][data-island-live]::after { content: \"live\"; position: absolute; " ++
+    "top: -12px; right: 12px; padding: 0 8px; border-radius: 999px; color: #fff; " ++
+    "font: 500 11px/20px ui-sans-serif, system-ui, sans-serif; pointer-events: none; }" ++
+    "[data-island-kind=\"static\"][data-island-live]::after { background: #6b8e23; }" ++
+    "[data-island-kind=\"dynamic\"][data-island-live]::after { background: rebeccapurple; }" ++
     "</style>";
 
 test "deps: keys are recorded once, a type read also depends on every record" {

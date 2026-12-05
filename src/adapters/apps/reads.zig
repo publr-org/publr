@@ -169,9 +169,7 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
 
     // What the operation reads is what the render read: a followed island is drawn again
     // when it changes.
-    if (ctx.deps) |deps| {
-        sdk_ctx.reads = deps.reads();
-    }
+    sdk_ctx.reads = ctx.reads();
 
     var result = blank;
 

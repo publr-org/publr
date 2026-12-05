@@ -278,9 +278,15 @@ fn rebuild_batch(project: *const Project, arena: std.mem.Allocator, batch: deps.
     std.debug.assert(project.apps.len > 0);
 
     const index = project.apps[0].index;
+    const started_ms = sdk.context.wall_clock_ms(project.io);
     var counts: Counts = .{};
 
     for (project.apps) |*app| {
+        // What this batch builds is built now: `Publr.build.now()` in it says so.
+        if (app.output != null) {
+            app.built_at = started_ms;
+        }
+
         if (app.output != null and app.program != null and app.build_ready) {
             counts.written += rerender.record_pages(app, project, arena, batch.keys);
         }

@@ -265,8 +265,13 @@
 
   window.Publr ??= {};
   window.Publr.islands ??= {};
+  // A page's script that asked before the loader arrived (`refresh`, held by the page's
+  // first script) is answered now. An island not fetched yet is fetched as it is anyway.
+  const asked_early = window.Publr.islands.held ?? [];
+  window.Publr.islands.held = [];
   window.Publr.islands.refresh = refresh;
   window.Publr.call = call;
+  for (const target of asked_early) refresh(target);
 
   // One request, then every placeholder it answers. A response carries one
   // `<template patchfor>` per island, so a batch and a single fetch are read

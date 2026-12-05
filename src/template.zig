@@ -721,6 +721,114 @@ test "JavaScript supports nested conditional declarations in frontmatter" {
     );
 }
 
+test "Publr.request.visitor: the visitor's id per request, drawn by either engine" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try load_test(&.{
+        source("content/plain.dynamic.publr",
+            \\---
+            \\const id = Publr.request.visitor;
+            \\---
+            \\<p>{id}</p>
+        ),
+        source("content/scripted.dynamic.publr",
+            \\---
+            \\const id = Publr.request.visitor;
+            \\const shown = id ? id.slice(0, 4) : 'none';
+            \\---
+            \\<p>{shown}</p>
+        ),
+    }, .{});
+    defer destroy(program);
+    const ctx: TestContext = .{
+        .arena = arena,
+        .live = true,
+        .visitor_id = "3f9c1e0a5b7d2c4e6f8a9b0c",
+    };
+    const nobody: TestContext = .{
+        .arena = arena,
+        .live = true,
+    };
+
+    for (program.routes) |route| {
+        const rel = program.templates[route.template].rel;
+        const scripted = std.mem.indexOf(u8, rel, "scripted") != null;
+        const drawn = try render_test(arena, program, route.template, &ctx);
+        const unknown = try render_test(arena, program, route.template, &nobody);
+
+        const full = "<p>3f9c1e0a5b7d2c4e6f8a9b0c</p>";
+
+        try testing.expectEqualStrings(if (scripted) "<p>3f9c</p>" else full, drawn);
+        try testing.expectEqualStrings(if (scripted) "<p>none</p>" else "<p></p>", unknown);
+    }
+
+    const refused = try refuse(&.{source("content/index.publr",
+        \\---
+        \\const id = Publr.build.visitor;
+        \\---
+        \\<p>{id}</p>
+    )}, .{});
+    defer testing.allocator.free(refused);
+    try testing.expect(contains(refused, "Publr.request.visitor"));
+}
+
+test "JavaScript refuses a Publr read templates do not have" {
+    const refused = try refuse(&.{source("content/index.dynamic.publr",
+        \\---
+        \\const shown = [1].map((one) => one);
+        \\const missing = Publr.request.nothing;
+        \\---
+        \\<p>{shown.length}{missing}</p>
+    )}, .{});
+    defer testing.allocator.free(refused);
+
+    try testing.expect(contains(refused, "Publr.request.nothing"));
+}
+
+test "classes in strings: chosen by a value, kept in a helper, a helper at the root" {
+    const program = try load_test(&.{
+        source("lib/tones.js",
+            \\export const dots = { request: 'bg-purple-600' };
+        ),
+        source("cases.js",
+            \\export const extra = 'text-rose-500 -mr-1';
+        ),
+        source("content/index.publr",
+            \\---
+            \\import { dots } from '../lib/tones.js';
+            \\import { extra } from '../cases.js';
+            \\const lit = true;
+            \\const dot = lit ? 'bg-lime-500' : dots.request;
+            \\---
+            \\<span class={`h-1.5 ${dot} ${extra}`}></span>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    for ([_][]const u8{ "bg-purple-600", "text-rose-500", "-mr-1", "bg-lime-500" }) |class| {
+        if (!has_class(program.classes, class)) {
+            std.debug.print("missing class {s}\n", .{class});
+            return error.TestUnexpectedResult;
+        }
+    }
+
+    try testing.expect(!has_class(program.classes, "${dot}"));
+}
+
+fn has_class(classes: []const []const u8, wanted: []const u8) bool {
+    std.debug.assert(wanted.len > 0);
+    std.debug.assert(classes.len <= std.math.maxInt(u32));
+
+    for (classes) |class| {
+        if (std.mem.eql(u8, class, wanted)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 fn load_test(sources: []const Source, options: Options) !*Program {
     std.debug.assert(sources.len > 0);
 
@@ -769,6 +877,8 @@ pub const TestContext = struct {
     live: bool = false,
     email: ?[]const u8 = null,
     slug: ?[]const u8 = null,
+    /// `Publr.request.visitor`: the id Publr keeps for this visitor.
+    visitor_id: []const u8 = "",
     user_agent: ?[]const u8 = null,
     /// Where a page asked to be redirected, when the test wants to see it.
     redirected: ?*?[]const u8 = null,
@@ -1125,6 +1235,10 @@ pub const TestContext = struct {
         return .{
             .email = ctx.email,
         };
+    }
+
+    pub fn visitor(ctx: *const TestContext) []const u8 {
+        return ctx.visitor_id;
     }
 
     pub fn header(ctx: *const TestContext, name: []const u8) ?[]const u8 {
@@ -2920,6 +3034,58 @@ test "minify: markup collapses, whitespace that is content does not" {
     const expected = "<html> <body> <p class=\"lead\"> Some words </p> <a href=\"/one\">one</a> " ++
         "<a href=\"/two\">two</a> <pre>  keep\n  this  </pre> </body> </html>";
     try testing.expectEqualStrings(expected, page);
+}
+
+test "minify: a script in a component's children keeps its lines" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const program = try load_test(&.{
+        source("layouts/base.publr",
+            \\<main>
+            \\  <slot />
+            \\</main>
+        ),
+        source("content/plain.publr",
+            \\---
+            \\import Base from '../layouts/base.publr';
+            \\---
+            \\<Base>
+            \\  <script>
+            \\    // a note
+            \\    const answer = 1;
+            \\  </script>
+            \\</Base>
+        ),
+        source("content/scripted.publr",
+            \\---
+            \\import Base from '../layouts/base.publr';
+            \\const steps = [1, 2].map((step) => step * 2);
+            \\---
+            \\<Base>
+            \\  <p>{steps.length}</p>
+            \\  <script>
+            \\    // a note
+            \\    const answer = 1;
+            \\  </script>
+            \\</Base>
+        ),
+    }, .{
+        .minify = true,
+    });
+    defer destroy(program);
+
+    for (program.routes) |route| {
+        const page = try render_test(arena, program, route.template, &.{
+            .arena = arena,
+        });
+
+        if (std.mem.indexOf(u8, page, "// a note\n    const answer = 1;") == null) {
+            std.debug.print("{s}: {s}\n", .{ program.templates[route.template].rel, page });
+            return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "dynamic site: every template is live and `island` embeds, plain server rendering" {

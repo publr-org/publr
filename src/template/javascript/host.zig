@@ -147,6 +147,10 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 return object;
             }
 
+            if (std.mem.eql(u8, method, "visitor")) {
+                return try vm.string(ctx.visitor());
+            }
+
             const first = try vm.item(args, 0);
             defer vm.free(first);
 

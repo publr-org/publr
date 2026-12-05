@@ -133,7 +133,11 @@ pub fn templates(builder: *std.Build, app_dir: []const u8) *std.Build.Module {
         if (!source_extension(path) and !markdown_page) continue;
         const top = rel[0 .. std.mem.indexOfScalar(u8, rel, '/') orelse 0];
 
-        if (top.len == 0) {
+        // A helper module may sit at the app's root (`cases.js`); a template never does.
+        const root_helper = top.len == 0 and !std.mem.endsWith(u8, rel, ".publr") and
+            !markdown_page;
+
+        if (top.len == 0 and !root_helper) {
             diagnostic.fail("{s} sits at the app's root; a template lives in a folder", .{rel});
         }
 

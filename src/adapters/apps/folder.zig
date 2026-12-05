@@ -393,7 +393,7 @@ fn refuse_compiled_parts(
 
 /// `**/*.publr` and `content/**/*.md` under the app, by their app-relative paths; `public/`
 /// and `interactive/` hold no templates, and a template sits in a folder, never at the app's
-/// root.
+/// root; a helper module (`.js`, `.ts`) may.
 fn read_templates(arena: std.mem.Allocator, io: std.Io, app_dir: []const u8) ![]const File {
     var root = try std.Io.Dir.cwd().openDir(io, app_dir, .{
         .iterate = true,
@@ -409,7 +409,10 @@ fn read_templates(arena: std.mem.Allocator, io: std.Io, app_dir: []const u8) ![]
         const skipped = std.mem.eql(u8, top, "public") or std.mem.eql(u8, top, "interactive") or
             std.mem.eql(u8, top, interactive_module.built_dir);
 
-        if (entry.kind != .file or top.len == 0 or skipped) {
+        // A helper module may sit at the app's root (`cases.js`); a template never does.
+        const root_helper = top.len == 0 and is_helper(entry.path);
+
+        if (entry.kind != .file or (top.len == 0 and !root_helper) or skipped) {
             continue;
         }
 
@@ -432,6 +435,15 @@ fn read_templates(arena: std.mem.Allocator, io: std.Io, app_dir: []const u8) ![]
     std.debug.assert(files.items.len <= templates_max);
 
     return files.items;
+}
+
+/// A script module templates import (`.js`, `.ts`), not a template.
+fn is_helper(path: []const u8) bool {
+    std.debug.assert(path.len > 0);
+
+    const typescript = std.mem.endsWith(u8, path, ".ts") and !std.mem.endsWith(u8, path, ".d.ts");
+
+    return std.mem.endsWith(u8, path, ".js") or typescript;
 }
 
 /// `i18n/<locale>.po` under the app, by file name (`pl.po`); none without the folder.

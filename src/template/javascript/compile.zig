@@ -119,6 +119,7 @@ pub fn module(compiler: *Compiler) core.Error!void {
         return compiler.fail("{s}", .{vm.failure});
     };
     compiler.template.javascript_modules = compiler.js_modules.items;
+    compiler.template.classes = compiler.classes.items;
     compiler.template.compiling = false;
     compiler.template.compiled = true;
 }
@@ -315,6 +316,8 @@ const Emitter = struct {
             return compiler.fail("dynamic imports are not template dependencies", .{});
         }
 
+        try emitter.known_function(value);
+
         if (value.type != .MemberExpression or !value.object.?.isIdentifier("Publr")) {
             return;
         }
@@ -335,6 +338,40 @@ const Emitter = struct {
             compiler.template.uses_build = true;
         } else {
             compiler.template.reads_request = true;
+        }
+    }
+
+    /// `Publr.build.<name>` and `Publr.request.<name>` name only what templates have
+    /// (`features.zig`): one they lack is refused when the app loads, not read as nothing.
+    fn known_function(emitter: *Emitter, value: *Node) !void {
+        std.debug.assert(emitter.compiler.template.compiling);
+        std.debug.assert(emitter.depth > 0);
+
+        if (value.type != .MemberExpression or value.computed) {
+            return;
+        }
+
+        const scope = value.object.?;
+        const publr = scope.type == .MemberExpression and !scope.computed and
+            scope.object.?.isIdentifier("Publr");
+
+        if (!publr) {
+            return;
+        }
+
+        const side = scope.property.?.name;
+
+        if (!std.mem.eql(u8, side, "build") and !std.mem.eql(u8, side, "request")) {
+            return;
+        }
+
+        const name = value.property.?.name;
+
+        if (@import("../features.zig").function_named(name) == null) {
+            return emitter.compiler.fail("Publr.{s}.{s} is not something a template has", .{
+                side,
+                name,
+            });
         }
     }
 
