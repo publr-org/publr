@@ -763,7 +763,7 @@ Hiding it is remembered too; a small triangle then appears when the pointer reac
 page's bottom-right corner, and clicking it brings the bar back.
 
 While the bar shows, a paste with nothing focused (what a dictation app does when it stops
-listening) shows the words above it with **Ask in admin**: the admin's Overview opens in a
+listening) shows the words above it with **Ask in admin**: the admin's Build page opens in a
 new tab with them in the prompt and the page's address sent with them, for the person to
 send with Build. The page never starts a turn: its scripts are its author's. Pictures are
 not carried; the bar says to paste them in the admin. Esc or the X dismisses the words.

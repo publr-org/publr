@@ -14,6 +14,22 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `http:/admin`
+
+The admin's Overview is gone. `/admin` leads on to Content (`/admin/content`), and the
+building it held moved to Build, `/admin/build`, a rail item after Media: connecting a
+tool, the prompt while a model provider is connected, the tools connected and the earlier
+conversations. Its "Waiting for you" and "Recent changes" went with it; the changes are in
+Settings › System › Activity. Words handed over to build with go to Build: `/admin?ask=…`
+(with `page=` or `tool=`) leads there with its query, so old links keep working, but a
+link made now names Build. The rail's Overview and Design items are gone too; the design
+pages stay at their addresses.
+
+```
+Before: <a href={admin + "?ask=" + encodeURIComponent(words)}>
+After:  <a href={admin + "/build?ask=" + encodeURIComponent(words)}>
+```
+
 ### `sdk:host.sign_in_provider`
 
 Removed: a plugin lists its sign-in providers in `define`, built-in or installed alike, and

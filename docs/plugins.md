@@ -389,7 +389,7 @@ call the one chosen, in the agent's own process. Publr's official providers are 
 `PUBLR_PLUGIN_CATALOG` names another folder or address). From the web, a module is
 installed only when its version's manifest carries the signature of Publr's plugins key and
 names the module's SHA-256 and size; any other is refused (`NotSigned`). A folder is read as
-it is. The Overview and Settings › AI
+it is. Build and Settings › AI
 install the ones ticked: each module is added, as uploading it does, enabled, and granted
 its requests out, its key and its raised limits, so the key pasted next is all it needs.
 
@@ -1891,7 +1891,7 @@ device may publish, and refuses a `write` device's writes on the site itself. On
 a time; compiled in only.
 
 A host's plugin also calls `host.hosted()`: the project's folder is then never
-the person's, so the Overview always gives the steps for a site elsewhere (get Publr, sign
+the person's, so Build always gives the steps for a site elsewhere (get Publr, sign
 in, install the skill), even at an address that looks like this machine.
 
 ### Dimensions

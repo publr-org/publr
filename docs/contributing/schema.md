@@ -289,8 +289,8 @@ Indexes: `views_user (user_id, name)`.
 
 ## `rail_pins`
 
-The pages a person pinned to their rail, below the fixed Overview, Content and Media, in
-the order pinned. Each is a reference: a core page (`plugin` empty, `page` like
+The pages a person pinned to their rail, below the fixed Content, Media and Build, in the
+order pinned. Each is a reference: a core page (`plugin` empty, `page` like
 `settings/users`) or a plugin's page or section (`plugin` and its `page`,
 `section/<handle>` for a section). Drawn only while the page exists and the person may see
 it. Up to 16 per person. Deleting a user removes their pins.
@@ -353,7 +353,7 @@ Indexes: `default_views_owner (ifnull(user_id, ''), type_id)`, unique.
 
 ## `ai_conversations`
 
-A person's conversations with a model from the admin's Overview, one per prompt: what
+A person's conversations with a model from the admin's Build page, one per prompt: what
 they asked, the provider and model that answered, the access the agent ran with, where
 the turn is, and its last words. Private: listed and read by the person alone. Deleting a
 user removes their conversations and steps.

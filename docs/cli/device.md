@@ -33,7 +33,7 @@ device is called.
 
 A signed-in person, never a device. A sign-in for one of their own computers, approved as
 it is made (`--scope`, `publish` by default): answers a one-time code that `claim` takes
-within ten minutes. The admin's Overview puts it in the command that sets up an agent's
+within ten minutes. The admin's Build page puts it in the command that sets up an agent's
 computer, `curl -fsSL <site>/api/agent/<code> | sh`, which installs the publr command,
 signs the computer in (`publr login <site> --claim <code>`) and installs the skill.
 
