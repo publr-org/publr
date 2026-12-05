@@ -507,7 +507,9 @@ pub const Locate = struct {
 
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
         // No copy's slug is that long: there is nothing to find.
-        if (in.name.len > 255) return error.NotFound;
+        if (in.name.len > 255) {
+            return error.NotFound;
+        }
 
         std.debug.assert(in.name.len <= 255);
 
