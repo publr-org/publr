@@ -1,0 +1,58 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "A job board, for the tests of visitor uploads"
+msgstr ""
+
+#: main.zig
+msgid "A job board, for the tests of visitor uploads."
+msgstr ""
+
+#: main.zig
+msgid "An app's visitors apply for a job (`app.jobs.apply`) with their name and a CV, a PDF of at\nmost 1 MiB. Publr keeps the CV as a private file of the plugin's own media type before\n`apply` runs; the application holds it, and only staff open either."
+msgstr ""
+
+#: main.zig
+msgid "CV"
+msgstr ""
+
+#: main.zig
+msgid "An applicant's CV, as they sent it."
+msgstr ""
+
+#: main.zig
+msgid "Application"
+msgstr ""
+
+#: main.zig
+msgid "Someone applying for a job, with their CV."
+msgstr ""
+
+#: main.zig
+msgid "Apply for a job with a CV"
+msgstr ""
+
+#: main.zig
+msgid "The applicant's name"
+msgstr ""
+
+#: main.zig
+msgid "Name"
+msgstr ""
+
+#: main.zig
+msgid "Their CV, a PDF"
+msgstr ""
+
+#: main.zig
+msgid "Cv"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+

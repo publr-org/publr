@@ -220,6 +220,21 @@ the same authorization, validation, transaction and logs as any other.
 </form>
 ```
 
+**Files.** An operation whose input takes a file (`publr.Upload`) is called with
+`enctype="multipart/form-data"`, its file input named as the field; an island sends the
+same as `FormData` with `Publr-Request: 1`. A file of the wrong kind or too large is
+refused beside its field; one larger than the operation takes in all is `413` before any of
+it is read.
+
+```html
+<form method="post" action="/_actions/app.jobs.apply" enctype="multipart/form-data">
+  <input name="name" required>
+  <input type="file" name="cv" accept="application/pdf" required>
+  <input type="hidden" name="redirect" value="/thanks">
+  <button>Apply</button>
+</form>
+```
+
 **Other sites.** An operation for untrusted callers is the author's promise that anyone may
 call it, so a page on another site may too (no other operation answers it): it asks first (the browser's `OPTIONS`,
 answered with `Access-Control-Allow-Origin: *`) and posts JSON with `Publr-Request: 1`.

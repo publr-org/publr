@@ -196,6 +196,7 @@ fn find(context: *anyopaque, name: []const u8) ?sdk.sandboxed_plugins.Operation 
         .help = declared.help,
         .input = declared.input,
         .secret = declared.secret,
+        .uploads = declared.uploads,
         .deprecated = declared.deprecated,
         .sandboxed_plugin = target.sandboxed_plugin,
         .entry = target.entry,

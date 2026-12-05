@@ -280,6 +280,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_soak.zig");
     _ = @import("sandboxed_plugins/scenarios_placed_fields.zig");
     _ = @import("sandboxed_plugins/scenarios_made_files.zig");
+    _ = @import("sandboxed_plugins/scenarios_visitor_uploads.zig");
     _ = @import("sandboxed_plugins/scenarios_test_clock.zig");
     _ = @import("sandboxed_plugins/scenarios_ledger.zig");
     _ = @import("sandboxed_plugins/scenarios_connections.zig");

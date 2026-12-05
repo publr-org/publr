@@ -12,6 +12,7 @@ pub const import = @import("media/import.zig");
 pub const view = @import("media/view.zig");
 pub const read = @import("media/read.zig");
 pub const made = @import("media/made.zig");
+pub const taken = @import("media/taken.zig");
 pub const destroy = @import("media/destroy.zig");
 
 pub const namespace = public.namespace;
@@ -32,7 +33,8 @@ pub const Sync = sync.Sync;
 pub const Read = read.Read;
 
 pub const operations = [_]type{ Upload, Add, List, Sync, Destroy } ++ import.operations ++
-    edit.operations ++ serve.operations ++ view.operations ++ read.operations ++ made.operations;
+    edit.operations ++ serve.operations ++ view.operations ++ read.operations ++ made.operations ++
+    taken.operations;
 
 pub const bootstrap = library.bootstrap;
 

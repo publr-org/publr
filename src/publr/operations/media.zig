@@ -28,6 +28,7 @@ pub const import = @import("media/import.zig");
 pub const view = @import("media/view.zig");
 pub const read = @import("media/read.zig");
 pub const made = @import("media/made.zig");
+pub const taken = @import("media/taken.zig");
 pub const destroy = @import("media/destroy.zig");
 
 pub const Item = library.Item;

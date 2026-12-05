@@ -25,6 +25,12 @@ pub fn call(comptime SDK: type, ctx: *Ctx, asked: []const u8, input: []const u8)
     std.debug.assert(ctx.now_ms >= 0);
 
     const name = routed(SDK, ctx, asked);
+    const files = @import("uploads.zig");
+    const rules = files.rules_of(SDK, ctx, name);
+
+    if (rules.len > 0) {
+        try files.check(ctx, rules, input);
+    }
 
     inline for (SDK.operations) |Operation| {
         if (std.mem.eql(u8, Operation.name, name)) {

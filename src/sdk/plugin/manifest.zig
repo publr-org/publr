@@ -294,6 +294,7 @@ fn operations_of(comptime Plugin: type) []const Operation {
                 .input = shapes.describe(Declared.In),
                 .output = shapes.describe(Declared.Out),
                 .secret = @import("../trail.zig").secret_of(Declared),
+                .uploads = if (@hasDecl(Declared, "uploads")) Declared.uploads else &.{},
                 .checked = Declared.checked,
                 .who_may_call = Declared.who_may_call,
                 .deprecated = sdk_operation.deprecation_text(Declared),

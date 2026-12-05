@@ -206,6 +206,8 @@ pub const Operation = struct {
     output_shape: ?u32 = null,
     /// Input fields never written to the logs.
     secret: []const []const u8 = &.{},
+    /// The rule of each file its input takes (`.fields`).
+    uploads: []const @import("upload.zig").Rule = &.{},
     /// What its `.validate` checks, in its words; empty for none.
     checked: []const u8 = "",
     /// Who may call it, as its code says it.

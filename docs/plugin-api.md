@@ -165,6 +165,7 @@ fn add(ctx: *publr.Ctx, in: AddIn) publr.Error!AddOut {
 | `.destructive` | `bool` | a write that erases for good; devices may not call it |
 | `.limit` | `.{ .per_minute = n }` | calls a minute per untrusted caller (a site's pages, or anyone without credentials; per visitor, else address), on top of the general 600; over it: `429` with `Retry-After`. A site overrides it with `operation limit` |
 | `.secret` | `&.{.password}` | input fields masked wherever the call's input is shown; a name that is no field fails the build |
+| `.fields` | `.{ .cv = .{ .type, .accept, .max_size } }` | the rule of each `publr.Upload` field of `In` (below); every file field needs one, a rule for no such field fails the build |
 | `.deprecated` | `publr.Deprecated` | `.{ .since = "0.4.0", .instead = "notes.save", .why = "" }`: every caller is told (the `Deprecation` header, `--help`) |
 
 Ready answers, checked by the host before anything runs: `publr.authorize.user_is_signed_in`
@@ -224,6 +225,45 @@ pub const ReserveIn = struct {
     quantity: i64,
 };
 // in run: in.variant.id, in.variant.value.?  (the stored document)
+```
+
+### Taking a file from a visitor
+
+A field of type `publr.Upload` (or `?publr.Upload`) takes a file sent with the call: a site's
+form posting `multipart/form-data`, or an island posting `FormData`. Its rule in `.fields`
+names the plugin's own media type the file is kept as (`.type`, a type declared with
+`.kind = .media`), what it accepts (`.accept`, content types such as `application/pdf` or
+`image/*`; left out, whatever the media type takes) and how large it may be (`.max_size`,
+in bytes, at most 32 MiB). An operation taking a file is a write.
+
+Publr reads the file as it arrives, never holding it whole, and refuses a body larger than
+the operation's files and fields together before reading it. It checks the file by its
+contents, not by the name or type the browser gave, and keeps it as a private file of the
+media type: only whoever may read that type opens it. Then `run` gets the reference,
+`.id`, `.filename`, `.mime_type`, `.size`, which it keeps in a `reference` field to the media
+type. The bytes never pass through the plugin. A wrong kind of file, or one too large, is
+`Invalid` with the problem beside the field, and `run` is not called. If the call fails, the
+file is removed. A value a caller writes in the field itself (JSON, a plain form, the
+command line) is refused: only a file Publr took for this call is one.
+
+```zig
+const ApplyIn = struct {
+    job: Jobs.Ref,
+    name: []const u8,
+    /// CV, a PDF
+    cv: publr.Upload,
+};
+
+pub const Apply = publr.operation.define(ApplyIn, ApplyOut, .{
+    .name = "apply",
+    .kind = .write,
+    .untrusted_callers = true,
+    .fields = .{
+        .cv = .{ .type = "jobs.cv", .accept = &.{"application/pdf"}, .max_size = 5 << 20 },
+    },
+    .run = apply,
+});
+// in run: Applications.create(ctx, .{ .name = in.name, .cv = .{ .id = in.cv.id } })
 ```
 
 ### Errors

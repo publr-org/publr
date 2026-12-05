@@ -64,6 +64,7 @@ pub const providers = public.providers;
 pub const ProviderRef = public.ProviderRef;
 pub const json = public.json;
 pub const Money = public.Money;
+pub const Upload = public.Upload;
 pub const Value = public.Value;
 pub const List = public.List;
 pub const IdMap = public.IdMap;

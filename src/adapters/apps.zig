@@ -35,6 +35,7 @@ pub const check_apps = state.check_apps;
 pub const check_specs = state.check_specs;
 pub const routes_count: u32 = 1;
 
+const action_stream = @import("apps/action_stream.zig");
 const Request = http.Request;
 const Response = http.Response;
 const Error = http.Error;
@@ -46,6 +47,11 @@ pub fn register(router: *http.Router) void {
 
     router.get(toolbar.toolbar_path, &toolbar.toolbar);
     router.not_found = &dispatch;
+
+    // Taken as they arrive, so a form's files are never held whole.
+    for (action_stream.patterns) |pattern| {
+        router.stream(.post, pattern, &action_stream.stream);
+    }
 
     std.debug.assert(router.routes_len == before + routes_count);
 }
@@ -73,6 +79,16 @@ pub fn own_page(request: *const Request, ctx: *http.Context) bool {
 /// Every request no other route took: the app mounted where it asked. With no app there,
 /// `/` opens the admin and anything else is not found.
 pub fn dispatch(request: *Request, response: *Response, ctx: *http.Context) anyerror!void {
+    return dispatch_sent(request, response, ctx, null);
+}
+
+/// `dispatch`, for a call whose form brought files: kept already, handed to the operation.
+pub fn dispatch_sent(
+    request: *Request,
+    response: *Response,
+    ctx: *http.Context,
+    sent: ?*@import("apps/action_files.zig").Sent,
+) anyerror!void {
     std.debug.assert(ctx.user_data != null);
     std.debug.assert(request.path().len > 0);
 
@@ -128,7 +144,7 @@ pub fn dispatch(request: *Request, response: *Response, ctx: *http.Context) anye
     };
 
     if (std.mem.startsWith(u8, target.path, api.actions_prefix)) {
-        return api.call(project, target, request, response, ctx);
+        return api.call(project, target, request, response, ctx, sent);
     }
 
     if (std.mem.startsWith(u8, target.path, islands.islands_prefix)) {

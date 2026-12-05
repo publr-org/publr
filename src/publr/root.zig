@@ -336,6 +336,10 @@ pub const json = @import("plugin/json_api.zig");
 /// it: `try publr.Money.of(ctx.arena(), "PLN", 12300)`, `price.get("PLN")`. A plain list of
 /// amounts, handed over as it lies; JSON, where Publr keeps or sends it, is `{ "PLN": 12300 }`.
 pub const Money = @import("money.zig").Money;
+/// A file a visitor hands in with an operation's input: `cv: publr.Upload`, its rule in the
+/// operation's `.fields` (`.type`, `.accept`, `.max_size`). Publr keeps the file as a private
+/// file of the plugin's media type and hands over this reference to it.
+pub const Upload = @import("model/upload.zig").Upload;
 /// A value whose shape comes with the data, read where it lies: `value.get("title")`,
 /// `value.at(0)`, `value.text()`; written with `publr.value.Builder`, or from a struct with
 /// `publr.value.of(arena, value)`.

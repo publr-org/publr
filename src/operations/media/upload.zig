@@ -158,7 +158,33 @@ pub fn add(
 
     const library_type = media.is_library(def.handle);
 
-    if (!library_type and folder != null and folder.?.len > 0) {
+    return keep(ctx, files, def, filename, bytes, .{
+        .folder = folder,
+        .private = !library_type and !def.public,
+    });
+}
+
+pub const Keeping = struct {
+    folder: ?[]const u8 = null,
+    /// Only whoever may read its type opens it.
+    private: bool = false,
+};
+
+/// `add`, its folder and privacy given: a visitor's file is private whatever its type.
+pub fn keep(
+    ctx: *Ctx,
+    files: files_module.Files,
+    def: model.content_type.Def,
+    filename: []const u8,
+    bytes: []const u8,
+    keeping: Keeping,
+) Error!library.Item {
+    std.debug.assert(bytes.len <= files_module.bytes_max);
+    std.debug.assert(def.kind == .media);
+
+    const folder = keeping.folder;
+
+    if (!media.is_library(def.handle) and folder != null and folder.?.len > 0) {
         return ctx.fail(no_folders);
     }
 
@@ -183,7 +209,7 @@ pub fn add(
         .key = key,
         .bytes = kept,
         .folder = folder,
-        .private = !library_type and !def.public,
+        .private = keeping.private,
     });
 }
 

@@ -26,6 +26,8 @@ const Target = Project.Target;
 const Request = http.Request;
 const Response = http.Response;
 const Form = http.Form;
+const Sent = @import("action_files.zig").Sent;
+const action_answer = @import("action_answer.zig");
 
 /// Where an app's pages call: `<mount>/_actions/app.<plugin>.<verb>`, the operation's name in
 /// the address so core knows it before reading a byte of the body.
@@ -44,6 +46,7 @@ pub fn call(
     request: *Request,
     response: *Response,
     ctx: *http.Context,
+    sent: ?*Sent,
 ) anyerror!void {
     std.debug.assert(ctx.user_data != null);
 
@@ -73,8 +76,9 @@ pub fn call(
     const same = identity.origin_of(request) == .same or framed.from_frame(request);
     const content_type = request.header("content-type") orelse "";
     const as_form = std.mem.startsWith(u8, content_type, "application/x-www-form-urlencoded");
+    const from_script = std.mem.eql(u8, request.header(request_header) orelse "", "1");
 
-    if (!as_form and !std.mem.eql(u8, request.header(request_header) orelse "", "1")) {
+    if (!as_form and sent == null and !from_script) {
         return rest_auth.refuse(
             response,
             .forbidden,
@@ -119,13 +123,20 @@ pub fn call(
         try speak_page_language(project, request, ctx.arena, target, &sdk_ctx);
     }
 
-    if (!same and as_form) {
+    if (!same and (as_form or sent != null)) {
         return rest_auth.refuse(
             response,
             .unsupported_media_type,
             "UnsupportedMediaType",
             "Send JSON from another site.",
         );
+    }
+
+    if (sent) |given| {
+        return action_answer.answer(&sdk_ctx, found, request, response, target, given, .{
+            .json = from_script,
+            .index = if (same) app.index else null,
+        });
     }
 
     if (!as_form) {
@@ -304,7 +315,7 @@ const changed_len_max: u32 = 4096;
 
 /// `Publr-Changed`: the change keys written since `before`, so the page draws again each
 /// island that read one (`Publr.call` in `islands.js`). Nothing when nothing changed.
-fn changed_header(
+pub fn changed_header(
     response: *Response,
     index: *deps.Index,
     arena: std.mem.Allocator,
@@ -387,7 +398,7 @@ fn form_call(
 
 /// The form's fields as JSON for the operation called `name`, parsed by its declared input;
 /// null when they do not fit it.
-fn input_of(sdk_ctx: *sdk.Ctx, name: []const u8, form: *const Form) !?[]const u8 {
+pub fn input_of(sdk_ctx: *sdk.Ctx, name: []const u8, form: *const Form) !?[]const u8 {
     std.debug.assert(name.len > 0);
     std.debug.assert(form.len <= Form.pairs_max);
 
@@ -428,7 +439,7 @@ fn input_of(sdk_ctx: *sdk.Ctx, name: []const u8, form: *const Form) !?[]const u8
 
 /// Where a form goes after: its `redirect` field when it is a path on this site, else the
 /// page it was posted from, else the app's home.
-fn back_of(form: *const Form, request: *Request, target: Target) []const u8 {
+pub fn back_of(form: *const Form, request: *Request, target: Target) []const u8 {
     std.debug.assert(form.len <= Form.pairs_max);
     std.debug.assert(target.path.len > 0);
 
@@ -473,7 +484,7 @@ fn local(path: []const u8) bool {
     return path.len == 1 or (path[1] != '/' and path[1] != '\\');
 }
 
-fn with_error(arena: std.mem.Allocator, back: []const u8, name: []const u8) ![]const u8 {
+pub fn with_error(arena: std.mem.Allocator, back: []const u8, name: []const u8) ![]const u8 {
     std.debug.assert(back.len > 0);
     std.debug.assert(name.len > 0);
 

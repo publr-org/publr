@@ -1,5 +1,5 @@
 //! `publr.operation.define(In, Out, .{ .name, .kind, .authorize, .untrusted_callers,
-//! .public_api, .validate, .destructive, .limit, .secret, .deprecated, .run })`: an
+//! .public_api, .validate, .destructive, .limit, .secret, .deprecated, .fields, .run })`: an
 //! operation's parts, without its words. `Described` adds them when the plugin is bound to
 //! its doc comments: the description, details, `Fails:` and `Example:` from the comment
 //! above it (or its file's `//!`), each field's from the `///` on it.
@@ -12,13 +12,14 @@ const plugin_define = @import("define.zig");
 const PluginCtx = @import("../../sdk/plugin/context.zig").PluginCtx;
 const plugin_words = @import("words.zig");
 const hint_words = @import("../hint.zig");
+const upload_fields = @import("upload_fields.zig");
 
 pub const Kind = public_operation.Kind;
 pub const verb_len_max: u32 = 48;
 
 const option_names = [_][]const u8{
     "name",        "kind",  "authorize", "untrusted_callers", "public_api", "validate",
-    "destructive", "limit", "secret",    "deprecated",        "run",
+    "destructive", "limit", "secret",    "deprecated",        "run",        "fields",
 };
 
 /// A ready answer to who may call, as data a site can read and override; the other kind of
@@ -70,6 +71,8 @@ pub fn define(comptime Input: type, comptime Output: type, comptime options: any
             pub const Out = Output;
             pub const verb = options.name;
             pub const given = options;
+            /// The rule of each `publr.Upload` field of its input (`.fields`).
+            pub const uploads = upload_fields.rules_of(options.name, Input, options);
         };
     }
 }
@@ -131,6 +134,9 @@ pub fn Described(comptime Definition: type, comptime plugin: []const u8, comptim
                 .per_minute = options.limit.per_minute,
             } else null;
             pub const secret: []const []const u8 = secret_names(options);
+            /// The rule of each file its input takes: what core checks a visitor's file
+            /// against before it runs.
+            pub const uploads = Definition.uploads;
             pub const deprecated: ?public_operation.Deprecated = deprecated_of(options);
             /// The `.validate` function's `///`: what is checked, the "Checked" line.
             pub const checked: []const u8 = plugin_define.words(

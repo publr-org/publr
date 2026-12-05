@@ -256,6 +256,9 @@ pub const Ctx = struct {
     /// What was wrong with the input when it ended with `error.Invalid`, every field at
     /// once: set by `refuse`, answered as `problems`.
     problems: []const @import("operation.zig").Problem = &.{},
+    /// The files a visitor sent with this call, kept by core before it runs (their
+    /// records): the only ones a `publr.Upload` field of its input may name.
+    uploads: []const []const u8 = &.{},
     caller: Caller,
     /// The account the local operator stands for (`--as-admin`, the oldest administrator):
     /// what they write is theirs. Empty otherwise.
