@@ -14,6 +14,18 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:branch.list`, `call:branch.create`
+
+A branch's `review` is a whole address where the server knows its admin's: its merge review
+on the live admin, which takes a person signed in to the site into the branch, signed in.
+Before, it was the path alone. A caller that joined it to an address keeps working when it
+joins only a value starting with `/` (a command run with no server still answers the path).
+
+```
+Before: "review": "/admin/merge/recipes/approve"
+After:  "review": "http://admin.localhost:8080/admin/merge/recipes/approve"
+```
+
 ### `http:/admin/build`
 
 Build is one box for every way of building. `?tool=<tool>` no longer shows a tool's setup

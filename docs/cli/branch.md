@@ -10,7 +10,9 @@ unavailable here"). Back to the [CLI reference](../cli.md).
 
 Production first, then the environments (where a plugin offers them) and the branches, each
 with its address under the site's, whether its server runs, what it was made from and when,
-and what plugins add (`aliases`, `review`).
+and for a branch its `review`: its merge review on the live admin
+(`<admin>/admin/merge/<name>/approve`), where a person signed in to the site is taken into
+the branch, signed in, to merge it or not (a plugin may name another). Plugins add `aliases`.
 
 ## `create --name <name> [--from <copy>]`
 
@@ -18,7 +20,7 @@ A branch of `from` (production by default; any copy, so branches nest). Its slug
 from its name; a slug taken is refused (`Taken`), and so is a copy the drive has no room for
 (`NoRoom`). A folder that is itself a copy of another site (`.publr/clone.json`) makes no
 branches (`InACopy`): its work goes up as one branch with `publr push`. Answers the new
-branch, with its `address` and, where a plugin reviews branches, its `review`.
+branch, with its `address` (its preview) and its `review`.
 
 ## `update --name <slug> --title <name>`
 

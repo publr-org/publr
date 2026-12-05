@@ -324,6 +324,14 @@ pub fn settle(
     system.visitor = @import("../apps/visitor.zig").of(project, request) orelse "";
 
     if (visitor.caller.user_id()) |user_id| {
+        // Signed in already as the account this identity is (a copy handing its person on
+        // to a page again): nothing to link, on to the page.
+        if (try linked_to(&system, in, user_id)) {
+            try response.set_header("Set-Cookie", cleared);
+
+            return response.redirect(.see_other, next);
+        }
+
         _ = registry.SDK.dispatch(&system, identity_operations.Link, .{
             .user = user_id,
             .provider = in.provider,
@@ -354,6 +362,27 @@ pub fn settle(
     );
     try response.add_header("Set-Cookie", cleared);
     try response.redirect(.see_other, next);
+}
+
+/// Whether the account `user_id` holds the identity `in` already.
+fn linked_to(system: *sdk.Ctx, in: identity_operations.Input, user_id: []const u8) Error!bool {
+    std.debug.assert(user_id.len > 0);
+    std.debug.assert(in.provider.len > 0);
+
+    const held = registry.SDK.dispatch(system, identity_operations.List, .{
+        .user = user_id,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return false,
+    };
+
+    for (held.identities) |one| {
+        if (std.mem.eql(u8, one.provider, in.provider) and std.mem.eql(u8, one.id, in.id)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 pub fn unknown(response: *Response) Error!void {
@@ -638,6 +667,21 @@ test "callback signs in with the right state, refuses everything else, and links
     });
     try std.testing.expectEqual(@as(usize, 2), mine.identities.len);
     try std.testing.expectEqualStrings("8", mine.identities[1].id);
+
+    // The same identity again, signed in as its account: on to the page, nothing linked.
+    const third = try flow.begin("/auth/trusting");
+    const same_path = try flow.callback(third.state, "8:other@example.com");
+    const same_cookies = try std.fmt.allocPrint(flow.arena, "{s}; {s}", .{
+        session_pair,
+        third.cookie,
+    });
+    const same = try flow.get(same_path, same_cookies);
+    try std.testing.expectEqualStrings("/", same.header("Location").?);
+
+    const still = try registry.SDK.dispatch(&system, list, .{
+        .user = admin.id,
+    });
+    try std.testing.expectEqual(@as(usize, 2), still.identities.len);
 }
 
 test "an advertised origin replaces the request's own in the callback" {

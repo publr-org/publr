@@ -170,6 +170,7 @@ fn branch_item(
     std.debug.assert(entry.kind == .branch);
 
     const arena = session.arena;
+    const own_review = try std.fmt.allocPrint(arena, branch.review_path, .{entry.name});
     const done = standing(ctx, entry);
     const last_ms = @max(done.progress.last_ms, entry.created_at_ms);
     var status: []const u8 = if (done.progress.changes == 0) "working" else "review";
@@ -193,10 +194,11 @@ fn branch_item(
         .label = try label_of(session, status),
         .meta = try meta_of(session, done.progress.changes, last_ms),
         .by = entry.made_by,
-        .href = if (entry.review.len > 0)
+        // Core's own review on this admin's path, whatever address it was reached at.
+        .href = if (entry.review.len > 0 and !std.mem.endsWith(u8, entry.review, own_review))
             entry.review
         else
-            try std.fmt.allocPrint(arena, branch.review_path, .{entry.name}),
+            own_review,
         .at_ms = last_ms,
     };
 }

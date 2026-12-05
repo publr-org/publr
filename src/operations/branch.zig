@@ -10,6 +10,7 @@ const state = @import("../server/branches/state.zig");
 const actions = @import("../server/branches/actions.zig");
 const place = @import("../server/branches/place.zig");
 const host_module = @import("../server/branches/host.zig");
+const process = @import("../server/branches/process.zig");
 const pulled = @import("../server/merge/pulled.zig");
 const HostApi = @import("../sdk/plugin/context.zig").HostApi;
 
@@ -27,6 +28,7 @@ pub const Located = public.Located;
 pub const namespace = public.namespace;
 
 /// Where a branch is reviewed: its merge review, in the branch (`adapters/admin/merge.zig`).
+/// The live admin passes it on there, signed in, so answers name it on the live admin.
 pub const review_path = "/admin/merge/{s}/approve";
 
 pub const unavailable_here = public.unavailable_here;
@@ -76,9 +78,16 @@ pub fn shown(ctx: *Ctx, entries: []Entry) Error![]Entry {
         return entries;
     }
 
+    // A whole address where the live admin's is known, for a person to open from anywhere.
+    const keeper = state.of_ctx(ctx);
+    const admin = if (keeper) |one| process.live_admin(one.addresses) else null;
+    const origin = std.mem.trimEnd(u8, admin orelse "", "/");
+
     for (entries) |*entry| {
         if (entry.kind == .branch and entry.review.len == 0) {
-            entry.review = try std.fmt.allocPrint(ctx.arena, review_path, .{entry.name});
+            const path = try std.fmt.allocPrint(ctx.arena, review_path, .{entry.name});
+
+            entry.review = try std.mem.concat(ctx.arena, u8, &.{ origin, path });
         }
     }
 
@@ -404,8 +413,25 @@ pub const Switch = struct {
 
         std.debug.assert(email.len > 0);
 
-        const url = try actions.handoff(keeper, ctx.arena, in.name, email, try live_of(ctx));
+        const live = try live_of(ctx);
         const path = if (local_path(in.path)) in.path else "/admin";
+
+        // Back to the live copy from a copy whose requests the live server passes on: it
+        // waits for this answer, so it is never asked for a link. The person reached this
+        // copy through it, signed in there, and the page opens there as it is.
+        const back_to_live = process.live_forwards(keeper.addresses) and
+            std.mem.eql(u8, in.name, live) and !std.mem.eql(u8, live, keeper.current_name());
+
+        if (back_to_live) {
+            return .{
+                .url = try std.mem.concat(ctx.arena, u8, &.{
+                    std.mem.trimEnd(u8, keeper.addresses.admin, "/"),
+                    path,
+                }),
+            };
+        }
+
+        const url = try actions.handoff(keeper, ctx.arena, in.name, email, live);
 
         // The copy answering hands back `/admin`: the page is simply this one.
         if (std.mem.eql(u8, url, "/admin")) {

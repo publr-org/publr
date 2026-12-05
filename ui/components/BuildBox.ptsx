@@ -112,7 +112,7 @@ const with_context = (text: string, here: boolean) => {
   if (here) return text;
   const pictures = state.pictures.map((picture) => location.origin + Publr.url(`/media/${picture.key}`));
   const shown = pictures.length > 0 ? `\n\nPictures I attached: ${pictures.join(" ")}` : "";
-  return `${text}${shown}\n\nThis is for my Publr site at ${state.site}. Run \`publr agents\` for how to build on it.`;
+  return `${text}${shown}\n\nThis is for my Publr site at ${state.site}. Run \`publr agents\` for how to build on it. Work in a branch of it, never on the live site, and end by giving me the branch's review link.`;
 };
 
 /** Waiting for the extension's answer to what was posted to it. */

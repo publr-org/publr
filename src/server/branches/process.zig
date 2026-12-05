@@ -260,6 +260,28 @@ pub fn project_admin() ?[]const u8 {
     return if (admin.len > 0 and admin.len <= address_len_max) admin else null;
 }
 
+/// The live site's admin: the project's on the dashboard where a host keeps it apart, else the
+/// one the live server named; null where no server has said (a command run on its own).
+pub fn live_admin(addresses: Addresses) ?[]const u8 {
+    std.debug.assert(addresses.site.len <= address_len_max);
+    std.debug.assert(addresses.admin.len <= address_len_max);
+
+    if (project_admin()) |admin| {
+        return admin;
+    }
+
+    return if (addresses.known()) addresses.admin else null;
+}
+
+/// Whether the live server passes this copy's requests on (`branches/forward.zig`): it named
+/// its addresses, and nothing in front routes copies or keeps the admin apart.
+pub fn live_forwards(addresses: Addresses) bool {
+    std.debug.assert(addresses.site.len <= address_len_max);
+    std.debug.assert(addresses.admin.len <= address_len_max);
+
+    return addresses.known() and !copies_routed() and project_admin() == null;
+}
+
 /// The admin of a server on this machine at a port of its own: `serve` puts it on
 /// `admin.localhost`, and a session made on `127.0.0.1` would not count there.
 pub fn local_admin(arena: std.mem.Allocator, port: u16) error{OutOfMemory}![]const u8 {
