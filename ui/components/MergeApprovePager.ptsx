@@ -1,0 +1,33 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeApprovePagerProps = {
+  /** The changes drawn on this page, from 1, and how many there are in all. */
+  shown_from: number;
+  shown_to: number;
+  change_count: number;
+  /** The first page and the next one; empty when this is it, or the last. */
+  first_href: string;
+  next_href: string;
+};
+
+/** Which of the review's changes this page draws, a page at a time, and the way to the
+ * others: shown only when they do not all fit on one. */
+export function MergeApprovePager({ shown_from, shown_to, change_count, first_href, next_href }: MergeApprovePagerProps) {
+  return (
+    <div class="flex flex-col gap-2 border-t border-border px-3 py-3" data-part="merge-approve-pager">
+      <Text as="p" variant="body-xs" tone="muted">
+        {Publr.t("Changes {from}–{to} of {count}", { from: shown_from, to: shown_to, count: change_count })}
+      </Text>
+      <div class="flex flex-wrap gap-2">
+        {first_href !== "" && (
+          <Button href={first_href} hierarchy="secondary" size="sm">{Publr.t("First")}</Button>
+        )}
+        {next_href !== "" && (
+          <Button href={next_href} hierarchy="secondary" size="sm">{Publr.t("Next")}</Button>
+        )}
+      </div>
+    </div>
+  );
+}

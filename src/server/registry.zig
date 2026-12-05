@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const plugin_define = @import("../sdk/plugin/bound.zig");
 const sdk = @import("../sdk.zig");
 const db = @import("../lib/db.zig");
@@ -62,6 +63,10 @@ const user_type_operations = @import("../operations/user_type.zig");
 const link_operations = @import("../operations/link.zig");
 const messaging_operations = @import("../operations/messaging.zig");
 const request_operations = @import("../operations/request.zig");
+const branch_operations = @import("../operations/branch.zig");
+const merge_operations = @import("../operations/merge.zig");
+const merge = @import("merge.zig");
+const branches = @import("branches.zig");
 const messaging = @import("../sdk/messaging.zig");
 
 /// A plugin's `components/<name>.publr`, which an app imports as `plugin:<plugin>/<name>`:
@@ -208,8 +213,11 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     mod_operations.operations ++
     provider_operations.operations ++ money_operations.operations ++ ledger_operations.operations ++
     user_type_operations.operations ++ link_operations.operations ++
-    messaging_operations.operations ++ request_operations.operations;
+    messaging_operations.operations ++ request_operations.operations ++
+    branch_operations.operations ++ merge_operations.operations;
 const core_namespaces = [_]sdk.operation.Namespace{
+    branch_operations.namespace,
+    merge_operations.namespace,
     heartbeat.namespace,
     project.namespace,
     custom_fields.namespace,
@@ -547,15 +555,18 @@ fn core_owners(comptime count: u32) [count][]const u8 {
     return @splat("");
 }
 
+const core_hooks_len = project.hooks.len + messaging.hooks.len + branches.hooks.len +
+    merge.hooks.len;
+
 pub const registry: sdk.Registry = .{
     .operations = &core_operations ++ native_plugins.merged_operations,
     .namespaces = &core_namespaces ++ native_plugins.merged_namespaces,
     .policies = native_plugins.merged_policies,
-    .hooks = &project.hooks ++ messaging.hooks ++
+    .hooks = &project.hooks ++ messaging.hooks ++ branches.hooks ++ merge.hooks ++
         native_plugins.merged_hooks,
     .operation_owners = &core_owners(core_operations.len) ++
         native_plugins.merged_operation_owners,
-    .hook_owners = &core_owners(project.hooks.len + messaging.hooks.len) ++
+    .hook_owners = &core_owners(core_hooks_len) ++
         native_plugins.merged_hook_owners,
     .jobs = native_plugins.merged_jobs,
     .job_owners = native_plugins.merged_job_owners,
@@ -815,7 +826,11 @@ pub const Filters = filter_registry.Registry(&filter_registry.core);
 pub const webhooks = native_plugins.merged_webhooks;
 pub const webhook_owners = native_plugins.merged_webhook_owners;
 /// The sign-in providers the native plugins declare, offered or not.
-pub const sign_in_providers = native_plugins.merged_sign_in_providers;
+/// Core's own first (going from one copy of the site to another), then the plugins'.
+pub const sign_in_providers: []const @import("../model/sign_in.zig").Declared =
+    &[_]@import("../model/sign_in.zig").Declared{
+        branch_operations.sign_in_provider,
+    } ++ native_plugins.merged_sign_in_providers;
 /// The providers the native plugins register into contracts.
 pub const providers = native_plugins.merged_providers;
 /// The types of user the native plugins register.
@@ -911,11 +926,25 @@ pub const sign_in_at = native_plugins.merged_sign_in_at;
 pub const admin_brand = native_plugins.merged_admin_brand;
 pub const app_picker_segment = native_plugins.merged_app_picker_segment;
 pub const dimensions = native_plugins.merged_dimensions;
-pub const copies_list = native_plugins.merged_copies_list;
+/// The operation listing the site's copies (`branch.list`); none in the browser build,
+/// which keeps no copies.
+pub const copies_list: ?[]const u8 = if (builtin.os.tag == .wasi)
+    null
+else
+    branch_operations.List.name;
 pub const hosted = native_plugins.merged_hosted;
 pub const translations = native_plugins.merged_translations;
 pub const stateful_plugins = native_plugins.merged_stateful;
-pub const operator_commands = native_plugins.merged_operator_commands;
+/// Core's own (branches) first, then the plugins'.
+pub const operator_commands = &branches.operator_commands ++
+    native_plugins.merged_operator_commands;
+pub const forwards = forwards: {
+    const all = &branches.forwards ++ native_plugins.merged_forwards;
+
+    @import("../sdk/plugin/route.zig").assert_forwards_distinct(all);
+
+    break :forwards all;
+};
 pub const before_command = native_plugins.merged_before_command;
 pub const serving = native_plugins.merged_serving;
 

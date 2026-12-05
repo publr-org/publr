@@ -1,0 +1,172 @@
+import { Publr } from "publr-jsx";
+import { ListDetailPage } from "../layouts/ListDetailPage.ptsx";
+import { MergeFooter } from "../components/MergeFooter.ptsx";
+import { MergeList } from "../components/MergeList.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Checkbox } from "@publr/ui/Checkbox.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { MergeHeader } from "../components/MergeHeader.ptsx";
+import { MergeApprovePager } from "../components/MergeApprovePager.ptsx";
+
+export type MergeReviewProps = {
+  branch: string;
+  /** `Merge AAA into Production`, for the window's title. */
+  title: string;
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  from_href: string;
+  /** For a branch, the Close after merging choice beside Merge; empty otherwise. */
+  close_label: string;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  /** `3 changes, 1 resolved`. */
+  summary: string;
+  /** Everything the merge carries, grouped: a conflict leading to the resolver, the rest to
+   * its row in the table. */
+  groups: Array<{
+    label: string;
+    items: Array<{ label: string; href: string; current: boolean; marker: string }>;
+  }>;
+  /** The changes this page lists, from 1, of `change_count`: a page at a time; the first
+   * page and the next, empty when this is it, or the last. */
+  change_count: number;
+  shown_from: number;
+  shown_to: number;
+  first_href: string;
+  next_href: string;
+  /** The page's changes the merge applies: what it is, what it belongs to, and for one made on
+   * both sides how it was resolved. */
+  rows: Array<{
+    unit: string;
+    key: string;
+    label: string;
+    group: string;
+    /** `added`, `changed` or `removed`, and the tone it shows in. */
+    change: string;
+    tone: "success" | "info" | "error" | "neutral";
+    detail: string;
+    conflict: boolean;
+    /** The change compared, the branch's version beside this copy's. */
+    href: string;
+  }>;
+};
+
+/** What a merge is about to apply, 200 changes a page in a table, once anything made on
+ * both sides is resolved: each in unless left out, and Merge applies them, every page's, as
+ * one change. */
+export function MergeReview({
+  branch,
+  title,
+  from_label,
+  from_tone,
+  from_icon,
+  from_live,
+  from_href,
+  close_label,
+  into_label,
+  into_tone,
+  into_icon,
+  into_live,
+  summary,
+  groups,
+  rows,
+  change_count,
+  shown_from,
+  shown_to,
+  first_href,
+  next_href,
+}: MergeReviewProps) {
+  return (
+    <ListDetailPage
+      title={title}
+      parents={[{ label: Publr.t("Branches"), href: "/admin/settings/branches" }]}
+      header={
+        <MergeHeader
+          branch={branch}
+          from_label={from_label}
+          from_tone={from_tone}
+          from_icon={from_icon}
+          from_live={from_live}
+          from_href={from_href}
+          into_label={into_label}
+          into_tone={into_tone}
+          into_icon={into_icon}
+          into_live={into_live}
+          close_label={close_label}
+          abort_href="/admin/settings/branches"
+          merge={rows.length > 0}
+        />
+      }
+      list_label={Publr.t("Changes")}
+      list={<MergeList groups={groups} />}
+    >
+      {rows.length === 0 ? (
+        <Empty>
+          <EmptyTitle>{Publr.t("Nothing to merge")}</EmptyTitle>
+          <EmptyDescription>{Publr.t("Everything the branch changed is here already.")}</EmptyDescription>
+        </Empty>
+      ) : (
+        <div class="contents">
+          <form id="merge" method="post" action={`/admin/merge/${branch}`} class="contents">
+            <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{Publr.t("Change")}</TableHead>
+                  <TableHead>{Publr.t("What")}</TableHead>
+                  <TableHead>{Publr.t("Type")}</TableHead>
+                  <TableHead>{Publr.t("Made on both sides")}</TableHead>
+                  <TableHead>{Publr.t("Leave out")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow>
+                    <TableCell>
+                      <Status tone={row.tone}>{row.change}</Status>
+                    </TableCell>
+                    <TableCell>
+                      <div class="flex flex-col">
+                        <Link href={row.href}>{row.label}</Link>
+                        {row.detail !== "" && <Text as="span" variant="body-xs" tone="muted">{row.detail}</Text>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Text as="span" variant="body-sm" tone="muted">{row.group}</Text>
+                    </TableCell>
+                    <TableCell>
+                      {row.conflict && (
+                        <Status tone="success">{Publr.t("Resolved")}</Status>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Checkbox id={`leave-${row.key}`} name="leave" value={row.unit} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </form>
+          <MergeFooter summary={summary} />
+          {(first_href !== "" || next_href !== "") && (
+            <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
+          )}
+        </div>
+      )}
+    </ListDetailPage>
+  );
+}

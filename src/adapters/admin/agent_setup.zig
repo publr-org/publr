@@ -70,8 +70,8 @@ const prompt =
 
 const branch_work =
     \\Work on a copy of my site, never the live site. Make one for each task with
-    \\   `publr environments create --kind branch --name "<the task>"`, then add
-    \\   `--env <its name>` to your commands. When you are done, always end with the `merge`
+    \\   `publr branch create --name "<the task>"`, then add `--env <its name>` to
+    \\   your commands. When you are done, always end with the `review`
     \\   address making it answered: I review it there and merge it.
 ;
 

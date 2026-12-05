@@ -1,0 +1,91 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { NewCopy } from "../components/NewCopy.ptsx";
+import { CopiesTable } from "../components/CopiesTable.ptsx";
+
+export type SettingsBranchesProps = {
+  /** What the last change was refused for; empty when it was not. */
+  failed: string;
+  /** Every copy, as a tree: production first, the copies made from each under it. */
+  copies: Array<{
+    name: string;
+    title: string;
+    /** `live`, `staging`, `development` or `branch`. */
+    kind: string;
+    kind_label: string;
+    base: string;
+    created: string;
+    aliases: string;
+    running: boolean;
+    current: boolean;
+    /** The site's own folder: never removed. */
+    root: boolean;
+    /** How deep in the tree: "0" for an environment, one more per branch level. */
+    depth: string;
+    /** The tree lines in each indent column: `none`, `pass`, `tee` or `elbow`. */
+    guide_1: string;
+    guide_2: string;
+    guide_3: string;
+    guide_4: string;
+    /** `environment-root`, `environment` or `branch`. */
+    icon: string;
+    /** Why it cannot be deleted; empty when it can. */
+    kept: string;
+    /** The copies made from it, which keep it from being deleted. */
+    children: Array<{ title: string; kind: string }>;
+    /** What plugins building on branches offer on this row (review it, merge it). */
+    actions: Array<{ label: string; href: string }>;
+  }>;
+  /** Whether environments, lasting copies, may be made here, as a plugin offers them. */
+  environments: boolean;
+  /** What a copy may be made from; `needed` and `free` (MB) set when one does not fit. */
+  environment_bases: Array<{ name: string; label: string; needed: string; free: string }>;
+  branch_bases: Array<{ name: string; label: string; needed: string; free: string }>;
+  /** When no copy of anything fits on the drive: what the smallest needs and what is free
+   * (MB); both empty when one fits. */
+  room_needed: string;
+  room_free: string;
+};
+
+
+/** The site's copies: every branch (and environment, where they are offered) with its base,
+ * and making and deleting them. With no room on the drive for another copy, making one is off
+ * and the page says why. */
+export function SettingsBranches({
+  failed,
+  copies,
+  environments,
+  environment_bases,
+  branch_bases,
+  room_needed,
+  room_free,
+}: SettingsBranchesProps) {
+  return (
+    <IndexPage
+      title={Publr.t("Branches")}
+      description={`${Publr.t("Copies of the site, each with its own content, apps and plugins.")} ${Publr.t("Build and check something in a branch, then merge it into the site or delete it.")}`}
+      notice={
+        failed !== "" ? (
+          <Callout tone="error" title={Publr.t("Not changed")}>{failed}</Callout>
+        ) : (
+          room_needed !== "" && (
+            <Callout tone="warning" title={Publr.t("Not enough space for another copy")}>
+              {Publr.t("It needs about {needed} MB and {free} MB is free.", { needed: room_needed, free: room_free })}
+            </Callout>
+          )
+        )
+      }
+      actions={
+        <NewCopy
+          environments={environments}
+          environment_bases={environment_bases}
+          branch_bases={branch_bases}
+          room_needed={room_needed}
+        />
+      }
+    >
+      <CopiesTable copies={copies} />
+    </IndexPage>
+  );
+}

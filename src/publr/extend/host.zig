@@ -30,7 +30,6 @@ const Given = struct {
     sign_in_at: ?type = null,
     admin_brand: ?type = null,
     app_picker_segment: ?type = null,
-    copies: ?type = null,
     hosted: ?type = null,
 };
 
@@ -40,6 +39,7 @@ const Lists = struct {
     operator_commands: void,
     policies: void,
     delivery_gates: void,
+    forwards: void,
 };
 
 pub const Host = struct {
@@ -65,9 +65,11 @@ pub const Host = struct {
     pub const Serving = @import("process.zig").Serving;
     pub const Process = @import("process.zig").Process;
     pub const Server = @import("process.zig").Server;
+    pub const Addresses = @import("process.zig").Addresses;
     /// What `route` and `operator_command` take, and what their handlers are given.
     pub const Route = routing.Route;
     pub const OperatorCommand = routing.OperatorCommand;
+    pub const Forward = routing.Forward;
     pub const Handler = routing.Handler;
     pub const Stream = routing.Stream;
     pub const Request = routing.Request;
@@ -111,6 +113,7 @@ pub const Host = struct {
     tables: []const Table = &.{},
     routes: []const routing.Route = &.{},
     operator_commands: []const routing.OperatorCommand = &.{},
+    forwards: []const routing.Forward = &.{},
     policies: []const policy_module.Policy = &.{},
     delivery_gates: []const delivery.Gate = &.{},
     middlewares: []const type = &.{},
@@ -146,6 +149,14 @@ pub const Host = struct {
     /// What the CLI beside a running server asks it with the operator key.
     pub fn operator_command(host: *Host, comptime command: routing.OperatorCommand) Error!void {
         host.operator_commands = host.operator_commands ++ &[_]routing.OperatorCommand{command};
+    }
+
+    /// Paths under `given.prefix` answered by another server on this machine, which this
+    /// one passes every such request to (`publr.Host.Forward`).
+    pub fn forward(host: *Host, comptime given: routing.Forward) Error!void {
+        comptime std.debug.assert(given.prefix.len > 0);
+
+        host.forwards = host.forwards ++ &[_]routing.Forward{given};
     }
 
     /// Runs once as the database opens, as the plugin's own code with nobody behind it: its
@@ -191,11 +202,6 @@ pub const Host = struct {
             pub const Drawn = View;
             pub const props_of = props;
         });
-    }
-
-    /// This site keeps copies of itself, listed by this operation of the plugin's own.
-    pub fn copies(host: *Host, comptime Operation: type) Error!void {
-        host.give("copies", Operation);
     }
 
     /// The site runs on Publr Cloud.

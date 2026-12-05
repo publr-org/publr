@@ -172,12 +172,11 @@ SQLite memory and the site keeps answering; and `site export`, `site import`, `s
 state` and `site placeholders` below do the data work of a pack, a clone, a pull and a
 push in the folder.
 
-`--env <name>` runs a command in that environment or branch of this Publr, through the
-plugin that keeps the copies. Copies are made as any are: `publr environments create
---kind branch --name <what>`. A device without **Write on production** may make one, but
-every other write to production is refused with `WorksOnCopies`. On this computer,
-`--device <id>` runs a command as a device approved here, with its access and under its
-name in the activity log, as `--as` does for an account.
+`--env <name>` runs a command in that branch (or environment) of this Publr. A branch is
+made with `publr branch create --name <what>`. A device without **Write on production**
+may make one, but every other write to production is refused with `WorksOnCopies`. On
+this computer, `--device <id>` runs a command as a device approved here, with its access
+and under its name in the activity log, as `--as` does for an account.
 
 ## While a server runs
 
@@ -304,6 +303,8 @@ runnable example.
 | [`user_type`](cli/user_type.md) | Types of user plugins register, and the apps each may sign in to |
 | [`identity`](cli/identity.md) | Signing in with a provider: which accounts, and whether sign-up is open |
 | [`device`](cli/device.md) | Agents and tools acting for an account, signed in by link |
+| [`branch`](cli/branch.md) | Copies of the site to build and check one thing in, then merge or delete |
+| [`merge`](cli/merge.md) | A branch merged into the copy it was made from, reviewed, three ways |
 | [`apps`](cli/apps.md) | The project's apps as files, for agents with no file system |
 | [`content_type`](cli/content_type.md) | Content types: the shapes records are made of |
 | [`record`](cli/record.md) | The content itself: documents, statuses, lists |

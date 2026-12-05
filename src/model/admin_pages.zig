@@ -4,7 +4,16 @@
 const std = @import("std");
 
 /// Who sees the page, beyond being signed in.
-pub const Who = enum { everyone, secrets, providers, user_types, structure, update, ledger };
+pub const Who = enum {
+    everyone,
+    secrets,
+    providers,
+    user_types,
+    structure,
+    update,
+    ledger,
+    branches,
+};
 
 /// The groups Settings lists its pages under, in order.
 pub const Group = enum {
@@ -67,6 +76,13 @@ pub const all = [_]Page{
         .page = "settings/devices",
         .label = "Devices",
         .icon = "device-desktop",
+        .group = .general,
+    },
+    .{
+        .page = "settings/branches",
+        .label = "Branches",
+        .icon = "branch",
+        .who = .branches,
         .group = .general,
     },
     .{

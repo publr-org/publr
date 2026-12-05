@@ -557,6 +557,52 @@ the queued swap takes it. With a relay, the relay's address waits with it.
 | `updated_at` | integer | When it last changed |
 | `relay` | text | The relay the tokens came through and are refreshed through; empty for the owner's own app |
 
+## `merge_states`
+
+Every state of a unit (a record, a type, a file) a merge has read or made, kept once by its
+hash in the copy's own database: what a change, a review or a write names a state by. The
+empty hash is a unit that is not there.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `hash` | text | The state's hash; primary key |
+| `state` | text | The unit's state as merge reads it |
+
+## `merge_resolutions`
+
+How a person settled a merge's conflicts, kept in the copy merged into until the merge is
+made: one row per conflicting part, with the two states it was settled against. A row whose
+unit changed on either side since no longer fits and is dropped, so the unit is settled
+again.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `branch` | text | The branch merged in; primary key with `unit` and `part` |
+| `unit` | text | The unit in conflict |
+| `part` | text | The part of it (a field) |
+| `take` | text | `ours`, `theirs` or `values` |
+| `chosen` | text | The values taken, as JSON, when `take` is `values` |
+| `ours` | text | The hash of the target's state it was settled against |
+| `theirs` | text | The hash of the branch's state it was settled against |
+| `at` | integer | When it was settled |
+| `by` | text | Who settled it |
+
+## `merge_reviews`
+
+What the people reviewing a branch said about it, kept in the branch, one row per review.
+The last verdict stands unless withdrawn; once the branch changes past it, the review shows
+again.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | integer | Its order; primary key |
+| `branch` | text | The branch reviewed |
+| `status` | text | `approved`, `needs_changes`, `commented` or `withdrawn` |
+| `body` | text | What they wrote |
+| `seq` | integer | The branch's newest write when they said it |
+| `at` | integer | When |
+| `by` | text | Who |
+
 ## `internal_records`
 
 What a plugin keeps for itself and nobody edits (carts, reservations, stock movements,

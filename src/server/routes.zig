@@ -42,11 +42,20 @@ pub const webhook_routes = @import("../adapters/rest/webhooks.zig").Receive(
 pub const native_plugin_routes = plugin_routes.Routes(registry.plugin_routes);
 /// What compiled-in plugins answer the CLI next to the server, behind the operator key.
 pub const plugin_operator_commands = plugin_hooks.OperatorCommands(registry.operator_commands);
+/// The paths compiled-in plugins hand to other servers on this machine; none in the browser
+/// build, which reaches no other server.
+pub const native_forwards = if (builtin.os.tag == .wasi)
+    @import("forward.zig").Forwarding(&.{})
+else
+    @import("forward.zig").Forwarding(registry.forwards);
 
 pub fn register(router: *http.Router) void {
     std.debug.assert(router.routes_len == 0);
 
-    // First of all, so it runs last: under a base path, the addresses sent back get it.
+    // Before the core's own: a path another server answers goes there and back untouched.
+    native_forwards.register(router);
+
+    // Then, so it runs last: under a base path, the addresses sent back get it.
     router.use(&base.under_base);
     // Then, so it runs after the rest: whatever they leave without a cache policy is private.
     router.use(&private_by_default);
@@ -72,10 +81,7 @@ pub fn register(router: *http.Router) void {
         router.post(operator.route, &operator.handle);
         router.post(apps_load.route, &apps_load.handle);
         router.post(remote.route, &remote.handle);
-        router.post(clone.pack_route, &clone.prepare);
-        router.get(clone.pack_route, &clone.piece);
-        router.get(clone.pack_progress_route, &clone.pack_progress);
-        router.get(clone.size_route, &clone.size);
+        register_moves(router);
         router.get(agent_script.route, &agent_script.handle);
         router.get(oauth.resource_route, app_first(oauth.resource));
         router.get(oauth.resource_mcp_route, app_first(oauth.resource));
@@ -111,6 +117,19 @@ pub fn register(router: *http.Router) void {
     std.debug.assert(router.routes_len == fixed + admin.routes_count + apps_adapter.routes_count +
         media_adapter.routes_count);
     plugin_routes.assert_unshadowed(native_plugin_routes.shadowed(router, first_core));
+}
+
+/// What `publr clone` reads a site with and `publr push` sends a branch to.
+fn register_moves(router: *http.Router) void {
+    const before = router.routes_len;
+
+    router.post(clone.pack_route, &clone.prepare);
+    router.get(clone.pack_route, &clone.piece);
+    router.get(clone.pack_progress_route, &clone.pack_progress);
+    router.get(clone.size_route, &clone.size);
+    @import("branches.zig").register(router);
+
+    std.debug.assert(router.routes_len > before);
 }
 
 /// Router middleware: a response that did not choose a cache policy gets `private, no-store`,

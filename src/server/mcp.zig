@@ -278,15 +278,15 @@ fn setup_of(
             \\This site is on this computer, in {s}. This device works on copies of it: never
             \\change the files in that folder, and never use `--as-admin`. For each task, there:
             \\
-            \\1. `{s} environments create --kind branch --name "<the task>"`. It answers the
-            \\   branch's `name`, `address` and `merge`.
-            \\2. `{s} environments locate --name <name>` answers its `folder`. Read and edit
+            \\1. `{s} branch create --name "<the task>"`. It answers the branch's `name`,
+            \\   `address` and `review`.
+            \\2. `{s} branch locate --name <name>` answers its `folder`. Read and edit
             \\   the files there as in any codebase, with your own file tools: apps/<app>/
             \\   (pages, layouts, components, public/) and plugins/<name>/. Its server watches
             \\   apps/: a saved file is live on the branch within half a second.
             \\3. Content, content types and settings: `{s} --env <name> --device {s} <command>`
             \\   from this site's folder. `{s} --help` lists the commands.
-            \\4. Always end your reply with the `merge` address it answered: your person reviews
+            \\4. Always end your reply with the `review` address it answered: your person reviews
             \\   the branch there and merges it into the live site.
         , .{
             project.folder,
@@ -337,15 +337,15 @@ fn setup_elsewhere(scope: @import("../model/device.zig").Scope, on_copies: bool)
 
     if (on_copies) {
         return "This site runs on another computer, and this device works on copies of it. " ++
-            "With the `run` tool: make one for each task, [\"environments\", \"create\", " ++
-            "\"--kind\", \"branch\", \"--name\", \"<the task>\"], then put \"--env\" " ++
+            "With the `run` tool: make one for each task, [\"branch\", \"create\", " ++
+            "\"--name\", \"<the task>\"], then put \"--env\" " ++
             "and its name first in every command: [\"--env\", \"<name>\", \"record\", " ++
-            "\"list\"]. Always end your reply with the `merge` address making it answered: " ++
+            "\"list\"]. Always end your reply with the `review` address making it answered: " ++
             "your person reviews it there and merges it.";
     }
 
     return "This site runs on another computer. Run every publr command with the `run` tool. " ++
-        "Where the site has environments or branches, put \"--env\" and a name first to " ++
+        "Where the site has branches, put \"--env\" and a name first to " ++
         "run a command in one.";
 }
 

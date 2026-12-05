@@ -1,0 +1,415 @@
+//! Writing units into the copy answering, as a merge does: each unit's state captured and
+//! kept by hash; the files of apps, plugins and `publr.zon` written here, and the bytes of
+//! the media files records name put in place; every unit's rows (records, terms, types,
+//! taxonomies, field groups, plugins') put at once through core's `project.put`, ids kept,
+//! which lands records and terms as a person's change and raises the events the site
+//! rebuilds by; the apps and the installed plugins reloaded once the operation commits.
+const std = @import("std");
+const publr = @import("../../publr/root.zig");
+const reach = @import("reach.zig");
+const units = @import("units.zig");
+const states = @import("states.zig");
+const labels = @import("labels.zig");
+const merge = @import("three_way.zig");
+const State = @import("state.zig").State;
+
+const Ctx = publr.Ctx;
+const Unit = units.Unit;
+const Put = publr.operations.project.Put;
+const PutUnit = @typeInfo(@FieldType(Put.In, "units")).pointer.child;
+
+/// The rows of a write, put at once by `project.put` once the files are written: a record
+/// published in the same write counts as live for another that points at it, a type put
+/// with its records is there for them. Structure goes first, then content, as the
+/// write's Activity entry lists them.
+const Putting = struct {
+    structure: std.ArrayList(PutUnit) = .empty,
+    content: std.ArrayList(PutUnit) = .empty,
+    /// Where each one's item waits for what it became.
+    items: std.ArrayList(u32) = .empty,
+
+    /// The unit kept in `arena` to put; its states read in `working`, given back before the
+    /// next unit: only the rows to put stay.
+    fn add(
+        putting: *Putting,
+        arena: std.mem.Allocator,
+        working: std.mem.Allocator,
+        unit: Unit,
+        state: []const u8,
+        before: []const u8,
+    ) !void {
+        std.debug.assert(unit.has_rows());
+
+        const list = if (unit.is_content()) &putting.content else &putting.structure;
+
+        try list.append(arena, .{
+            .kind = @tagName(unit.kind),
+            .id = try arena.dupe(u8, try id_of(working, unit, state, before)),
+            .rows = .{
+                .text = try arena.dupe(u8, try rows_of(working, state)),
+            },
+        });
+    }
+
+    /// Everything put in one call, structure first: core lands each unit in memory given
+    /// back after it, and finds a unit another one of the call points at in place, so a
+    /// refusal is the whole write's.
+    fn put(putting: *Putting, ctx: *Ctx) !void {
+        const count = putting.structure.items.len + putting.content.items.len;
+
+        std.debug.assert(count == putting.items.items.len);
+
+        if (count == 0) {
+            return;
+        }
+
+        try putting.structure.appendSlice(ctx.arena(), putting.content.items);
+
+        // Core's own write, whoever asked for the merge.
+        const core = try reach.as_core(ctx);
+
+        _ = try core.call(Put, .{
+            .units = putting.structure.items,
+        });
+    }
+};
+
+/// A unit's rows by table, as `project.put` takes them; `{}` when it is not there.
+fn rows_of(arena: std.mem.Allocator, state: []const u8) ![]const u8 {
+    if (state.len == 0) {
+        return "{}";
+    }
+
+    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, state, .{});
+    const rows = if (parsed == .object) parsed.object.get("rows") else null;
+
+    std.debug.assert(rows == null or rows.? == .object);
+
+    return std.json.Stringify.valueAlloc(arena, rows orelse return "{}", .{});
+}
+
+/// The id `project.put` knows a unit by: its key, but a type's and a taxonomy's (kept here
+/// by handle) is its row's id, from what it becomes or, when removed, from what it was.
+fn id_of(arena: std.mem.Allocator, unit: Unit, state: []const u8, before: []const u8) ![]const u8 {
+    std.debug.assert(unit.key.len > 0);
+
+    const table: []const u8 = switch (unit.kind) {
+        .content_type => "content_types",
+        .taxonomy => "taxonomies",
+        else => return arena.dupe(u8, unit.key),
+    };
+
+    for ([_][]const u8{ state, before }) |text| {
+        if (text.len == 0) {
+            continue;
+        }
+
+        const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
+        const own = units.rows_in(parsed, table);
+
+        if (own.len == 1) {
+            return arena.dupe(u8, own[0].object.get("id").?.string);
+        }
+    }
+
+    return error.InvalidState;
+}
+
+pub const Here = struct {
+    ctx: *Ctx,
+    state: *State,
+    /// The step a loop over units is in (`in_step`): each unit's working memory is the
+    /// step's, given back before the next.
+    step: ?*publr.Ctx.Scope = null,
+
+    pub fn copy(here: Here) units.Copy {
+        return here.state.here(here.ctx);
+    }
+
+    pub fn target(here: Here) []const u8 {
+        std.debug.assert(here.state.name.len > 0);
+
+        return here.state.name;
+    }
+
+    /// For what is read about a unit and not kept past it: the step's memory inside one.
+    pub fn transient(here: Here) std.mem.Allocator {
+        return here.ctx.arena();
+    }
+
+    /// For what is kept past a unit: the memory the call had before the step.
+    pub fn kept(here: Here) std.mem.Allocator {
+        if (here.step) |step| {
+            return step.outer;
+        }
+
+        return here.ctx.arena();
+    }
+
+    /// `here` inside `step`, a step of a loop over units: each unit's working memory is the
+    /// step's, given back (`step.end()`) before the next, so the loop takes one unit's memory.
+    pub fn in_step(here: Here, step: *publr.Ctx.Scope) Here {
+        var scoped = here;
+
+        scoped.step = step;
+
+        return scoped;
+    }
+};
+
+/// The strings kept past a unit's working memory.
+pub fn kept_strings(arena: std.mem.Allocator, list: []const []const u8) ![]const []const u8 {
+    const kept = try arena.alloc([]const u8, list.len);
+
+    for (list, kept) |text, *slot| {
+        slot.* = try arena.dupe(u8, text);
+    }
+
+    std.debug.assert(kept.len == list.len);
+
+    return kept;
+}
+
+/// A state kept by hash; the hash.
+pub fn keep(here: Here, state: []const u8) ![]const u8 {
+    const hash = try units.hash_of(here.kept(), state);
+
+    try states.keep(publr.Host.database(here.ctx), hash, state);
+
+    std.debug.assert(state.len == 0 or hash.len > 0);
+
+    return hash;
+}
+
+pub fn load(here: Here, hash: []const u8) ![]const u8 {
+    return states.state_of(publr.Host.database(here.ctx), here.transient(), hash);
+}
+
+/// The unit as it is here now, kept; its hash.
+pub fn current(here: Here, unit: Unit) ![]const u8 {
+    std.debug.assert(unit.key.len > 0);
+
+    const state = try units.capture(publr.Host.io(here.ctx), here.transient(), here.copy(), unit);
+
+    return keep(here, state);
+}
+
+/// Writing begins: references between the units written are checked when the transaction
+/// commits, whatever order they are written in.
+pub fn begin(here: Here) !void {
+    std.debug.assert(publr.Host.database(here.ctx).in_transaction());
+    std.debug.assert(!here.state.applying);
+
+    here.state.applying = true;
+    try publr.Host.database(here.ctx).run("PRAGMA defer_foreign_keys = ON");
+}
+
+pub fn end(here: Here) void {
+    std.debug.assert(here.state.applying);
+
+    here.state.applying = false;
+}
+
+/// The unit's files made what `state` keeps; its rows are put by `project.put`.
+fn write_files(here: Here, unit: Unit, state: []const u8) !void {
+    std.debug.assert(here.state.applying);
+    std.debug.assert(unit.has_files());
+
+    try units.apply(publr.Host.io(here.ctx), here.transient(), here.copy(), unit, state);
+
+    switch (unit.kind) {
+        .app => here.state.apps_dirty = true,
+        .plugin => here.state.plugins_dirty = true,
+        else => {},
+    }
+}
+
+/// A unit written: what it was and became, by hash, and what it is called.
+pub const Item = struct {
+    unit: []const u8,
+    label: []const u8,
+    before: []const u8,
+    after: []const u8,
+};
+
+/// A unit and what it was and becomes, played over what is here now.
+pub const Move = struct {
+    unit: []const u8,
+    label: []const u8,
+    from: []const u8,
+    to: []const u8,
+};
+
+/// A conflict: the unit, what it is called, and the parts both sides changed.
+pub const Conflict = struct {
+    unit: []const u8,
+    label: []const u8,
+    parts: []const []const u8,
+};
+
+/// The units' moves played in order over what is here now: a unit still as the move
+/// expects takes its new state; one changed meanwhile merges three ways (the move's `from`
+/// as base), and a part changed on both sides is a conflict. Nothing is written: the
+/// units' resulting states, and the conflicts.
+pub const Plan = struct {
+    units: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
+    conflicts: std.ArrayList(Conflict) = .empty,
+
+    pub fn play(plan: *Plan, unscoped: Here, move: Move) !void {
+        std.debug.assert(move.unit.len > 0);
+
+        var step = unscoped.ctx.scope();
+        defer step.end();
+
+        const here = unscoped.in_step(&step);
+        const arena = here.kept();
+        const unit = Unit.parse(move.unit) orelse return error.InvalidState;
+        const entry = try plan.units.getOrPut(arena, move.unit);
+
+        if (!entry.found_existing) {
+            entry.value_ptr.* = try current(here, unit);
+        }
+
+        const now = entry.value_ptr.*;
+
+        if (std.mem.eql(u8, now, move.from)) {
+            entry.value_ptr.* = move.to;
+            return;
+        }
+
+        const merged = try merge.three_way(
+            here.transient(),
+            unit.kind,
+            try load(here, move.from),
+            try load(here, now),
+            try load(here, move.to),
+        );
+
+        if (merged.conflicts.len > 0) {
+            try plan.conflicts.append(arena, .{
+                .unit = move.unit,
+                .label = move.label,
+                .parts = try kept_strings(arena, merged.conflicts),
+            });
+        }
+
+        entry.value_ptr.* = try keep(here, merged.state);
+    }
+
+    /// Every unit the plan changes written; the moves as made.
+    /// The rows are put together once the files are written (`Putting`).
+    pub fn write_all(plan: *Plan, unscoped: Here) ![]const Item {
+        std.debug.assert(plan.conflicts.items.len == 0);
+
+        const arena = unscoped.kept();
+        var items: std.ArrayList(Item) = .empty;
+        var putting: Putting = .{};
+
+        for (plan.units.keys(), plan.units.values()) |text, wanted| {
+            var step = unscoped.ctx.scope();
+            defer step.end();
+
+            const here = unscoped.in_step(&step);
+
+            const unit = Unit.parse(text).?;
+            const before = try current(here, unit);
+
+            if (std.mem.eql(u8, before, wanted)) {
+                continue;
+            }
+
+            const state = try load(here, wanted);
+            // A unit removed is named as it was: once written, this copy no longer has it.
+            const was_named = if (state.len == 0)
+                try arena.dupe(u8, (try labels.of(here.transient(), here.ctx, unit)).label)
+            else
+                "";
+
+            if (unit.has_files()) {
+                try write_files(here, unit, state);
+            }
+
+            // A file's bytes are in the media folder before its row lands; one removed goes
+            // to the trash with its row, as `project.put` removes a file.
+            if (unit.kind == .record) {
+                try units.place_media(
+                    publr.Host.io(here.ctx),
+                    here.transient(),
+                    here.copy(),
+                    state,
+                );
+            }
+
+            if (unit.has_rows()) {
+                try putting.add(arena, here.transient(), unit, state, try load(here, before));
+                try putting.items.append(arena, @intCast(items.items.len));
+            }
+
+            const after = if (unit.has_rows()) "" else try current(here, unit);
+
+            try items.append(arena, .{
+                .unit = text,
+                .label = was_named,
+                .before = before,
+                .after = after,
+            });
+        }
+
+        try putting.put(unscoped.ctx);
+        try settle_items(unscoped, items.items, putting.items.items);
+
+        return items.items;
+    }
+};
+
+/// What the units put became, and every item's label.
+fn settle_items(unscoped: Here, items: []Item, put: []const u32) !void {
+    std.debug.assert(put.len <= items.len);
+
+    const arena = unscoped.kept();
+
+    for (put) |position| {
+        var step = unscoped.ctx.scope();
+        defer step.end();
+
+        const here = unscoped.in_step(&step);
+
+        items[position].after = try current(here, Unit.parse(items[position].unit).?);
+    }
+
+    for (items) |*item| {
+        var step = unscoped.ctx.scope();
+        defer step.end();
+
+        if (item.label.len > 0) {
+            continue;
+        }
+
+        const named = try labels.of(unscoped.ctx.arena(), unscoped.ctx, Unit.parse(item.unit).?);
+
+        item.label = try arena.dupe(u8, named.label);
+    }
+}
+
+/// The conflicts as a failure's message: the units first, up to what a message holds.
+pub fn conflict_message(arena: std.mem.Allocator, conflicts: []const Conflict) []const u8 {
+    std.debug.assert(conflicts.len > 0);
+
+    var text: std.ArrayList(u8) = .empty;
+
+    text.appendSlice(arena, "Changed here since, on both sides: ") catch return "Conflicts";
+
+    for (conflicts, 0..) |conflict, index| {
+        const separator = if (index == 0) "" else ", ";
+
+        text.print(arena, "{s}{s}", .{ separator, conflict.label }) catch break;
+    }
+
+    const limit = publr.operation.failure_message_len_max;
+
+    if (text.items.len > limit) {
+        return text.items[0..limit];
+    }
+
+    return text.items;
+}

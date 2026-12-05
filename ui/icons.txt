@@ -1,11 +1,15 @@
 alert-triangle
 audio
+branch
 calendar-check
 chart
 check
+code
 components
 device-desktop
 duplicate
+environment
+environment-root
 external
 file
 folder
@@ -26,6 +30,7 @@ pattern
 pin
 quote
 replace
+rocket
 settings
 sparkles
 stack
@@ -33,6 +38,7 @@ sync
 tag
 text-align-left
 trash
+undo
 upload
 user
 users

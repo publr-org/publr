@@ -1,0 +1,15 @@
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeFooterProps = {
+  /** `3 changes, 1 resolved`. */
+  summary: string;
+};
+
+/** Under everything a merge applies: how much it is. */
+export function MergeFooter({ summary }: MergeFooterProps) {
+  return (
+    <div class="flex items-center gap-4 border-t border-border px-5 py-4" data-part="merge-footer">
+      <Text as="span" variant="body-sm" tone="muted">{summary}</Text>
+    </div>
+  );
+}

@@ -63,6 +63,9 @@ pub const tables = [_][]const u8{
     "webhook_deliveries",
     "ledger_accounts",
     "ledger_transfers",
+    "merge_states",
+    "merge_resolutions",
+    "merge_reviews",
 };
 
 pub fn apply(connection: *db.Db) db.Error!void {

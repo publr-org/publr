@@ -1,0 +1,179 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
+import { MergeConflictRow } from "./MergeConflictRow.ptsx";
+import { CompareField } from "./CompareField.ptsx";
+import { StatusButton } from "@publr/ui/StatusButton.ptsx";
+import { CompareSides } from "./CompareSides.ptsx";
+import type { CompareValue } from "./CompareValues.ptsx";
+
+export const state = Publr.reactive({ complete: false, only: false, button: "" });
+export const form = Publr.ref<HTMLFormElement>();
+
+const button_of = (left: number) =>
+  left === 0 ? Publr.t("Confirm Resolve") : Publr.tn("Confirm Resolve ({count} conflict)", "Confirm Resolve ({count} conflicts)", left);
+
+/** Resolve opens once every field both versions changed has a choice; until then it says
+ * how many are left. */
+export const onChange = () => {
+  const element = form.current as HTMLFormElement | null;
+  if (!element) return;
+  const names = new Set(
+    [...element.querySelectorAll<HTMLInputElement>('input[type="radio"][name^="take_"]')].map((radio) => radio.name),
+  );
+  const left = [...names].filter((name) => !element.querySelector(`input[name="${name}"]:checked`)).length;
+  state.complete = left === 0;
+  state.button = button_of(left);
+};
+
+export const onOnly = (event: Event) => {
+  state.only = (event.currentTarget as HTMLInputElement).checked;
+};
+
+/** To the next field both versions changed below what is in view, from the top again at
+ * the end. */
+export const onNextConflict = (event: Event) => {
+  event.preventDefault();
+  const element = form.current as HTMLFormElement | null;
+  if (!element) return;
+  const rows = [...element.querySelectorAll<HTMLElement>('[data-conflict="true"]')];
+  const next = rows.find((row) => row.getBoundingClientRect().top > 120) ?? rows[0];
+  next?.scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+export type MergeResolveFormProps = {
+  branch: string;
+  unit: string;
+  /** `approve` when opened from approving what an agent did: confirming goes back there. */
+  back_to: string;
+  /** Every field both versions changed has a choice already; the Resolve button's words
+   * (`Confirm Resolve (2 conflicts)`). */
+  complete: boolean;
+  button: string;
+  /** The two copies, as the switcher draws them, heading their columns. */
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  from_href: string;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  /** How many fields both versions changed, and how many fields show no conflict. */
+  conflicts: number;
+  quiet: number;
+  rows: Array<{
+    /** Its number among the fields both changed; empty for any other field. */
+    index: string;
+    part: string;
+    label: string;
+    /** `same`, `ours`, `theirs` or `conflict`, and what that says. */
+    state: string;
+    /** A word on each version's value: `From the branch`, `Kept here`. */
+    theirs_note: string;
+    ours_note: string;
+    mode: string;
+    /** A value of one's own can be made: a text or a list both changed. */
+    custom: boolean;
+    input: string;
+    targets: string[];
+    take: string;
+    theirs: Array<CompareValue>;
+    ours: Array<CompareValue>;
+    theirs_diff: Array<{ text: string; mark: string }>;
+    ours_diff: Array<{ text: string; mark: string }>;
+    pool: Array<CompareValue>;
+    suggestion: string;
+    own_text: string;
+    own_items: Array<CompareValue>;
+  }>;
+};
+
+/** The two versions side by side, a field per row: the branch's on the left, this copy's on
+ * the right. A field both changed takes a choice; the others show who changed them. */
+export function MergeResolveForm({
+  branch,
+  unit,
+  back_to,
+  complete,
+  button,
+  from_label, from_tone, from_icon, from_live, from_href, into_label, into_tone, into_icon, into_live,
+  conflicts,
+  quiet,
+  rows,
+}: MergeResolveFormProps) {
+  state.complete = complete;
+  state.button = button;
+
+  return (
+    <form
+      id="resolve"
+      method="post"
+      action={`/admin/merge/${branch}/resolve`}
+      class="flex flex-col"
+      ref={form}
+      onChange={onChange}
+    >
+      <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+      <input type="hidden" name="unit" value={unit} />
+      <input type="hidden" name="back_to" value={back_to} />
+      <div class="flex items-center justify-between gap-4 border-b border-border px-5 py-3">
+        <div class="flex items-center gap-6">
+          <CheckboxField id="only-conflicts" name="only" value="1" label={Publr.t("Show only conflicts")} onChange={onOnly} />
+          {conflicts > 1 && (
+            <Button type="button" size="sm" hierarchy="tertiary" onClick={onNextConflict}>{Publr.t("Next conflict")} ↓</Button>
+          )}
+        </div>
+        <Button type="submit" disabled={!state.complete}>{state.button}</Button>
+      </div>
+      <CompareSides
+        left={<StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>}
+        right={<StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>}
+      />
+      <div class={["flex flex-col divide-y divide-border", state.only ? "[&_[data-quiet=true]]:hidden" : ""]}>
+        {rows.map((row) => (
+          row.index !== "" ? (
+            <MergeConflictRow
+              index={row.index}
+              part={row.part}
+              label={row.label}
+              mode={row.mode}
+              custom={row.custom}
+              input={row.input}
+              targets={row.targets}
+              take={row.take}
+              theirs={row.theirs}
+              ours={row.ours}
+              theirs_diff={row.theirs_diff}
+              ours_diff={row.ours_diff}
+              pool={row.pool}
+              suggestion={row.suggestion}
+              own_text={row.own_text}
+              own_items={row.own_items}
+              from_label={from_label}
+              from_tone={from_tone}
+              from_icon={from_icon}
+              from_live={from_live}
+              into_label={into_label}
+              into_tone={into_tone}
+              into_icon={into_icon}
+              into_live={into_live}
+            />
+          ) : (
+            <CompareField
+              label={row.label}
+              left={row.theirs}
+              right={row.ours}
+              left_changes={row.theirs_diff}
+              right_changes={row.ours_diff}
+              left_note={row.theirs_note}
+              right_note={row.ours_note}
+              dim
+            />
+          )
+        ))}
+      </div>
+    </form>
+  );
+}

@@ -116,7 +116,7 @@ export function Devices({ tool, mcp_address, mcp_name, mcp_site, cursor_link, re
               <TableCell>
                 {device.scope === "read" && <Status tone="neutral">{Publr.t("Read only")}</Status>}
                 {device.scope === "write" && (
-                  <Status tone="info">{copies ? Publr.t("Read and write, on copies") : Publr.t("Read and write")}</Status>
+                  <Status tone="info">{copies ? Publr.t("Read and write, in branches") : Publr.t("Read and write")}</Status>
                 )}
                 {device.scope === "production" && <Status tone="info">{Publr.t("Read and write · production drafts")}</Status>}
                 {device.scope === "publish" && <Status tone="warning">{Publr.t("Read, write and publish")}</Status>}

@@ -1,0 +1,149 @@
+import { AroundPage } from "../layouts/AroundPage.ptsx";
+import type { IconName } from "@publr/ui/Icon.ptsx";
+import { MergeApproveReview } from "../components/MergeApproveReview.ptsx";
+
+export type MergeApproveProps = {
+  branch: string;
+  /** The branch's name. */
+  title: string;
+  /** The device that made it; empty when a person did. */
+  made_by: string;
+  /** When it was made, `YYYY-MM-DD HH:MM`, UTC. */
+  made_at: string;
+  /** The two versions, each drawn as the environment switcher draws it. */
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  from_href: string;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  details_href: string;
+  /** In the copy merged into: the page that publishes the branch there, and the one that
+   * discards it, each asking once more. */
+  publish_href: string;
+  discard_href: string;
+  /** Changes made on both sides still to resolve: approving waits for them. */
+  unresolved: number;
+  /** The first of them: its resolver, in the copy merged into; empty for none. */
+  first_resolve_href: string;
+  /** Where the verdict posts (`status`: `approved` or `needs_changes`). */
+  mark_action: string;
+  /** The verdict while the branch is still as it was then; empty for none, or a newer branch. */
+  status: string;
+  /** The verdict standing (`status`): `you` or empty, when, and what was written. */
+  standing_who: string;
+  standing_when: string;
+  standing_body: string;
+  /** The branch's newest write: the page reloads once it moves. */
+  newest: number;
+  /** How many things the branch changes, pages left out. */
+  change_count: number;
+  /** The changes drawn on this page, from 1, of `change_count`: a page at a time. */
+  shown_from: number;
+  shown_to: number;
+  /** The first page of changes, and the next one; empty when this is it, or the last. */
+  first_href: string;
+  next_href: string;
+  /** How many changes each tab holds, every page's together. */
+  tab_counts: { site: number; content: number; structure: number; code: number };
+  /** What happened on the branch, oldest first. */
+  timeline: Array<{
+    /** `made` (the branch), `work` (a run of writes) or `review` (a verdict). */
+    kind: string;
+    /** Work: the device that made the branch, empty for a person; a review: `you` or empty. */
+    who: string;
+    /** `YYYY-MM-DD HH:MM`, UTC. */
+    when: string;
+    /** Work: how many things it changed. */
+    count: number;
+    /** Work: what it did to what, the first few. */
+    lines: Array<{
+      /** `added`, `changed`, `published`, `unpublished` or `removed`. */
+      verb: string;
+      what: string;
+    }>;
+    /** Work: how many more it changed than listed. */
+    more: number;
+    /** A review: `approved`, `needs_changes` or `commented`. */
+    status: string;
+    /** A review: what the reviewer wrote. */
+    body: string;
+    /** A review the branch has changed past. */
+    outdated: boolean;
+    /** A verdict taken back since. */
+    withdrawn: boolean;
+    /** A withdrawal: the verdict it took back, `approved` or `needs_changes`. */
+    withdrew: string;
+  }>;
+  entries: Array<{
+    /** A page of the site, Production beside after approving; else one change. */
+    page: boolean;
+    /** `On the site`, `Content`, `Structure`, `Site code`, `Plugins`. */
+    group: string;
+    /** The tab it is listed in: `site`, `content`, `structure` or `code`. */
+    tab: string;
+    label: string;
+    /** A page's address, shown above its previews; empty when it has none to show. */
+    address: string;
+    /** What it is: `Recipe`, `Content type`, `Page`. */
+    kind: string;
+    icon: IconName;
+    /** `added`, `changed`, `removed` or `conflict`. */
+    change: string;
+    tone: "success" | "info" | "error" | "neutral" | "warning";
+    /** A page: Production's preview and the branch's; one empty for a new or removed page.
+     * Empty both for a change, which shows its detail alone. */
+    before_href: string;
+    after_href: string;
+    /** A change: read only, Production beside after approving. */
+    detail_href: string;
+    /** A change made on both sides, still to resolve: the resolver. */
+    resolve_href: string;
+    /** The first of its group in the list: its group's name goes above it. */
+    group_start: boolean;
+  }>;
+};
+
+/** Approving what an agent did, on a page of its own: no admin around it. */
+export function MergeApprove(props: MergeApproveProps) {
+  return (
+    <AroundPage title={props.title}>
+      <MergeApproveReview
+        branch={props.branch}
+        title={props.title}
+        made_by={props.made_by}
+        made_at={props.made_at}
+        from_label={props.from_label}
+        from_tone={props.from_tone}
+        from_icon={props.from_icon}
+        from_live={props.from_live}
+        into_label={props.into_label}
+        into_tone={props.into_tone}
+        into_icon={props.into_icon}
+        into_live={props.into_live}
+        details_href={props.details_href}
+        publish_href={props.publish_href}
+        discard_href={props.discard_href}
+        unresolved={props.unresolved}
+        first_resolve_href={props.first_resolve_href}
+        mark_action={props.mark_action}
+        status={props.status}
+        standing_who={props.standing_who}
+        standing_when={props.standing_when}
+        standing_body={props.standing_body}
+        newest={props.newest}
+        change_count={props.change_count}
+        shown_from={props.shown_from}
+        shown_to={props.shown_to}
+        first_href={props.first_href}
+        next_href={props.next_href}
+        tab_counts={props.tab_counts}
+        timeline={props.timeline}
+        entries={props.entries}
+      />
+    </AroundPage>
+  );
+}

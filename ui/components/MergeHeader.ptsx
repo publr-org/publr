@@ -1,0 +1,86 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { MergeConfirm } from "./MergeConfirm.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { StatusButton } from "@publr/ui/StatusButton.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeHeaderProps = {
+  /** The branch merged and the copy it merges into, each as the switcher shows it: its
+   * name, the tone and icon of its kind, a solid stripe for the live one. */
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  /** The branch's address while it runs, to see it; empty when stopped. */
+  from_href: string;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  /** Both sides changed something differently: a warning beside the two. */
+  conflicts?: boolean;
+  /** Where Abort merge leaves to; empty for none. */
+  abort_href?: string;
+  /** The branch, by its slug: its session review (what the agent did, previews first) is a
+   * click away. Empty for none. */
+  branch?: string;
+  /** Merge into the copy, asked first: the confirm submits the page's `merge` form. */
+  merge?: boolean;
+  /** For a branch, `Close AAA after merging`, ticked: once nothing is left out, the
+   * branch's server is stopped and its copy removed. Empty for an environment. */
+  close_label?: string;
+};
+
+/** `Merge [branch] to [Production]`: the two copies a merge joins, as the switcher draws
+ * them. */
+export function MergeHeader({
+  from_label,
+  from_tone,
+  from_icon,
+  from_live,
+  from_href,
+  into_label,
+  into_tone,
+  into_icon,
+  into_live,
+  conflicts = false,
+  abort_href = "",
+  branch = "",
+  merge = false,
+  close_label = "",
+}: MergeHeaderProps) {
+  return (
+    <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-6" data-part="merge-header">
+    <div class="flex flex-wrap items-center gap-3">
+      <Heading level={1} size="xl">{Publr.t("Merge")}</Heading>
+      {from_href !== "" ? (
+        <StatusButton tone={from_tone} live={from_live} icon_name={from_icon} href={from_href} target="_blank">
+          {from_label}
+        </StatusButton>
+      ) : (
+        <StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>
+      )}
+      <Text as="span" variant="heading-md" tone="muted">{Publr.tx("merge a copy to another", "to")}</Text>
+      <StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>
+      {conflicts && (
+        <Text as="span" variant="body-sm" tone="warning" classes="ml-2 inline-flex items-center gap-1.5">
+          <Icon name="alert-triangle" size="sm" />
+          {Publr.t("Conflicts to resolve")}
+        </Text>
+      )}
+    </div>
+    <div class="flex items-center gap-2">
+      {branch !== "" && (
+        <Button href={`/admin/merge/${branch}/approve`} hierarchy="tertiary">
+          <Icon name="sparkles" size="sm" />
+          {Publr.t("Session review")}
+        </Button>
+      )}
+      {abort_href !== "" && <Button href={abort_href} hierarchy="secondary">{Publr.t("Abort merge")}</Button>}
+      {merge && <MergeConfirm from_label={from_label} into_label={into_label} close_label={close_label} />}
+    </div>
+    </div>
+  );
+}

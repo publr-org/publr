@@ -1,6 +1,6 @@
 //! The top bar's items: the entries plugins add (`items.zig`), drawn by the admin, then which
-//! app the admin shows where the project has apps, with what plugins join to it
-//! (`app_picker_segment`); where it has none, those segments stand on their own.
+//! app the admin shows where the project has apps, with which copy of the site this is and
+//! what plugins join to it (`app_picker_segment`); where it has none, those stand alone.
 const std = @import("std");
 const plugin_define = @import("../../sdk/plugin/bound.zig");
 const admin = @import("../admin.zig");
@@ -15,13 +15,13 @@ const items_max: u32 = 16;
 /// left out and logged: the page stays up.
 pub fn of(session: *const Session) ?Node {
     std.debug.assert(session.signed_in());
-    comptime std.debug.assert(2 + registry.app_picker_segment.len <= items_max);
+    comptime std.debug.assert(3 + registry.app_picker_segment.len <= items_max);
 
     var shown: [items_max]Node = undefined;
     var count: u32 = 0;
 
     for (entries_of(session)) |node| {
-        if (count + 2 + registry.app_picker_segment.len >= items_max) {
+        if (count + 3 + registry.app_picker_segment.len >= items_max) {
             break;
         }
 
@@ -94,10 +94,16 @@ fn entries_of(session: *const Session) []const Node {
 /// the phone's list of apps (`apps`), since on a phone it stands for the whole picker.
 fn segments_of(session: *const Session, attached: bool, apps: ?Node, into: []Node) []const Node {
     std.debug.assert(session.signed_in());
-    std.debug.assert(into.len >= registry.app_picker_segment.len);
+    std.debug.assert(into.len >= registry.app_picker_segment.len + 1);
     std.debug.assert(apps == null or attached);
 
     var count: u32 = 0;
+
+    // Core's own first: which copy of the site this is, and switching to another.
+    if (copy_switcher(session, attached, apps)) |node| {
+        into[count] = node;
+        count += 1;
+    }
 
     inline for (registry.app_picker_segment) |Plugin| {
         const given = if (count == 0) apps else null;
@@ -146,4 +152,19 @@ fn segment_of(
     }
 
     return try admin.render.view(session.arena, Segment.Drawn, props);
+}
+
+/// Which copy of the site this is, for whoever may switch between copies; null for everyone
+/// else, where the site keeps no copies, and when it fails to render (logged).
+fn copy_switcher(session: *const Session, attached: bool, apps: ?Node) ?Node {
+    std.debug.assert(session.signed_in());
+
+    var props = @import("branches.zig").switcher_props(session, attached) orelse return null;
+
+    props.apps = apps;
+
+    return admin.render.view(session.arena, admin.views.CopySwitcher, props) catch |err| {
+        std.log.warn("branches: copy switcher: {t}", .{err});
+        return null;
+    };
 }

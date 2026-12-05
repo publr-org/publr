@@ -259,6 +259,16 @@ fn sign_in_elsewhere(session: *const Session) Error!?[]const u8 {
     comptime std.debug.assert(registry.sign_in_at.len <= 64);
 
     const wanted = @import("../admin.zig").query_param(session, "return") orelse "/admin";
+    var own = session.ctx;
+
+    // Core's own first: a copy of the site signs people in through the live copy.
+    if (@import("../../server/branches.zig").sign_in_at(&own, wanted)) |found| {
+        if (found) |location| {
+            return location;
+        }
+    } else |err| {
+        std.log.warn("branches: sign-in: {t}", .{err});
+    }
 
     inline for (registry.sign_in_at) |Plugin| {
         var inner = session.ctx;

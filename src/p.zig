@@ -29,6 +29,7 @@ pub const rest = @import("adapters/rest.zig");
 pub const admin = @import("adapters/admin.zig");
 pub const project = @import("server/project.zig");
 pub const split = @import("server/split.zig");
+pub const forward = @import("server/forward.zig");
 pub const apps = @import("adapters/apps.zig");
 pub const template = @import("template.zig");
 pub const operations = sdk.operations;

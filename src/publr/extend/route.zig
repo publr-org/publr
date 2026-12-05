@@ -54,6 +54,17 @@ pub const OperatorCommand = struct {
     handler: Handler,
 };
 
+/// Paths another server on this machine answers (`host.forward`): every request under
+/// `prefix` (`/branches/`), on the site's host and the admin's, goes to the server `port`
+/// names, as it came, and its answer back as it is. `port` is given the request's path, the
+/// prefix included, and answers the port that server listens on (it may start it first);
+/// null when no server answers that path (404). The prefix starts and ends with `/`, and is
+/// none of the core's own (`/admin/`, `/api/`, `/auth/`, `/media/`, `/_publr/`).
+pub const Forward = struct {
+    prefix: []const u8,
+    port: *const fn (context: *Context, path: []const u8) anyerror!?u16,
+};
+
 fn Behind(comptime Pointer: type, comptime Core: type) type {
     return if (@typeInfo(Pointer).pointer.attrs.@"const") *const Core else *Core;
 }

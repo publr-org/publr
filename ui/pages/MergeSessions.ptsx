@@ -1,0 +1,97 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeSessionsProps = {
+  /** The AI page's tabs, this one first and lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
+  /** Every branch open for review, the most recently changed first. */
+  sessions: Array<{
+    title: string;
+    /** The device that started it; empty when a person did. */
+    made_by: string;
+    /** `YYYY-MM-DD HH:MM`, UTC. */
+    started: string;
+    changed: string;
+    /** For ordering: when it last changed, in milliseconds. */
+    changed_ms: number;
+    /** The verdict standing on it as it is: `approved`, `needs_changes`, or empty for open. */
+    status: string;
+    /** Its review, in the branch. */
+    href: string;
+  }>;
+};
+
+/** Settings › AI › Agent sessions: every branch open for review, who started it, when it
+ * last changed and where its review stands; each opens its review. The AI page's first
+ * tab. */
+export function MergeSessions({ tabs, sessions }: MergeSessionsProps) {
+  return (
+    <IndexPage
+      title={Publr.t("AI")}
+      description={Publr.t("What agents did on the site, and the models you build with.")}
+      tabs={
+        tabs.length > 1 && (
+          <TabNav label={Publr.t("AI")}>
+            {tabs.map((tab) => (
+              <TabNavLink href={tab.href} active={tab.active}>
+                {tab.label}
+              </TabNavLink>
+            ))}
+          </TabNav>
+        )
+      }
+    >
+      <div class="flex flex-col" data-part="merge-sessions">
+        {sessions.length === 0 && (
+          <Text variant="body-sm" tone="muted">
+            {Publr.t("No sessions open. When an agent works on a branch, its changes wait here for your review.")}
+          </Text>
+        )}
+        {sessions.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{Publr.t("Session")}</TableHead>
+                <TableHead>{Publr.t("Review")}</TableHead>
+                <TableHead>{Publr.t("Started by")}</TableHead>
+                <TableHead>{Publr.t("Last change")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sessions.map((one) => (
+                <TableRow classes="relative cursor-pointer">
+                  <TableCell>
+                    {/* The name's link covers the row: anywhere on it opens the review. */}
+                    <Link href={one.href} variant="body-sm" tone="default" classes="after:absolute after:inset-0 after:content-['']">{one.title}</Link>
+                  </TableCell>
+                  <TableCell>
+                    <Status tone={one.status === "approved" ? "success" : one.status === "needs_changes" ? "warning" : "info"}>
+                      {one.status === "approved" ? Publr.t("Approved") : one.status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Open")}
+                    </Status>
+                  </TableCell>
+                  <TableCell>
+                    <Text as="span" variant="body-sm" tone="muted">{one.made_by !== "" ? one.made_by : Publr.t("A person")}</Text>
+                  </TableCell>
+                  <TableCell>
+                    <Text as="span" variant="body-sm" tone="muted">{one.changed}</Text>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+    </IndexPage>
+  );
+}

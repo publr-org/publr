@@ -797,3 +797,35 @@ CREATE INDEX IF NOT EXISTS ledger_transfers_about ON ledger_transfers (about, id
 CREATE INDEX IF NOT EXISTS ledger_transfers_detail ON ledger_transfers (detail) WHERE detail != '';
 CREATE INDEX IF NOT EXISTS ledger_transfers_reverses
     ON ledger_transfers (reverses) WHERE reverses != '';
+
+-- Merging: every unit state a merge read or made, kept once by hash; how people settled a
+-- branch's conflicts, until it is merged; and what its reviewers said, kept in the branch.
+CREATE TABLE IF NOT EXISTS merge_states (
+    hash  TEXT PRIMARY KEY,
+    state TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS merge_resolutions (
+    branch TEXT NOT NULL,
+    unit   TEXT NOT NULL,
+    part   TEXT NOT NULL,
+    take   TEXT NOT NULL,
+    chosen TEXT NOT NULL DEFAULT '',
+    ours   TEXT NOT NULL,
+    theirs TEXT NOT NULL,
+    at     INTEGER NOT NULL,
+    by     TEXT,
+    PRIMARY KEY (branch, unit, part)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS merge_reviews (
+    id     INTEGER PRIMARY KEY,
+    branch TEXT NOT NULL,
+    status TEXT NOT NULL,
+    body   TEXT NOT NULL DEFAULT '',
+    seq    INTEGER NOT NULL,
+    at     INTEGER NOT NULL,
+    by     TEXT
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS merge_reviews_branch ON merge_reviews (branch, id);

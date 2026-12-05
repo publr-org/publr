@@ -1,0 +1,695 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { AddressBar } from "@publr/ui/AddressBar.ptsx";
+import { Hatched } from "@publr/ui/Hatched.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { StatusButton } from "@publr/ui/StatusButton.ptsx";
+import type { IconName } from "@publr/ui/Icon.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { PanelTab } from "@publr/ui/PanelTab.ptsx";
+import { FloatingPanel } from "@publr/ui/FloatingPanel.ptsx";
+import { Textarea } from "@publr/ui/Textarea.ptsx";
+import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
+import { CloseButton } from "@publr/ui/CloseButton.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { MergeApproveConversation } from "./MergeApproveConversation.ptsx";
+import { MergeApproveDeploy } from "./MergeApproveDeploy.ptsx";
+import { MergeApprovePager } from "./MergeApprovePager.ptsx";
+import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
+import { DropdownMenuCheckboxItem } from "@publr/ui/DropdownMenuCheckboxItem.ptsx";
+import { DropdownMenuContent } from "@publr/ui/DropdownMenuContent.ptsx";
+import { DropdownMenuTrigger } from "@publr/ui/DropdownMenuTrigger.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeApproveReviewProps = {
+  branch: string;
+  title: string;
+  made_by: string;
+  made_at: string;
+  from_label: string;
+  from_tone: "success" | "info" | "review" | "warning";
+  from_icon: "rocket" | "environment" | "branch";
+  from_live: boolean;
+  into_label: string;
+  into_tone: "success" | "info" | "review" | "warning";
+  into_icon: "rocket" | "environment" | "branch";
+  into_live: boolean;
+  details_href: string;
+  /** In the copy merged into: the page that publishes the branch there, and the one that
+   * discards it, each asking once more. */
+  publish_href: string;
+  discard_href: string;
+  unresolved: number;
+  first_resolve_href: string;
+  mark_action: string;
+  status: string;
+  standing_who: string;
+  standing_when: string;
+  standing_body: string;
+  newest: number;
+  change_count: number;
+  shown_from: number;
+  shown_to: number;
+  first_href: string;
+  next_href: string;
+  tab_counts: { site: number; content: number; structure: number; code: number };
+  timeline: Array<{
+    kind: string;
+    who: string;
+    when: string;
+    count: number;
+    lines: Array<{ verb: string; what: string }>;
+    more: number;
+    status: string;
+    body: string;
+    outdated: boolean;
+    withdrawn: boolean;
+    withdrew: string;
+  }>;
+  entries: Array<{
+    page: boolean;
+    group: string;
+    tab: string;
+    label: string;
+    address: string;
+    kind: string;
+    icon: IconName;
+    change: string;
+    tone: "success" | "info" | "error" | "neutral" | "warning";
+    before_href: string;
+    after_href: string;
+    detail_href: string;
+    resolve_href: string;
+    group_start: boolean;
+  }>;
+};
+
+export const state = Publr.reactive({
+  tab: "conversation",
+  at: 0,
+  fresh: false,
+  marks: true,
+  only_changed: true,
+  reviewing: false,
+  review_top: 0,
+  review_left: 0,
+  verdict: "commented",
+  written: false,
+  reviewed: "",
+});
+
+/** Just submitted (`?reviewed=<status>` after the post): said once, the newest review shown
+ * and lit for a moment, then the address as it was. */
+const announce = () => {
+  const params = new URLSearchParams(location.search);
+  const reviewed = params.get("reviewed") ?? "";
+  if (!["approved", "needs_changes", "commented", "withdrawn"].includes(reviewed)) return;
+  history.replaceState(null, "", `${location.pathname}${location.hash}`);
+  state.tab = "conversation";
+  state.reviewed = reviewed;
+  requestAnimationFrame(() => {
+    document.querySelector('[data-part="merge-latest-review"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
+  setTimeout(() => {
+    state.reviewed = "";
+  }, 4000);
+};
+
+const review_width = 440;
+
+/** The review panel, under the button that opened it, its right edge on the button's. */
+export const open_review = (event: MouseEvent) => {
+  if (state.reviewing) {
+    state.reviewing = false;
+    return;
+  }
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  state.review_top = box.bottom + 6;
+  state.review_left = Math.max(8, box.right - review_width);
+  state.reviewing = true;
+};
+
+export const close_review = () => {
+  state.reviewing = false;
+};
+
+export const pick_verdict = (event: Event) => {
+  state.verdict = (event.currentTarget as HTMLInputElement).value;
+};
+
+export const write = (event: Event) => {
+  state.written = (event.currentTarget as HTMLTextAreaElement).value.trim() !== "";
+};
+
+const on_key = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && state.reviewing) state.reviewing = false;
+};
+
+const tabs = ["conversation", "site", "content", "structure", "code"];
+
+/** The tab and change open, in the address: a reload, or a link, opens them again. */
+const keep_place = () => {
+  history.replaceState(null, "", `#${state.tab}${state.tab === "conversation" ? "" : `/${state.at}`}`);
+};
+
+const show = (at: number) => {
+  state.at = at;
+  sent.before = null;
+  sent.after = null;
+};
+
+export const open_entry = (event: MouseEvent) => {
+  show(Number((event.currentTarget as HTMLElement).dataset.at));
+  keep_place();
+};
+
+/** A tab, opened at its first change. */
+export const open_tab = (event: MouseEvent) => {
+  const root = document.querySelector('[data-part="merge-approve"]') as HTMLElement | null;
+  const tab = (event.currentTarget as HTMLElement).dataset.tab ?? "conversation";
+  const first = (root?.dataset.tabs ?? "").split(",").indexOf(tab);
+  state.tab = tab;
+  if (first >= 0) show(first);
+  keep_place();
+};
+
+/** The place kept in the address, when it is one this review has. */
+const restore_place = (root: HTMLElement) => {
+  const [tab, at] = location.hash.slice(1).split("/");
+  const listed = (root.dataset.tabs ?? "").split(",");
+  if (!tabs.includes(tab)) return;
+  state.tab = tab;
+  const wanted = Number(at);
+  if (Number.isInteger(wanted) && listed[wanted] === tab) show(wanted);
+  else if (listed.indexOf(tab) >= 0) show(listed.indexOf(tab));
+};
+
+/** This person's choices for reviewing, kept in the browser: the same in every review. */
+const preferences_key = "publr.review.preferences";
+
+const remember = () => {
+  try {
+    localStorage.setItem(preferences_key, JSON.stringify({ marks: state.marks, only_changed: state.only_changed }));
+  } catch {
+    // A browser that keeps nothing still uses the choice until the page goes.
+  }
+};
+
+export const toggle_marks = () => {
+  state.marks = !state.marks;
+  remember();
+  mark_pages();
+};
+
+/** A page's content as its preview sends it: one block per heading, paragraph, image. */
+type Block = { tag: string; text: string; plain: boolean };
+type Mark = { at: number; kind: string; words?: Array<{ text: string; mark: string }> };
+
+/** The two previews' blocks, as they last sent them; a new page opened forgets them. */
+const sent: { before: Block[] | null; after: Block[] | null } = { before: null, after: null };
+
+/** The page drawn inside a preview frame: the tab's own frame holds the site. */
+const page_window = (side: string) =>
+  (document.querySelector(`iframe[data-side="${side}"]`) as HTMLIFrameElement | null)?.contentWindow?.frames[0] ?? null;
+
+/** What a preview sends: its blocks, kept by the side it is on, then both marked. */
+const on_message = (event: MessageEvent) => {
+  const data = event.data;
+  if (!data || data.publrReview !== "blocks" || !Array.isArray(data.blocks)) return;
+  // Every page shown here is read only: its links and forms lead nowhere.
+  (event.source as Window | null)?.postMessage({ publrReview: "read-only" }, "*");
+  if (event.source === page_window("before")) sent.before = data.blocks;
+  if (event.source === page_window("after")) sent.after = data.blocks;
+  mark_pages();
+};
+
+/** The longest run of equal items both lists share, as pairs of places. */
+const common = (left: string[], right: string[]) => {
+  const width = right.length + 1;
+  const lengths = new Uint32Array((left.length + 1) * width);
+  for (let i = left.length - 1; i >= 0; i--) {
+    for (let j = right.length - 1; j >= 0; j--) {
+      lengths[i * width + j] = left[i] === right[j]
+        ? lengths[(i + 1) * width + j + 1] + 1
+        : Math.max(lengths[(i + 1) * width + j], lengths[i * width + j + 1]);
+    }
+  }
+  const pairs: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      pairs.push([i, j]);
+      i++;
+      j++;
+    } else if (lengths[(i + 1) * width + j] >= lengths[i * width + j + 1]) i++;
+    else j++;
+  }
+  return pairs;
+};
+
+/** One text beside another, word by word: what both have, what went, what came. */
+const words_changed = (before: string, after: string) => {
+  const cut = (text: string) => text.match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]/gu) ?? [];
+  const left = cut(before);
+  const right = cut(after);
+  const parts: Array<{ text: string; mark: string }> = [];
+  const add = (text: string, mark: string) => {
+    const last = parts[parts.length - 1];
+    if (last && last.mark === mark) last.text += text;
+    else parts.push({ text, mark });
+  };
+  let i = 0;
+  let j = 0;
+  for (const [at_left, at_right] of common(left, right)) {
+    while (i < at_left) add(left[i++], "removed");
+    while (j < at_right) add(right[j++], "added");
+    add(left[i], "same");
+    i++;
+    j++;
+  }
+  while (i < left.length) add(left[i++], "removed");
+  while (j < right.length) add(right[j++], "added");
+  // Little of the old text kept: rewritten, so the old words struck, then the new, never
+  // woven together. Text only added to keeps its marks word by word.
+  const kept = parts.filter((part) => part.mark === "same").reduce((sum, part) => sum + part.text.trim().length, 0);
+  if (kept < before.replace(/\s+/g, "").length * 0.4) {
+    return [
+      { text: before, mark: "removed" },
+      { text: " ", mark: "same" },
+      { text: after, mark: "added" },
+    ];
+  }
+  return parts;
+};
+
+/** Both previews marked: blocks only one has, and blocks of the same kind changed between
+ * two that match, with the words they changed. Past a page's worth of blocks, nothing. */
+const mark_pages = () => {
+  const before_window = page_window("before");
+  const after_window = page_window("after");
+  if (!state.marks || !sent.before || !sent.after) {
+    before_window?.postMessage({ publrReview: "clear" }, "*");
+    after_window?.postMessage({ publrReview: "clear" }, "*");
+    return;
+  }
+  const before = sent.before;
+  const after = sent.after;
+  if (before.length * after.length > 1_000_000) return;
+  const key = (block: Block) => `${block.tag} ${block.text}`;
+  const pairs = common(before.map(key), after.map(key));
+  const before_marks: Mark[] = [];
+  const after_marks: Mark[] = [];
+  let i = 0;
+  let j = 0;
+  const gap = (until_left: number, until_right: number) => {
+    while (i < until_left || j < until_right) {
+      const paired = i < until_left && j < until_right && before[i].tag === after[j].tag;
+      if (paired) {
+        const plain = before[i].plain && after[j].plain && before[i].tag !== "img";
+        before_marks.push({ at: i, kind: "changed" });
+        after_marks.push({ at: j, kind: "changed", words: plain ? words_changed(before[i].text, after[j].text) : undefined });
+        i++;
+        j++;
+      } else if (i < until_left) before_marks.push({ at: i++, kind: "removed" });
+      else after_marks.push({ at: j++, kind: "added" });
+    }
+  };
+  for (const [at_left, at_right] of pairs) {
+    gap(at_left, at_right);
+    i++;
+    j++;
+  }
+  gap(before.length, after.length);
+  before_window?.postMessage({ publrReview: "marks", marks: before_marks }, "*");
+  after_window?.postMessage({ publrReview: "marks", marks: after_marks }, "*");
+};
+
+export const reload = () => location.reload();
+
+export const toggle_only_changed = () => {
+  state.only_changed = !state.only_changed;
+  remember();
+};
+
+/** The branch's newest write, asked for every few seconds (`merge.status`). Once it moves:
+ * after a verdict, which waits on the agent, the page draws the new set of changes;
+ * otherwise it says so, and the person reloads when they are ready. */
+const watch = (root: HTMLElement) => {
+  const newest = Number(root.dataset.newest ?? "0");
+  const waiting = (root.dataset.status ?? "") !== "";
+  const csrf = root.dataset.csrf ?? "";
+  const branch = root.dataset.branch ?? "";
+  const check = async () => {
+    try {
+      const answer = await fetch(Publr.url("/api/merge.status"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Csrf-Token": csrf },
+        body: JSON.stringify({ branch }),
+      });
+      if (!answer.ok) return;
+      const now = (await answer.json()).result;
+      if (Number(now.newest) === newest) return;
+      if (waiting) location.reload();
+      else state.fresh = true;
+    } catch {
+      // Unreachable for now: asked again on the next round.
+    }
+  };
+  setInterval(check, 3000);
+};
+
+export const preferences_ref = Publr.ref<HTMLElement>((root) => {
+  addEventListener("message", on_message);
+  addEventListener("keydown", on_key);
+  if (root) {
+    restore_place(root);
+    announce();
+    watch(root);
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferences_key) ?? "{}");
+    if (typeof saved.marks === "boolean") state.marks = saved.marks;
+    if (typeof saved.only_changed === "boolean") state.only_changed = saved.only_changed;
+  } catch {
+    // Nothing kept: the defaults.
+  }
+});
+
+/** The opened change, read with this person's choices. */
+const detail_of = (href: string) => `${href}${state.marks ? "" : "&marks=0"}${state.only_changed ? "" : "&all=1"}`;
+
+/** A branch's review, as a pull request's: a header with its verdict, then tabs. The
+ * conversation tells what happened on the branch and deploys it; the others list its
+ * changes by what they are (pages of the site, content, structure, apps and plugins), each
+ * read only, Production beside it. */
+export function MergeApproveReview({
+  branch,
+  title,
+  made_by,
+  made_at,
+  from_label,
+  from_tone,
+  from_icon,
+  from_live,
+  into_label,
+  into_tone,
+  into_icon,
+  into_live,
+  details_href,
+  publish_href,
+  discard_href,
+  unresolved,
+  first_resolve_href,
+  mark_action,
+  status,
+  standing_who,
+  standing_when,
+  standing_body,
+  newest,
+  change_count,
+  shown_from,
+  shown_to,
+  first_href,
+  next_href,
+  tab_counts,
+  timeline,
+  entries,
+}: MergeApproveReviewProps) {
+  return (
+    <div
+      class="relative flex h-screen flex-col"
+      data-part="merge-approve"
+      data-status={status}
+      data-newest={newest}
+      data-branch={branch}
+      data-tabs={entries.map((entry) => entry.tab).join(",")}
+      data-csrf={Publr.request.session.csrf}
+      ref={preferences_ref}
+    >
+      <div class="flex flex-col gap-3 border-b border-border px-5 pt-4">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex items-center gap-3">
+              <Heading level={1} size="md">{title}</Heading>
+              <Status tone={status === "approved" ? "success" : status === "needs_changes" ? "warning" : "info"}>
+                {status === "approved" ? Publr.t("Approved") : status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Open")}
+              </Status>
+            </div>
+            <span class="flex flex-wrap items-center gap-2">
+              <Text as="span" variant="body-sm" tone="muted">
+                {made_by !== ""
+                  ? Publr.t("{device} wants to bring {count} changes into", { device: made_by, count: change_count })
+                  : Publr.t("{count} changes to bring into", { count: change_count })}
+              </Text>
+              <StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>
+              <Text as="span" variant="body-sm" tone="muted">{Publr.t("from")}</Text>
+              <StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>
+              <Text as="span" variant="body-sm" tone="muted">{Publr.t("· started {when}", { when: made_at })}</Text>
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <Button type="button" onClick={open_review}>
+              {Publr.t("Submit review")}
+              <Icon name="chevron-down" size="sm" />
+            </Button>
+            {state.reviewing && (
+              <FloatingPanel top={state.review_top} left={state.review_left} width={440} label={Publr.t("Finish your review")}>
+                <form method="post" action={mark_action} class="flex flex-col gap-4" data-part="merge-submit-review">
+                  <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                  <div class="flex items-center justify-between gap-2">
+                    <Heading level={2} size="sm">{Publr.t("Finish your review")}</Heading>
+                    <CloseButton label={Publr.t("Close")} onClick={close_review} />
+                  </div>
+                  <Textarea
+                    name="body"
+                    rows={5}
+                    maxLength={20000}
+                    label={Publr.t("Comment")}
+                    placeholder={Publr.t("Leave a comment for your agent")}
+                    onInput={write}
+                  />
+                  <div role="radiogroup" aria-label={Publr.t("Your review")} class="flex flex-col gap-2">
+                    <ChoiceCard
+                      name="status"
+                      value="commented"
+                      checked={state.verdict === "commented"}
+                      title={Publr.t("Comment")}
+                      description={Publr.t("Say something without approving or holding it back.")}
+                      onChange={pick_verdict}
+                    />
+                    <ChoiceCard
+                      name="status"
+                      value="approved"
+                      checked={state.verdict === "approved"}
+                      title={Publr.t("Approve")}
+                      description={Publr.t("Fine as it is: it may be deployed to {environment}.", { environment: into_label })}
+                      onChange={pick_verdict}
+                    />
+                    <ChoiceCard
+                      name="status"
+                      value="needs_changes"
+                      checked={state.verdict === "needs_changes"}
+                      title={Publr.t("Request changes")}
+                      description={Publr.t("Send it back to your agent: nothing is deployed until you approve.")}
+                      onChange={pick_verdict}
+                    />
+                  </div>
+                  <div class="flex justify-end gap-2">
+                    <Button type="button" hierarchy="secondary" onClick={close_review}>{Publr.t("Cancel")}</Button>
+                    <Button type="submit" disabled={state.verdict === "commented" && !state.written}>{Publr.t("Submit review")}</Button>
+                  </div>
+                </form>
+              </FloatingPanel>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" hierarchy="tertiary" size="sm" label={Publr.t("Review options")} title={Publr.t("Review options")}>
+                  <Icon name="more" size="sm" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuCheckboxItem checked={state.marks} onClick={toggle_marks}>
+                  <span class="flex flex-col">
+                    <Text as="span" variant="body-sm">{Publr.t("Show inline change markers")}</Text>
+                    <Text as="span" variant="body-xs" tone="muted">{Publr.t("Mark what was added, removed and changed, in values and on pages.")}</Text>
+                  </span>
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem checked={state.only_changed} onClick={toggle_only_changed}>
+                  <span class="flex flex-col">
+                    <Text as="span" variant="body-sm">{Publr.t("Show only changed fields")}</Text>
+                    <Text as="span" variant="body-xs" tone="muted">{Publr.t("Leave out what is the same on both sides.")}</Text>
+                  </span>
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+        <div class="flex items-end justify-between gap-4">
+          <div role="tablist" aria-label={Publr.t("Review")} class="-ml-3 flex">
+            <span class="contents" data-tab="conversation" onClick={open_tab}>
+              <PanelTab selected={state.tab === "conversation"} label={Publr.t("Conversation")} count={timeline.length} />
+            </span>
+            <span class="contents" data-tab="site" onClick={open_tab}>
+              <PanelTab selected={state.tab === "site"} label={Publr.t("Site")} count={tab_counts.site} />
+            </span>
+            <span class="contents" data-tab="content" onClick={open_tab}>
+              <PanelTab selected={state.tab === "content"} label={Publr.t("Content")} count={tab_counts.content} />
+            </span>
+            <span class="contents" data-tab="structure" onClick={open_tab}>
+              <PanelTab selected={state.tab === "structure"} label={Publr.t("Structure")} count={tab_counts.structure} />
+            </span>
+            <span class="contents" data-tab="code" onClick={open_tab}>
+              <PanelTab selected={state.tab === "code"} label={Publr.t("Apps & plugins")} count={tab_counts.code} />
+            </span>
+          </div>
+          <Button href={details_href} hierarchy="tertiary" size="sm" classes="mb-1">{Publr.t("See every detail")}</Button>
+        </div>
+      </div>
+      {state.fresh && (
+        <div class="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-5 py-2.5" data-part="merge-fresh">
+          <Text as="p" variant="body-sm">{Publr.t("{name} changed since this page opened.", { name: title })}</Text>
+          <Button type="button" size="sm" hierarchy="secondary" onClick={reload}>{Publr.t("Show the new changes")}</Button>
+        </div>
+      )}
+      {status !== "" && (
+        <div class="border-b border-border px-5 py-3" data-part="merge-verdict">
+          <Callout
+            actions={
+              <form method="post" action={mark_action} class="contents">
+                <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                <input type="hidden" name="status" value="withdrawn" />
+                <Button type="submit" hierarchy="secondary">
+                  {status === "approved" ? Publr.t("Withdraw approval") : Publr.t("Withdraw request")}
+                </Button>
+              </form>
+            }
+            tone={status === "approved" ? "success" : "warning"}
+            title={status === "approved"
+              ? standing_who === "you" ? Publr.t("You approved these changes · {when}", { when: standing_when }) : Publr.t("Approved · {when}", { when: standing_when })
+              : standing_who === "you" ? Publr.t("You requested changes · {when}", { when: standing_when }) : Publr.t("Changes requested · {when}", { when: standing_when })}
+          >
+            {standing_body !== ""
+              ? standing_body
+              : status === "approved"
+                ? Publr.t("Deploy when you are ready, or keep working with your agent: a new change asks for a new review.")
+                : Publr.t("Waiting for your agent. Nothing is deployed until you approve; the new changes show here once it is done.")}
+          </Callout>
+        </div>
+      )}
+      {state.tab === "conversation" ? (
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <div class="mx-auto flex max-w-3xl flex-col gap-6 px-5 py-8">
+            <MergeApproveConversation
+              title={title}
+              timeline={timeline}
+              reviewed={state.reviewed}
+            />
+          </div>
+        </div>
+      ) : entries.filter((entry) => entry.tab === state.tab).length === 0 ? (
+        <div class="flex flex-1 items-center justify-center">
+          <div class="flex flex-col items-center gap-3">
+            <Text as="p" variant="body-md" tone="muted">
+              {state.tab !== "site" && (first_href !== "" || next_href !== "")
+                ? Publr.t("None of this kind among these changes.")
+                : Publr.t("Nothing of this kind changed.")}
+            </Text>
+            {state.tab !== "site" && (first_href !== "" || next_href !== "") && (
+              <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div class="flex min-h-0 flex-1">
+          <nav aria-label={Publr.t("Changes")} class="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-border p-2">
+            {entries.map((entry, index) => entry.tab === state.tab && (
+              <div class="flex flex-col">
+                {entry.tab === "code" && entry.group_start && (
+                  <Text as="p" variant="body-xs" tone="muted" classes="px-3 pb-1 pt-4 uppercase tracking-wide">{entry.group}</Text>
+                )}
+                <button
+                  type="button"
+                  class={[
+                    "flex items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-muted/50",
+                    state.at === index ? "bg-ui-accent" : "",
+                  ]}
+                  data-at={index}
+                  onClick={open_entry}
+                >
+                  <Icon name={entry.icon} size="sm" classes="mt-0.5 text-muted-foreground" />
+                  <span class="flex min-w-0 flex-col gap-0.5">
+                    <Text as="span" variant="body-sm" classes="truncate">{entry.label}</Text>
+                    <span class="flex items-center gap-2">
+                      <Status tone={entry.tone}>
+                        {entry.change === "conflict"
+                          ? Publr.t("Needs your choice")
+                          : entry.change === "added"
+                            ? Publr.t("New")
+                            : entry.change === "removed"
+                              ? Publr.t("Removed")
+                              : Publr.t("Changed")}
+                      </Status>
+                      <Text as="span" variant="body-xs" tone="muted" classes="truncate">{entry.kind}</Text>
+                    </span>
+                  </span>
+                </button>
+              </div>
+            ))}
+            {state.tab !== "site" && (first_href !== "" || next_href !== "") && (
+              <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
+            )}
+          </nav>
+          {entries[state.at]?.page ? (
+            <div class="grid min-w-0 flex-1 grid-cols-2">
+              <div class="flex min-h-0 flex-col border-r border-border">
+                <AddressBar
+                  address={entries[state.at]?.address ?? ""}
+                  label={<StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>}
+                />
+                {(entries[state.at]?.before_href ?? "") !== "" ? (
+                  <iframe title={into_label} src={entries[state.at]?.before_href ?? ""} data-side="before" class="min-h-0 w-full flex-1"></iframe>
+                ) : (
+                  <Hatched label={Publr.t("Not on {environment} yet", { environment: into_label })} classes="flex-1" />
+                )}
+              </div>
+              <div class="flex min-h-0 flex-col">
+                <AddressBar
+                  address={entries[state.at]?.address ?? ""}
+                  label={<StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>}
+                />
+                {(entries[state.at]?.after_href ?? "") !== "" ? (
+                  <iframe title={from_label} src={entries[state.at]?.after_href ?? ""} data-side="after" class="min-h-0 w-full flex-1"></iframe>
+                ) : (
+                  <Hatched icon="trash" label={Publr.t("Removed when you approve")} classes="flex-1" />
+                )}
+              </div>
+            </div>
+          ) : (
+            <div class="flex min-w-0 flex-1 flex-col">
+              {(entries[state.at]?.resolve_href ?? "") !== "" && (
+                <div class="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-5 py-3">
+                  <Text as="p" variant="body-sm">{Publr.t("Changed on {environment} too, differently. Choose what it keeps.", { environment: into_label })}</Text>
+                  <Button href={entries[state.at]?.resolve_href ?? ""}>{Publr.t("Resolve")}</Button>
+                </div>
+              )}
+              <iframe title={Publr.t("The change")} src={detail_of(entries[state.at]?.detail_href ?? "")} class="min-h-0 w-full flex-1"></iframe>
+            </div>
+          )}
+        </div>
+      )}
+      <MergeApproveDeploy
+        into_label={into_label}
+        status={status}
+        mark_action={mark_action}
+        publish_href={publish_href}
+        discard_href={discard_href}
+        unresolved={unresolved}
+        resolve_href={first_resolve_href}
+        changes={change_count}
+      />
+    </div>
+  );
+}

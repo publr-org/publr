@@ -25,7 +25,9 @@ of its own brings a plugin for it.
 
 `publr start` runs the site and the admin in the background (`publr open` opens the admin,
 signed in; `publr ls` says where each site answers). While it runs, every other `publr`
-command is sent to it and takes effect at once: you never restart it.
+command is sent to it and takes effect at once: you never restart it. A site of your own on
+this computer is worked on directly, files and commands alike: make a branch of it only when
+your person asks for one.
 `publr --help` lists Publr's own commands; installed plugins bring namespaces of their own
 (`publr --as-admin plugin list` names the plugins). `publr <namespace> --help` lists a
 namespace's commands, either kind, and `publr <namespace> <verb> --help` explains one.
@@ -1682,24 +1684,29 @@ publr --site https://example.com --help  # its own commands, plugins included
 publr whoami                             # whose device this is, and what it may do
 ```
 
-Where the site keeps copies (environments and branches), work on one unless your person let
-you write on production. Make one for each task and name it on every command; in it you may
-do anything, publishing included, and visitors see none of it until the person merges it:
+Every Publr keeps branches: copies of the site to build and check one thing in (the browser
+build excepted). Work on one unless your person let you write on production. Make one for
+each task and name it on every command; in it you may do anything, publishing included, and
+visitors see none of it until the person merges it:
 
 ```sh
-publr --site https://example.com environments create --kind branch --name "Recipes section"
+publr --site https://example.com branch create --name "Recipes section"
 publr --site https://example.com --env recipes-section record list --type post
 ```
 
-When you are done, always end with the `merge` address that making it answered: they
-review the branch there and merge it. A self-hosted Publr usually has no copies: your
-changes go to the site itself.
+Its preview is at `<site>/branches/<name>/`, signed in as on the site. When you are done,
+always end with the address making it answered (`review` where the answer has one): they
+review the branch there and merge it.
 
 Only when your person asks, a project is brought down to this computer: `publr clone
 <address>` makes a folder you work in as any local site, and `publr push` sends it up as a
 branch for your person to review and merge. A folder with `.publr/clone.json` is such a
-copy: it never writes to the live site, and an agent opened in it works on the project
-itself.
+copy: it never writes to the live site and makes no branches of its own (the folder is the
+branch), and an agent opened in it works on the project itself. `publr pull` there takes the
+live site's changes since the copy was made: with work not yet pushed, they are merged into
+it and the copy's work is kept; what both changed is settled on the copy's admin, on the same
+merge review page (the copy's server starts, and `pull` prints its address), and until it is
+the copy neither pushes nor pulls again.
 
 The person chooses what you may do: read only; read and write (on copies, where there are
 any); write on production, where your changes wait as drafts; and publish. Never ask them
@@ -1718,8 +1725,8 @@ they do not). A file that is not text (an icon, an image) goes with `apps write 
 base64 --content <base64>`. A plugin is built on a computer: with its source in this
 folder, `publr --site <address> plugin build --name <name>` builds it here against the
 site's release and sends the module; into a branch, name it as on every command:
-`publr --site <address> --env <branch> plugin build --name <name>` (`--env` goes with
-`--site`; a local site has no copies). A site builds nothing itself.
+`publr --site <address> --env <branch> plugin build --name <name>`. A site builds nothing
+itself.
 
 Where the `publr` command may not write in your home folder (a sandbox), point its cache at
 the project: `PUBLR_CACHE_DIR=$PWD/.publr/cache`.

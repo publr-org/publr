@@ -37,7 +37,7 @@ export function DeviceAccess({ scope, limit, copies, prefix, stacked = false }: 
           disabled={limit === "read"}
           title={Publr.t("Read and write")}
           description={copies
-            ? Publr.t("Work on environments and branches, publishing there included. Nothing is live until a person merges it.")
+            ? Publr.t("Change anything in a branch, publishing there included. Nothing goes live until you merge it.")
             : Publr.t("Change content as you could, but nothing goes live until you publish it.")}
         />
       </div>
