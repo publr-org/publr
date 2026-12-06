@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.4.0",
+    .version = "0.5.0",
 };
 
 /// CV
@@ -88,6 +88,25 @@ pub const Application = struct {
 pub const Applications = publr.record.define(Application, .{
     .name = "jobs.application",
     .title_field = .name,
+});
+
+/// Case note
+///
+/// What staff note about an applicant: kept sealed in the system vault, its case number
+/// alone in clear.
+pub const CaseNote = struct {
+    /// Case
+    case: []const u8,
+    /// Note
+    note: []const u8 = "",
+    /// Interviews
+    interviews: i64 = 0,
+};
+
+pub const CaseNotes = publr.record.define(CaseNote, .{
+    .name = "jobs.case_note",
+    .title_field = .case,
+    .encrypted = true,
 });
 
 pub const ApplyIn = struct {
@@ -216,6 +235,6 @@ const permissions = .{
 
 pub const plugin = publr.plugin.define(manifest, .{
     .permissions = permissions,
-    .records = &.{ Cvs, Applications, Documents, Submissions },
+    .records = &.{ Cvs, Applications, Documents, Submissions, CaseNotes },
     .operations = &.{ Apply, Confide },
 });
