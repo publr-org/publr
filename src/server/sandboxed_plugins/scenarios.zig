@@ -100,7 +100,7 @@ pub const Scenario = struct {
     }
 
     /// Adds the fixture module as the local operator, then enables it.
-    fn install(scenario: *Scenario) !plugin_operations.Detail {
+    pub fn install(scenario: *Scenario) !plugin_operations.Detail {
         const added = try scenario.add(scenario.path);
         var enabling = scenario.ctx(.system);
 

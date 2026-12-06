@@ -39,7 +39,9 @@ pub fn carried(
 }
 
 /// Applies the next version: it runs from now, granted everything it asks for (the
-/// administrator reviewed it); the version it replaces becomes the previous one.
+/// administrator reviewed it); the version it replaces becomes the previous one. Applied by
+/// a device (an agent), what is new and only a person may grant waits for its person on the
+/// device's approval instead, as switching it on would.
 pub fn update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     std.debug.assert(name.len > 0);
 
@@ -47,7 +49,8 @@ pub fn update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     const row = decoded.row;
     const hash = row.next_hash orelse return error.NotFound;
     const text = row.next_manifest orelse return error.NotFound;
-    var swapped = try take_over(ctx, decoded, hash, text, true);
+    const by_device = ctx.caller == .token;
+    var swapped = try take_over(ctx, decoded, hash, text, !by_device);
 
     swapped.row.previous_version = row.version;
     swapped.row.previous_hash = row.hash;
@@ -57,7 +60,33 @@ pub fn update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     swapped.row.next_manifest = null;
     try state.save(ctx, swapped);
 
+    if (by_device) {
+        try ask_person(ctx, &swapped, decoded.denied);
+    }
+
     return swapped;
+}
+
+/// Every high request the new version asks for that it was not granted (and nobody refused)
+/// put on the device's approval for its person.
+fn ask_person(ctx: *Ctx, updated: *const state.Decoded, refused: []const []const u8) Error!void {
+    std.debug.assert(ctx.caller == .token);
+    std.debug.assert(updated.row.name.len > 0);
+
+    const approval = @import("../approval.zig");
+
+    for (try lifecycle.requests(ctx, &updated.manifest)) |request| {
+        const waiting = request.tier == .high and request.available and
+            !model.permission.contains(updated.granted, request.key) and
+            !model.permission.contains(refused, request.key);
+
+        if (waiting) {
+            _ = try approval.divert(ctx, updated.row.name, request, .{
+                .key = request.key,
+                .on = true,
+            });
+        }
+    }
 }
 
 /// Goes back to the previous version; the one it leaves becomes the previous in turn, so a
