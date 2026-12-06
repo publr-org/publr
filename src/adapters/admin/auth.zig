@@ -622,8 +622,8 @@ pub fn logout(request: *Request, response: *Response, ctx: *Context) Error!void 
     var session = Session.open(request, response, ctx);
     const form = Form.parse(ctx.arena, request.body) orelse Form{};
 
-    if (!session.guard(&form)) {
-        return admin.fail(&session, error.RefusedCrossSite, "/admin");
+    if (session.refusal(&form)) |refused| {
+        return admin.fail(&session, refused, "/admin");
     }
 
     if (session.identity.token) |token| {

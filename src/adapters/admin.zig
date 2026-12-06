@@ -67,8 +67,8 @@ pub fn accept(request: *Request, response: *Response, ctx: *Context, back: []con
         return null;
     };
 
-    if (!session.guard(&form)) {
-        try fail(&session, error.RefusedCrossSite, back);
+    if (session.refusal(&form)) |refused| {
+        try fail(&session, refused, back);
 
         return null;
     }
@@ -592,19 +592,33 @@ pub const Session = struct {
 
     /// Same-origin and, when signed in, a valid `csrf` form field.
     pub fn guard(session: *const Session, form: *const Form) bool {
+        return session.refusal(form) == null;
+    }
+
+    /// Why a post is refused, or null when it is our own page's: `RefusedCrossSite` from
+    /// another site, `StalePage` from our own page whose token no longer matches (drawn
+    /// before a sign-in or a restart).
+    pub fn refusal(session: *const Session, form: *const Form) ?anyerror {
         std.debug.assert(session.request.method() == .post);
         std.debug.assert(form.len <= form_pairs_max);
 
         const origin = identity_module.origin_of(session.request);
-        const identity_session = session.identity.session orelse return origin != .foreign;
+        const identity_session = session.identity.session orelse {
+            return if (origin == .foreign) error.RefusedCrossSite else null;
+        };
 
         if (origin != .same) {
-            return false;
+            return error.RefusedCrossSite;
         }
 
         const provided = form.get("csrf") orelse "";
+        const secret = session.project.auth.secret;
 
-        return auth.csrf.verify(session.project.auth.secret, identity_session.id, provided);
+        if (auth.csrf.verify(secret, identity_session.id, provided)) {
+            return null;
+        }
+
+        return error.StalePage;
     }
 };
 
@@ -747,6 +761,19 @@ pub fn fail(session: *const Session, err: anyerror, back: []const u8) Error!void
 
         return message(session, heading, said, &.{}, back, .{
             .status = .not_found,
+        });
+    }
+
+    if (err == error.StalePage) {
+        const heading = try session.translated("This page is out of date", .{});
+        const said = try session.translated(
+            "It was opened before you signed in again or the site restarted, so nothing was " ++
+                "changed. Reload it and try again.",
+            .{},
+        );
+
+        return message(session, heading, said, &.{}, back, .{
+            .status = .forbidden,
         });
     }
 
@@ -1322,7 +1349,7 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expectEqualStrings(settings_location, settings_again.header("Location").?);
 
     const no_csrf = try flow.call("POST", "/admin/content/create", "type=post&title=Nope");
-    try std.testing.expect(std.mem.indexOf(u8, no_csrf.body, "RefusedCrossSite") != null);
+    try std.testing.expect(std.mem.indexOf(u8, no_csrf.body, "This page is out of date") != null);
 
     const entry_body = try std.fmt.allocPrint(arena, "csrf={s}&type=post&title=Hello", .{
         csrf_token,
