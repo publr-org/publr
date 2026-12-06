@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.6.0",
+    .version = "0.7.0",
 };
 
 /// CV
@@ -171,6 +171,71 @@ fn sealed_interview(ctx: *publr.Ctx, in: VaultAsked) publr.Error!VaultChosen {
     };
 }
 
+/// Candidate
+///
+/// Someone the hiring team knows of: their PESEL kept sealed, found only by the whole
+/// number; their name and city in clear.
+pub const Candidate = struct {
+    /// Name
+    name: []const u8,
+    /// PESEL
+    pesel: []const u8 = "",
+    /// City
+    city: []const u8 = "",
+};
+
+pub const Candidates = publr.record.define(Candidate, .{
+    .name = "jobs.candidate",
+    .title_field = .name,
+    .fields = .{
+        .pesel = .{
+            .encrypted = true,
+            .lookup = true,
+        },
+    },
+});
+
+pub const FindIn = struct {
+    /// The whole PESEL
+    pesel: []const u8,
+};
+
+pub const FindOut = struct {
+    /// Whether a candidate holds it
+    found: bool,
+};
+
+/// Check whether a PESEL is registered
+///
+/// Anyone may ask with a whole PESEL; the answer says only whether a candidate holds it.
+/// The number is kept sealed: part of it finds nothing.
+///
+/// Example:
+///   in: { "pesel": "90010112345" }
+///   out: { "found": true }
+pub const FindCandidate = publr.operation.define(FindIn, FindOut, .{
+    .name = "find_candidate",
+    .kind = .read,
+    .untrusted_callers = true,
+    .run = find_candidate,
+});
+
+fn find_candidate(ctx: *publr.Ctx, in: FindIn) publr.Error!FindOut {
+    std.debug.assert(in.pesel.len <= 1 << 20);
+
+    if (in.pesel.len != 11) {
+        return .{
+            .found = false,
+        };
+    }
+
+    const held = try Candidates.find_one(ctx, .pesel, in.pesel);
+
+    return .{
+        .found = held != null,
+    };
+}
+
 pub const ApplyIn = struct {
     /// The applicant's name
     name: []const u8,
@@ -297,6 +362,14 @@ const permissions = .{
 
 pub const plugin = publr.plugin.define(manifest, .{
     .permissions = permissions,
-    .records = &.{ Cvs, Applications, Documents, Submissions, CaseNotes, Interviews },
-    .operations = &.{ Apply, Confide, SealedInterview },
+    .records = &.{
+        Cvs,
+        Applications,
+        Documents,
+        Submissions,
+        CaseNotes,
+        Interviews,
+        Candidates,
+    },
+    .operations = &.{ Apply, Confide, SealedInterview, FindCandidate },
 });

@@ -93,6 +93,18 @@ msgid "Which vault an interview goes into"
 msgstr ""
 
 #: main.zig
+msgid "Candidate"
+msgstr ""
+
+#: main.zig
+msgid "Someone the hiring team knows of: their PESEL kept sealed, found only by the whole\nnumber; their name and city in clear."
+msgstr ""
+
+#: main.zig
+msgid "Check whether a PESEL is registered"
+msgstr ""
+
+#: main.zig
 msgid "Apply for a job with a CV"
 msgstr ""
 
@@ -129,6 +141,22 @@ msgid "Cv"
 msgstr ""
 
 #: main.zig
+msgid "The whole PESEL"
+msgstr ""
+
+#: main.zig
+msgid "Pesel"
+msgstr ""
+
+#: main.zig
+msgid "PESEL"
+msgstr ""
+
+#: main.zig
+msgid "City"
+msgstr ""
+
+#: main.zig
 msgid "The vault to seal it in, or empty to keep it in clear"
 msgstr ""
 
@@ -138,10 +166,6 @@ msgstr ""
 
 #: main.zig
 msgid "The record's document, as it will be stored"
-msgstr ""
-
-#: main.zig
-msgid "Candidate"
 msgstr ""
 
 #: main.zig
