@@ -94,6 +94,8 @@ export const state = Publr.reactive({
   base_url: "",
   csrf: "",
   in_drawer: false,
+  /** A settings set: saved with its Save button, live at once; no autosave. */
+  settings: false,
   saved_text: Publr.t("All changes saved"),
   dirty: false,
   busy: false,
@@ -610,6 +612,7 @@ const flush = () => {
 };
 
 export const retrySave = () => { void flush(); };
+export const saveNow = () => { void flush(); };
 
 /** Preview draws the form as it stands, saved or not, in a new tab, and nothing is saved. The
  * form goes in session storage, which the tab opened here starts with a copy of; the tab
@@ -666,7 +669,7 @@ export const markDirty = () => {
   state.dirty = true;
   state.saved_text = Publr.t("Unsaved changes");
   clearTimeout(timer);
-  timer = window.setTimeout(() => { void flush(); }, 800);
+  if (!state.settings) timer = window.setTimeout(() => { void flush(); }, 800);
   markersSoon();
   tell_fields();
 };
@@ -876,6 +879,9 @@ export type RecordEditorProps = {
   preview: boolean;
   /** Centred in the sheet, as a record is edited; a settings section sits at the gutter. */
   focus?: boolean;
+  /** A settings set: the form and its Save button under the page's title and tabs, as
+   * every settings page is; no status, versions or aside, no autosave. A save is live. */
+  settings?: boolean;
   /** The tabs over a settings set: System settings', this set's lit. */
   tabs?: Array<{ label: string; href: string; active: boolean }>;
   /** Sections of the aside the adapter draws: the record's terms, a term's parent. */
@@ -971,6 +977,7 @@ export function RecordEditor({
   preview,
   stacked = false,
   focus = true,
+  settings = false,
   tabs = [],
   aside,
   impact,
@@ -1017,6 +1024,7 @@ export function RecordEditor({
   state.csrf = csrf;
   state.type = type;
   state.in_drawer = in_drawer;
+  state.settings = settings;
   state.status = status;
   state.status_label = status_label;
   state.changed = changed;
@@ -1050,22 +1058,21 @@ export function RecordEditor({
         focus={focus}
         in_drawer={in_drawer}
         header={
-          <div class="contents">
-            <RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} sensitive={sensitive} />
-            {tabs.length > 0 && (
-              <div class="flex items-center gap-4 border-t border-border px-5 py-2">
-                <TabNav label={title}>
-                  {tabs.map((tab) => (
-                    <TabNavLink href={tab.href} active={tab.active}>
-                      {tab.label}
-                    </TabNavLink>
-                  ))}
-                </TabNav>
-              </div>
-            )}
-          </div>
+          !settings && <RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} sensitive={sensitive} />
+        }
+        tabs={
+          tabs.length > 0 && (
+            <TabNav label={title}>
+              {tabs.map((tab) => (
+                <TabNavLink href={tab.href} active={tab.active}>
+                  {tab.label}
+                </TabNavLink>
+              ))}
+            </TabNav>
+          )
         }
         meta={
+          !settings && (
           <div class="contents">
             <StatusStrip
               status={is_new ? Publr.t("New") : state.status_label}
@@ -1126,6 +1133,7 @@ export function RecordEditor({
               </div>
             )}
           </div>
+          )
         }
         notice={
           request_by !== "" || version_entry !== "" ? (
@@ -1255,7 +1263,7 @@ export function RecordEditor({
         problems={problems}
         problems_title={problems_title !== "" ? problems_title : Publr.t("The record was not saved.")}
         side={
-          <RecordActions
+          !settings && <RecordActions
             in_drawer={in_drawer}
             is_new={is_new}
             action_route={action_route}
@@ -1309,6 +1317,14 @@ export function RecordEditor({
             </div>
           )}
           {fields}
+          {settings && (
+            <div class="flex items-center gap-3" data-part="settings-save">
+              <Button type="button" disabled={state.busy} onClick={saveNow}>{Publr.t("Save")}</Button>
+              {state.edit_revision > 0 && (
+                <Text as="span" variant="body-sm" tone="muted">{state.saved_text}</Text>
+              )}
+            </div>
+          )}
         </form>
       </FormBody>
     </div>

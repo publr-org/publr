@@ -86,7 +86,7 @@ export function FormBody({
             {tabs}
           </div>
         )}
-        <div class={["flex w-full flex-col gap-6", wide ? "" : "max-w-4xl", stacked ? "px-4" : "px-5", focus ? "mx-auto" : "", meta ? "pt-6" : ""]}>
+        <div class={["flex w-full flex-col gap-6", wide ? "" : "max-w-4xl", stacked ? "px-4" : "px-5", focus ? "mx-auto" : "", meta || tabs ? "pt-6" : ""]}>
           {problems.length > 0 && (
             <Callout
               tone="error"

@@ -269,6 +269,13 @@ pub fn Editor(comptime domain: Domain) type {
             ) orelse {
                 return admin.fail(session, error.Invalid, back);
             };
+
+            if (def.kind == .settings) {
+                const id = try live_settings(session, shape, form, document) orelse return;
+
+                return saved(session, id);
+            }
+
             var in = keyed(operations.Create.In, domain.key, handle, .{
                 .document = document,
             });
@@ -331,6 +338,12 @@ pub fn Editor(comptime domain: Domain) type {
                 }
             }
 
+            if (shape.def.kind == .settings) {
+                _ = try live_settings(session, shape, form, document) orelse return;
+
+                return saved(session, id);
+            }
+
             var in: operations.Save.In = .{
                 .id = id,
                 .document = .{
@@ -348,6 +361,53 @@ pub fn Editor(comptime domain: Domain) type {
             };
 
             try saved(session, id);
+        }
+
+        /// A settings set's values saved through the settings API, live at once: the id of
+        /// the record it is kept in; null once a refusal is answered.
+        fn live_settings(
+            session: *Session,
+            shape: Shape,
+            form: *const Form,
+            document: []const u8,
+        ) Error!?[]const u8 {
+            std.debug.assert(shape.def.kind == .settings);
+            std.debug.assert(document.len > 0);
+
+            // Settings sets are records' types only: a term editor never has one.
+            if (comptime !@hasField(operations.List.In, "type")) {
+                try admin.fail(session, error.NotFound, back);
+
+                return null;
+            }
+
+            _ = registry.SDK.dispatch(&session.ctx, settings_operations.Save, .{
+                .name = shape.def.handle,
+                .values = .{
+                    .text = document,
+                },
+            }) catch |err| {
+                try refused(session, shape, form, err, document);
+
+                return null;
+            };
+
+            const listed = registry.SDK.dispatch(&session.ctx, operations.List, .{
+                .type = shape.def.handle,
+                .limit = 1,
+            }) catch |err| {
+                try admin.fail(session, err, back);
+
+                return null;
+            };
+
+            if (listed.records.len == 0) {
+                try admin.fail(session, error.NotFound, back);
+
+                return null;
+            }
+
+            return listed.records[0].id;
         }
 
         /// A status action posted from the aside: publish, discard, or a transition (destroy
@@ -1578,6 +1638,7 @@ pub fn Editor(comptime domain: Domain) type {
                     else
                         (try display.titles(&session.ctx, &.{row}))[0],
                     .tabs = try set_tabs_of(session, def, drawer),
+                    .settings = def.kind == .settings and !drawer,
                     .expected_version = try print(arena, "{d}", .{row.version}),
                     .access_href = access.href,
                     .access_summary = access.summary,
@@ -1680,6 +1741,8 @@ pub fn Editor(comptime domain: Domain) type {
                         .values = try nouns.values(session, def),
                     }),
                 .tabs = try set_tabs_of(session, def, drawer),
+                .settings = def.kind == .settings and !drawer,
+                .focus = def.kind != .settings,
                 .expected_version = "",
                 .status = "",
                 .status_label = "",
@@ -1819,6 +1882,7 @@ pub fn Editor(comptime domain: Domain) type {
 const held_in_address_max: u32 = 2048;
 const frame_panels = @import("frame/panels.zig");
 const frame_pages = @import("frame/pages.zig");
+const settings_operations = @import("../../operations/settings.zig");
 
 /// A settings set is a tab of System settings: its header and address.
 const system_title = "System settings";

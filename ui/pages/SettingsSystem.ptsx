@@ -4,7 +4,7 @@ import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Field } from "@publr/ui/Field.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Publr } from "publr-jsx";
-import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { FormPage } from "../layouts/FormPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
 import { TabNav } from "@publr/ui/TabNav.ptsx";
@@ -46,11 +46,12 @@ export function SettingsSystem({
   notice = "",
 }: SettingsSystemProps) {
   return (
-    <IndexPage
+    <FormPage
       title={Publr.t("System settings")}
       description={Publr.t("How this Publr runs, and the conventions the site follows.")}
       tabs={
-        <TabNav label={Publr.t("System settings")}>
+        <div class="flex w-full items-center gap-4">
+          <TabNav label={Publr.t("System settings")}>
           <TabNavLink href="/admin/settings/system" active={true}>
             {Publr.t("General")}
           </TabNavLink>
@@ -60,9 +61,8 @@ export function SettingsSystem({
             </TabNavLink>
           ))}
         </TabNav>
-      }
-      tab_menu={
-        can_logs && (
+          {can_logs && (
+            <div class="ml-auto">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" hierarchy="tertiary" size="sm" label={Publr.t("More")} title={Publr.t("More")}>
@@ -75,11 +75,12 @@ export function SettingsSystem({
               <DropdownMenuItem href="/admin/settings/system/queue">{Publr.t("Queued work")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        )
+            </div>
+          )}
+        </div>
       }
-      notice={
-        (
-          <form method="post" action="/admin/settings/system" class="flex flex-col gap-4" data-part="admin-language">
+    >
+      <form method="post" action="/admin/settings/system" class="flex flex-col gap-7" data-part="admin-language">
             <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
             {notice !== "" && <Callout title={notice} />}
             {languages.length > 0 && (
@@ -135,9 +136,6 @@ export function SettingsSystem({
               <Button type="submit">{Publr.t("Save")}</Button>
             </div>
           </form>
-        )
-      }
-    >
-    </IndexPage>
+    </FormPage>
   );
 }

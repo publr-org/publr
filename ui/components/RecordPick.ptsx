@@ -21,14 +21,15 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export const state = Publr.reactive({ title: "" });
+
 export const root_ref = Publr.ref<HTMLElement>();
 Publr.effect(() => {
   const title = state.title;
   Publr.stores.navigation.rename(root_ref.current, title);
 });
 
-/** The drawer's picker: the target type's records, searched, each with a Link button that
- * hands its id back to the editor that opened the drawer. Back and Close sit beside the
+/** The drawer's picker: the target type's records, searched; clicking a row hands its id
+ * back to the editor that opened the drawer (one held elsewhere asks first). Back and Close sit beside the
  * title, as in an editor drawn for the drawer. The search form is a GET the drawer
  * fetches and draws again in place. */
 export type RecordPickProps = {
@@ -121,46 +122,29 @@ export function RecordPick({
           <Table>
             <TableBody>
               {rows.map((row) => (
-                <TableRow>
+                <TableRow classes="relative cursor-pointer">
                   <TableCell>
-                    <Text as="span" variant="heading-xs">
-                      {row.title}
-                    </Text>
-                  </TableCell>
-                  <TableCell>
-                    {row.published ? (
-                      <Status tone="success">{row.status}</Status>
-                    ) : (
-                      <Status tone="neutral">{row.status}</Status>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {row.moves_from !== "" && (
-                      <Text as="span" variant="body-sm" tone="muted">
-                        {Publr.t("In {parent}", { parent: row.moves_from })}
-                      </Text>
-                    )}
-                  </TableCell>
-                  <TableCell align="right">
                     {row.moves_from === "" ? (
-                      <Button
+                      <button
                         type="button"
-                        hierarchy="secondary"
-                        size="sm"
+                        class="text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                        data-part="pick-row"
                         data-link-id={row.id}
-                        onClick={onPick}
                         data-field={field}
+                        onClick={onPick}
                       >
-                        <Icon name="link" size="sm" />
-                        <span>{Publr.t("Link")}</span>
-                      </Button>
+                        <Text as="span" variant="heading-xs">
+                          {row.title}
+                        </Text>
+                      </button>
                     ) : (
                       <Dialog>
                         <DialogTrigger asChild>
-                          <Button type="button" hierarchy="secondary" size="sm">
-                            <Icon name="link" size="sm" />
-                            <span>{Publr.t("Link")}</span>
-                          </Button>
+                          <button type="button" class="text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring" data-part="pick-row">
+                            <Text as="span" variant="heading-xs">
+                              {row.title}
+                            </Text>
+                          </button>
                         </DialogTrigger>
                         <DialogContent>
                           <DialogTitle>{Publr.t("Move {title} here?", { title: row.title })}</DialogTitle>
@@ -184,6 +168,20 @@ export function RecordPick({
                           </div>
                         </DialogContent>
                       </Dialog>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {row.published ? (
+                      <Status tone="success">{row.status}</Status>
+                    ) : (
+                      <Status tone="neutral">{row.status}</Status>
+                    )}
+                  </TableCell>
+                  <TableCell align="right">
+                    {row.moves_from !== "" && (
+                      <Text as="span" variant="body-sm" tone="muted">
+                        {Publr.t("In {parent}", { parent: row.moves_from })}
+                      </Text>
                     )}
                   </TableCell>
                 </TableRow>

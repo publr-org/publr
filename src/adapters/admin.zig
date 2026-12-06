@@ -1606,7 +1606,7 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expect(std.mem.startsWith(u8, sent.header("Location").?, issuer));
 }
 
-test "a settings type uses the shared editor and publishes only after a guarded write" {
+test "a settings set is a tab of System settings, saved live only after a guarded write" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -1680,7 +1680,7 @@ test "a settings type uses the shared editor and publishes only after a guarded 
     const page = try flow.call("GET", "/admin/settings/website", "");
     try std.testing.expectEqual(.ok, page.status);
     try std.testing.expect(std.mem.indexOf(u8, page.body, "Hero title") != null);
-    // Settings' sidebar links it, under its app's heading: reachable by clicking.
+    // System settings has it as a tab: reachable by clicking.
     const system_page = try flow.call("GET", "/admin/settings/system", "");
     const link = "href=\"/admin/settings/website\"";
 
@@ -1705,10 +1705,9 @@ test "a settings type uses the shared editor and publishes only after a guarded 
         .type = "website",
     });
     try std.testing.expectEqual(@as(usize, 1), after.records.len);
-    try std.testing.expectEqualStrings("draft", after.records[0].status);
-    _ = try registry.SDK.dispatch(&system, records.Publish, .{
-        .id = after.records[0].id,
-    });
+    // Saved is live: no draft, no Publish.
+    try std.testing.expectEqualStrings("published", after.records[0].status);
+    try std.testing.expect(!after.records[0].changed);
     const home = try registry.SDK.dispatch(&system, records.Get, .{
         .id = after.records[0].id,
     });
