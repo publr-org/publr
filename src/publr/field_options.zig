@@ -285,8 +285,13 @@ pub const Provider = struct {
     contract: []const u8 = "",
 };
 
-/// What a media field's editor offers: creating new files, linking existing ones.
+/// What a media field's editor offers: creating new files, linking existing ones, and,
+/// once a record holds a file, swapping it for another (`replaceable`) or taking it out
+/// (`removable`). Both hold for people in the admin and every caller but the plugin itself:
+/// a job board's application keeps the CV it was sent with.
 pub const Media = struct {
     create: bool = true,
     link: bool = true,
+    replaceable: bool = true,
+    removable: bool = true,
 };

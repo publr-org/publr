@@ -15,6 +15,7 @@ import { RecordGroup } from "./RecordGroup.ptsx";
 import { RecordMany } from "./RecordMany.ptsx";
 import { RecordList } from "./RecordList.ptsx";
 import { RecordMedia } from "./RecordMedia.ptsx";
+import { RecordFile } from "./RecordFile.ptsx";
 import { RecordRepeater } from "./RecordRepeater.ptsx";
 import { RecordSingle } from "./RecordSingle.ptsx";
 import { FieldMarkers } from "./FieldMarkers.ptsx";
@@ -83,6 +84,11 @@ export type RecordFieldsProps = {
     types: Array<{ id: string; label: string }>;
     accept: string;
     can_upload: boolean;
+    /** A reference to a plugin's own files (`jobs.cv`): drawn and picked as a media field. */
+    media_type: string;
+    /** A file it holds may be swapped for another, or taken out. */
+    can_replace: boolean;
+    can_remove: boolean;
     files: Array<{
       id: string;
       title: string;
@@ -92,6 +98,8 @@ export type RecordFieldsProps = {
       icon: "video" | "audio" | "file";
       facts: string;
       missing: boolean;
+      sealed: boolean;
+      url: string;
       slot: string;
       place: string;
       first: boolean;
@@ -175,6 +183,8 @@ export type RecordFieldsProps = {
         icon: "video" | "audio" | "file";
         facts: string;
         missing: boolean;
+        sealed: boolean;
+        url: string;
         slot: string;
         place: string;
         first: boolean;
@@ -240,6 +250,8 @@ export type RecordFieldsProps = {
           icon: "video" | "audio" | "file";
           facts: string;
           missing: boolean;
+          sealed: boolean;
+          url: string;
           slot: string;
           place: string;
           first: boolean;
@@ -361,6 +373,17 @@ export function RecordFields({
             targets={field.targets}
           />
         )}
+        {field.shape === "file" && field.files.length > 0 && (
+          <RecordFile
+            title={field.files[0].title}
+            thumb={field.files[0].thumb}
+            image={field.files[0].image}
+            kind={field.files[0].kind}
+            facts={field.files[0].facts}
+            sealed={field.files[0].sealed}
+            url={field.files[0].url}
+          />
+        )}
         {field.shape === "media" && (
           <RecordMedia
             name={field.name}
@@ -368,6 +391,9 @@ export function RecordFields({
             types={field.types}
             accept={field.accept}
             can_upload={field.can_upload}
+            media_type={field.media_type}
+            replaceable={field.can_replace}
+            removable={field.can_remove}
             files={field.files}
           />
         )}

@@ -438,6 +438,55 @@ pub fn Of(comptime Domain: type) type {
             return error.Conflict;
         }
 
+        /// A file field that may not be replaced or emptied (`.options.media.replaceable`,
+        /// `.removable`) keeps the file the record holds: a write changing it is refused
+        /// beside the field, unless its own plugin or Publr writes it.
+        pub fn refuse_held_files(
+            ctx: *Ctx,
+            def: Def,
+            document: std.json.Value,
+            id: []const u8,
+        ) Error!void {
+            std.debug.assert(document == .object);
+            std.debug.assert(id.len > 0);
+
+            if (ctx.caller == .system or ctx.caller == .plugin) {
+                return;
+            }
+
+            for (def.fields) |field| {
+                const held = field.options.media;
+
+                if (held.replaceable and held.removable) {
+                    continue;
+                }
+
+                const kept = try current_slug(ctx, id, field.name) orelse continue;
+
+                if (kept.len == 0) {
+                    continue;
+                }
+
+                const given = document.object.get(field.name);
+                const now = if (given != null and given.? == .string) given.?.string else "";
+
+                if (std.mem.eql(u8, now, kept)) {
+                    continue;
+                }
+
+                const message = if (now.len == 0 and !held.removable)
+                    "This file stays with the record; it cannot be removed."
+                else if (now.len > 0 and !held.replaceable)
+                    "This file stays with the record; it cannot be replaced."
+                else
+                    continue;
+
+                const uploads = @import("../../sdk/uploads.zig");
+
+                return ctx.refuse(try uploads.problem(ctx, field.name, message));
+            }
+        }
+
         fn current_slug(ctx: *Ctx, own_id: ?[]const u8, path: []const u8) Error!?[]const u8 {
             std.debug.assert(path.len > 0);
             std.debug.assert(ctx.now_ms >= 0);

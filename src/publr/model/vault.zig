@@ -1,5 +1,5 @@
 //! A vault: a place for sensitive data, sealed with a key of its own. Data is put into one
-//! by naming it (`publr.record.define(..., .{ .kind = .media, .vault = Applicants })`); who
+//! by naming it (`publr.media.define(..., .{ .vault = Applicants })`); who
 //! holds a key that opens the vault is not the vault's concern.
 //!
 //! A vault never decides who reads: grants, roles, access and a file's sender do, as for

@@ -9,6 +9,7 @@ const scenarios_remotes = @import("scenarios_remotes.zig");
 const files_module = @import("../../lib/files.zig");
 const media = @import("../../operations/media.zig");
 const store = @import("../../store.zig");
+const record = @import("../../operations/record.zig");
 
 const Scenario = scenarios.Scenario;
 const jobs = @embedFile("sandboxed_plugin_jobs");
@@ -199,6 +200,54 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
     const on_disk = try files.read(arena, .files, kept.storage_key, 1 << 20);
 
     try std.testing.expectEqualSlices(u8, sealed, on_disk);
+
+    // The submission holds it; its field is neither replaceable nor removable, so even an
+    // administrator cannot take it out.
+    var sender = scenario.ctx(.anonymous);
+
+    sender.uploads = &.{document.id};
+
+    const confided = try std.fmt.allocPrint(
+        arena,
+        "{{\"name\":\"Ann\",\"document\":{{\"id\":\"{s}\"," ++
+            "\"filename\":\"sealed-file.sealed\",\"mime_type\":\"application/octet-stream\"," ++
+            "\"size\":{d}}}}}",
+        .{ document.id, document.size },
+    );
+    const submitted = try registry.SDK.call_json(&sender, "jobs.confide", confided);
+    const opened_at = std.mem.indexOf(u8, submitted, ":\"").? + 2;
+    const submission = std.mem.sliceTo(submitted[opened_at..], '"');
+    var staff = scenario.ctx(scenarios.admin);
+    const emptied = registry.SDK.dispatch(&staff, record.Save, .{
+        .id = submission,
+        .document = .{
+            .text = "{\"document\":\"\"}",
+        },
+    });
+
+    try std.testing.expectError(error.Invalid, emptied);
+    try std.testing.expectEqualStrings("document", staff.problems[0].field);
+
+    const other = try taken(&scenario, files, .{
+        .token = "iiiiiiiiiiiiiiiiiiii",
+        .name = "sealed-file.sealed",
+        .bytes = sealed,
+        .operation = "jobs.confide",
+        .field = "document",
+    });
+    const swap = try std.fmt.allocPrint(arena, "{{\"document\":\"{s}\"}}", .{other.id});
+    var swapping = scenario.ctx(scenarios.admin);
+    const swapped = registry.SDK.dispatch(&swapping, record.Save, .{
+        .id = submission,
+        .document = .{
+            .text = swap,
+        },
+    });
+
+    try std.testing.expectError(error.Invalid, swapped);
+    const refusal = swapping.problems[0].message;
+
+    try std.testing.expect(std.mem.indexOf(u8, refusal, "cannot be replaced") != null);
 
     const in_clear = try problem_of(&scenario, files, .{
         .token = "hhhhhhhhhhhhhhhhhhhh",

@@ -336,7 +336,58 @@ fn row_shell(context: Context, def: Def) Error!Row {
         .types = &.{},
         .accept = "",
         .can_upload = def.options.media.create,
+        .media_type = "",
+        .can_replace = def.options.media.replaceable,
+        .can_remove = def.options.media.removable,
         .files = &.{},
+        .items = &.{},
+        .parts = &.{},
+        .entries = &.{},
+    };
+}
+
+/// A row that is the record's own file (a record of a plugin's media type), above its fields.
+pub fn file_row(files: []const media.File) Row {
+    std.debug.assert(files.len == 1);
+    std.debug.assert(files[0].id.len > 0);
+
+    return .{
+        .name = "",
+        .conditions = "[]",
+        .value_kind = "",
+        .label = "",
+        .required = false,
+        .help = "",
+        .panels = &.{},
+        .hint = "",
+        .collapsed = false,
+        .closed = false,
+        .opened = false,
+        .listed = false,
+        .can_create = false,
+        .can_link = false,
+        .live_suffix = "",
+        .opener_query = "",
+        .shape = "file",
+        .json_value = "",
+        .json_rows = json_rows,
+        .add = "",
+        .add_label = "",
+        .choices = &.{},
+        .has_pick = false,
+        .targets = &.{},
+        .any_type = false,
+        .pick_search = false,
+        .first_handle = "",
+        .many = false,
+        .list_type = "",
+        .types = &.{},
+        .accept = "",
+        .can_upload = false,
+        .media_type = "",
+        .can_replace = false,
+        .can_remove = false,
+        .files = files,
         .items = &.{},
         .parts = &.{},
         .entries = &.{},
@@ -393,6 +444,8 @@ fn row_of(context: Context, def: Def, current: ?Value) Error!Row {
         row.choices = try checks_of(context.arena, def, current);
     } else if (kind.has.media) {
         try fill_media_row(context, &row, def, current);
+    } else if (try media.file_type_of(context.session, def)) |handle| {
+        try fill_file_row(context, &row, def, handle, current);
     } else if (is_json_edited(kind, def)) {
         row.shape = "json";
         row.json_value = if (current) |value| try json_text(context.arena, value) else "";
@@ -444,6 +497,26 @@ fn fill_group_row(context: Context, row: *Row, def: Def, current: ?Value) Error!
 
     row.opened = opened_at(context, def.name);
     row.parts = try parts_of(context, def, current);
+}
+
+/// A reference to a plugin's own files (a job board's CVs): a media field of them, picked
+/// from that type only, with no upload (its files come from the plugin's forms).
+fn fill_file_row(
+    context: Context,
+    row: *Row,
+    def: Def,
+    handle: []const u8,
+    current: ?Value,
+) Error!void {
+    std.debug.assert(handle.len > 0);
+    std.debug.assert(def.name.len > 0);
+
+    row.shape = "media";
+    row.media_type = handle;
+    row.can_upload = false;
+    row.files = try media.placed(context.arena, context.files, def, def.name, current);
+    row.types = &.{};
+    row.accept = "";
 }
 
 /// A media field's row: its files as tiles, and what its rules let people add.

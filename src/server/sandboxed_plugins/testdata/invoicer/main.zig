@@ -19,9 +19,8 @@ pub const InvoiceFile = struct {
     title: []const u8,
 };
 
-pub const Invoices = publr.record.define(InvoiceFile, .{
+pub const Invoices = publr.media.define(InvoiceFile, .{
     .name = "invoicer.invoice",
-    .kind = .media,
     .title_field = .title,
 });
 

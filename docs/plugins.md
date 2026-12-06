@@ -467,7 +467,7 @@ plugin's operation named by the intent, as the plugin, given `{ "subject" }`; it
 A plugin makes files (an invoice's PDF, a label, a feed, a CSV export) with
 `ctx.make_file("invoices.document", "invoice-FK-1.pdf")`: `write` each part as it is made,
 then `done`, and the file is kept as a published file of the plugin's own media type
-(`.kind = .media`; private unless the type is public). Staff open a private one from where
+(`publr.media.define`; private unless the type is public). Staff open a private one from where
 the plugin shows it; a buyer opens it through a signed link answering `{ "file": id }`; an
 email attaches it by its id with no `media.read`. The plugin holds one 256 KiB piece at a
 time, and a file is at most `.limits.file_mib` (4 MiB unless raised).
@@ -1566,12 +1566,18 @@ in.
 Publr makes the table when the database opens and runs no migrations on it: a change to
 its shape is the plugin's own to make.
 
-A plugin that keeps files declares a **media type**: a type of `.kind = .media` with a
-`title` field and, optionally, the file families it takes (`.families = &.{"image"}`).
-Its files are uploaded with `media upload --type <handle>` (`/media/upload?type=`),
-listed with `media list --type`, read with `media read`, and kept apart from the media
-library and every other type: they show nowhere until the plugin draws them on a page of
-its own. A Private media type's files are private. Sandboxed plugins declare one the same
+A plugin that keeps files declares a **media type** with `publr.media.define(Document,
+.{ .name = "invoices.document" })`, its document holding a `title` field. Its files are
+uploaded with `media upload --type <handle>` (`/media/upload?type=`), listed with
+`media list --type`, read with `media read`, and kept apart from the media library: Media
+lists each such type under Plugins' files, a `reference` field to it is a file field
+(its tile, Replace and Remove, a picker of that type's files) and a file opens as a file,
+never as content. A Private media type's files are private. `.encrypted = true` seals its
+files at rest; `.vault` puts them in a vault of the plugin's own (`publr.vault.define`),
+end to end when it says `.encrypted = .end_to_end`. A record that keeps the file it was
+sent with says so on its field: `.fields = .{ .cv = .{ .options = .{ .media = .{
+.replaceable = false, .removable = false } } } }`; staff, and any caller but the plugin
+itself, are then refused a change beside the field. Sandboxed plugins declare one the same
 way.
 
 A page shows its type's files with the admin's own library: `<MediaLibrary type="invoice_file" />`

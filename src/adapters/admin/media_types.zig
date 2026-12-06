@@ -8,21 +8,139 @@ const time = @import("../../lib/time.zig");
 const model = @import("../../model.zig");
 const media_base = @import("../../sdk/media_base.zig");
 const library = @import("../../operations/media/library.zig");
+const registry = @import("../../server/registry.zig");
+const media_operations = @import("../../operations/media.zig");
+const media_fields = @import("fields/media.zig");
 
 const views = admin.views;
 const Error = admin.Error;
 const print = std.fmt.allocPrint;
 
-pub const routes_count: u32 = 1;
+pub const routes_count: u32 = 2;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
 
     router.get("/admin/media/types/:handle", &show);
+    router.get("/admin/media/types/:handle/:id", &file_page);
+}
+
+/// Where a file of a plugin's media type opens; null for the library's own files, which
+/// open in the library.
+pub fn file_href(session: *admin.Session, id: []const u8) Error!?[]const u8 {
+    std.debug.assert(session.signed_in());
+    std.debug.assert(id.len > 0);
+
+    var reading = session.ctx;
+    const def = library.type_of_record(&reading, id) catch return null;
+
+    if (def.kind != .media or model.media.is_library(def.handle)) {
+        return null;
+    }
+
+    return try print(session.arena, "/admin/media/types/{s}/{s}", .{ def.handle, id });
+}
+
+/// One file of a plugin's media type, shown as a file.
+fn file_page(request: *admin.Request, response: *admin.Response, ctx: *admin.Context) Error!void {
+    std.debug.assert(request.method() == .get or request.method() == .head);
+    std.debug.assert(ctx.user_data != null);
+
+    var session = try admin.require(request, response, ctx) orelse return;
+    const handle = request.param("handle") orelse "";
+    const id = request.param("id") orelse "";
+    const back = try print(session.arena, "/admin/media/types/{s}", .{handle});
+    const kind = library.media_type(&session.ctx, handle) catch |err| {
+        return admin.fail(&session, err, "/admin/media");
+    };
+    const def = kind.def;
+    const in_type = library.type_of_record(&session.ctx, id) catch |err| {
+        return admin.fail(&session, err, back);
+    };
+
+    if (!std.mem.eql(u8, in_type.handle, def.handle)) {
+        return admin.fail(&session, error.NotFound, back);
+    }
+
+    const got = registry.SDK.dispatch(&session.ctx, media_operations.Get, .{
+        .id = id,
+    }) catch |err| {
+        return admin.fail(&session, err, back);
+    };
+    const file = try media_fields.file_of(session.arena, got.media);
+    const row = store.media.get(session.ctx.db, session.arena, id) catch |err| {
+        return admin.fail(&session, err, back);
+    } orelse return admin.fail(&session, error.NotFound, back);
+    const kept = if (def.vault) |into| switch (into.encrypted) {
+        .at_rest => "Encrypted at rest: sealed on the server's disk and in its backups",
+        .end_to_end => "End to end: sealed in the sender's browser; only their key opens it",
+    } else "In clear";
+    const facts: []const views.MediaTypeFile.Facts_listItem = &.{
+        .{
+            .label = try session.declared("Type"),
+            .value = try session.declared(def.name),
+        },
+        .{
+            .label = try session.declared("Kept"),
+            .value = try session.declared(kept),
+        },
+        .{
+            .label = try session.declared("Size"),
+            .value = try size_of(session.arena, row.size),
+        },
+        .{
+            .label = try session.declared("Sent"),
+            .value = time.datetime_text(session.arena, session.local_ms(row.created_at)) catch "",
+        },
+        .{
+            .label = try session.declared("Sender"),
+            .value = try sender_of(&session, row.sender),
+        },
+    };
+
+    const item = got.media;
+    const files_page = @import("media/file.zig");
+    const gallery = @import("media.zig");
+    const listed = registry.SDK.dispatch(&session.ctx, media_operations.List, .{
+        .type = def.handle,
+        .limit = 1,
+    }) catch |err| {
+        return admin.fail(&session, err, back);
+    };
+    const View = views.MediaTypeFile;
+    const opened_image = file.image and !file.sealed;
+
+    try admin.screen(&session, .ok, views.MediaTypeFile, .{
+        .id = id,
+        .title = if (file.sealed) try session.declared("Sealed file") else row.filename,
+        .line = if (file.sealed) file.facts else try print(session.arena, "{s} · {s}", .{
+            row.filename,
+            file.facts,
+        }),
+        .type = def.handle,
+        .files_at = try print(session.arena, "/admin/media/types/{s}/", .{def.handle}),
+        .url = file.url,
+        .sealed = file.sealed,
+        .preview = if (opened_image) try files_page.preview_of(session.arena, item) else file.url,
+        .image = opened_image,
+        .shown = if (file.sealed) .other else shown_as(View.Shown, files_page.shown_of(item)),
+        .kind = file.kind,
+        .facts_list = facts,
+        .file_types = try sidebar_of(views.MediaTypeFile.File_typesItem, &session, def.handle),
+        .all = @floatFromInt(listed.all),
+        .time_zone = session.zone.name,
+        .periods = try gallery.periods_of(View.PeriodsItem, session.arena, listed.periods),
+        .years = try gallery.years_of(View.YearsItem, &session, .{}, listed.periods),
+        .months = try gallery.months_of(View.MonthsItem, &session, .{}, listed.periods),
+    }, .{});
 }
 
 /// Each plugin media type for the Media page's sidebar.
-pub fn sidebar_of(session: *admin.Session) Error![]const views.Media.File_typesItem {
+pub fn sidebar_of(
+    comptime Item: type,
+    session: *admin.Session,
+    shown: []const u8,
+) Error![]const Item {
     std.debug.assert(session.signed_in());
     std.debug.assert(model.media.type_handle.len > 0);
 
@@ -30,13 +148,14 @@ pub fn sidebar_of(session: *admin.Session) Error![]const views.Media.File_typesI
     const rows = store.media.own_types(db, session.arena, model.media.type_handle) catch {
         return &.{};
     };
-    const items = try session.arena.alloc(views.Media.File_typesItem, rows.len);
+    const items = try session.arena.alloc(Item, rows.len);
 
     for (rows, items) |row, *item| {
         item.* = .{
             .label = try session.declared(row.name),
             .href = try print(session.arena, "/admin/media/types/{s}", .{row.handle}),
             .count = @floatFromInt(row.count),
+            .current = std.mem.eql(u8, row.handle, shown),
         };
     }
 
@@ -47,60 +166,21 @@ fn show(request: *admin.Request, response: *admin.Response, ctx: *admin.Context)
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
-    var session = try admin.require(request, response, ctx) orelse return;
     const handle = request.param("handle") orelse "";
-    const kind = library.media_type(&session.ctx, handle) catch |err| {
-        return admin.fail(&session, err, "/admin/media");
-    };
 
     if (std.mem.eql(u8, handle, model.media.type_handle)) {
         return response.redirect(.see_other, "/admin/media");
     }
 
-    const def = kind.def;
-    const arena = session.arena;
-    const rows = store.media.of_type(session.ctx.db, arena, kind.id) catch |err| {
-        return admin.fail(&session, err, "/admin/media");
-    };
-    const files = try arena.alloc(views.MediaTypeFiles.FilesItem, rows.len);
-    const end_to_end = def.vault != null and def.vault.?.encrypted == .end_to_end;
-
-    for (rows, files) |row, *file| {
-        file.* = .{
-            .name = if (end_to_end) try session.declared("Sealed file") else row.filename,
-            .size = try size_of(arena, row.size),
-            .sent = time.datetime_text(arena, session.local_ms(row.created_at)) catch "",
-            .sender = try sender_of(&session, row.sender),
-            .open_href = if (end_to_end) "" else try open_of(&session, row.storage_key),
-            .record_href = try print(arena, "/admin/content/{s}", .{row.record}),
-        };
-    }
-
-    const sealing = if (def.vault) |into| switch (into.encrypted) {
-        .at_rest => "Encrypted at rest",
-        .end_to_end => "End to end",
-    } else "";
-    const note = if (def.vault) |into| switch (into.encrypted) {
-        .at_rest => "Sealed on the server's disk and in its backups; staff open each file here.",
-        .end_to_end => "Sealed in each sender's browser before it was sent. Only their key " ++
-            "opens a file; nobody at this site can, staff included.",
-    } else "";
-
-    try admin.screen(&session, .ok, views.MediaTypeFiles, .{
-        .title = try session.declared(def.name),
-        .description = try session.declared(def.description),
-        .sealing = if (sealing.len > 0) try session.declared(sealing) else "",
-        .sealing_note = if (note.len > 0) try session.declared(note) else "",
-        .files = files,
-    }, .{});
+    return @import("media.zig").gallery(request, response, ctx, handle);
 }
 
-/// Where staff open a file; empty when its address cannot be made.
-fn open_of(session: *admin.Session, key: []const u8) Error![]const u8 {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(key.len > 0);
+/// How a file is shown, as one page's own enum says it to another's.
+fn shown_as(comptime Shown: type, shown: anytype) Shown {
+    std.debug.assert(@typeInfo(Shown) == .@"enum");
+    std.debug.assert(@tagName(shown).len > 0);
 
-    return media_base.url(&session.ctx, key) catch "";
+    return std.meta.stringToEnum(Shown, @tagName(shown)).?;
 }
 
 fn sender_of(session: *admin.Session, id: []const u8) Error![]const u8 {

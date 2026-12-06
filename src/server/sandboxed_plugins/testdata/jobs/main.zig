@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.2.0",
+    .version = "0.3.0",
 };
 
 /// CV
@@ -23,9 +23,8 @@ pub const Cv = struct {
     title: []const u8,
 };
 
-pub const Cvs = publr.record.define(Cv, .{
+pub const Cvs = publr.media.define(Cv, .{
     .name = "jobs.cv",
-    .kind = .media,
     .encrypted = true,
     .title_field = .title,
 });
@@ -44,9 +43,8 @@ pub const Document = struct {
     title: []const u8,
 };
 
-pub const Documents = publr.record.define(Document, .{
+pub const Documents = publr.media.define(Document, .{
     .name = "jobs.document",
-    .kind = .media,
     .vault = Confidential,
     .title_field = .title,
 });
@@ -64,6 +62,17 @@ pub const Submission = struct {
 pub const Submissions = publr.record.define(Submission, .{
     .name = "jobs.submission",
     .title_field = .name,
+    .fields = .{
+        // The document stays with what was sent: staff neither swap nor drop it.
+        .document = .{
+            .options = .{
+                .media = .{
+                    .replaceable = false,
+                    .removable = false,
+                },
+            },
+        },
+    },
 });
 
 /// Application

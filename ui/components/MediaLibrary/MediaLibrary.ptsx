@@ -31,6 +31,8 @@ export type MediaItem = {
   kind: string;
   /** The icon a file without a preview shows. */
   icon: "video" | "audio" | "file";
+  /** Sealed end to end: only its sender's key opens it, so nothing of it is shown. */
+  sealed: boolean;
   /** `JPG · 2400 × 1600 · 1.2 MB`. */
   facts: string;
   /** Its bytes are gone from the media folder. */
@@ -122,7 +124,7 @@ export const state = Publr.reactive({
   unsorted_href: "/admin/media?folder=unsorted",
   unreviewed_href: "/admin/media?folder=unreviewed",
   /** Plugins' own file types, each listed on a page of its own. */
-  file_types: [] as Array<{ label: string; href: string; count: number }>,
+  file_types: [] as Array<{ label: string; href: string; count: number; current: boolean }>,
   /** The files live in a folder on a server, which people can put files into by hand. */
   on_server: false,
   server_busy: false,
@@ -165,6 +167,8 @@ export const state = Publr.reactive({
   dragging: false,
   /** On the library page the explorer filters in place; elsewhere its links navigate. */
   live: true,
+  /** Files may be added here: the library's, not a plugin's own files sent by visitors. */
+  can_upload: true,
   /** The file open in the panel, by id; empty for none. */
   file: "",
   file_title: "",
@@ -361,15 +365,18 @@ const added_of = (listed: Listed, id: string): string =>
 /** A file as its tile draws it; `added` is what the plugins' columns say after its facts. */
 const item_of = (item: Listed_item, added: string): MediaItem => ({
   id: item.id,
-  title: item.title,
+  title: item.family === "sealed" ? Publr.t("Sealed file") : item.title,
   href: file_href(item.id),
+  sealed: item.family === "sealed",
   thumb: item.family === "image" ? `${item.url}?w=480&h=480&fit=cover` : "",
   image: item.family === "image" && !item.missing && !item.pending,
   video: item.family === "video" && !item.missing && !item.pending,
   src: item.url,
   kind: extension_of(item),
   icon: item.family === "video" ? "video" : item.family === "audio" ? "audio" : "file",
-  facts: item.pending ? Publr.t("Downloading…") : facts_of(item) + added,
+  facts: item.pending ? Publr.t("Downloading…")
+    : item.family === "sealed" ? Publr.t("Only the sender's key opens it")
+    : facts_of(item) + added,
   missing: item.missing,
   selected: false,
   fresh: false,
@@ -870,6 +877,7 @@ export const left = (event: DragEvent) => {
 export const dropped = (event: DragEvent) => {
   event.preventDefault();
   state.dragging = false;
+  if (!state.can_upload) return;
   upload(Array.from(event.dataTransfer?.files ?? []));
 };
 
@@ -965,6 +973,7 @@ export type MediaLibraryProps = {
     icon: "video" | "audio" | "file";
     facts: string;
     missing: boolean;
+    sealed?: boolean;
     selected: boolean;
   }>;
   total?: number;
@@ -973,7 +982,7 @@ export type MediaLibraryProps = {
   unreviewed?: number;
   all_href?: string;
   unsorted_href?: string;
-  file_types?: Array<{ label: string; href: string; count: number }>;
+  file_types?: Array<{ label: string; href: string; count: number; current: boolean }>;
   unreviewed_href?: string;
   on_server?: boolean;
   time_zone?: string;
@@ -1006,6 +1015,7 @@ export type MediaLibraryProps = {
   hidden?: string[];
   /** Filters in place (the default); false makes the explorer's links go to their pages. */
   live?: boolean;
+  can_upload?: boolean;
   /** How large the tiles are until this browser's own choice is read. */
   size?: "sm" | "md" | "lg";
   /** The library's parts, laid out as the page wants; none draws the whole library. */
@@ -1060,6 +1070,7 @@ export function MediaLibrary({
   columns = [],
   hidden = [],
   live = true,
+  can_upload = true,
   size = "md",
   children,
 }: MediaLibraryProps) {
@@ -1103,6 +1114,7 @@ export function MediaLibrary({
   state.tag_list = tag_list;
   state.periods = periods;
   state.live = live;
+  state.can_upload = can_upload;
   state.size = size;
 
   return (
@@ -1119,7 +1131,7 @@ export function MediaLibrary({
             <ListDetailDetail>
               <ListDetailBand>
                 <MediaLibraryFilterBar>
-                  <MediaLibraryUpload />
+                  {state.can_upload && <MediaLibraryUpload />}
                 </MediaLibraryFilterBar>
               </ListDetailBand>
               {state.file !== "" ? (

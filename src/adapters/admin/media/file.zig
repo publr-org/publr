@@ -24,6 +24,12 @@ pub fn show(
 
     var session = try admin.require(request, response, ctx) orelse return;
     const id = try admin.param(&session, "id", back) orelse return;
+
+    // A plugin's own file opens on its type's page, not in the library.
+    if (try @import("../media_types.zig").file_href(&session, id)) |location| {
+        return session.response.redirect(.see_other, location);
+    }
+
     const detail = registry.SDK.dispatch(&session.ctx, media.Get, .{
         .id = id,
     }) catch |err| {
@@ -79,7 +85,7 @@ pub fn show(
     }, .{});
 }
 
-fn shown_of(item: media.Item) @FieldType(views.MediaFile.Props, "shown") {
+pub fn shown_of(item: media.Item) @FieldType(views.MediaFile.Props, "shown") {
     std.debug.assert(item.family.len > 0);
 
     if (std.mem.eql(u8, item.family, "video")) {
@@ -95,7 +101,7 @@ fn shown_of(item: media.Item) @FieldType(views.MediaFile.Props, "shown") {
 
 /// A copy wide enough for the page, the whole picture: no crop, so the focal point is
 /// placed on the image as it is.
-fn preview_of(arena: std.mem.Allocator, item: media.Item) admin.Error![]const u8 {
+pub fn preview_of(arena: std.mem.Allocator, item: media.Item) admin.Error![]const u8 {
     std.debug.assert(std.mem.endsWith(u8, item.url, item.key));
     std.debug.assert(std.mem.eql(u8, item.family, "image"));
 

@@ -89,8 +89,8 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .editor = if (@hasField(Options, "editor")) options.editor else "form",
             .plural_name = if (@hasField(Options, "plural_name")) options.plural_name else "",
             .icon = record_menu.icon_of(Definition) orelse "",
-            .kind = if (@hasField(Options, "kind")) options.kind else .record,
-            .vault = vault_of(name, options),
+            .kind = Definition.record_kind,
+            .vault = vault_of(name, options, Definition.record_kind),
             .system = true,
             .title_field = title_field_of(Document, options),
             .fields = fields,
@@ -105,7 +105,11 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
 
 /// `.vault = Applicants`: the vault a media type's files are sealed in; `.encrypted = true`
 /// is `.vault = publr.vault.system`.
-fn vault_of(comptime name: []const u8, options: anytype) ?vault_model.Vault {
+fn vault_of(
+    comptime name: []const u8,
+    options: anytype,
+    comptime kind: content_type.Kind,
+) ?vault_model.Vault {
     comptime {
         const Options = @TypeOf(options);
         const encrypted = @hasField(Options, "encrypted") and options.encrypted;
@@ -118,8 +122,6 @@ fn vault_of(comptime name: []const u8, options: anytype) ?vault_model.Vault {
         if (!@hasField(Options, "vault") and !encrypted) {
             return null;
         }
-
-        const kind = if (@hasField(Options, "kind")) options.kind else .record;
 
         if (kind != .media) {
             @compileError("record " ++ name ++ ": `.vault` and `.encrypted` seal a media " ++

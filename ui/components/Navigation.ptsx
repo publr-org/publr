@@ -21,6 +21,8 @@ export type PickedMedia = {
   kind: string;
   icon: "video" | "audio" | "file";
   facts: string;
+  sealed: boolean;
+  url: string;
 };
 /** What a media field asks the picker for: one file or many, the families its rules take
  * (each with its label; none for any), whether new files may be uploaded, the files it
@@ -31,6 +33,8 @@ export type MediaPickOptions = {
   accept: string;
   can_upload: boolean;
   held: string[];
+  /** A plugin's own media type to pick from (`jobs.cv`); empty for the library. */
+  media_type?: string;
   deliver: (files: PickedMedia[]) => void;
 };
 type MediaController = { open: (options: MediaPickOptions) => void };

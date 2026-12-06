@@ -341,6 +341,11 @@ pub const Money = @import("money.zig").Money;
 /// file of the plugin's media type and hands over this reference to it.
 pub const Upload = @import("model/upload.zig").Upload;
 
+/// A plugin's own type of files (a job board's CVs): `publr.media.define(Document, .{ .name })`.
+pub const media = struct {
+    pub const define = @import("plugin/media_define.zig").define;
+};
+
 /// A place for sensitive data, sealed with a key of its own: `publr.vault.define(.{ .name,
 /// .encrypted })`, or `publr.vault.system`. A media type's files go into one with `.vault`.
 pub const vault = struct {

@@ -232,7 +232,7 @@ pub const ReserveIn = struct {
 A field of type `publr.Upload` (or `?publr.Upload`) takes a file sent with the call: a site's
 form posting `multipart/form-data`, or an island posting `FormData`. Its rule in `.fields`
 names the plugin's own media type the file is kept as (`.type`, a type declared with
-`.kind = .media`), what it accepts (`.accept`, content types such as `application/pdf` or
+`publr.media.define`), what it accepts (`.accept`, content types such as `application/pdf` or
 `image/*`; left out, whatever the media type takes) and how large it may be (`.max_size`,
 in bytes, at most 32 MiB). An operation taking a file is a write.
 
@@ -294,7 +294,7 @@ The same calls compiled in (direct) and installed (each call a message to the ho
 | `try ctx.as_plugin()` | a `*publr.Ctx` whose calls run as the plugin itself with nobody behind them, held to its own grants and never narrowed to the person who made the request: a provider's callback marking an order paid, a job's follow-up |
 | `ctx.emit(Event, payload)` | emits an event declared with `publr.event.define`: its `after` hooks run now, inside the write (a refusal rolls it back); its `on` hooks hear it from the queue once the write commits |
 | `ctx.enqueue(Job, in)`, `ctx.enqueue_at(Job, in, at)` | queues a job declared with `publr.job.define` |
-| `ctx.make_file(type, filename)` | a file the plugin makes: `write(bytes)` as it goes (one 256 KiB piece held at a time, never the file), then `done()`, the file kept as a published file of one of the plugin's media types (`publr.record.define(..., .{ .kind = .media })`): `.id` (for a `reference` field, a signed link, an email's attachment), `.key`, `.size`. Its bytes must be what its name says (a PDF, a CSV, a PNG); past `.limits.file_mib` it fails `FileTooLarge`. A file of a private type opens to whoever may read the type; a link the plugin signed whose operation answers `{ "file": id }` downloads it for anyone holding the link |
+| `ctx.make_file(type, filename)` | a file the plugin makes: `write(bytes)` as it goes (one 256 KiB piece held at a time, never the file), then `done()`, the file kept as a published file of one of the plugin's media types (`publr.media.define`): `.id` (for a `reference` field, a signed link, an email's attachment), `.key`, `.size`. Its bytes must be what its name says (a PDF, a CSV, a PNG); past `.limits.file_mib` it fails `FileTooLarge`. A file of a private type opens to whoever may read the type; a link the plugin signed whose operation answers `{ "file": id }` downloads it for anyone holding the link |
 | `ctx.arena()` | `std.mem.Allocator`, freed when the call ends |
 | `ctx.alloc(T, n)`, `ctx.print(fmt, args)` | memory and formatted text freed when the call ends |
 | `ctx.scope()` | memory of its own for one step of the call, given back at `end()` (below) |

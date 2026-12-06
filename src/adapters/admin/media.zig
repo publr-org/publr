@@ -5,6 +5,7 @@
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
+const model = @import("../../model.zig");
 const media = @import("../../operations/media.zig");
 const explorer = @import("media/explorer.zig");
 
@@ -16,14 +17,27 @@ pub fn library(
     response: *admin.Response,
     ctx: *admin.Context,
 ) admin.Error!void {
+    return gallery(request, response, ctx, model.media.type_handle);
+}
+
+/// Media's screen for one media type: the library, or a plugin's own files (a job board's
+/// CVs), whose files open on their type's own pages and which takes no uploads here.
+pub fn gallery(
+    request: *admin.Request,
+    response: *admin.Response,
+    ctx: *admin.Context,
+    handle: []const u8,
+) admin.Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
     var session = try admin.require(request, response, ctx) orelse return;
+    const own = model.media.is_library(handle);
     const filter = try filter_of(session.arena, request.query());
     const listed = registry.SDK.dispatch(&session.ctx, media.List, .{
-        .folder = filter.folder,
-        .tags = filter.tags,
+        .type = handle,
+        .folder = if (own) filter.folder else "",
+        .tags = if (own) filter.tags else &.{},
         .search = filter.search,
         .year = if (filter.year > 0) filter.year else null,
         .month = if (filter.month > 0) filter.month else null,
@@ -78,7 +92,17 @@ pub fn library(
         .all = @floatFromInt(listed.all),
         .unsorted = @floatFromInt(listed.unsorted),
         .all_href = sides.all_href,
-        .file_types = try @import("media_types.zig").sidebar_of(&session),
+        .file_types = try @import("media_types.zig").sidebar_of(
+            views.Media.File_typesItem,
+            &session,
+            handle,
+        ),
+        .type = handle,
+        .files_at = if (own)
+            "/admin/media/"
+        else
+            try std.fmt.allocPrint(arena, "/admin/media/types/{s}/", .{handle}),
+        .can_upload = own,
         .unsorted_href = sides.unsorted_href,
         .unreviewed = @floatFromInt(listed.unreviewed),
         .unreviewed_href = sides.unreviewed_href,
@@ -274,7 +298,7 @@ fn tags_of(
     return out;
 }
 
-fn periods_of(
+pub fn periods_of(
     comptime Period: type,
     arena: std.mem.Allocator,
     periods: []const media.list.Period,
@@ -294,7 +318,7 @@ fn periods_of(
     return out;
 }
 
-fn years_of(
+pub fn years_of(
     comptime Option: type,
     session: *const admin.Session,
     filter: explorer.Filter,
@@ -328,7 +352,7 @@ fn years_of(
     return out.items;
 }
 
-fn months_of(
+pub fn months_of(
     comptime Option: type,
     session: *const admin.Session,
     filter: explorer.Filter,
@@ -678,6 +702,7 @@ fn items_of(
                 item.id,
             ),
             .missing = item.missing,
+            .sealed = std.mem.eql(u8, item.family, model.media.sealed_family),
             .selected = false,
         };
     }

@@ -38,6 +38,7 @@ export type MediaProps = {
     icon: "video" | "audio" | "file";
     facts: string;
     missing: boolean;
+    sealed: boolean;
     selected: boolean;
   }>;
   total: number;
@@ -46,7 +47,12 @@ export type MediaProps = {
   all_href: string;
   unsorted_href: string;
   /** Plugins' own file types (a job board's CVs), each with its page. */
-  file_types?: Array<{ label: string; href: string; count: number }>;
+  file_types?: Array<{ label: string; href: string; count: number; current: boolean }>;
+  /** The media type shown: the library (`media`), or a plugin's own (`jobs.cv`). */
+  type?: string;
+  /** Where a file opens: `/admin/media/`, or its type's own pages. */
+  files_at?: string;
+  can_upload?: boolean;
   unreviewed: number;
   unreviewed_href: string;
   on_server: boolean;
@@ -106,6 +112,9 @@ export function Media({
   all_href,
   unsorted_href,
   file_types = [],
+  type = "media",
+  files_at = "/admin/media/",
+  can_upload = true,
   unreviewed,
   unreviewed_href,
   on_server,
@@ -124,8 +133,9 @@ export function Media({
         {Publr.t("Media")}
       </Heading>
       <MediaLibrary
-        type="media"
-        files_at="/admin/media/"
+        type={type}
+        files_at={files_at}
+        can_upload={can_upload}
         seeded={true}
         folder={folder}
         tags={tags}

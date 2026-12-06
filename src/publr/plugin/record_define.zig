@@ -206,6 +206,26 @@ pub const field_branches_max: u32 = 600;
 pub fn define(comptime Document: type, comptime options: anytype) type {
     comptime {
         const Options = @TypeOf(options);
+        const kind: content_type.Kind = if (@hasField(Options, "kind")) options.kind else .record;
+
+        if (kind == .media) {
+            @compileError("record " ++ options.name ++ ": a type of files is " ++
+                "`publr.media.define(" ++ @typeName(Document) ++ ", .{ .name = \"" ++
+                options.name ++ "\" })`, not a record with `.kind = .media`");
+        }
+
+        return defined(Document, options, kind);
+    }
+}
+
+/// `define`, the kind given apart: `publr.media.define` makes a type of files with it.
+pub fn defined(
+    comptime Document: type,
+    comptime options: anytype,
+    comptime kind: content_type.Kind,
+) type {
+    comptime {
+        const Options = @TypeOf(options);
 
         std.debug.assert(@typeInfo(Document) == .@"struct");
 
@@ -249,6 +269,8 @@ pub fn define(comptime Document: type, comptime options: anytype) type {
             pub const publr_record_definition = true;
             pub const Doc = Document;
             pub const given = options;
+            /// A record, or a file (`publr.media.define`), or settings.
+            pub const record_kind = kind;
             pub const type_name = options.name;
             /// What the record is stored as: a content type by its full name, an internal
             /// collection by its own part (the plugin keeps it).

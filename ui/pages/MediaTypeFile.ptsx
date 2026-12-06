@@ -1,0 +1,120 @@
+import { ListDetailPage } from "@publr/admin/ListDetailPage.ptsx";
+import { Publr } from "publr-jsx";
+import { ListDetailBand } from "../components/ListDetailBand.ptsx";
+import { ListDetailColumns } from "../components/ListDetailColumns.ptsx";
+import { ListDetailDetail } from "../components/ListDetailDetail.ptsx";
+import { ListDetailList } from "../components/ListDetailList.ptsx";
+import { MediaFocal } from "../components/MediaFocal.ptsx";
+import { MediaLibrary } from "../components/MediaLibrary/MediaLibrary.ptsx";
+import { MediaLibrarySidebar } from "../components/MediaLibrary/MediaLibrarySidebar.ptsx";
+import { SealedFace } from "../components/SealedFace.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MediaTypeFileProps = {
+  id: string;
+  /** Its name, or "Sealed file" when only its sender's key opens it. */
+  title: string;
+  /** `cv.pdf · PDF · 25 B`, or what a sealed file says of itself. */
+  line: string;
+  /** The media type it is a file of (`jobs.cv`), and where its files open. */
+  type: string;
+  files_at: string;
+  /** Where staff open it; empty when they cannot. */
+  url: string;
+  sealed: boolean;
+  preview: string;
+  image: boolean;
+  shown: "video" | "audio" | "pdf" | "other";
+  kind: string;
+  facts_list: Array<{ label: string; value: string }>;
+  file_types: Array<{ label: string; href: string; count: number; current: boolean }>;
+  all: number;
+  time_zone: string;
+  periods: Array<{ year: number; month: number; count: number }>;
+  years: Array<{ value: string; label: string; selected: boolean }>;
+  months: Array<{ value: string; label: string; selected: boolean }>;
+};
+
+/** One file of a plugin's own media type (a job board's CV), in Media as the library's files
+ * are: its type's files beside it, its picture or kind, and how it is kept and who sent it.
+ * A file sealed end to end shows only that it is there. */
+export function MediaTypeFile({ id, title, line, type, files_at, url, sealed, preview, image, shown, kind, facts_list, file_types, all, time_zone, periods, years, months }: MediaTypeFileProps) {
+  return (
+    <ListDetailPage title={title}>
+      <MediaLibrary
+        type={type}
+        files_at={files_at}
+        seeded={true}
+        folder=""
+        search=""
+        year={0}
+        month={0}
+        page={1}
+        page_size={25}
+        pages={1}
+        prev_href=""
+        next_href=""
+        page_text=""
+        total={0}
+        all={all}
+        unsorted={0}
+        all_href={files_at}
+        file_types={file_types}
+        time_zone={time_zone}
+        periods={periods}
+        years={years}
+        months={months}
+        live={false}
+        can_upload={false}
+      >
+        <div class="flex flex-1 flex-col">
+          <ListDetailColumns>
+            <ListDetailList label={Publr.t("Media")} heading={Publr.t("Media")} heading_icon="image" heading_href="/admin/media">
+              <MediaLibrarySidebar />
+            </ListDetailList>
+            <ListDetailDetail>
+              <ListDetailBand>
+                <div class="flex flex-wrap items-center gap-3 px-5 py-3" data-part="media-file-header" data-id={id}>
+                  <div class="flex min-w-0 flex-1 flex-col">
+                    <Heading level={1} size="sm" classes="truncate">{title}</Heading>
+                    <Text as="span" variant="body-xs" tone="muted" classes="truncate">{line}</Text>
+                  </div>
+                  {url !== "" && (
+                    <Button href={url} target="_blank" hierarchy="secondary" size="sm">
+                      <Icon name="external" size="sm" />
+                      <span>{Publr.t("Open file")}</span>
+                    </Button>
+                  )}
+                </div>
+              </ListDetailBand>
+              <div class="grid gap-8 p-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                {sealed ? (
+                  <div class="aspect-square overflow-hidden rounded-xl border border-border">
+                    <SealedFace />
+                  </div>
+                ) : (
+                  <MediaFocal src={preview} focal_x={50} focal_y={50} image={image} shown={shown} file={url} kind={kind} />
+                )}
+                <dl class="flex flex-col gap-5">
+                  {facts_list.map((entry) => (
+                    <div class="flex flex-col gap-1">
+                      <dt>
+                        <Text as="span" variant="body-sm" classes="font-medium">{entry.label}</Text>
+                      </dt>
+                      <dd>
+                        <Text as="span" variant="body-sm" tone="muted">{entry.value}</Text>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </ListDetailDetail>
+          </ListDetailColumns>
+        </div>
+      </MediaLibrary>
+    </ListDetailPage>
+  );
+}

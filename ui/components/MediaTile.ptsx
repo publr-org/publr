@@ -7,6 +7,7 @@ import { AssetCardMeta } from "@publr/ui/AssetCardMeta.ptsx";
 import { AssetCardPreview } from "@publr/ui/AssetCardPreview.ptsx";
 import { AssetCardTitle } from "@publr/ui/AssetCardTitle.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
+import { SealedFace } from "./SealedFace.ptsx";
 
 /** A file as `media list` and the upload answer with it. */
 export type ListedMedia = {
@@ -35,13 +36,17 @@ export const shown_media = (item: ListedMedia) => {
   const dimensions = item.width ? ` · ${item.width} × ${item.height}` : "";
   return {
     id: item.id,
-    title: item.title || item.filename,
+    title: item.family === "sealed" ? Publr.t("Sealed file") : item.title || item.filename,
     thumb: item.family === "image" ? Publr.url(`${item.url}?w=480&h=480&fit=cover`) : "",
     image: item.family === "image" && !item.missing,
     kind,
     icon: (item.family === "video" ? "video" : item.family === "audio" ? "audio" : "file") as
       "video" | "audio" | "file",
-    facts: `${kind}${dimensions} · ${media_size_text(item.size)}`,
+    facts: item.family === "sealed"
+      ? `${Publr.t("Only the sender's key opens it")} · ${media_size_text(item.size)}`
+      : `${kind}${dimensions} · ${media_size_text(item.size)}`,
+    sealed: item.family === "sealed",
+    url: item.url,
   };
 };
 
@@ -85,6 +90,8 @@ export type MediaTileProps = {
   icon: "video" | "audio" | "file";
   facts: string;
   missing: boolean;
+  /** Sealed end to end: only its sender's key opens it, so nothing of it is shown. */
+  sealed?: boolean;
   /** The buttons in its corner. */
   children?: JSX.Element;
 };
@@ -92,11 +99,11 @@ export type MediaTileProps = {
 /** A file a media field holds, drawn as the library draws it: a square tile, its picture
  * (or its type for anything else), its name and facts over the bottom, the field's buttons
  * in the corner. */
-export function MediaTile({ title, thumb, image, kind, icon, facts, missing, children }: MediaTileProps) {
+export function MediaTile({ title, thumb, image, kind, icon, facts, missing, sealed = false, children }: MediaTileProps) {
   return (
     <AssetCard look="tile">
       <AssetCardPreview>
-        {image ? (
+        {sealed ? <SealedFace /> : image ? (
           <img src={thumb} alt={title} class="size-full object-cover" draggable={false} />
         ) : (
           <AssetCardFile label={missing ? Publr.t("MISSING") : kind}>

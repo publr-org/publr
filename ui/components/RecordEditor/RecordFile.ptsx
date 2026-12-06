@@ -1,0 +1,73 @@
+import { Publr } from "publr-jsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type RecordFileProps = {
+  title: string;
+  thumb: string;
+  image: boolean;
+  kind: string;
+  facts: string;
+  /** Sealed end to end: only its sender's key opens it. */
+  sealed: boolean;
+  /** Where staff open it; empty when they cannot. */
+  url: string;
+};
+
+/** The file a record of a plugin's media type is (a job board's CV), above its fields: its
+ * picture or kind, its name and facts and a way to open it; or, sealed end to end, a locked
+ * face that says so and shows nothing of it. */
+export function RecordFile({ title, thumb, image, kind, facts, sealed, url }: RecordFileProps) {
+  return (
+    <div class="contents">
+    {sealed ? (
+    <div
+      class="flex items-center gap-4 rounded-xl border border-border bg-muted p-5 text-muted-foreground"
+      style="background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(0,0,0,.05) 10px 20px)"
+      data-part="record-file-sealed"
+    >
+      <span class="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-card shadow-xs">
+        <Icon name="lock" size="lg" />
+      </span>
+      <div class="flex min-w-0 flex-col gap-1">
+        <Text as="span" variant="body-sm" classes="font-semibold text-foreground">
+          {Publr.t("Sealed file")}
+        </Text>
+        <Text as="span" variant="body-xs" tone="muted">
+          {Publr.t("Sealed in the sender's browser before it was sent. Only their key opens it; nobody at this site can, staff included.")}
+        </Text>
+        <Text as="span" variant="body-xs" tone="muted">
+          {facts}
+        </Text>
+      </div>
+    </div>
+  ) : (
+    <div class="flex items-center gap-4 rounded-xl border border-border bg-card p-4" data-part="record-file">
+      <span class="inline-flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+        {image ? (
+          <img src={thumb} alt="" class="size-full object-cover" />
+        ) : (
+          <span class="flex flex-col items-center gap-1">
+            <Icon name="file" size="lg" />
+            <span class="text-xs font-medium">{kind}</span>
+          </span>
+        )}
+      </span>
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <Text as="span" variant="body-sm" classes="truncate font-semibold">
+          {title}
+        </Text>
+        <Text as="span" variant="body-xs" tone="muted">
+          {facts}
+        </Text>
+      </div>
+      {url !== "" && (
+        <a href={url} target="_blank" rel="noopener" class="shrink-0 text-sm underline">
+          {Publr.t("Open file")}
+        </a>
+      )}
+    </div>
+    )}
+    </div>
+  );
+}

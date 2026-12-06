@@ -1,0 +1,16 @@
+import { Publr } from "publr-jsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+
+/** What stands in for a file sealed end to end: a lock on grey stripes, nothing of the file. */
+export function SealedFace() {
+  return (
+    <div
+      class="flex size-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground"
+      style="background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(0,0,0,.05) 10px 20px)"
+      data-part="sealed-file"
+    >
+      <Icon name="lock" size="lg" />
+      <span class="text-xs font-medium uppercase tracking-wide">{Publr.t("Sealed")}</span>
+    </div>
+  );
+}

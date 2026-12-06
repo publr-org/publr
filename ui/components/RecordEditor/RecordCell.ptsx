@@ -44,6 +44,8 @@ export type Cell = {
     icon: "video" | "audio" | "file";
     facts: string;
     missing: boolean;
+    sealed: boolean;
+    url: string;
     slot: string;
     place: string;
     first: boolean;

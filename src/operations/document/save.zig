@@ -275,6 +275,7 @@ pub fn Of(comptime Domain: type) type {
             const slug = try document.unique_slug(ctx, type_id, def, parsed, title, row.id, live);
 
             try document.refuse_taken_values(ctx, row.type_id, def, parsed.*, row.id);
+            try document.refuse_held_files(ctx, def, parsed.*, row.id);
             try document.refuse_unpublished_targets(ctx, def, parsed.*);
 
             if (model.field.contains_kind(def.fields, "provider")) {

@@ -22,6 +22,10 @@ export type MediaFile = {
   facts: string;
   /** Its record is gone from the library, or its bytes from the media folder. */
   missing: boolean;
+  /** Sealed end to end: only its sender's key opens it. */
+  sealed: boolean;
+  /** Where it opens; empty when it cannot be opened here. */
+  url: string;
   /** The form name it posts under: `gallery[2]`, or the field's own name for one file. */
   slot: string;
   /** Its place, as the move and remove buttons carry it. */
@@ -39,6 +43,11 @@ export const state = Publr.reactive({
   types: [] as MediaType[],
   accept: "",
   can_upload: true,
+  /** A plugin's own media type the field holds files of; empty for the library. */
+  media_type: "",
+  /** A file it holds may be swapped for another, or taken out. */
+  replaceable: true,
+  removable: true,
   files: [] as MediaFile[],
   empty: true,
   /** Files from the computer are held over the field. */
@@ -90,8 +99,14 @@ export const pick = () => {
     accept: state.accept,
     can_upload: state.can_upload,
     held: state.files.map((file) => file.id),
+    media_type: state.media_type,
     deliver: added,
   });
+};
+
+/** A click on the file the field holds picks another, when it may be replaced. */
+export const pick_held = () => {
+  if (state.replaceable) pick();
 };
 
 /** Uploads what was dropped on the field, one file after another, adding each as it lands. */
@@ -208,6 +223,11 @@ export type RecordMediaProps = {
   accept: string;
   /** The field's rules let people upload new files, not only pick ones in the library. */
   can_upload: boolean;
+  /** A plugin's own media type (`jobs.cv`): the field holds its files, picked from it. */
+  media_type?: string;
+  /** `.options.media.replaceable` and `.removable`: off, the file it holds stays. */
+  replaceable?: boolean;
+  removable?: boolean;
   files: MediaFile[];
 };
 
@@ -215,8 +235,11 @@ export type RecordMediaProps = {
  * area. A click on the area, or on a single file, opens the media library to pick or upload
  * in; files dropped on the field upload straight into it. The ids post with the record's
  * form as hidden inputs; the server resolves them again on load. */
-export function RecordMedia({ name, many, types, accept, can_upload, files }: RecordMediaProps) {
+export function RecordMedia({ name, many, types, accept, can_upload, media_type = "", replaceable = true, removable = true, files }: RecordMediaProps) {
   state.name = name;
+  state.media_type = media_type;
+  state.replaceable = replaceable;
+  state.removable = removable;
   state.many = many;
   state.types = types;
   state.accept = accept;
@@ -255,7 +278,7 @@ export function RecordMedia({ name, many, types, accept, can_upload, files }: Re
               onDrop={tile_drop}
             >
               <MediaTile title={file.title} thumb={file.thumb} image={file.image} kind={file.kind}
-                icon={file.icon} facts={file.facts} missing={file.missing}>
+                icon={file.icon} facts={file.facts} missing={file.missing} sealed={file.sealed}>
                 {!file.first && (
                   <Button type="button" hierarchy="secondary" size="mini" label={Publr.t("Move {title} earlier", { title: file.title })}
                     title={Publr.t("Move earlier")} value={file.place} onClick={earlier}>
@@ -268,24 +291,28 @@ export function RecordMedia({ name, many, types, accept, can_upload, files }: Re
                     <Icon name="chevron-right" size="sm" />
                   </Button>
                 )}
+                {state.removable && (
                 <Button type="button" hierarchy="secondary" size="mini" label={Publr.t("Remove {title}", { title: file.title })}
                   title={Publr.t("Remove")} value={file.place} onClick={remove}>
                   <Icon name="x-close" size="sm" />
                 </Button>
+                )}
               </MediaTile>
             </div>
           ))}
         </div>
       )}
       {!state.empty && !many && (
-        <div class="w-full max-w-72 cursor-pointer overflow-hidden rounded-xl" onClick={pick}>
+        <div class={["w-full max-w-72 overflow-hidden rounded-xl", state.replaceable ? "cursor-pointer" : ""]} onClick={pick_held}>
           {state.files.map((file) => (
             <MediaTile title={file.title} thumb={file.thumb} image={file.image} kind={file.kind}
-              icon={file.icon} facts={file.facts} missing={file.missing}>
+              icon={file.icon} facts={file.facts} missing={file.missing} sealed={file.sealed}>
+              {state.removable && (
               <Button type="button" hierarchy="secondary" size="mini" label={Publr.t("Remove {title}", { title: file.title })}
                 title={Publr.t("Remove")} value={file.place} onClick={remove}>
                 <Icon name="x-close" size="sm" />
               </Button>
+              )}
             </MediaTile>
           ))}
         </div>
@@ -307,13 +334,17 @@ export function RecordMedia({ name, many, types, accept, can_upload, files }: Re
           </Button>
         </DropZone>
       )}
-      {!many && !state.empty && (
+      {!many && !state.empty && (state.replaceable || state.removable) && (
         <div class="flex flex-wrap items-center gap-2">
-          <Button type="button" hierarchy="secondary" size="sm" onClick={pick}>
-            <Icon name="replace" size="sm" />
-            <span>{Publr.t("Replace")}</span>
-          </Button>
-          <Button type="button" hierarchy="tertiary" size="sm" onClick={clear}>{Publr.t("Remove")}</Button>
+          {state.replaceable && (
+            <Button type="button" hierarchy="secondary" size="sm" onClick={pick}>
+              <Icon name="replace" size="sm" />
+              <span>{Publr.t("Replace")}</span>
+            </Button>
+          )}
+          {state.removable && (
+            <Button type="button" hierarchy="tertiary" size="sm" onClick={clear}>{Publr.t("Remove")}</Button>
+          )}
         </div>
       )}
       {state.over && <DropOverlay label={many ? Publr.t("Drop to upload and add") : Publr.t("Drop to upload")} bleed />}

@@ -1,3 +1,4 @@
+import { SealedFace } from "../SealedFace.ptsx";
 import { Publr } from "publr-jsx";
 import { follow, state, toggled } from "./MediaLibrary.ptsx";
 import { AssetCard } from "@publr/ui/AssetCard.ptsx";
@@ -60,7 +61,9 @@ export function MediaLibraryGrid() {
               </AssetCardSelect>
               <a href={item.href} onClick={follow} class="block outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={item.title}>
                 <AssetCardPreview>
-                  {item.image ? (
+                  {item.sealed ? (
+                    <SealedFace />
+                  ) : item.image ? (
                     <img src={item.thumb} alt="" loading="lazy" class="size-full object-cover" />
                   ) : item.video ? (
                     <video src={`${item.src}#t=0.1`} muted playsinline preload="metadata" class="size-full object-cover" />

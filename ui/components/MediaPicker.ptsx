@@ -1,6 +1,7 @@
 import { Publr } from "publr-jsx";
 import type { MediaPickOptions, NavigationStore, PickedMedia } from "./Navigation.ptsx";
 import { media_takes, send_media, shown_media } from "./MediaTile.ptsx";
+import { SealedFace } from "./SealedFace.ptsx";
 import type { ListedMedia } from "./MediaTile.ptsx";
 import { AssetCard } from "@publr/ui/AssetCard.ptsx";
 import { AssetCardBadge } from "@publr/ui/AssetCardBadge.ptsx";
@@ -52,6 +53,9 @@ export type PickerItem = {
   kind: string;
   icon: "video" | "audio" | "file";
   facts: string;
+  /** Sealed end to end: picked by what it is, never seen. */
+  sealed: boolean;
+  url: string;
   /** Ticked to be handed to the field. */
   selected: boolean;
   /** The field holds it already. */
@@ -110,6 +114,8 @@ export const state = Publr.reactive({
   title: Publr.t("Choose media"),
   many: false,
   can_upload: true,
+  /** A plugin's own media type the field picks from; empty for the library. */
+  media_type: "",
   accept: "",
   /** The families the field takes; none for any file. */
   families: [] as string[],
@@ -228,6 +234,11 @@ const load = async (more = false) => {
   }
   if (state.size_filter !== "") input.size = state.size_filter;
   if (state.visibility !== "") input.visibility = state.visibility;
+  if (state.media_type !== "") {
+    input.type = state.media_type;
+    delete input.folder;
+    delete input.tags;
+  }
   input.limit = page_size;
   input.offset = more ? state.items.length : 0;
   const asked = ++latest;
@@ -263,7 +274,9 @@ const open = (options: MediaPickOptions) => {
   deliver = options.deliver;
   held = new Set(options.held);
   state.many = options.many;
-  state.can_upload = options.can_upload;
+  state.media_type = options.media_type ?? "";
+  // A plugin's files come only from its own forms; the library's upload is not for them.
+  state.can_upload = options.can_upload && state.media_type === "";
   state.accept = options.accept;
   state.families = options.types.map((type) => type.id);
   state.types = options.types.length > 0 ? options.types : any_kinds;
@@ -387,7 +400,7 @@ const toggle = (id: string) => {
   if (!item) return;
   const ticked = state.chosen.some((file) => file.id === id);
   const picked: PickedMedia = { id: item.id, title: item.title, thumb: item.thumb, image: item.image,
-    kind: item.kind, icon: item.icon, facts: item.facts };
+    kind: item.kind, icon: item.icon, facts: item.facts, sealed: item.sealed, url: item.url };
   state.chosen = ticked ? state.chosen.filter((file) => file.id !== id)
     : state.many ? [...state.chosen, picked] : [picked];
   restamp();
@@ -595,6 +608,7 @@ export function MediaPicker() {
           </FilterBar>
           <div class="flex min-h-0 flex-1">
             <aside class="flex w-64 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border bg-muted/30 px-3 py-5">
+              {state.media_type === "" && (
               <div class="flex flex-col gap-1">
                 <Text as="span" variant="eyebrow-xs" tone="muted" classes="px-2">{Publr.t("Folders")}</Text>
                 <FolderNav label={Publr.t("Folders")}>
@@ -623,6 +637,7 @@ export function MediaPicker() {
                   ))}
                 </FolderNav>
               </div>
+              )}
               {state.tag_list.length > 0 && (
                 <div class="flex flex-col gap-2">
                   <Text as="span" variant="eyebrow-xs" tone="muted" classes="px-2">{Publr.t("Tags")}</Text>
@@ -671,7 +686,9 @@ export function MediaPicker() {
                       <button type="button" class="block w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         aria-label={item.title} aria-pressed={item.selected} data-id={item.id} onClick={tile_clicked} onDblClick={tile_twice}>
                         <AssetCardPreview>
-                          {item.image ? (
+                          {item.sealed ? (
+                            <SealedFace />
+                          ) : item.image ? (
                             <img src={item.thumb} alt="" loading="lazy" class="size-full object-cover" />
                           ) : item.video ? (
                             <video src={`${item.src}#t=0.1`} muted playsinline preload="metadata" class="size-full object-cover" />

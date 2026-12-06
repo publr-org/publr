@@ -71,7 +71,7 @@ export function MediaLibrarySidebar() {
         </div>
         <FolderNav label={Publr.t("Folders")}>
           <FolderNavItem>
-            <FolderNavItemLink href={state.all_href} current={state.folder === ""} onClick={follow}>
+            <FolderNavItemLink href={state.all_href} current={state.folder === "" && state.filed} onClick={follow}>
               <Icon name="grid" size="sm" />
               <Text as="span" variant="nav" classes="min-w-0 flex-1 truncate">{Publr.t("All files")}</Text>
             </FolderNavItemLink>
@@ -208,7 +208,7 @@ export function MediaLibrarySidebar() {
           <FolderNav label={Publr.t("Plugins' files")}>
             {state.file_types.map((entry) => (
               <FolderNavItem key={entry.href}>
-                <FolderNavItemLink href={entry.href} current={false}>
+                <FolderNavItemLink href={entry.href} current={entry.current}>
                   <Icon name="lock" size="sm" />
                   <Text as="span" variant="nav" classes="min-w-0 flex-1 truncate">{entry.label}</Text>
                 </FolderNavItemLink>

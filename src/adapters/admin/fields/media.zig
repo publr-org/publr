@@ -7,6 +7,7 @@ const registry = @import("../../../server/registry.zig");
 const model = @import("../../../model.zig");
 const media = @import("../../../operations/media.zig");
 const explorer = @import("../media/explorer.zig");
+const library = @import("../../../operations/media/library.zig");
 
 const Error = admin.Error;
 const Session = admin.Session;
@@ -89,7 +90,7 @@ fn collect(
     for (defs) |def| {
         const value = object.object.get(def.name) orelse continue;
 
-        if (!is_media(def)) {
+        if (!is_media(def) and try file_type_of(session, def) == null) {
             continue;
         }
 
@@ -110,6 +111,31 @@ fn collect(
     }
 }
 
+/// The plugin media type a reference field holds files of (`.options.to` names only one such
+/// type, `jobs.cv`): the field is drawn and picked as a media field. Null for any other.
+pub fn file_type_of(session: *const Session, def: Def) Error!?[]const u8 {
+    std.debug.assert(def.name.len > 0);
+    std.debug.assert(def.kind.len > 0);
+
+    const kind = model.kinds.lookup(registry.Kinds.all, def.kind);
+
+    if (!kind.has.target or def.options.to.len != 1) {
+        return null;
+    }
+
+    const handle = def.options.to[0];
+
+    if (std.mem.eql(u8, handle, model.media.type_handle)) {
+        return null;
+    }
+
+    var reading = session.ctx;
+
+    _ = library.media_type(&reading, handle) catch return null;
+
+    return handle;
+}
+
 pub fn is_media(def: Def) bool {
     std.debug.assert(def.name.len > 0);
     std.debug.assert(def.kind.len > 0);
@@ -127,9 +153,13 @@ pub fn file_of(arena: std.mem.Allocator, item: media.Item) Error!File {
 
     std.debug.assert(icon != null);
 
+    const sealed = std.mem.eql(u8, item.family, model.media.sealed_family);
+
     return .{
         .id = item.id,
-        .title = if (item.title.len > 0) item.title else item.filename,
+        .title = if (sealed)
+            "Sealed file"
+        else if (item.title.len > 0) item.title else item.filename,
         .thumb = if (image)
             try print(arena, "{s}?w=480&h=480&fit=cover", .{item.url})
         else
@@ -137,8 +167,15 @@ pub fn file_of(arena: std.mem.Allocator, item: media.Item) Error!File {
         .image = image and !item.missing,
         .kind = try explorer.kind_of(arena, item.filename),
         .icon = icon.?,
-        .facts = try explorer.facts_of(arena, item),
+        .facts = if (sealed)
+            try print(arena, "Only the sender's key opens it · {s}", .{
+                try explorer.size_text(arena, item.size),
+            })
+        else
+            try explorer.facts_of(arena, item),
         .missing = item.missing,
+        .sealed = sealed,
+        .url = if (sealed) "" else item.url,
         .slot = "",
         .place = "",
         .first = false,
@@ -155,7 +192,7 @@ pub fn placed(
     name: []const u8,
     current: ?Value,
 ) Error![]const File {
-    std.debug.assert(is_media(def));
+    std.debug.assert(def.name.len > 0);
     std.debug.assert(known.len <= files_max);
 
     const value = current orelse return &.{};
@@ -209,6 +246,8 @@ fn missing_of(id: []const u8) File {
         .icon = .file,
         .facts = "",
         .missing = true,
+        .sealed = false,
+        .url = "",
         .slot = "",
         .place = "",
         .first = false,

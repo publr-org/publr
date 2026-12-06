@@ -87,7 +87,7 @@ fn rule_of(
 
         if (!@hasField(Given, "type") or given.type.len == 0) {
             @compileError(at ++ " needs `.type`: the plugin's own media type the file is " ++
-                "kept as (`publr.record.define(..., .{ .kind = .media })`)");
+                "kept as (`publr.media.define(..., .{ .name })`)");
         }
 
         const accept: []const []const u8 = if (@hasField(Given, "accept")) given.accept else &.{};

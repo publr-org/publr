@@ -253,6 +253,7 @@ pub fn keep_sealed(
         .private = true,
         .vault = def.vault.?.name,
         .holder = try ctx.arena.dupe(u8, &holder),
+        .named = "Sealed file.sealed",
     });
 }
 
@@ -407,6 +408,8 @@ pub const Kept = struct {
     sender: []const u8 = "",
     vault: []const u8 = "",
     holder: []const u8 = "",
+    /// The name its record is titled by, when not its file's: a sealed file's is sealed.
+    named: ?[]const u8 = null,
 };
 
 /// The record and row of a file whose bytes are kept under its key.
@@ -420,7 +423,7 @@ pub fn added(ctx: *Ctx, kept: Kept) Error!library.Item {
     const created = try registry.SDK.dispatch(ctx, record.Create, .{
         .type = kept.type,
         .document = .{
-            .text = try document_of(ctx, kept.filename, kept.folder),
+            .text = try document_of(ctx, kept.named orelse kept.filename, kept.folder),
         },
     });
 

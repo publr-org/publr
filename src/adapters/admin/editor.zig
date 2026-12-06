@@ -10,6 +10,7 @@ const sdk_operation = @import("../../sdk/operation.zig");
 const admin = @import("../admin.zig");
 const fields = @import("fields.zig");
 const registry = @import("../../server/registry.zig");
+const media_operations = @import("../../operations/media.zig");
 const model = @import("../../model.zig");
 const model_time = @import("../../lib/time.zig");
 const editor_site = @import("editor_site.zig");
@@ -206,6 +207,11 @@ pub fn Editor(comptime domain: Domain) type {
             var session = try admin.require(request, response, ctx) orelse return;
             const id = try admin.param(&session, "id", back) orelse return;
             const shape = try load(&session, id) orelse return;
+
+            // A file of a plugin's media type opens as a file, never as content.
+            if (try @import("media_types.zig").file_href(&session, id)) |location| {
+                return session.response.redirect(.see_other, location);
+            }
 
             // A type its plugin draws on a page of its own opens there, not in the form.
             if (try frame_pages.of_record(&session, shape.def.handle)) |page| {
@@ -1462,10 +1468,12 @@ pub fn Editor(comptime domain: Domain) type {
                 .type = def.handle,
                 .id = id,
             });
-            const rows = try with_panels(session, def.handle, id, document, try fields.rows_of(
-                context,
-                form_defs,
+            const rows = try with_file(session, def, id, try with_panels(
+                session,
+                def.handle,
+                id,
                 document,
+                try fields.rows_of(context, form_defs, document),
             ));
             const field_rows = try admin.render.view(arena, views.RecordFields, .{
                 .group_visible = model.field_group.applies(def.group, .{
@@ -1690,6 +1698,34 @@ pub fn Editor(comptime domain: Domain) type {
         /// The rows with the panels plugins draw under fields as their help (`Panel.field`),
         /// each in the plugin frame, told the record (none on a new one) and the field's value
         /// as the form holds it.
+        /// A record of a media type is a file: the file itself above its fields.
+        fn with_file(
+            session: *Session,
+            def: model.content_type.Def,
+            id: []const u8,
+            rows: []const fields.Row,
+        ) Error![]const fields.Row {
+            std.debug.assert(rows.len <= model.field.fields_max * 2);
+            std.debug.assert(def.handle.len > 0);
+
+            // A new record, or a preview of a type, has no file yet.
+            if (id.len == 0 or def.kind != .media or model.media.is_library(def.handle)) {
+                return rows;
+            }
+
+            const got = registry.SDK.dispatch(&session.ctx, media_operations.Get, .{
+                .id = id,
+            }) catch return rows;
+            const file = try fields.media.file_of(session.arena, got.media);
+            const files = try session.arena.dupe(fields.media.File, &.{file});
+            const out = try session.arena.alloc(fields.Row, rows.len + 1);
+
+            out[0] = fields.file_row(files);
+            @memcpy(out[1..], rows);
+
+            return out;
+        }
+
         fn with_panels(
             session: *Session,
             handle: []const u8,
