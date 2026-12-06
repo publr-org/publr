@@ -20,6 +20,8 @@ const Entry = Context.Entry;
 pub fn get_record(ctx: *const Context, type_id: []const u8, id: []const u8) !?Entry {
     std.debug.assert(type_id.len > 0);
 
+    try ctx.refuse_settings(type_id);
+
     if (id.len == 0) {
         return null;
     }
@@ -44,6 +46,8 @@ pub fn find_records(
 ) ![]const Entry {
     std.debug.assert(type_id.len > 0);
     std.debug.assert(limit <= record_operations.list_max);
+
+    try ctx.refuse_settings(type_id);
 
     if (ctx.deps) |deps| {
         deps.record_type(type_id);

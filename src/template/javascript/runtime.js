@@ -19,6 +19,7 @@ globalThis.__publr = (() => {
   const api = scope => Object.freeze({
     getEntry: (...args) => host(scope + ".getEntry", args),
     getCollection: (...args) => host(scope + ".getCollection", args),
+    settings: (...args) => host(scope + ".settings", args),
     getReferences: (...args) => host(scope + ".getReferences", args),
     getReference: (...args) => host(scope + ".getReference", args),
     // The language the page is in (`pl`), and the page in every language for a switch.

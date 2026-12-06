@@ -21,6 +21,7 @@ pub const role = @import("operations/role.zig");
 pub const access = @import("operations/access.zig");
 pub const operation = @import("operations/operation.zig");
 pub const content_type = @import("operations/content_type.zig");
+pub const settings = @import("operations/settings.zig");
 pub const record = @import("operations/record.zig");
 pub const taxonomy = @import("operations/taxonomy.zig");
 pub const term = @import("operations/term.zig");

@@ -41,6 +41,7 @@ pub const functions = [_]Feature{
     function("managed"),
     function("base"),
     function("baseUrl"),
+    function("settings"),
     request_value("session", "who is signed in is only known per request"),
     request_value("visitor", "the visitor is only known per request"),
     request_function("header", "headers are only known per request"),

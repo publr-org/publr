@@ -22,6 +22,7 @@ const engine = @import("../../template.zig");
 const Project = @import("../../server/project.zig").Project;
 const App = @import("state.zig").App;
 const model_app = @import("../../model/app.zig");
+const Kind = @import("../../model.zig").content_type.Kind;
 
 pub const Error = error{EntryNotFound};
 pub const query_limit_default: u32 = 50;
@@ -803,6 +804,8 @@ pub const Context = struct {
         std.debug.assert(type_id.len > 0);
         std.debug.assert(ctx.app.pages().routes.len > 0);
 
+        try ctx.refuse_settings(type_id);
+
         if (ctx.shown) |given| {
             const own_slug = std.mem.eql(u8, slug, ctx.params.slug orelse "");
 
@@ -908,7 +911,9 @@ pub const Context = struct {
         std.debug.assert(type_id.len > 0);
         std.debug.assert(ctx.app.pages().routes.len > 0);
 
-        const found = try ctx.query(type_id, .{
+        try ctx.refuse_settings(type_id);
+
+        const found = try ctx.live_records(type_id, .{
             .limit = 1,
         });
 
@@ -926,6 +931,56 @@ pub const Context = struct {
     pub fn query(ctx: *const Context, type_id: []const u8, options: QueryOptions) ![]const Entry {
         std.debug.assert(type_id.len > 0);
         std.debug.assert(query_limit_default <= query_limit_max);
+
+        try ctx.refuse_settings(type_id);
+
+        return ctx.live_records(type_id, options);
+    }
+
+    /// `Publr.build.settings(name)`: the set's saved values; null when it has none yet, or
+    /// there is no such set. The page depends on the set either way, so a first save, or the
+    /// set's arrival, builds it again.
+    pub fn settings(ctx: *const Context, name: []const u8) !?Entry {
+        std.debug.assert(name.len > 0);
+
+        if (try ctx.type_kind(name)) |kind| {
+            if (kind != .settings) {
+                return error.ContentIsReadWithGetEntryOrGetCollection;
+            }
+        }
+
+        const found = try ctx.live_records(name, .{
+            .limit = 1,
+        });
+
+        return if (found.len == 0) null else found[0];
+    }
+
+    /// A content read naming a settings set fails, saying what reads it.
+    pub fn refuse_settings(ctx: *const Context, type_id: []const u8) !void {
+        std.debug.assert(type_id.len > 0);
+
+        if (try ctx.type_kind(type_id) == .settings) {
+            return error.SettingsAreReadWithPublrBuildSettings;
+        }
+    }
+
+    /// The kind of the type `type_id`; null when the site has no such type.
+    fn type_kind(ctx: *const Context, type_id: []const u8) !?Kind {
+        std.debug.assert(type_id.len > 0);
+
+        var sdk_ctx = ctx.sdk_context();
+        const row = try @import("../../operations/content_type.zig").find_raw(&sdk_ctx, type_id);
+
+        return if (row) |found| found.def.kind else null;
+    }
+
+    fn live_records(
+        ctx: *const Context,
+        type_id: []const u8,
+        options: QueryOptions,
+    ) ![]const Entry {
+        std.debug.assert(type_id.len > 0);
 
         if (ctx.deps) |deps| {
             deps.record_type(type_id);

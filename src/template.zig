@@ -1215,6 +1215,14 @@ pub const TestContext = struct {
         return found.items;
     }
 
+    pub fn settings(ctx: *const TestContext, name: []const u8) !?Entry {
+        _ = ctx;
+
+        std.debug.assert(name.len > 0);
+
+        return null;
+    }
+
     pub fn first(ctx: *const TestContext, type_id: []const u8) !Entry {
         _ = ctx;
 

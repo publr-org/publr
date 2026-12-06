@@ -130,7 +130,8 @@ pub const always = [_][]const u8{
     "ledger.history",       "ledger.find",               "ledger.totals",
     "ledger.get",           "ledger.accounts",           "ledger.account",
     "internal.sum",         "internal.holds_until",      "secret.digest",
-    "access.rule_changed",
+    "access.rule_changed",  "settings.define",           "settings.get",
+    "settings.save",        "settings.list",             "settings.remove",
 };
 
 /// The record operations a plugin reaches on its own content types without asking.

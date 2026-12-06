@@ -42,6 +42,8 @@ pub const Create = struct {
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
+        try refuse_settings(ctx, in.definition);
+
         const row = try definition.create(ctx, in.definition);
         const added = try hints.added_names(ctx.arena, row.def.fields, &[_]model.field.Def{});
 
@@ -72,6 +74,8 @@ pub const Update = struct {
         if (in.type.len > 64 << 10) {
             return error.Invalid;
         }
+
+        try refuse_settings(ctx, in.definition);
 
         const before = try definition.find_raw(ctx, in.type);
         const updated = try definition.update(ctx, in.type, in.definition, in.drop_content);
@@ -280,6 +284,21 @@ pub const Validate = struct {
 };
 
 pub const operations = [_]type{ Create, Update, AddField, Get, List, Delete, Validate };
+
+/// Settings are not content: they are made with `settings.define`. Only a person editing
+/// a settings section's fields in the admin (Structure › Settings) reaches one here.
+fn refuse_settings(ctx: *Ctx, def: Def) Error!void {
+    if (def.kind != .settings or ctx.caller == .user) {
+        return;
+    }
+
+    return ctx.fail(.{
+        .name = "SettingsAreNotContent",
+        .status = 400,
+        .message = "Settings are not a content type: make them with `settings define`. " ++
+            "A page of the site, the home page included, is a record of a page type",
+    });
+}
 
 test "definition input limits are checked before preparation and domain checks" {
     const registry = @import("../server/registry.zig");

@@ -14,11 +14,12 @@ pub const namespace: operation.Namespace = .{
     \\A content type is data, not code: a handle, names, a kind, whether it is public,
     \\and a list of fields (string, text, richtext, slug, email, url, boolean, integer,
     \\number, datetime, select, image, reference, terms, group, repeater). A `record`
-    \\type holds any number of records, a `settings` type exactly one, a `component`
-    \\none: fields are for other types to reuse. A `media` type's records are files
-    \\(`media` commands); only core and plugins declare one. Definitions are JSON objects. Editors
-    \\may read types; changing them needs an admin. Public types are readable by anyone;
-    \\private types only by signed-in users.
+    \\type holds any number of records (the site's pages, the home page included, are
+    \\records of a page type), a `component` none: fields are for other types to reuse.
+    \\Settings are not content: `settings define` makes them. A `media` type's records
+    \\are files (`media` commands); only core and plugins declare one. Definitions are
+    \\JSON objects. Editors may read types; changing them needs an admin. Public types
+    \\are readable by anyone; private types only by signed-in users.
     ,
 };
 
@@ -97,10 +98,11 @@ pub const Create = struct {
         "group, definition, fields of a type";
     pub const details =
         \\Admins only. The definition is an object: `handle` (`[a-z][a-z0-9_]*`,
-        \\unique), `name`, `kind` (`record`, `settings` or `component`,
-        \\default `record`), optional `icon`, `public` (default false), `editor` (default
-        \\`form`), `editor_config`, `title_field` (default `title`: records take their
-        \\title from the field of that name when the type has one), `statuses` (restrict
+        \\unique), `name`, `kind` (`record` or `component`, default `record`;
+        \\settings are not content: `settings define`), optional `icon`, `public`
+        \\(default false), `editor` (default `form`), `editor_config`, `title_field`
+        \\(default `title`: records take their title from the field of that name when the
+        \\type has one), `statuses` (restrict
         \\to some of the registered statuses), `taxonomies` (the taxonomies it is filed
         \\under, `[{"taxonomy":"topics"}]`), and `fields`, which may be empty. Each
         \\field: `name`, `label`, `kind`, and optionally `filterable`, `searchable`, `many`

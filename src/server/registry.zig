@@ -32,6 +32,7 @@ const webhook = @import("../operations/webhook.zig");
 const role = @import("../operations/role.zig");
 const access_operations = @import("../operations/access.zig");
 const content_type = @import("../operations/content_type.zig");
+const settings_operations = @import("../operations/settings.zig");
 const record = @import("../operations/record.zig");
 const taxonomy = @import("../operations/taxonomy.zig");
 const term = @import("../operations/term.zig");
@@ -201,6 +202,7 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     role.operations ++
     access_operations.operations ++
     content_type.operations ++
+    settings_operations.operations ++
     record.operations ++ taxonomy.operations ++ term.operations ++ media.operations ++
     snapshot.operations ++
     view.operations ++ rail.operations ++ plugin_operations.operations ++ internal.operations ++
@@ -237,6 +239,7 @@ const core_namespaces = [_]sdk.operation.Namespace{
     role.namespace,
     access_operations.namespace,
     content_type.namespace,
+    settings_operations.namespace,
     record.namespace,
     taxonomy.namespace,
     term.namespace,

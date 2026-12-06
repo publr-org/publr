@@ -573,7 +573,6 @@ test "the trash lists a page at a time and empties all of it, past one batch" {
 
 test "a trashed settings record shows in the trash and leaves room for a new one" {
     const SDK = @import("../server/registry.zig").SDK;
-    const types = @import("content_type.zig");
     const many = @import("record/many.zig");
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
@@ -581,12 +580,11 @@ test "a trashed settings record shows in the trash and leaves room for a new one
 
     var system = harness.ctx(.system);
     try SDK.bootstrap(&system);
-    _ = try SDK.dispatch(&system, types.Create, .{
+    _ = try SDK.dispatch(&system, @import("settings.zig").Define, .{
         .definition = .{
-            .handle = "website",
-            .name = "Website",
-            .kind = .settings,
-            .title_field = "",
+            .name = "website",
+            .label = "Website",
+            .public = false,
             .fields = &.{
                 .{
                     .name = "hero_title",

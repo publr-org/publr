@@ -1380,16 +1380,27 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     const registry = @import("registry.zig");
     const records = @import("../operations/record.zig");
     const types = @import("../operations/content_type.zig");
+    const settings = @import("../operations/settings.zig");
     const deps = @import("../lib/deps.zig");
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
     var system = harness.ctx(.system);
-    const homepage = "{\"handle\":\"homepage\",\"name\":\"Homepage\",\"kind\":\"settings\"," ++
-        "\"public\":true,\"title_field\":\"\",\"fields\":[" ++
-        "{\"name\":\"hero\",\"label\":\"Hero\",\"kind\":\"string\"}]}";
+    const page = "{\"handle\":\"page\",\"name\":\"Page\",\"public\":true," ++
+        "\"fields\":[{\"name\":\"title\",\"label\":\"Title\",\"kind\":\"string\"}]}";
     _ = try registry.SDK.dispatch(&system, types.Create, .{
-        .definition = try @import("../model/content_type.zig").read(system.arena, homepage),
+        .definition = try @import("../model/content_type.zig").read(system.arena, page),
+    });
+    _ = try registry.SDK.dispatch(&system, settings.Define, .{
+        .definition = .{
+            .name = "site",
+            .label = "Site",
+            .fields = &.{.{
+                .name = "hero",
+                .label = "Hero",
+                .kind = "string",
+            }},
+        },
     });
     var index = try deps.Index.open(system.db, .{
         .quiet_ms = deps.quiet_ms,
@@ -1409,8 +1420,9 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     };
     const program = try engine.load(std.testing.allocator, &.{.{
         .rel = "content/index.publr",
-        .source = "---\nconst home = Publr.build.getEntry({ type: 'homepage' });\n" ++
-            "const hero = home.hero ?? '';\n---\n<h1>{hero}</h1>",
+        .source = "---\nconst home = Publr.build.getEntry({ type: 'page' });\n" ++
+            "const site = Publr.build.settings('site');\n" ++
+            "const hero = site.hero ?? '';\n---\n<h1>{home.title}: {hero}</h1>",
     }}, &diagnostic, app.pages().options);
     defer std.testing.allocator.destroy(program);
     defer program.deinit();
@@ -1453,13 +1465,20 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     try std.testing.expectEqual(.ok, due.status);
     try std.testing.expect(std.mem.indexOf(u8, due.body, "\"next_due\":") != null);
     const recovered = try registry.SDK.dispatch(&system, records.Create, .{
-        .type = "homepage",
+        .type = "page",
         .document = .{
-            .text = "{\"hero\":\"Recovered homepage\"}",
+            .text = "{\"title\":\"Home\"}",
         },
     });
-    _ = try registry.SDK.dispatch(&system, records.Publish, .{
+    _ = try registry.SDK.dispatch(&system, records.Transition, .{
         .id = recovered.id,
+        .transition = "publish",
+    });
+    _ = try registry.SDK.dispatch(&system, settings.Save, .{
+        .name = "site",
+        .values = .{
+            .text = "{\"hero\":\"Recovered\"}",
+        },
     });
     retry_build(&app, &project, system.now_ms + deps.quiet_ms);
     try std.testing.expect(app.build_ready);
@@ -1467,7 +1486,7 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     try std.testing.expectEqual(.ok, online.status);
     var buffer: [1024]u8 = undefined;
     const html = try scratch.dir.readFile(std.testing.io, "www/index.html", &buffer);
-    try std.testing.expectEqualStrings("<h1>Recovered homepage</h1>", html);
+    try std.testing.expectEqualStrings("<h1>Home: Recovered</h1>", html);
 }
 
 test "the admin is given an origin of its own: admin.<host>, admin.localhost for bare loopback" {

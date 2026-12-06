@@ -44,6 +44,10 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 return get_collection(vm, frame, args);
             }
 
+            if (std.mem.eql(u8, method, "settings")) {
+                return settings_values(vm, frame, args);
+            }
+
             if (std.mem.eql(u8, method, "getReferences")) {
                 return references(vm, frame, args, false);
             }
@@ -231,6 +235,26 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             };
 
             return entry(vm, frame, record);
+        }
+
+        /// `settings(name)`: the set's values as one object, its fields by name; an empty
+        /// object before anything is saved.
+        fn settings_values(vm: *VM, frame: *Frame, args: Value) !Value {
+            std.debug.assert(api.JS_IsArray(args));
+
+            const name_value = try vm.item(args, 0);
+            defer vm.free(name_value);
+            const name = try string(vm, name_value);
+
+            if (name.len == 0) {
+                return error.SettingsNeedsAName;
+            }
+
+            const found = try frame.ctx.settings(name) orelse {
+                return vm.check(api.JS_NewObject(vm.context));
+            };
+
+            return data_value(vm, frame, found.data, 1);
         }
 
         /// `get(type, id)`: the live record by id when it is of that type; `findOne(type, field,

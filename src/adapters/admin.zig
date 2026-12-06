@@ -1658,8 +1658,13 @@ test "a settings type uses the shared editor and publishes only after a guarded 
         },
     };
     try records.fixture.post_type(&system);
-    _ = try registry.SDK.dispatch(&system, types.Create, .{
-        .definition = website,
+    _ = try registry.SDK.dispatch(&system, @import("../operations/settings.zig").Define, .{
+        .definition = .{
+            .name = website.handle,
+            .label = website.name,
+            .public = false,
+            .fields = website.fields,
+        },
     });
     const record = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "post",
