@@ -270,9 +270,9 @@ pub const operations = [_]type{ Define, Get, Save, List, Remove };
 
 /// The set `name`'s type: not found when there is none or it is content.
 fn settings_type(ctx: *Ctx, name: []const u8) Error!store.definitions.Row {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
 
-    if (name.len > 128) {
+    if (name.len == 0 or name.len > 128) {
         return error.Invalid;
     }
 
@@ -288,7 +288,11 @@ fn settings_type(ctx: *Ctx, name: []const u8) Error!store.definitions.Row {
 /// A plugin reaches only its own sets: named after it (`pages`) or under it (`pages.theme`).
 /// Everyone else was decided by their grants already.
 fn check_owned(ctx: *Ctx, name: []const u8) Error!void {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (name.len == 0 or name.len > 128) {
+        return error.Invalid;
+    }
 
     const plugin = switch (ctx.caller) {
         .plugin => |plugin| plugin.name,
@@ -320,6 +324,8 @@ pub fn owned_by(plugin: []const u8, name: []const u8) bool {
 /// The record operations under a set are run as the system: the set's own checks were made.
 /// A person's call stays theirs, so history names them.
 fn as_system(ctx: *Ctx) sdk.Caller {
+    std.debug.assert(ctx.now_ms >= 0);
+
     const saved = ctx.caller;
 
     if (saved == .plugin) {
@@ -336,7 +342,7 @@ const Kept = struct {
 
 /// The set's record and its values; null before the first save.
 fn kept(ctx: *Ctx, name: []const u8) Error!?Kept {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(name.len > 0 and name.len <= 128);
 
     const listed = try registry.SDK.dispatch(ctx, records.List, .{
         .type = name,
@@ -356,7 +362,7 @@ fn kept(ctx: *Ctx, name: []const u8) Error!?Kept {
 
 /// The type a set is kept as. A plugin's set names the plugin as its owner.
 fn type_of(ctx: *const Ctx, set: Def, held: ?model.content_type.Def) model.content_type.Def {
-    std.debug.assert(set.name.len > 0);
+    std.debug.assert(set.name.len > 0 and set.name.len <= 128);
 
     var def: model.content_type.Def = held orelse .{
         .handle = set.name,

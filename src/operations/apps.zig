@@ -392,8 +392,10 @@ pub const List = struct {
         };
     }
 
-    fn by_name(_: void, a: public.App, b: public.App) bool {
-        return std.mem.lessThan(u8, a.name, b.name);
+    fn by_name(_: void, left: public.App, right: public.App) bool {
+        std.debug.assert(left.name.len > 0 or right.name.len > 0);
+
+        return std.mem.lessThan(u8, left.name, right.name);
     }
 };
 

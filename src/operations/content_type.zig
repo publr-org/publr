@@ -288,6 +288,8 @@ pub const operations = [_]type{ Create, Update, AddField, Get, List, Delete, Val
 /// Settings are not content: they are made with `settings.define`. Only a person editing
 /// a settings section's fields in the admin (Structure › Settings) reaches one here.
 fn refuse_settings(ctx: *Ctx, def: Def) Error!void {
+    std.debug.assert(ctx.now_ms >= 0);
+
     if (def.kind != .settings or ctx.caller == .user) {
         return;
     }
