@@ -1,15 +1,12 @@
-//! The reader of a `.publr` template: JS frontmatter over an HTML+JSX body, checked
-//! with types and turned into `ast.zig`. Anything outside the subset fails naming the
-//! template and the construct.
+//! The reader of a `.publr` template: JavaScript frontmatter over an HTML+JSX body. The
+//! markup becomes `ast.zig` nodes; the frontmatter and every expression become one
+//! JavaScript program, which means what the same JavaScript means.
 
 const std = @import("std");
 const ast = @import("ast.zig");
-const frontmatter = @import("frontmatter.zig");
 const markup = @import("markup.zig");
 const expression = @import("expression.zig");
 
-const Type = ast.Type;
-const Expr = ast.Expr;
 const Node = ast.Node;
 const Template = ast.Template;
 
@@ -22,7 +19,6 @@ pub const is_identifier = expression.is_identifier;
 pub const nesting_max: u32 = 64;
 pub const islands_max: u32 = 256;
 pub const props_max: u32 = 32;
-pub const locals_max: u32 = 256;
 
 /// A PJSX component the app may call: its name and which of its props are strings a
 /// call site may fill (a trailing default lets a call site leave one out, or hand it
@@ -81,6 +77,8 @@ pub const Options = struct {
 pub const Context = struct {
     arena: std.mem.Allocator,
     templates: []Template,
+    /// The program's QuickJS runtime, which every template is compiled on.
+    engine: *const @import("javascript/engine.zig").Engine,
     islands: std.ArrayList(IslandUse) = .empty,
     options: Options,
     /// The message of the last failure, for the caller to report.
@@ -104,27 +102,13 @@ pub const Context = struct {
         context.nesting_depth += 1;
         defer context.nesting_depth -= 1;
         var compiler: Compiler = .init(context, index);
-        const original = context.templates[index];
-        compiler.run() catch |native_error| {
-            if (native_error != error.Unsupported or context.failure.len > 0) {
-                return native_error;
-            }
 
-            if (!compiler.needs_javascript) {
+        compiler.run() catch |err| {
+            if (err == error.Unsupported and context.failure.len == 0) {
                 context.failure = try context.named_failure(index, compiler.failure);
-                return native_error;
             }
 
-            context.templates[index] = original;
-            compiler = .init(context, index);
-            compiler.javascript = true;
-            compiler.run() catch |err| {
-                if (err == error.Unsupported and context.failure.len == 0) {
-                    context.failure = try context.named_failure(index, compiler.failure);
-                }
-
-                return err;
-            };
+            return err;
         };
     }
 
@@ -269,11 +253,6 @@ pub fn file_stem(path: []const u8) []const u8 {
 
 // ---- the compiler ------------------------------------------------------------------
 
-pub const Local = struct {
-    name: []const u8,
-    type: Type,
-};
-
 /// A local name bound by an `import` in the frontmatter: a `.publr` template by index,
 /// or a PJSX component.
 pub const Import = struct {
@@ -297,24 +276,22 @@ pub const Compiler = struct {
     pending_space: bool = false,
     /// How deep the markup being read nests, against `nesting_max`.
     depth: u32 = 0,
-    locals: std.ArrayList(Local),
     imports: std.ArrayList(Import),
-    prop_names: std.ArrayList([]const u8),
-    entry_props: std.ArrayList([]const u8),
     static_island_keys: std.ArrayList([]const u8),
     static_idle_keys: std.ArrayList([]const u8),
     dynamic_eager_keys: std.ArrayList([]const u8),
     dynamic_idle_keys: std.ArrayList([]const u8),
     features: std.ArrayList([]const u8),
+    /// What `warn` said, once each.
+    warnings: std.ArrayList([]const u8) = .empty,
     classes: std.ArrayList([]const u8),
-    decls: std.ArrayList(ast.Decl),
     failure: []const u8 = "",
     source: []const u8 = "",
     position: u32 = 0,
-    javascript: bool = false,
-    needs_javascript: bool = false,
     js_frontmatter: []const u8 = "",
     js_expressions: std.ArrayList([]const u8) = .empty,
+    /// The template line each expression starts on, for the program to keep it there.
+    js_expression_lines: std.ArrayList(u32) = .empty,
     js_embeds: std.ArrayList(u32) = .empty,
     js_imports: std.ArrayList([]const u8) = .empty,
     js_modules: std.ArrayList(u32) = .empty,
@@ -330,17 +307,13 @@ pub const Compiler = struct {
             .template = &context.templates[index],
             .out = undefined,
             .pending = .empty,
-            .locals = .empty,
             .imports = .empty,
-            .prop_names = .empty,
-            .entry_props = .empty,
             .static_island_keys = .empty,
             .static_idle_keys = .empty,
             .dynamic_eager_keys = .empty,
             .dynamic_idle_keys = .empty,
             .features = .empty,
             .classes = .empty,
-            .decls = .empty,
         };
     }
 
@@ -355,10 +328,22 @@ pub const Compiler = struct {
         return error.Unsupported;
     }
 
-    /// A language construct outside the native optimizer, rather than a policy error.
-    pub fn script(compiler: *Compiler, comptime format: []const u8, args: anytype) Error {
-        compiler.needs_javascript = true;
-        return compiler.fail(format, args);
+    /// Something the template does that loads but is likely not meant: kept on the template,
+    /// which `apps load` answers with, and logged. The author decides: change it, or say so.
+    pub fn warn(compiler: *Compiler, comptime format: []const u8, args: anytype) Error!void {
+        std.debug.assert(format.len > 0);
+        std.debug.assert(compiler.template.compiling);
+
+        const message = try std.fmt.allocPrint(compiler.arena, format, args);
+
+        for (compiler.warnings.items) |existing| {
+            if (std.mem.eql(u8, existing, message)) {
+                return;
+            }
+        }
+
+        try compiler.warnings.append(compiler.arena, message);
+        std.log.warn("{s}: {s}", .{ compiler.template.rel, message });
     }
 
     /// A short, single-line excerpt of source for a message.
@@ -403,32 +388,24 @@ pub const Compiler = struct {
 
         const parts = split_template(template.source);
 
-        if (compiler.javascript) {
-            try @import("javascript/compile.zig").frontmatter(compiler, parts.frontmatter);
-        } else {
-            try frontmatter.read(compiler, parts.frontmatter);
-        }
+        try @import("javascript/compile.zig").frontmatter(compiler, parts.frontmatter);
 
         compiler.source = parts.body;
         compiler.position = 0;
         try markup.parse(compiler, null);
         try compiler.flush();
 
-        if (compiler.javascript) {
-            try @import("javascript/compile.zig").finish(compiler);
-        }
+        try @import("javascript/compile.zig").finish(compiler);
 
         try compiler.check_whole();
 
-        template.decls = compiler.decls.items;
         template.body = body.items;
-        template.props = compiler.prop_names.items;
-        template.entry_props = compiler.entry_props.items;
         template.static_island_keys = compiler.static_island_keys.items;
         template.static_idle_keys = compiler.static_idle_keys.items;
         template.dynamic_eager_keys = compiler.dynamic_eager_keys.items;
         template.dynamic_idle_keys = compiler.dynamic_idle_keys.items;
         template.features = compiler.features.items;
+        template.warnings = compiler.warnings.items;
         template.classes = compiler.classes.items;
         template.compiling = false;
         template.compiled = true;
@@ -549,54 +526,12 @@ pub const Compiler = struct {
         compiler.context.nesting_depth -= 1;
     }
 
-    pub fn add_local(compiler: *Compiler, name: []const u8, kind: Type) Error!void {
-        std.debug.assert(name.len > 0);
-
-        if (compiler.locals.items.len == locals_max) {
-            return compiler.fail("more than {d} names declared", .{locals_max});
-        }
-
-        for (compiler.locals.items) |local| {
-            if (std.mem.eql(u8, local.name, name)) {
-                return compiler.fail("`{s}` is declared twice", .{name});
-            }
-        }
-
-        try compiler.locals.append(compiler.arena, .{
-            .name = name,
-            .type = kind,
-        });
-    }
-
-    pub fn find_local(compiler: *Compiler, name: []const u8) ?*Local {
-        std.debug.assert(compiler.locals.items.len <= locals_max);
-
-        var index = compiler.locals.items.len;
-
-        while (index > 0) {
-            index -= 1;
-
-            if (std.mem.eql(u8, compiler.locals.items[index].name, name)) {
-                return &compiler.locals.items[index];
-            }
-        }
-
-        return null;
-    }
-
     pub fn note_static_island(compiler: *Compiler, key: []const u8, idle: bool) Error!void {
         std.debug.assert(key.len > 0);
 
         const set = if (idle) &compiler.static_idle_keys else &compiler.static_island_keys;
 
         try note(compiler.arena, set, key);
-    }
-
-    pub fn box(compiler: *Compiler, value: Expr) Error!*const Expr {
-        const boxed = try compiler.arena.create(Expr);
-        boxed.* = value;
-
-        return boxed;
     }
 };
 
@@ -692,8 +627,7 @@ pub fn use_feature(
     }
 
     if (deprecated) |found| {
-        std.log.warn("{s} uses {s}, removed on {s}: {s}", .{
-            compiler.template.rel,
+        try compiler.warn("uses {s}, removed on {s}: {s}", .{
             name,
             found.removed_on,
             found.migration,

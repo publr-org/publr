@@ -175,19 +175,28 @@ pub const Load = struct {
         \\do not load, the failure says why, and a running server's apps are unavailable
         \\(the admin stays up) until a load succeeds. An app that loads but does not build
         \\(a template that throws while its pages are built) fails the load too, saying which
-        \\app and why; its pages answer 503 until a build succeeds.
+        \\app and why; its pages answer 503 until a build succeeds. When they load, `warnings`
+        \\names what they do that loads but is likely not meant, such as `Math.random()` in a
+        \\page built ahead: change it, or say on the line before that it is meant.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {};
     pub const Out = struct {
         loaded: bool,
+        warnings: []const []const u8 = &.{},
     };
     pub const example: In = .{};
     pub const example_out: Out = .{
         .loaded = true,
+        .warnings = &.{
+            "[www] content/index.publr: Math.random() in a page built ahead draws a new " ++
+                "page on every build",
+        },
     };
     pub const field_docs: operation.Docs(In) = .{};
     pub const output_docs: operation.Docs(Out) = .{
         .loaded = "Always true",
+        .warnings = "What the apps do that loads but is likely not meant, each naming the " ++
+            "app and the template; empty when there is nothing to say",
     };
 };

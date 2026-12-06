@@ -282,7 +282,7 @@ fn rebuild_batch(project: *const Project, arena: std.mem.Allocator, batch: deps.
     var counts: Counts = .{};
 
     for (project.apps) |*app| {
-        // What this batch builds is built now: `Publr.build.now()` in it says so.
+        // What this batch builds is built now: `Date.now()` in it says so.
         if (app.output != null) {
             app.built_at = started_ms;
         }

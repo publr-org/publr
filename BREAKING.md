@@ -35,6 +35,79 @@ Before: `publr apps load` answers `{"loaded": true}`, exit 0, and the pages answ
 
 After: `publr apps load` prints `app www did not build, so its pages answer 503: …` and
 exits 2.
+### `template:Publr.build.now`, `template:Publr.request.now`
+
+Gone: a template reads the time as JavaScript does. `Date.now()` and `new Date()` give the
+time the page is drawn, the build's for a page built ahead and the request's for a dynamic
+one, in milliseconds and as a `Date`; `now()` gave text.
+
+Before: `const at = Publr.build.now();` (`2026-09-03 14:05:09`).
+
+After: `const at = new Date().toISOString().slice(0, 19).replace('T', ' ');`, or any
+formatting `Date` offers.
+
+### `template:Publr.request.random`
+
+Gone: `Math.random()` is JavaScript's own, and no longer refused. On a dynamic page it is
+random per request; on a page built ahead it draws anew on every build, and loading the
+app warns of it unless the line before says `// publr: random on purpose`.
+
+Before: `const lucky = Publr.request.random(100);`.
+
+After: `const lucky = Math.floor(Math.random() * 100);`.
+
+### `template:Publr.build.getEntry`
+
+Every read answers a record as a query does: its fields at the top level, then `_id`,
+`_type`, `_createdAt` and `_updatedAt` (ISO times, as a query gives them), and `parent` on
+a term under another. There is no `data`, no `id`, `type`, `slug`, `title`, `created_at`,
+`updated_at`: `title` and `slug` are the record's own fields, read like any other. The same
+holds for `getCollection`, `get`, `findOne`, `find`, `getReferences` and `getReference`,
+on `Publr.build` and `Publr.request`. A record the reader may not read keeps its place as
+`{ _type, _restricted: true, _reason, _message }`.
+
+Before: `post.data.body ?? ""`, `post.id`, `post.created_at`, `Publr.build.money(product.data.price)`.
+
+After: `post.body ?? ""`, `post._id`, `post._createdAt.slice(0, 10)`,
+`Publr.build.money(product.price)`.
+
+### `template:repeater rows`
+
+A repeater field is its rows, each a plain object of the row's fields, as a query answers
+it. A row has no `data`, no `id` and no other record keys.
+
+Before: `{home.data.products.map((card) => <li>{card.data.title}</li>)}`.
+
+After: `{home.products.map((card) => <li>{card.title}</li>)}`.
+
+### `template:props.entry`
+
+`props.entry.<name>` is gone: a component reads whatever it is passed as `props.<name>`,
+a record included, and nothing checks at the call site that one was passed.
+
+Before: `const item = props.entry.item;`.
+
+After: `const item = props.item;`.
+
+### `template:frontmatter`
+
+A template's frontmatter and every `{expression}` run as JavaScript, always: what a
+template means is what the same JavaScript means. The rules of the old line-by-line reader
+are gone (one statement a line, `if` blocks one level deep holding only actions, a `??`
+fallback on every field and prop), and so is what it did differently from JavaScript:
+
+- `{true}` and `{false}` write nothing, as JSX does; they wrote `true` and `false`.
+- `!`, `&&` and `||` give JavaScript's values: `{count || "none"}` writes the count.
+- An empty text is false in a condition; a field that could be missing was true when empty.
+- A value that may be null is read with `?.`: `session?.email ?? ""`, where
+  `session.email ?? ""` was enough.
+
+Some mistakes are found later than before. When an app loads, Publr still refuses unknown
+`Publr.*` reads, request-only reads on `Publr.build`, a redirect outside a page, and
+`call()`, `userField()`, `header()` and `cookie()` names in the wrong shape; and it renders each dynamic page once,
+for a visitor nobody knows, refusing the load when one throws. A name never declared, or a
+component called without what it reads, fails when the page renders: a static page in the
+build, a dynamic one when a signed-in visitor or a given record reaches it.
 
 ### `template:link /style.css`
 

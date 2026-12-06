@@ -187,25 +187,13 @@ fn direct(template: *const Template, type_id: []const u8) Reads {
     std.debug.assert(type_id.len > 0);
     std.debug.assert(template.rel.len > 0);
 
-    var reads: Reads = .none;
+    const read = template.reads;
 
-    if (template.javascript_reads) {
+    if (read.any or names(read.entries, type_id)) {
         return .entry;
     }
 
-    for (template.decls) |decl| {
-        const own: Reads = switch (decl.value) {
-            .entry => |entry| if (std.mem.eql(u8, entry.type_id, type_id)) .entry else .none,
-            .query => |query| if (std.mem.eql(u8, query.type_id, type_id)) .query else .none,
-            else => .none,
-        };
-
-        if (@backingInt(own) > @backingInt(reads)) {
-            reads = own;
-        }
-    }
-
-    return reads;
+    return if (names(read.lists, type_id)) .query else .none;
 }
 
 /// Every template this one embeds, at any depth of its markup, once each. A stack of
@@ -233,11 +221,6 @@ fn embeds_of(arena: std.mem.Allocator, template: *const Template) Error![]const 
                         try push(arena, &pending, children);
                     }
                 },
-                .loop => |loop| try push(arena, &pending, loop.body),
-                .cond => |cond| {
-                    try push(arena, &pending, cond.consequent);
-                    try push(arena, &pending, cond.alternate);
-                },
                 .island => |island| try push(arena, &pending, island.fallback),
                 .pjsx => |pjsx| {
                     if (pjsx.children) |children| {
@@ -252,6 +235,18 @@ fn embeds_of(arena: std.mem.Allocator, template: *const Template) Error![]const 
     std.debug.assert(pending.items.len == 0);
 
     return callees.items;
+}
+
+fn names(types: []const []const u8, type_id: []const u8) bool {
+    std.debug.assert(type_id.len > 0);
+
+    for (types) |name| {
+        if (std.mem.eql(u8, name, type_id)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 fn push(

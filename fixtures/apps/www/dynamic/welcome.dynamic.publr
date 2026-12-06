@@ -6,4 +6,4 @@
 const session = Publr.request.session;
 const latest = Publr.request.getCollection({ type: 'post', limit: 1 });
 ---
-<p class="text-sm text-muted">Tailored for <strong class="font-medium text-ink">{session.email ?? props.fallbackWho ?? "a guest"}</strong> · the newest post: {latest.map((post) => (<a href={`/posts/${post.slug ?? ""}`} class="underline hover:text-accent">{post.title}</a>))}</p>
+<p class="text-sm text-muted">Tailored for <strong class="font-medium text-ink">{session?.email ?? props.fallbackWho ?? "a guest"}</strong> · the newest post: {latest.map((post) => (<a href={`/posts/${post.slug ?? ""}`} class="underline hover:text-accent">{post.title}</a>))}</p>

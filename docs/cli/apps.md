@@ -55,4 +55,14 @@ The apps read again into the running server, live at once; with no server runnin
 checked, as `serve` would load them. A running server also loads them on its own, within
 half a second of a file changing; this is for the answer. When they do not compile, it
 fails with `NotLoaded` and why, and the apps loaded before keep serving.
+When they load, the answer lists `warnings`: what the apps do that loads but is likely not
+meant, each naming the app and the template, such as `Math.random()` in a page built ahead.
+Change it, or say on the line before that it is meant (`// publr: random on purpose`).
+
+```
+$ publr apps load
+1 apps loaded in http://127.0.0.1:8080, from apps
+warning: [www] content/index.publr: Math.random() in a page built ahead draws a new page on
+every build: it is rewritten and its cache purged each time, ...
+```
 `publr apps load --apps <dir>` checks another folder while no server runs.

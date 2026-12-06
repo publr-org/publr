@@ -1410,7 +1410,7 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     const program = try engine.load(std.testing.allocator, &.{.{
         .rel = "content/index.publr",
         .source = "---\nconst home = Publr.build.getEntry({ type: 'homepage' });\n" ++
-            "const hero = home.data.hero ?? '';\n---\n<h1>{hero}</h1>",
+            "const hero = home.hero ?? '';\n---\n<h1>{hero}</h1>",
     }}, &diagnostic, app.pages().options);
     defer std.testing.allocator.destroy(program);
     defer program.deinit();

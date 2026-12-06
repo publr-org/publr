@@ -284,7 +284,9 @@ and `record list` narrows them with `app:is:<name>`.
 
 ## A template
 
-A `.publr` file is JS frontmatter over an HTML body with JSX constructs:
+A `.publr` file is JavaScript frontmatter over an HTML body with JSX constructs. The
+frontmatter and every `{expression}` are JavaScript, and mean what the same JavaScript
+means:
 
 ```astro
 ---
@@ -295,7 +297,7 @@ const post = Publr.build.getEntry();
 <Base title={post.title}>
   <article>
     <h1>{post.title}</h1>
-    <time>{post.created_at}</time>
+    <time>{post._createdAt.slice(0, 10)}</time>
   </article>
   <LatestPosts heading="More posts" island eager />
 </Base>
@@ -324,12 +326,28 @@ stay inside the project's apps folder and participate in dependency tracking.
 Named npm packages, Node APIs, filesystem access, network access, dynamic imports,
 and asynchronous rendering are not available.
 
-Simple templates keep the native Zig renderer. A template needing JavaScript is
-compiled to embedded QuickJS-NG bytecode when the app loads; it runs once per
-component invocation in a fresh, bounded JavaScript heap for each page render.
-Nested components share that heap and its module instances. Static pages save the
-resulting HTML/SVG, so serving them adds no JavaScript execution or client script.
-JavaScript computation has an interpreter cost during rebuilding or live rendering.
+Every template is compiled to QuickJS-NG bytecode when the app loads; a template with no
+frontmatter and no expression has nothing to run. Each page render gets a fresh
+JavaScript context, which its components and module instances share, so nothing one page
+leaves behind reaches another. Static pages save the resulting HTML/SVG, so serving them
+runs no JavaScript and sends no client script; the interpreter's cost is paid when a page
+is built or drawn per request.
+
+What a template cannot do, and what to use instead:
+
+| Not available | Instead |
+|---|---|
+| `async`, `await`, promises | every read answers at once |
+| the network (`fetch`) | a plugin's operation: `Publr.request.call('<namespace>.<verb>')` |
+| the filesystem, Node APIs, npm packages | relative `.js` and `.ts` helpers in the apps folder |
+| `import()` | a static `import` |
+
+When an app loads, Publr refuses what would fail every render: an unknown `Publr.*` read,
+one only a request has on `Publr.build`, a redirect outside a page, and a `call()`, `userField()`, `header()` or `cookie()` name in the wrong shape. It
+also renders each dynamic page and dynamic island once, for a visitor nobody knows, and
+refuses the apps when one throws, the ones loaded before still serving. Anything else a
+template gets wrong (a name never declared, a value read off `null`) fails where it runs:
+a static page in its build, a dynamic one on the request that reaches it.
 
 Zig writes the output: interpolated text and attributes are escaped, arrays flatten,
 and computed `null`, `undefined`, and boolean children emit nothing. An address computed
@@ -353,8 +371,14 @@ page as text. A literal `src="/app.js"` is put under the base path by itself. Co
 receive `props`; children fill `<slot />`.
 Data reads use the existing `Publr.build` / `Publr.request` context and permissions.
 Request access requires a dynamic template, including when reached through an alias.
-Use a seeded generator for repeatable patterns and `Publr.build.now()` or
-`Publr.request.now()` for tracked time; ambient time and `Math.random()` are disabled.
+Time and randomness are JavaScript's. "Now" (`Date.now()`, `new Date()`) is the time the
+page is drawn: when the app was built, for a page built ahead, and the request's time for a
+dynamic one. `Math.random()` is random when the page is drawn: per request on a dynamic
+page, but on one built ahead a new draw on every build, so the page is rewritten and its
+cache purged each time and a static island's placeholder will not match it. `publr apps
+load` names each such use under `warning:`; when it is meant, say so on the line before,
+`// publr: random on purpose`, and the warning goes. A seeded generator gives a pattern
+that stays the same from build to build.
 `Publr.build.managed()` is true where someone else runs the site and keeps its Publr up to
 date (Publr Cloud), false where it runs on its own: the starter shows "Dashboard" on one and
 "Deploy now" on the other. Pages are built where the site runs, so a site moved to Cloud
@@ -375,16 +399,14 @@ any type's one record, off a route without a slug:
 ```astro
 ---
 const home = Publr.build.getEntry({ type: 'homepage' });
-const cards = home.data.products;
+const cards = home.products ?? [];
 ---
-<h1>{home.data.hero_title}</h1>
-<ul>{cards.map((card) => (<li>{card.data.title}</li>))}</ul>
+<h1>{home.hero_title}</h1>
+<ul>{cards.map((card) => (<li>{card.title}</li>))}</ul>
 ```
 
-A repeater field read without a fallback (`home.data.products`) is its rows, each an
-entry with no identity whose `data` is the row. In a template that runs as script a row
-carries its fields itself too (`card.heading` as well as `card.data.heading`), as `query`
-answers them. Until the record is published the page
+A repeater field (`home.products`) is its rows, each a plain object of the row's fields
+(`card.heading`), as `query` answers them. Until the record is published the page
 is not found and the build stops, naming the template and the type; publishing it
 rebuilds what read it through the usual `type:<handle>` dependency.
 
@@ -395,17 +417,16 @@ rebuilds what read it through the usual `type:<handle>` dependency.
 | `getEntry()`: the live record this `[slug]` page is for; `getEntry({ type: 'post' })` another type at this slug, or, off a `[slug]` route, the type's one record; `getEntry({ type: 'page', slug: 'home' })` one record by slug | `session`: who is signed in (`.email`, or null) |
 | | `visitor`: the id Publr keeps for this visitor in a cookie, signed in or not: the one operations see as `ctx.caller().visitor` (a cart is kept by it); empty in a dynamic island's prerender |
 | `getCollection({ type, limit, offset })`: live records, newest first | `header('name')`, `cookie('name')` |
-| `getReferences(entry, 'field')`: the live records a reference field points at, in the order stored; `getReference(entry, 'field')` the first as an entry, blank when none; `entry.data.rows` with no fallback: a repeater's rows as entries | `now()`: the clock, per request, the same shape |
-| `now()`: the clock of the build, `YYYY-MM-DD HH:MM:SS` UTC | `random(n)`: a number in `[0, n)` |
-| `locale()`: the language the page is in (`pl`, the main one's own code), empty on a site without languages: `<html lang={locale}>`; `languages()` (runs as script): the page in every language, `{ code, label, href, current, main }`, for a switch | |
+| `getReferences(entry, 'field')`: the live records a reference field points at, in the order stored; `getReference(entry, 'field')` the first, blank when none | |
+| `locale()`: the language the page is in (`pl`, the main one's own code), empty on a site without languages: `<html lang={locale}>`; `languages()`: the page in every language, `{ code, label, href, current, main }`, for a switch | |
 | `get('order', id)`: the live record by id, null when there is none or it is of another type; `findOne('product', 'sku', 'EG-50')` the one whose field holds the value; `find('variant', { product: id }, { limit, offset })` live records, newest first, filtered on at most one field by equality | `param('error')`: a value from the address's query string, null when absent |
-| `query('*[_type == "variant" && product == $id] \| order(price.GBP) { _id, title, price }', { id: product.id })`: a [GROQ query](queries.md) over what the visitor may read, its answer plain JSON (`variant.title`, not `.data`); a static page that queries rebuilds when any record changes | `query(...)`: the same, per request |
+| `query('*[_type == "variant" && product == $id] \| order(price.GBP) { _id, title, price }', { id: product.id })`: a [GROQ query](queries.md) over what the visitor may read, its answer plain JSON in the same shape every read gives a record; a static page that queries rebuilds when any record changes | `query(...)`: the same, per request |
 | | `call('inventory.levels', { product: id })` (or `app.inventory.levels`): a read a plugin made with `publr.operation.define`, with its input, as the visitor; the answer is `.data`, plain JSON |
-| `media(entry.data.photo)`: the file a media field holds, `{ url, alt, title, width, height, key, mime_type }`, null when there is none the visitor may see (a private one, to a visitor); `mediaUrl(entry.data.photo, { w, h, fit: 'cover', q })` its address, resized, empty when none; both start where the site's media is served (`/media/…`, or the address a plugin gives through the mod `media.base`) | `media(...)`, `mediaUrl(...)`: the same, per request |
-| `money(entry.data.price)`: a money field in the site's default currency as the site writes it (`£9.25`), else in the field's first; `money(entry.data.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
+| `media(entry.photo)`: the file a media field holds, `{ url, alt, title, width, height, key, mime_type }`, null when there is none the visitor may see (a private one, to a visitor); `mediaUrl(entry.photo, { w, h, fit: 'cover', q })` its address, resized, empty when none; both start where the site's media is served (`/media/…`, or the address a plugin gives through the mod `media.base`) | `media(...)`, `mediaUrl(...)`: the same, per request |
+| `money(entry.price)`: a money field in the site's default currency as the site writes it (`£9.25`), else in the field's first; `money(entry.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
 | | `getCollection(...)`, `getReferences(...)`: records, read per request |
 | | `userField('<group>.<field>')`: a custom field of the signed-in user, as text; null when signed out or empty |
-| | `call('<namespace>.<verb>')`: runs an operation that allows frontmatter calls, as the visitor; its output is the entry's `data` |
+| | `call('<namespace>.<verb>')`: runs an operation that allows frontmatter calls, as the visitor; its answer is `{ state, data, error }`, `data` what it returned |
 | | `redirect(path)`: a page answers `303 See Other` to `path` instead of rendering; an empty path renders the page |
 
 A page redirects from its frontmatter, with any string expression over what it read
@@ -421,10 +442,10 @@ if (!session) {
 ```
 
 The path must be on this domain (`/…`, never `//…` or another host). Only a page redirects,
-never a layout, a component or a build. `if (<condition>) {`, an optional `} else {` and
-`}` wrap actions (`redirect`, `call`), one level deep; a declaration never goes inside,
-since its name would be missing on the path that skips it. Conditions and template
-expressions take `!`, `&&` and `||`, which read truthiness and give true or false.
+never a layout, a component or a build. The frontmatter is plain JavaScript: a redirect or
+a call goes under any condition, and `!`, `&&` and `||` give what they give in JavaScript
+(`{count || "none"}` writes the count). A value that may be null is read with `?.`:
+`session?.email ?? ""`.
 
 A page can also run a read when it is opened, `Publr.request.call('identity.providers')`;
 name it (`const offered = Publr.request.call(…)`) to read what it returns: `offered.state`
@@ -446,22 +467,21 @@ the plugins' policies; a visitor whose roles grant no record reads (an app's
 member) reads what anyone may, live records of public types. What is private to
 a member (their orders, their projects) a page reads through its feature's own
 operation, `Publr.request.call('app.<feature>.<verb>')`, which decides what the
-visitor may see. An entry is
-`id`, `type` (the handle), `slug`, `title`, `created_at`, `updated_at` (dates as
-`YYYY-MM-DD`), `restricted`, `reason` and `data`, the document: `post.data.body` is the
-field `body`, text or null. A reference field is followed with `getReferences(post,
+visitor may see. A record reads as a query answers it: its fields (`post.title`,
+`post.body`, text or null), then `_id`, `_type` (the handle), `_createdAt` and `_updatedAt`
+(`2026-09-03T14:05:09.123Z`), and on a term under another its `parent`. A reference field is followed with `getReferences(post,
 'sections')`: a collection of the records it points at, in the order stored. A target
 not published yet is left out. One the reader may not read stays in its place as a
-restricted entry: `restricted` true, `type` its type, `reason` why (`access`: a Private
+restricted one: `_restricted` true, `_type` its type, `_reason` why (`access`: a Private
 type or roles that do not reach it; `not_shared`: its type is not shared with this app;
-`deleted`: in the trash or gone for good), and no id, title or field. The page decides
+`deleted`: in the trash or gone for good), `_message` what to show, and no `_id` or field. The page decides
 what to draw: skip it, or say "Teachers only". `getReference(post, 'seo')` is the first
-of them as an entry, blank (empty id and type, no fields) when the field points at
-nothing, so `seo.data.description ?? ""` reads either way.
+of them, blank (empty `_id` and `_type`, no fields) when the field points at nothing, so
+`seo.description ?? ""` reads either way.
 Every target is a dependency of the page, so its arrival or change rebuilds it,
 and a render reads each record once however many fields point at it.
 
-A money field is written with `money(product.data.price)`: the amount in the site's
+A money field is written with `money(product.price)`: the amount in the site's
 default currency, with the symbol, format and separators the site set for it
 (`money.currencies`), `£1,234.56` or `1 234,56 €`; a field without that currency is
 written in its first one, as `money text` writes an amount. A second argument names
@@ -501,7 +521,7 @@ a template part every page placing it shares.
 ```html
 <main data-publr-template>
   <h1 data-publr-slot="title">{post.title}</h1>
-  <div data-publr-slot="content" set:html={post.data.body ?? ""}></div>
+  <div data-publr-slot="content" set:html={post.body ?? ""}></div>
 </main>
 ```
 
@@ -526,7 +546,7 @@ is served at, as a template's own do.
 The block editor draws a record inside its route's template and the page around it, as the
 file renders them for a published record of the type. With none published, the file renders
 for the record being edited, its unpublished copy, or for a new one: an empty title and the
-type's defaults. A template should read its record with fallbacks (`post.data.body ?? ""`)
+type's defaults. A template should read its record with fallbacks (`post.body ?? ""`)
 so it renders for an empty one.
 
 Patterns are starting points the editor copies into a page; editing a placed copy changes

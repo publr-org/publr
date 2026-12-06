@@ -309,6 +309,10 @@ pub const Load = struct {
 
         const problem = folder.reload(folder.context) orelse return .{
             .loaded = true,
+            .warnings = folder.warnings(folder.context, ctx.arena) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => &.{},
+            },
         };
         const message = ctx.arena.dupe(u8, problem) catch return error.OutOfMemory;
 

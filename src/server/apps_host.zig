@@ -134,7 +134,7 @@ pub const AppsHost = struct {
         };
         defer source.deinit();
 
-        if (try apps_adapter.check_specs(host.gpa, arena, source.specs)) |problem| {
+        if (try apps_adapter.check_specs(host.gpa, arena, source.specs, null)) |problem| {
             host.reason.set("{s}", .{problem});
             host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
             return error.AppsRefused;
@@ -144,10 +144,45 @@ pub const AppsHost = struct {
         var kept: [addresses.entries_max]addresses.Entry = undefined;
 
         options.apps_dir = dir;
-        _ = host.addresses_of(arena, &kept, options) catch |err| {
+        options.addresses = host.addresses_of(arena, &kept, options) catch |err| {
             host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
             return err;
         };
+
+        host.try_dynamic(source.specs, options) catch |err| {
+            host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
+            return err;
+        };
+    }
+
+    /// Each app's dynamic pages and islands rendered once aside, for a visitor nobody knows
+    /// (`apps/tried.zig`): one that throws refuses the folder, the apps before still serving.
+    fn try_dynamic(
+        host: *AppsHost,
+        specs: []const apps_adapter.spec.Spec,
+        options: apps_adapter.Options,
+    ) !void {
+        std.debug.assert(options.apps_dir.len > 0);
+        std.debug.assert(host.project.connection.transaction_depth == 0);
+
+        var said: report.Reason = .{};
+        var aside = options;
+
+        aside.diagnostic = &said;
+        aside.base_url = host.address();
+
+        const now_ms = sdk.context.wall_clock_ms(host.project.io);
+
+        for (specs) |*app_spec| {
+            var app: apps_adapter.App = undefined;
+
+            try app.init(app_spec, host.gpa, host.project.io, host.index, now_ms, aside);
+            defer app.deinit();
+
+            if (!try apps_adapter.tried.dynamic_templates(host.project, &app, &host.reason)) {
+                return error.AppsRefused;
+            }
+        }
     }
 
     /// This site's entries of `addresses.zon` at the top of the apps folder: the apps given
@@ -349,7 +384,16 @@ pub const AppsHost = struct {
             .context = host,
             .dir = dir,
             .reload = &reload_reason,
+            .warnings = &warnings,
         };
+    }
+
+    fn warnings(context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8 {
+        const host: *AppsHost = @ptrCast(@alignCast(context));
+
+        std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
+
+        return apps_adapter.loaded_warnings(arena, host.apps);
     }
 
     fn reload_reason(context: *anyopaque) ?[]const u8 {

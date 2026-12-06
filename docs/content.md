@@ -44,7 +44,7 @@ or `currencies save`. The site says how each is written:
 a symbol, a format such as `{symbol}{amount}` or `{amount} {code}`, the decimal separator
 (`.` or `,`) and the thousands one (`,`, `.`, `'`, a space or none). The number of decimals is the currency's own (JPY none, KWD three).
 The admin shows one input per currency, and templates write an amount with
-`money(product.data.price)`.
+`money(product.price)`.
 
 A **text** field holds plain text or, with `options.text.format` `markdown`, Markdown: the
 admin edits it with a preview, and a template prints it as HTML with `set:markdown`.

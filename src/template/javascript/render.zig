@@ -20,7 +20,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
 
             if (frame.execution.vm == null) {
                 const vm = try renderer.arena.create(VM);
-                vm.* = try VM.init(renderer.arena);
+                vm.* = try VM.on(renderer.engine, renderer.arena);
                 frame.execution.vm = vm;
                 try vm.start();
             }
@@ -108,28 +108,8 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 }
             }
 
-            const entries = try vm.check(api.JS_NewObject(vm.context));
-            defer vm.free(entries);
-
-            for (frame.props.entries) |prop| {
-                const value = try Host.entry(vm, frame, prop.value);
-                try vm.set(entries, prop.name, vm.dup(value));
-                try vm.set(props, prop.name, value);
-            }
-
-            try vm.set(props, "entry", vm.dup(entries));
-
             for (frame.props.javascript) |prop| {
                 try vm.set(props, prop.name, vm.dup(prop.value));
-
-                if (api.JS_IsObject(prop.value)) {
-                    const handle = try vm.get(prop.value, "__publr_entry");
-                    defer vm.free(handle);
-
-                    if (api.JS_IsNumber(handle)) {
-                        try vm.set(entries, prop.name, vm.dup(prop.value));
-                    }
-                }
             }
 
             return props;
@@ -175,7 +155,9 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             if (api.JS_IsString(value) or api.JS_IsNumber(value)) {
-                try escape(&buffer.writer, try vm.text(value));
+                const borrowed = try vm.borrow(value);
+                defer vm.release(borrowed);
+                try escape(&buffer.writer, borrowed);
             } else if (api.JS_IsArray(value)) {
                 const size = try vm.length(value);
 
@@ -213,12 +195,15 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             try check_descriptor(vm, value);
             const kind_value = try vm.get(value, "kind");
             defer vm.free(kind_value);
-            const kind = try vm.text(kind_value);
+            const kind = try vm.borrow(kind_value);
+            defer vm.release(kind);
 
             if (std.mem.eql(u8, kind, "text")) {
                 const text = try vm.get(value, "value");
                 defer vm.free(text);
-                return buffer.writer.writeAll(try vm.text(text));
+                const borrowed = try vm.borrow(text);
+                defer vm.release(borrowed);
+                return buffer.writer.writeAll(borrowed);
             }
 
             const children = try vm.get(value, "children");
@@ -240,7 +225,8 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
 
             const name_value = try vm.get(value, "name");
             defer vm.free(name_value);
-            const name = try vm.text(name_value);
+            const name = try vm.borrow(name_value);
+            defer vm.release(name);
 
             if (!valid_name(name)) {
                 return error.InvalidJavaScriptElement;
@@ -362,7 +348,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             bridge_frame.props = .{
                 .javascript = props.items,
             };
-            try native_props(renderer, &bridge_frame, .json);
+            try native_props(renderer, &bridge_frame);
 
             const count_value = try vm.get(children, "length");
             defer vm.free(count_value);
@@ -392,13 +378,9 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             );
         }
 
-        /// `objects`: what a plain object is to the callee, an entry it reads (a template),
-        /// or its JSON (a PJSX component, drawn by JavaScript).
-        pub fn native_props(
-            renderer: *const Renderer,
-            frame: *Frame,
-            objects: enum { entries, json },
-        ) !void {
+        /// The props a PJSX component is drawn with: text as text, a plugin kind's value as its
+        /// text, a list or an object as its JSON.
+        pub fn native_props(renderer: *const Renderer, frame: *Frame) !void {
             std.debug.assert(frame.template.compiled);
 
             if (frame.props.javascript.len == 0) {
@@ -407,9 +389,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
 
             const vm = frame.execution.vm.?;
             var props: std.ArrayList(@import("../render.zig").Prop) = .empty;
-            var entries: std.ArrayList(Renderer.EntryProp) = .empty;
             try props.appendSlice(renderer.arena, frame.props.values);
-            try entries.appendSlice(renderer.arena, frame.props.entries);
 
             for (frame.props.javascript) |prop| {
                 if (api.JS_IsUndefined(prop.value)) {
@@ -425,29 +405,11 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                         continue;
                     }
 
-                    const handle = try vm.get(prop.value, "__publr_entry");
-                    defer vm.free(handle);
-                    var index: u32 = 0;
-
-                    if (objects == .json and !api.JS_IsNumber(handle)) {
-                        try props.append(renderer.arena, .{
-                            .name = prop.name,
-                            .value = try json_of(vm, prop.value),
-                            .kind = .json,
-                        });
-                        continue;
-                    }
-
-                    if (!api.JS_IsNumber(handle) or
-                        api.JS_ToUint32(vm.context, &index, handle) < 0 or
-                        index >= frame.execution.entries.items.len) return error.InvalidEntry;
-                    try entries.append(
-                        renderer.arena,
-                        .{
-                            .name = prop.name,
-                            .value = frame.execution.entries.items[index],
-                        },
-                    );
+                    try props.append(renderer.arena, .{
+                        .name = prop.name,
+                        .value = try json_of(vm, prop.value),
+                        .kind = .json,
+                    });
                     continue;
                 }
 
@@ -465,7 +427,6 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             frame.props.values = props.items;
-            frame.props.entries = entries.items;
         }
 
         pub const Raw = struct {
@@ -633,13 +594,7 @@ fn kind_text(vm: *VM, value: Value) !?[]const u8 {
 
 fn check_descriptor(vm: *VM, value: Value) !void {
     std.debug.assert(api.JS_IsObject(value));
-    const global = api.JS_GetGlobalObject(vm.context);
-    defer vm.free(global);
-    const helpers = try vm.get(global, "__publr");
-    defer vm.free(helpers);
-    const check = try vm.get(helpers, "isNode");
-    defer vm.free(check);
-    const result = try vm.call(check, &.{value});
+    const result = try vm.helper("isNode", &.{value});
     defer vm.free(result);
 
     if (api.JS_ToBool(vm.context, result) != 1) {

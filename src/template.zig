@@ -20,6 +20,7 @@ pub const PjsxComponent = compile.PjsxComponent;
 pub const PjsxProp = compile.PjsxProp;
 pub const Prop = render.Prop;
 pub const Renderer = render.Renderer;
+pub const Engine = @import("template/javascript/engine.zig").Engine;
 pub const PjsxRender = render.PjsxRender;
 pub const PjsxPage = render.PjsxPage;
 pub const Held = @import("template/held.zig").Held;
@@ -71,6 +72,9 @@ pub const LoadError = error{ NoPages, Unsupported, TooManyTemplates, SourceTooLo
 /// The loaded app. Everything in it lives in `arena`; `deinit` frees it all.
 pub const Program = struct {
     arena_state: std.heap.ArenaAllocator,
+    /// The QuickJS runtime its templates were compiled on and render on, kept with it.
+    engine: *Engine,
+    gpa: std.mem.Allocator,
     templates: []Template,
     /// Static before dynamic before catch-all, then by pattern.
     routes: []const Route,
@@ -82,6 +86,10 @@ pub const Program = struct {
     options: Options,
 
     pub fn deinit(program: *Program) void {
+        std.debug.assert(program.engine.prelude.len > 0);
+
+        program.engine.deinit();
+        program.gpa.destroy(program.engine);
         program.arena_state.deinit();
     }
 
@@ -162,10 +170,16 @@ pub fn load(
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
 
+    const engine = try gpa.create(Engine);
+    errdefer gpa.destroy(engine);
+    engine.* = try Engine.init(gpa);
+    errdefer engine.deinit();
+
     const templates = try copy_sources(arena, sources, diagnostic);
     var context: compile.Context = .{
         .arena = arena,
         .templates = templates,
+        .engine = engine,
         .options = options,
     };
 
@@ -195,6 +209,8 @@ pub fn load(
 
     program.* = .{
         .arena_state = arena_state,
+        .engine = engine,
+        .gpa = gpa,
         .templates = templates,
         .routes = table.routes,
         .islands = islands,
@@ -438,10 +454,13 @@ test {
     _ = @import("template/blocks.zig");
     _ = @import("template/components.zig");
     _ = @import("template/expression.zig");
-    _ = @import("template/frontmatter.zig");
+    _ = @import("template/imported.zig");
     _ = @import("template/held.zig");
     _ = @import("template/markup.zig");
     _ = @import("template/javascript/vm.zig");
+    _ = @import("template/javascript/engine.zig");
+    _ = @import("template/javascript/calls.zig");
+    _ = @import("template/javascript/reads.zig");
 }
 
 test "JavaScript renders the seeded marketing components without client code" {
@@ -477,7 +496,6 @@ test "JavaScript renders the seeded marketing components without client code" {
     try testing.expect(contains(first, "2 of 4 pages updated"));
     try testing.expect(!contains(first, "<script"));
     try testing.expect(!program.templates[index].dynamic);
-    try testing.expect(program.templates[index].javascript == null);
 }
 
 test "JavaScript keeps lexical helpers, operand semantics, structured props and escaping" {
@@ -514,7 +532,7 @@ test "JavaScript data reads use the host and retain conservative impact" {
         \\const type = 'post';
         \\const posts = Publr.build.getCollection({ type });
         \\const titles = posts.map(post => post.title.toUpperCase());
-        \\const rows = posts[0].data.rows.map(row => row.data.content.toUpperCase());
+        \\const rows = posts[0].rows.map(row => row.content.toUpperCase());
         \\---
         \\<ul>{titles.map(title => <li>{title}</li>)}</ul>
         \\<p>{rows.join(',')}</p>
@@ -532,7 +550,7 @@ test "JavaScript data reads use the host and retain conservative impact" {
     try testing.expectEqual(@as(usize, 1), (try impact.of(arena, program, "post")).pages.len);
 }
 
-test "JavaScript: a repeater's rows carry their fields, and a read's result is indexed" {
+test "JavaScript: a repeater's rows are their fields, and a read's result is indexed" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -540,7 +558,7 @@ test "JavaScript: a repeater's rows carry their fields, and a read's result is i
         \\---
         \\const first = Publr.build.getCollection({ type: 'post' })[0];
         \\const rest = Publr.build.getCollection({ type: 'post' }).slice(1);
-        \\const rows = first.data.rows.map(row => row.content + '=' + row.data.content);
+        \\const rows = first.rows.map(row => row.content + '=' + (row.data === undefined));
         \\---
         \\<p>{first.title}|{rest.length}|{rows.join(',')}</p>
     )}, .{});
@@ -549,19 +567,10 @@ test "JavaScript: a repeater's rows carry their fields, and a read's result is i
         .arena = arena,
     };
     const html = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
-    try testing.expect(contains(html, "<p>Second &lt;post&gt;|1|alpha=alpha,beta=beta</p>"));
-
-    const message = try refuse(&.{source("content/index.publr",
-        \\---
-        \\const posts = Publr.build.getCollection({ type: 'post' });
-        \\---
-        \\<ul>{posts.map((post) => (<li>{post.heading}</li>))}</ul>
-    )}, .{});
-    defer testing.allocator.free(message);
-    try testing.expect(contains(message, "`.data.heading`"));
+    try testing.expect(contains(html, "<p>Second &lt;post&gt;|1|alpha=true,beta=true</p>"));
 }
 
-test "JavaScript passes typed props between native and computed components" {
+test "JavaScript passes props of every kind between components, written or computed" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -655,7 +664,7 @@ test "JavaScript expression boundaries include regex, comments and nested templa
     try testing.expectEqualStrings("<p>1|yes|outer inner 2|3</p>", html);
 }
 
-test "JavaScript entry props reach native components" {
+test "JavaScript: a record passed as a prop reaches the component" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -677,7 +686,7 @@ test "JavaScript entry props reach native components" {
     try testing.expect(contains(html, "Second &lt;post&gt;!"));
 }
 
-test "JavaScript entry props keep the entry namespace in computed components" {
+test "JavaScript: a record passed to a computed component is the same record there" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -691,7 +700,7 @@ test "JavaScript entry props keep the entry namespace in computed components" {
             \\<ul>{cards}</ul>
         ),
         source("components/card.publr", fenced(
-            "const item = props.entry.item; const title = item.title.toUpperCase();",
+            "const item = props.item; const title = item.title.toUpperCase();",
             "<li>{title}</li>",
         )),
     }, .{});
@@ -730,7 +739,7 @@ test "JavaScript supports nested conditional declarations in frontmatter" {
         \\const who = Publr.request.session;
         \\if (who) {
         \\  if (who.email) {
-        \\    const stamp = Publr.request.now();
+        \\    const stamp = Date.now();
         \\  }
         \\}
         \\---
@@ -750,7 +759,7 @@ test "JavaScript supports nested conditional declarations in frontmatter" {
     );
 }
 
-test "Publr.request.visitor: the visitor's id per request, drawn by either engine" {
+test "Publr.request.visitor: the visitor's id per request, empty for one nobody knows" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -927,6 +936,8 @@ pub const TestContext = struct {
     address: []const u8 = "http://localhost:8080",
     /// Where media addresses start, as a plugin gave it; empty for the site's own.
     media_origin: []const u8 = "",
+    /// What the engine said when a render threw, when the test wants to see it.
+    thrown: ?*[]const u8 = null,
 
     pub const Entry = struct {
         id: []const u8,
@@ -944,6 +955,9 @@ pub const TestContext = struct {
         failure: []const u8 = "",
     };
     pub const Data = struct {
+        /// The record's title and slug fields, as a record's document holds them; none in a row.
+        title: ?[]const u8 = null,
+        slug: ?[]const u8 = null,
         content: []const u8,
         related: []const []const u8 = &.{},
         /// The `rows` repeater: one row per text, read as `row.data.content`.
@@ -962,6 +976,8 @@ pub const TestContext = struct {
             }
 
             const text = try std.json.Stringify.valueAlloc(arena, .{
+                .title = data.title,
+                .slug = data.slug,
                 .content = data.content,
                 .excerpt = "an excerpt",
                 .related = data.related,
@@ -969,7 +985,9 @@ pub const TestContext = struct {
                 .price = .{
                     .GBP = 925,
                 },
-            }, .{});
+            }, .{
+                .emit_null_optional_fields = false,
+            });
             return (try std.json.parseFromSlice(
                 std.json.Value,
                 arena,
@@ -1058,9 +1076,11 @@ pub const TestContext = struct {
             .id = "p2",
             .slug = "second",
             .title = "Second <post>",
-            .created_at = "2026-02-02",
-            .updated_at = "2026-02-03",
+            .created_at = "2026-02-02T09:00:00.000Z",
+            .updated_at = "2026-02-03T09:00:00.000Z",
             .data = .{
+                .title = "Second <post>",
+                .slug = "second",
                 .content = "<p>Two</p>",
                 .related = &.{ "p1", "gone", "p2" },
                 .rows = &.{ "alpha", "beta" },
@@ -1070,13 +1090,23 @@ pub const TestContext = struct {
             .id = "p1",
             .slug = "first",
             .title = "First",
-            .created_at = "2026-01-01",
-            .updated_at = "2026-01-01",
+            .created_at = "2026-01-01T09:00:00.000Z",
+            .updated_at = "2026-01-01T09:00:00.000Z",
             .data = .{
+                .title = "First",
+                .slug = "first",
                 .content = "<p>One</p><script>alert(1)</script>",
             },
         },
     };
+
+    pub fn report_javascript_error(ctx: *const TestContext, message: []const u8) void {
+        std.debug.assert(message.len > 0);
+
+        const kept = ctx.thrown orelse return;
+
+        kept.* = ctx.arena.dupe(u8, message) catch "";
+    }
 
     pub fn prerender(ctx: *const TestContext) TestContext {
         return .{
@@ -1296,12 +1326,6 @@ pub const TestContext = struct {
         return if (std.mem.eql(u8, name, "theme")) "dark" else null;
     }
 
-    pub fn random(ctx: *const TestContext, bound: u32) i64 {
-        _ = ctx;
-
-        return @intCast(bound - 1);
-    }
-
     pub fn call(ctx: *const TestContext, operation: []const u8) !Entry {
         std.debug.assert(operation.len > 0);
 
@@ -1439,6 +1463,7 @@ fn render_test(
         .templates = program.templates,
         .pjsx = &.{},
         .arena = arena,
+        .engine = program.engine,
     };
 
     try renderer.render(&out.writer, index, ctx, .{});
@@ -1476,11 +1501,11 @@ test "an app loads: queries, a loop, set:html, a layout with slot and props, rou
             \\---
             \\import Base from '../../layouts/base.publr';
             \\const post = Publr.build.getEntry();
-            \\const body = post.data.content ?? '';
+            \\const body = post.content ?? '';
             \\---
             \\<Base title={post.title}>
             \\  <h1>{post.title}</h1>
-            \\  <p data-id={post.id}>{post.updated_at}</p>
+            \\  <p data-id={post._id}>{post._updatedAt}</p>
             \\  <div class="body prose" set:html={body} />
             \\</Base>
         ),
@@ -1501,7 +1526,7 @@ test "an app loads: queries, a loop, set:html, a layout with slot and props, rou
         source("content/404.publr", "<p>lost</p>"),
         source("layouts/base.publr",
             \\---
-            \\const ts = Publr.build.now();
+            \\const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
             \\---
             \\<!DOCTYPE html>
             \\<html><head><title>{props.title ?? "Site"}</title></head>
@@ -1523,10 +1548,6 @@ test "an app loads: queries, a loop, set:html, a layout with slot and props, rou
     try testing.expectEqualStrings("p-4", program.classes[1]);
     try testing.expectEqualStrings("prose", program.classes[2]);
 
-    const layout = program.templates[program.find("layouts/base.publr").?];
-    try testing.expectEqual(@as(usize, 1), layout.props.?.len);
-    try testing.expectEqualStrings("title", layout.props.?[0]);
-
     // A post page: the entry by slug, the title escaped, the body raw.
     const single_index = program.routes[2].template;
     const second_ctx: TestContext = .{
@@ -1538,7 +1559,7 @@ test "an app loads: queries, a loop, set:html, a layout with slot and props, rou
         "<style>/* css */</style></head>";
     try testing.expect(std.mem.startsWith(u8, single, head));
     try testing.expect(contains(single, "<h1>Second &lt;post&gt;</h1>"));
-    try testing.expect(contains(single, "<p data-id=\"p2\">2026-02-03</p>"));
+    try testing.expect(contains(single, "<p data-id=\"p2\">2026-02-03T09:00:00.000Z</p>"));
     try testing.expect(contains(single, "<div class=\"body prose\"><p>Two</p></div>"));
     try testing.expect(contains(single, "<footer>1970-01-01 00:00:01</footer>"));
     const nope_ctx: TestContext = .{
@@ -1584,11 +1605,11 @@ const welcome_source = source("components/welcome.dynamic.publr",
     \\const session = Publr.request.session;
     \\const latest = Publr.request.getCollection({ type: 'post', limit: 1 });
     \\---
-    \\<p>For {session.email ?? props.fallbackWho ?? "a guest"}:
+    \\<p>For {session?.email ?? props.fallbackWho ?? "a guest"}:
     \\{latest.map((p) => (<b>{p.title}</b>))}</p>
 );
 
-test "references: getReferences follows a field, a component takes an entry, entry.type" {
+test "references: getReferences follows a field, a component takes a record, its _type" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1596,13 +1617,13 @@ test "references: getReferences follows a field, a component takes an entry, ent
     const program = try load_test(&.{
         source("components/card.publr",
             \\---
-            \\const item = props.entry.item;
+            \\const item = props.item;
             \\const more = Publr.build.getReferences(item, 'related');
             \\const first = Publr.build.getReference(item, 'related');
             \\const note = props.note ?? '?';
             \\---
-            \\<li data-type={item.type}>{item.title}{note}
-            \\ ({more.length}/{first.id})</li>
+            \\<li data-type={item._type}>{item.title}{note}
+            \\ ({more.length}/{first._id})</li>
         ),
         source("content/posts/[slug].publr",
             \\---
@@ -1610,7 +1631,7 @@ test "references: getReferences follows a field, a component takes an entry, ent
             \\const post = Publr.build.getEntry();
             \\const related = Publr.build.getReferences(post, 'related');
             \\---
-            \\<p>{post.type}</p>
+            \\<p>{post._type}</p>
             \\<ul>{related.map((item) => (<Card item={item} note="!" />))}</ul>
         ),
         source("content/index.publr",
@@ -1633,11 +1654,6 @@ test "references: getReferences follows a field, a component takes an entry, ent
         ),
     }, .{});
     defer destroy(program);
-
-    const card = program.templates[program.find("components/card.publr").?];
-    try testing.expectEqual(@as(usize, 2), card.props.?.len);
-    try testing.expectEqual(@as(usize, 1), card.entry_props.len);
-    try testing.expectEqualStrings("item", card.entry_props[0]);
 
     // "gone" is left out; "p2" points back at the page's own entry, whose related list
     // is followed one level down by the card.
@@ -1676,7 +1692,7 @@ test "references: one the reader may not read stands in place, saying its type a
             \\const related = Publr.build.getReferences(post, 'related');
             \\---
             \\<ul>{related.map((item) => (
-            \\  <li>{item.restricted && item.reason}{item.title}</li>
+            \\  <li>{item._restricted && item._reason}{item.title}</li>
             \\))}</ul>
         ),
         source("content/notes/[slug].publr",
@@ -1684,7 +1700,7 @@ test "references: one the reader may not read stands in place, saying its type a
             \\const post = Publr.build.getEntry({ type: 'post' });
             \\const related = Publr.build.getReferences(post, 'related');
             \\const names = related.map((item) =>
-            \\  item.restricted ? `(${item.reason})` : item.title);
+            \\  item._restricted ? `(${item._reason})` : item.title);
             \\---
             \\<p>{names.join(', ')}</p>
         ),
@@ -1704,7 +1720,7 @@ test "references: one the reader may not read stands in place, saying its type a
     try testing.expect(contains(scripted, "First, (access), Second &lt;post&gt;"));
 }
 
-test "entries: parent reads as null where the entry is not a term under another" {
+test "entries: a record has no parent; a term's is the id of the one above" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1719,7 +1735,7 @@ test "entries: parent reads as null where the entry is not a term under another"
         source("content/notes/[slug].publr",
             \\---
             \\const post = Publr.build.getEntry({ type: 'post' });
-            \\const above = post.parent === null ? 'root' : post.parent;
+            \\const above = post.parent === undefined ? 'root' : post.parent;
             \\---
             \\<p>{above}</p>
         ),
@@ -1738,7 +1754,7 @@ test "entries: parent reads as null where the entry is not a term under another"
     try testing.expect(contains(scripted, "<p>root</p>"));
 }
 
-test "repeaters: a data field with no fallback is the rows, each read as an entry" {
+test "repeaters: a repeater field is its rows, each the row's own fields" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1747,10 +1763,10 @@ test "repeaters: a data field with no fallback is the rows, each read as an entr
         source("content/posts/[slug].publr",
             \\---
             \\const post = Publr.build.getEntry();
-            \\const rows = post.data.rows;
-            \\const none = post.data.missing;
+            \\const rows = post.rows;
+            \\const none = post.missing ?? [];
             \\---
-            \\<ol>{rows.map((row) => (<li>{row.data.content}</li>))}</ol>
+            \\<ol>{rows.map((row) => (<li>{row.content}</li>))}</ol>
             \\<i>{rows.length}/{none.length}</i>
         ),
     }, .{});
@@ -1763,21 +1779,9 @@ test "repeaters: a data field with no fallback is the rows, each read as an entr
     const page_index = program.find("content/posts/[slug].publr").?;
     const page = try render_test(arena, program, page_index, &ctx);
     try testing.expectEqualStrings("<ol><li>alpha</li><li>beta</li></ol>\n<i>2/0</i>", page);
-
-    const message = try refuse(&.{
-        source("content/posts/[slug].publr",
-            \\---
-            \\const post = Publr.build.getEntry();
-            \\const rows = post.data.rows + 1;
-            \\---
-            \\<b>{rows.length}</b>
-        ),
-    }, .{});
-    defer testing.allocator.free(message);
-    try testing.expect(contains(message, "needs a ?? fallback"));
 }
 
-test "money: a field written as the site writes it, natively and in script" {
+test "money: a field written as the site writes it; anything else writes nothing" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1786,8 +1790,8 @@ test "money: a field written as the site writes it, natively and in script" {
         source("content/posts/[slug].publr",
             \\---
             \\const post = Publr.build.getEntry();
-            \\const price = Publr.build.money(post.data.price);
-            \\const euros = Publr.build.money(post.data.price, 'EUR');
+            \\const price = Publr.build.money(post.price);
+            \\const euros = Publr.build.money(post.price, 'EUR');
             \\---
             \\<b>{price}</b><i>{euros}</i>
         ),
@@ -1795,7 +1799,7 @@ test "money: a field written as the site writes it, natively and in script" {
             \\---
             \\const posts = Publr.build.getCollection({ type: 'post' });
             \\---
-            \\<ul>{posts.map(post => <li>{Publr.build.money(post.data.price)}</li>)}</ul>
+            \\<ul>{posts.map(post => <li>{Publr.build.money(post.price)}</li>)}</ul>
         ),
     }, .{});
     defer destroy(program);
@@ -1805,7 +1809,6 @@ test "money: a field written as the site writes it, natively and in script" {
         .slug = "second",
     };
     const page_index = program.find("content/posts/[slug].publr").?;
-    try testing.expect(program.templates[page_index].javascript == null);
     const page = try render_test(arena, program, page_index, &ctx);
     try testing.expectEqualStrings("<b>£925</b><i></i>", page);
 
@@ -1813,7 +1816,7 @@ test "money: a field written as the site writes it, natively and in script" {
     const listing = try render_test(arena, program, index, &ctx);
     try testing.expect(contains(listing, "<li>£925</li>"));
 
-    const message = try refuse(&.{
+    const cheap = try load_test(&.{
         source("content/index.publr",
             \\---
             \\const price = Publr.build.money('cheap');
@@ -1821,8 +1824,9 @@ test "money: a field written as the site writes it, natively and in script" {
             \\<b>{price}</b>
         ),
     }, .{});
-    defer testing.allocator.free(message);
-    try testing.expect(contains(message, "money takes a field of an entry"));
+    defer destroy(cheap);
+    const nothing = try render_test(arena, cheap, cheap.find("content/index.publr").?, &ctx);
+    try testing.expectEqualStrings("<b></b>", nothing);
 }
 
 test "base: a script's source goes under the base the project is served at, its body not" {
@@ -1891,7 +1895,7 @@ test "base: media addresses start where the site's media is served, the rest und
     try testing.expect(contains(served, "href=\"/demo/shop/cart\""));
 }
 
-test "set:html: whatever a page prints as markup is sanitized, natively and in script" {
+test "set:html: what a page prints as markup is sanitized, a field or a computed value" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1901,7 +1905,7 @@ test "set:html: whatever a page prints as markup is sanitized, natively and in s
             \\---
             \\const post = Publr.build.getEntry();
             \\---
-            \\<div set:html={post.data.content} />
+            \\<div set:html={post.content} />
         ),
         source("content/scripted.publr",
             \\---
@@ -1917,20 +1921,18 @@ test "set:html: whatever a page prints as markup is sanitized, natively and in s
         .arena = arena,
         .slug = "first",
     };
-    const native_index = program.find("content/posts/[slug].publr").?;
-    try testing.expect(program.templates[native_index].javascript == null);
-    const native = try render_test(arena, program, native_index, &ctx);
-    try testing.expect(contains(native, "<div><p>One</p></div>"));
-    try testing.expect(!contains(native, "script"));
+    const field_index = program.find("content/posts/[slug].publr").?;
+    const field = try render_test(arena, program, field_index, &ctx);
+    try testing.expect(contains(field, "<div><p>One</p></div>"));
+    try testing.expect(!contains(field, "script"));
 
     const scripted_index = program.find("content/scripted.publr").?;
-    try testing.expect(program.templates[scripted_index].javascript != null);
     const scripted = try render_test(arena, program, scripted_index, &ctx);
     try testing.expect(contains(scripted, "<div><b>kept</b><img src=\"x\"></div>"));
     try testing.expect(!contains(scripted, "onerror"));
 }
 
-test "set:json: a script's data as JSON that cannot close it, natively and in script" {
+test "set:json: a script's data as JSON that cannot close it, a field or a computed value" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1940,7 +1942,7 @@ test "set:json: a script's data as JSON that cannot close it, natively and in sc
             \\---
             \\const post = Publr.build.getEntry();
             \\---
-            \\<script type="application/ld+json" set:json={post.data.content} />
+            \\<script type="application/ld+json" set:json={post.content} />
         ),
         source("content/scripted.publr",
             \\---
@@ -1957,16 +1959,15 @@ test "set:json: a script's data as JSON that cannot close it, natively and in sc
         .arena = arena,
         .slug = "first",
     };
-    const native_index = program.find("content/posts/[slug].publr").?;
-    const native = try render_test(arena, program, native_index, &ctx);
+    const field_index = program.find("content/posts/[slug].publr").?;
+    const field = try render_test(arena, program, field_index, &ctx);
     try testing.expect(contains(
-        native,
+        field,
         "<script type=\"application/ld+json\">\"\\u003cp\\u003eOne\\u003c/p\\u003e",
     ));
-    try testing.expect(!contains(native, "<script>alert"));
+    try testing.expect(!contains(field, "<script>alert"));
 
     const scripted_index = program.find("content/scripted.publr").?;
-    try testing.expect(program.templates[scripted_index].javascript != null);
     const scripted = try render_test(arena, program, scripted_index, &ctx);
     try testing.expect(contains(scripted, "<script type=\"application/ld+json\">{\"@type\":" ++
         "\"Product\",\"name\":\"Sink \\u003c/script\\u003e\\u003cb\\u003e\",\"price\":12}" ++
@@ -1982,7 +1983,7 @@ test "set:json: a script's data as JSON that cannot close it, natively and in sc
     try testing.expect(contains(with_content, "takes no content"));
 }
 
-test "set:markdown: a field's Markdown printed as HTML, sanitized, natively and in script" {
+test "set:markdown: Markdown printed as HTML, sanitized, a field or a computed value" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1992,7 +1993,7 @@ test "set:markdown: a field's Markdown printed as HTML, sanitized, natively and 
             \\---
             \\const post = Publr.build.getEntry();
             \\---
-            \\<div set:markdown={post.data.content} />
+            \\<div set:markdown={post.content} />
         ),
         source("content/scripted.publr",
             \\---
@@ -2008,14 +2009,12 @@ test "set:markdown: a field's Markdown printed as HTML, sanitized, natively and 
         .arena = arena,
         .slug = "first",
     };
-    const native_index = program.find("content/posts/[slug].publr").?;
-    try testing.expect(program.templates[native_index].javascript == null);
-    const native = try render_test(arena, program, native_index, &ctx);
-    try testing.expect(contains(native, "<div><p>One</p>"));
-    try testing.expect(!contains(native, "script"));
+    const field_index = program.find("content/posts/[slug].publr").?;
+    const field = try render_test(arena, program, field_index, &ctx);
+    try testing.expect(contains(field, "<div><p>One</p>"));
+    try testing.expect(!contains(field, "script"));
 
     const scripted_index = program.find("content/scripted.publr").?;
-    try testing.expect(program.templates[scripted_index].javascript != null);
     const scripted = try render_test(arena, program, scripted_index, &ctx);
     try testing.expect(contains(scripted, "<h1>Hi</h1>"));
     try testing.expect(contains(scripted, "<em>there</em> <a href=\"/docs\" rel="));
@@ -2154,7 +2153,7 @@ test "reads: get, findOne and find by one field run as script; more than one fie
             \\const all = Publr.build.find('post');
             \\const some = Publr.build.find('post', { title: 'First' });
             \\---
-            \\<p>{first.title}|{none === null ? "none" : "?"}|{named.id}|{all.length}|
+            \\<p>{first.title}|{none === null ? "none" : "?"}|{named._id}|{all.length}|
             \\{some.length}</p>
         ),
         source("content/two.publr",
@@ -2347,7 +2346,7 @@ const latest_component = source(
 );
 const greeting_component = source(
     "components/greeting.dynamic.publr",
-    fenced("const who = Publr.request.session;", "{who.email ?? \"\"}"),
+    fenced("const who = Publr.request.session;", "{who?.email ?? \"\"}"),
 );
 const latest_import = "import Latest from '../components/latest.publr';";
 const greeting_import = "import Greeting from '../components/greeting.dynamic.publr';";
@@ -2400,26 +2399,21 @@ const refusals = [_]Refusal{
         .sources = &.{
             source("content/index.publr", fenced("const posts = Publr.build.getCollection();", "")),
         },
-        .message = "content/index.publr: getCollection() needs a collection directory " ++
-            "(content/<type>s/index.publr) or a type option",
+        .message = "content/index.publr: getCollection() reads the type its place in " ++
+            "content/ names (content/posts/ reads post), and this template has none: " ++
+            "name the type, getCollection({ type: 'post' })",
     },
     .{
         .sources = &.{
             source("content/index.publr", fenced("const posts = Publr.getCollection();", "")),
         },
         .message = "content/index.publr: Publr.* is namespaced by when the answer is known: " ++
-            "Publr.build.* or Publr.request.*, not Publr.getCollection()",
+            "Publr.build.* or Publr.request.*, not Publr.getCollection",
     },
     .{
         .sources = &.{
-            index_page,
-            source("layouts/base.publr", fenced("const ts = Date.now();", "")),
+            source("content/visit.publr", fenced("const who = Publr.request.session;", "")),
         },
-        .message = "layouts/base.publr: Date.now() does not say when: write Publr.build.now() " ++
-            "or Publr.request.now()",
-    },
-    .{
-        .sources = &.{source("content/visit.publr", fenced("const ts = Publr.request.now();", ""))},
         .message = "content/visit.publr reads the dynamic API (Publr.request), so it is dynamic " ++
             "and its name has to say so. Rename it to visit.dynamic.publr",
     },
@@ -2445,26 +2439,23 @@ const refusals = [_]Refusal{
         ) },
         .message = "Template components/mixed.dynamic.publr is using the dynamic API " ++
             "(Publr.request), so it renders per request. Read everything through the " ++
-            "dynamic API: Publr.request.getCollection({ type: 'post' })",
+            "dynamic API: Publr.request.*, not Publr.build.*",
     },
     .{
         .sources = &.{ index_page, source(
             "components/x.publr",
             fenced("const posts = Publr.build.getCollection({ limit: 3 });", ""),
         ) },
-        .message = "components/x.publr: a component has no position in content/ — name the " ++
-            "type: getCollection({ type: 'post' })",
+        .message = "components/x.publr: getCollection() reads the type its place in " ++
+            "content/ names (content/posts/ reads post), and this template has none: " ++
+            "name the type, getCollection({ type: 'post' })",
     },
     .{
         .sources = &.{
             source("content/[slug].publr", fenced("const slug = Astro.params.slug;", "")),
         },
-        .message = "content/[slug].publr: the Publr format has no Astro vocabulary: " ++
-            "const slug = Astro.params.slug;",
-    },
-    .{
-        .sources = &.{source("content/index.publr", "<p>{nope}</p>")},
-        .message = "content/index.publr: `nope` is not declared",
+        .message = "content/[slug].publr: the Publr format has no Astro vocabulary: a page " ++
+            "reads through Publr.build and Publr.request, and a component its props",
     },
     .{
         .sources = &.{source("content/index.publr", "<p><slot /></p>")},
@@ -2534,8 +2525,7 @@ const refusals = [_]Refusal{
                 "{posts.map((p) => (<Latest heading={p.title} island />))}",
             )),
         },
-        .message = "content/oops.publr: <Latest> — island props must be string literals: the " ++
-            "fragment is built once and shared by every page that names it",
+        .message = "content/oops.publr: place island directives outside computed JSX",
     },
     .{
         .sources = &.{
@@ -2558,7 +2548,7 @@ const refusals = [_]Refusal{
         .sources = &.{
             source("components/welcome.dynamic.publr", fenced(
                 "const who = Publr.request.session;",
-                "{who.email ?? \"\"}",
+                "{who?.email ?? \"\"}",
             )),
             source("content/oops.publr", fenced(
                 "import Welcome from '../components/welcome.dynamic.publr';",
@@ -2572,7 +2562,7 @@ const refusals = [_]Refusal{
         .sources = &.{
             source("components/kidded.dynamic.publr", fenced(
                 "const session = Publr.request.session;",
-                "<b>{session.email ?? \"\"}</b><slot />",
+                "<b>{session?.email ?? \"\"}</b><slot />",
             )),
             index_page,
         },
@@ -2646,64 +2636,6 @@ const refusals = [_]Refusal{
         .message = "content/wrong.publr: components/fresh.dynamic.publr is dynamic, so it " ++
             "renders per request wherever it is placed. Say so here: <Fresh dynamic />",
     },
-    // Entry props: declared in the frontmatter, passed as entries at every call site.
-    .{
-        .sources = &.{ card_component, source("content/posts/[slug].publr", fenced(
-            "import Card from '../../components/card.publr';",
-            "<Card note=\"!\" />",
-        )) },
-        .message = "content/posts/[slug].publr: <Card> needs item={…}: components/card.publr " ++
-            "reads it as an entry",
-    },
-    .{
-        .sources = &.{ card_component, source("content/posts/[slug].publr", fenced(
-            "import Card from '../../components/card.publr';",
-            "<Card item=\"first\" />",
-        )) },
-        .message = "content/posts/[slug].publr: <Card item=\"…\"> — item takes an entry, not a " ++
-            "string: item={…}",
-    },
-    .{
-        .sources = &.{
-            source("components/card.publr", fenced(
-                "const item = props.entry.item;",
-                "<b>{props.item}</b>",
-            )),
-            index_page,
-        },
-        .message = "components/card.publr: props.item is an entry: read it in the frontmatter, " ++
-            "const item = props.entry.item;",
-    },
-    .{
-        .sources = &.{
-            card_component,
-            source("content/posts/[slug].publr",
-                \\---
-                \\import Card from '../../components/card.publr';
-                \\const post = Publr.build.getEntry();
-                \\---
-                \\<Card item={post} note={post} />
-            ),
-        },
-        .message = "content/posts/[slug].publr: <Card note={…}> passes an entry; note is a " ++
-            "string prop (a component declares an entry prop as const note = props.entry.note;)",
-    },
-    .{
-        .sources = &.{source("content/index.publr", fenced(
-            "const posts = Publr.build.getCollection({ type: 'post' });\n" ++
-                "const more = Publr.build.getReferences(posts, 'related');",
-            "<b>{more.length}</b>",
-        ))},
-        .message = "content/index.publr: getReferences follows a field of an entry; `posts` is " ++
-            "a collection",
-    },
-    .{
-        .sources = &.{source("content/index.publr", fenced(
-            "const item = props.entry.item;",
-            "<b>{item.title}</b>",
-        ))},
-        .message = "content/index.publr: `props` belong to layouts; pages read `ctx`",
-    },
     .{
         .sources = &.{source("content/index.publr", fenced(
             "const go = Publr.build.redirect('/elsewhere');",
@@ -2722,14 +2654,6 @@ const refusals = [_]Refusal{
         },
         .message = "components/go.dynamic.publr: only a page can redirect, " ++
             "not a layout or a component",
-    },
-    .{
-        .sources = &.{source("content/go.dynamic.publr", fenced(
-            "const who = Publr.request.session;\nconst go = Publr.request.redirect(who);",
-            "",
-        ))},
-        .message = "content/go.dynamic.publr: redirect() takes a path, a string: " ++
-            "empty for no redirect",
     },
     .{
         .sources = &.{source("content/index.publr", fenced(
@@ -2771,14 +2695,6 @@ const refusals = [_]Refusal{
             "`<namespace>.<verb>` or `app.<feature>.<verb>`: app.welcome",
     },
     .{
-        .sources = &.{source("content/go.dynamic.publr", fenced(
-            "Publr.request.session;",
-            "",
-        ))},
-        .message = "content/go.dynamic.publr: `Publr.request.session` reads a value and does " ++
-            "nothing on its own: name it, const value = Publr.request.session",
-    },
-    .{
         .sources = &.{source("content/index.publr", fenced(
             "Publr.build.redirect('/elsewhere');",
             "",
@@ -2792,19 +2708,7 @@ const refusals = [_]Refusal{
             "",
         ))},
         .message = "content/go.dynamic.publr: Publr.* is namespaced by when the answer is " ++
-            "known: Publr.build.* or Publr.request.*, not Publr.go.redirect('/elsewhere')",
-    },
-    .{
-        .sources = &.{source("content/go.dynamic.publr", fenced(
-            "const who = Publr.request.session;\nif (who) {\n  Publr.request.redirect('/x');",
-            "",
-        ))},
-        .message = "content/go.dynamic.publr: an `if` block in the frontmatter is never " ++
-            "closed with `}`",
-    },
-    .{
-        .sources = &.{source("content/go.dynamic.publr", fenced("} else {", ""))},
-        .message = "content/go.dynamic.publr: `else` without an `if`",
+            "known: Publr.build.* or Publr.request.*, not Publr.go",
     },
 };
 
@@ -2892,7 +2796,7 @@ test "call: a page runs an operation when it renders, after its redirects" {
     try testing.expectEqual(@as(usize, 2), calls.items.len);
 }
 
-test "conditions: `!`, `&&` and `||` read truthiness and give true or false" {
+test "conditions: `!`, `&&` and `||` mean what they mean in JavaScript, operands included" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -2903,6 +2807,7 @@ test "conditions: `!`, `&&` and `||` read truthiness and give true or false" {
         \\const agent = Publr.request.header('user-agent');
         \\---
         \\<p>[{session && agent ? "both" : "not both"}|{!session || !agent ? "gap" : "none"}]</p>
+        \\<i>{agent && agent.length}|{"agent " + (agent || "nobody")}|{false}|{0}</i>
     )}, .{});
     defer destroy(program);
 
@@ -2921,6 +2826,8 @@ test "conditions: `!`, `&&` and `||` read truthiness and give true or false" {
 
     try testing.expect(contains(try render_test(arena, program, index, &full), "[both|none]"));
     try testing.expect(contains(try render_test(arena, program, index, &half), "[not both|gap]"));
+    const operands = try render_test(arena, program, index, &half);
+    try testing.expect(contains(operands, "<i>1|agent x||0</i>"));
 }
 
 test "userField: the signed-in user's custom field as text, null when not there" {
@@ -2954,7 +2861,7 @@ test "userField: the signed-in user's custom field as text, null when not there"
 }
 
 const card_component = source("components/card.publr", fenced(
-    "const item = props.entry.item;",
+    "const item = props.item;",
     "<li>{item.title}{props.note ?? \"\"}</li>",
 ));
 
@@ -3141,7 +3048,7 @@ test "dynamic site: every template is live and `island` embeds, plain server ren
     const program = try load_test(&.{
         source("components/greeting.dynamic.publr", fenced(
             "const session = Publr.request.session;",
-            "{session.email ?? \"nobody\"}",
+            "{session?.email ?? \"nobody\"}",
         )),
         source("components/latest.publr", fenced(posts_query, "<b>{posts.length}</b><slot />")),
         source("content/index.publr",
@@ -3238,7 +3145,7 @@ test "invalid app paths and error-only apps fail loading gracefully" {
 
 test "deep expressions and empty request names fail at app compilation" {
     for ([_][]const u8{
-        "<p>{" ++ &@as([100]u8, @splat('(')) ++ "'text'" ++ &@as([100]u8, @splat(')')) ++ "}</p>",
+        "<p>{" ++ &@as([100]u8, @splat('[')) ++ "'text'" ++ &@as([100]u8, @splat(']')) ++ "}</p>",
         "---\nconst header_value = Publr.request.header('');\n---\n<p>Hi</p>",
         "---\nconst cookie_value = Publr.request.cookie('');\n---\n<p>Hi</p>",
     }) |template_text| {
@@ -3402,4 +3309,128 @@ test "a page named .isr is routed as its stem, built on its first visit" {
     }
 
     try testing.expectEqual(@as(u32, 1), isr_routes);
+}
+
+test "reads: the record a [slug] page reads and the types its reads name, from its source" {
+    const program = try load_test(&.{
+        source("content/products/[slug].publr",
+            \\---
+            \\const item = Publr.build.getEntry({ type: 'post' });
+            \\const posts = Publr.build.getCollection({ type: 'post', limit: 3 });
+            \\---
+            \\<p>{item.title}{posts.length}</p>
+        ),
+        source("content/index.publr",
+            \\---
+            \\const home = Publr.build.getEntry({ type: 'post', slug: 'first' });
+            \\const found = Publr.build.query('*[_type == "post"]');
+            \\---
+            \\<p>{home.title}{found.length}</p>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const single = program.templates[program.find("content/products/[slug].publr").?];
+    try testing.expectEqualStrings("post", single.entry.?.type_id);
+    try testing.expect(!single.entry.?.first);
+    try testing.expect(!single.reads.any);
+    try testing.expectEqualStrings("post", single.reads.lists[0]);
+
+    const index = program.templates[program.find("content/index.publr").?];
+    try testing.expectEqualStrings("first", index.entry.?.slug.?);
+    try testing.expect(index.reads.any);
+    try testing.expect(index.features.len >= 2);
+}
+
+test "an error names the template's own line, in the frontmatter and in the body" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try load_test(&.{
+        source("content/front.publr",
+            \\---
+            \\import Base from '../layouts/plain.publr';
+            \\const fine = 1;
+            \\const broken = null;
+            \\const name = broken.title;
+            \\---
+            \\<p>{fine}</p>
+        ),
+        source("content/body.publr",
+            \\---
+            \\const broken = null;
+            \\---
+            \\<ul>
+            \\  <li>{'first'}</li>
+            \\  {[1, 2].map((number) => (
+            \\    <li>{number}</li>
+            \\  ))}
+            \\  <li>{broken.title}</li>
+            \\</ul>
+        ),
+        source("layouts/plain.publr", "<slot />"),
+    }, .{});
+    defer destroy(program);
+
+    for ([_][2][]const u8{
+        .{ "content/front.publr", "content/front.publr:5" },
+        .{ "content/body.publr", "content/body.publr:9" },
+    }) |case| {
+        var thrown: []const u8 = "";
+        const ctx: TestContext = .{
+            .arena = arena,
+            .thrown = &thrown,
+        };
+        const rendered = render_test(arena, program, program.find(case[0]).?, &ctx);
+
+        try testing.expectError(error.JavaScript, rendered);
+        try testing.expect(contains(thrown, case[1]));
+    }
+}
+
+test "Date: the build's time in a page built ahead, the request's in a dynamic one" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try load_test(&.{
+        source("content/built.publr", "<p>{Date.now()}|{new Date().getTime()}</p>"),
+        source("content/drawn.dynamic.publr", "<p>{Date.now()}|{new Date(5000).getTime()}</p>"),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+        .live = true,
+    };
+    const built = try render_test(arena, program, program.find("content/built.publr").?, &ctx);
+    const drawn_index = program.find("content/drawn.dynamic.publr").?;
+    const drawn = try render_test(arena, program, drawn_index, &ctx);
+
+    try testing.expectEqualStrings("<p>1000|1000</p>", built);
+    try testing.expectEqualStrings("<p>2000|5000</p>", drawn);
+}
+
+test "Math.random: flagged in a page built ahead unless said to be meant; free when dynamic" {
+    const program = try load_test(&.{
+        source("content/unmeant.publr", "<p>{Math.random() < 2 ? 'yes' : 'no'}</p>"),
+        source("content/meant.publr",
+            \\---
+            \\// publr: random on purpose
+            \\const pick = Math.random();
+            \\---
+            \\<p>{pick < 2 ? 'yes' : 'no'}</p>
+        ),
+        source("content/drawn.dynamic.publr", "<p>{Math.random() < 2 ? 'yes' : 'no'}</p>"),
+    }, .{});
+    defer destroy(program);
+
+    const unmeant = program.templates[program.find("content/unmeant.publr").?];
+    try testing.expectEqual(@as(usize, 1), unmeant.warnings.len);
+    try testing.expect(contains(unmeant.warnings[0], "// publr: random on purpose"));
+
+    const meant = program.templates[program.find("content/meant.publr").?];
+    try testing.expectEqual(@as(usize, 0), meant.warnings.len);
+
+    const drawn = program.templates[program.find("content/drawn.dynamic.publr").?];
+    try testing.expectEqual(@as(usize, 0), drawn.warnings.len);
 }

@@ -4,9 +4,9 @@
 import Base from '../layouts/base.publr';
 import SignedIn from '../dynamic/signed-in.dynamic.publr';
 import LatestPosts from '../components/latest-posts.publr';
-const now = Publr.request.now();
+const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
 const agent = Publr.request.header('user-agent');
-const lucky = Publr.request.random(100);
+const lucky = Math.floor(Math.random() * 100);
 ---
 <Base title="Your visit · Publr">
   <section class="mx-auto max-w-prose px-6 pt-16 pb-16">

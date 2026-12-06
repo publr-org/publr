@@ -180,6 +180,9 @@ pub const AppsFolder = struct {
     dir: []const u8,
     /// The apps read again and swapped in: null when they load, else why they do not.
     reload: *const fn (context: *anyopaque) ?[]const u8,
+    /// What the apps last loaded or checked do that loads but is likely not meant, each a line
+    /// naming the app and the template, in `arena`.
+    warnings: *const fn (context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8,
 };
 
 /// What a view's `ctx` carries on the server: who is looking, and the page.

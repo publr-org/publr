@@ -104,7 +104,6 @@ pub fn component(
         try read_attribute(compiler, name, callee, &site, attr);
     }
 
-    try check_entry_props(compiler, name, callee, &site);
     try check_placement(compiler, name, callee, &site);
 
     if (site.is_island() and !compiler.context.options.dynamic) {
@@ -168,10 +167,6 @@ fn read_attribute(
         return;
     }
 
-    if (!reads_prop(callee, attr.name)) {
-        return compiler.fail("<{s}> never reads props.{s}", .{ name, attr.name });
-    }
-
     if (site.props.items.len == compile.props_max) {
         return compiler.fail(
             "<{s}> has more than {d} props at this call site",
@@ -182,12 +177,6 @@ fn read_attribute(
     if (attr.literal) |text| {
         if (std.mem.eql(u8, attr.name, "class") or std.mem.eql(u8, attr.name, "classes")) {
             try markup.collect_classes(compiler, text);
-        }
-        if (is_entry_prop(callee, attr.name)) {
-            return compiler.fail(
-                "<{s} {s}=\"…\"> — {s} takes an entry, not a string: {s}={{…}}",
-                .{ name, attr.name, attr.name, attr.name },
-            );
         }
 
         const literal: ast.PropArg = .{
@@ -211,50 +200,21 @@ fn read_attribute(
         );
     };
 
-    try expression_prop(compiler, name, callee, site, attr.name, text);
+    try expression_prop(compiler, site, attr.name, text);
     try site.literals.append(compiler.arena, "");
 }
 
-/// `name={expr}`: a string (or optional string) for a string prop, an entry for a prop
-/// the component declares as one.
+/// `name={expr}`: whatever the expression gives, the component reads as `props.<name>`.
 fn expression_prop(
     compiler: *Compiler,
-    name: []const u8,
-    callee: *const Template,
     site: *CallSite,
     prop_name: []const u8,
     text: []const u8,
 ) Error!void {
-    std.debug.assert(callee.compiled);
     std.debug.assert(prop_name.len > 0);
+    std.debug.assert(site.props.items.len < compile.props_max);
 
     const value = try expression.expression(compiler, text);
-    const takes_entry = is_entry_prop(callee, prop_name);
-
-    switch (value.type) {
-        .javascript => {},
-        .int, .boolean => if (callee.javascript == null) {
-            return compiler.fail("<{s}> expects a string prop", .{name});
-        },
-        .string, .opt_string => if (takes_entry) {
-            return compiler.fail(
-                "<{s} {s}={{…}}> passes a {s}; {s} takes an entry",
-                .{ name, prop_name, @tagName(value.type), prop_name },
-            );
-        },
-        .entry => if (!takes_entry and callee.javascript == null) {
-            return compiler.fail(
-                "<{s} {s}={{…}}> passes an entry; {s} is a string prop (a component " ++
-                    "declares an entry prop as const {s} = props.entry.{s};)",
-                .{ name, prop_name, prop_name, prop_name, prop_name },
-            );
-        },
-        else => return compiler.fail(
-            "<{s} {s}={{…}}> passes a {s}; props are strings or entries",
-            .{ name, prop_name, @tagName(value.type) },
-        ),
-    }
-
     const computed: ast.PropArg = .{
         .name = prop_name,
         .value = .{
@@ -263,47 +223,6 @@ fn expression_prop(
     };
 
     try site.props.append(compiler.arena, computed);
-}
-
-fn is_entry_prop(callee: *const Template, name: []const u8) bool {
-    std.debug.assert(callee.compiled);
-    std.debug.assert(name.len > 0);
-
-    for (callee.entry_props) |prop| {
-        if (std.mem.eql(u8, prop, name)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-/// An entry prop has no default: every call site passes it.
-fn check_entry_props(
-    compiler: *Compiler,
-    name: []const u8,
-    callee: *const Template,
-    site: *const CallSite,
-) Error!void {
-    std.debug.assert(callee.compiled);
-    std.debug.assert(site.props.items.len <= compile.props_max);
-
-    for (callee.entry_props) |prop| {
-        var passed = false;
-
-        for (site.props.items) |arg| {
-            if (std.mem.eql(u8, arg.name, prop)) {
-                passed = true;
-            }
-        }
-
-        if (!passed) {
-            return compiler.fail(
-                "<{s}> needs {s}={{…}}: {s} reads it as an entry",
-                .{ name, prop, callee.rel },
-            );
-        }
-    }
 }
 
 /// `dynamic-if="<name>"`: a dynamic island fetched only when the browser's condition of
@@ -379,22 +298,6 @@ fn is_island_attribute(name: []const u8) bool {
 
     for (island_attributes) |candidate| {
         if (std.mem.eql(u8, name, candidate)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-fn reads_prop(callee: *const Template, name: []const u8) bool {
-    std.debug.assert(callee.compiled);
-
-    if (callee.javascript != null) {
-        return true;
-    }
-
-    for (callee.props.?) |prop| {
-        if (std.mem.eql(u8, prop, name)) {
             return true;
         }
     }
@@ -788,15 +691,11 @@ fn pjsx_attribute(
         );
     }
 
-    var known: ?compile.PjsxProp = null;
-
     for (lowered.props) |prop| {
-        if (std.mem.eql(u8, prop.name, attr.name)) {
-            known = prop;
-        }
+        if (std.mem.eql(u8, prop.name, attr.name)) break;
+    } else {
+        return compiler.fail("<{s}> has no prop {s}", .{ name, attr.name });
     }
-
-    const prop = known orelse return compiler.fail("<{s}> has no prop {s}", .{ name, attr.name });
 
     if (props.items.len == compile.props_max) {
         return compiler.fail(
@@ -836,23 +735,5 @@ fn pjsx_attribute(
         },
     };
 
-    switch (value.type) {
-        .javascript => try props.append(compiler.arena, computed),
-        .string => try props.append(compiler.arena, computed),
-        // A value that may be null, for a prop the component has a default for: the
-        // default stands.
-        .opt_string => if (prop.has_default) {
-            try props.append(compiler.arena, computed);
-        } else {
-            return compiler.fail(
-                "<{s} {s}={{…}}> may be null, and {s} has no default for {s} — give it a " ++
-                    "fallback: {s}={{… ?? \"…\"}}",
-                .{ name, attr.name, name, attr.name, attr.name },
-            );
-        },
-        else => return compiler.fail(
-            "<{s} {s}={{…}}> passes a {s}; props are strings",
-            .{ name, attr.name, @tagName(value.type) },
-        ),
-    }
+    try props.append(compiler.arena, computed);
 }

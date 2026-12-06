@@ -14,7 +14,7 @@ const posts = Publr.build.getCollection({ limit: 100 });
     <ul class="divide-y divide-line border-t border-line">
       {posts.map((post) => (
         <li class="grid gap-2 py-7 sm:grid-cols-[10rem_1fr] sm:gap-8">
-          <time class="text-sm text-muted">{post.created_at}</time>
+          <time class="text-sm text-muted">{post._createdAt?.slice(0, 10)}</time>
           <h2 class="font-serif text-2xl font-semibold leading-snug"><a href={`/posts/${post.slug ?? ""}`} class="hover:text-accent">{post.title}</a></h2>
         </li>
       ))}

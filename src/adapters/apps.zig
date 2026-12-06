@@ -26,6 +26,7 @@ pub const middleware = @import("apps/middleware.zig");
 pub const edge = @import("apps/edge.zig");
 pub const artifacts = @import("apps/artifacts.zig");
 pub const load = @import("apps/load.zig");
+pub const tried = @import("apps/tried.zig");
 pub const folder = @import("apps/folder.zig");
 pub const provider_slots = @import("apps/provider_slots.zig");
 pub const App = state.App;
@@ -33,6 +34,8 @@ pub const Options = state.Options;
 pub const valid_options = state.valid_options;
 pub const check_apps = state.check_apps;
 pub const check_specs = state.check_specs;
+pub const warnings_of = state.warnings_of;
+pub const loaded_warnings = state.loaded_warnings;
 pub const routes_count: u32 = 1;
 
 const action_stream = @import("apps/action_stream.zig");
@@ -316,6 +319,7 @@ test {
     std.testing.refAllDecls(rebuild);
     std.testing.refAllDecls(middleware);
     std.testing.refAllDecls(edge);
+    std.testing.refAllDecls(tried);
     std.testing.refAllDecls(@import("apps/public.zig"));
     std.testing.refAllDecls(@import("apps/imported.zig"));
     std.testing.refAllDecls(toolbar);
@@ -1861,4 +1865,37 @@ test "a build starts from an emptied folder: a page an earlier one left is drawn
 
     try std.testing.expect(build.built_page(harness.app, arena, "/left") == null);
     try std.testing.expect(build.built_page(harness.app, arena, path) != null);
+}
+
+test "apps load names what loads but is likely not meant: the app, the template and why" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    const arena = harness.arena_state.allocator();
+    const app = harness.app;
+    const kept = app.program;
+    defer app.program = kept;
+
+    const engine = @import("../template.zig");
+    var diagnostic: engine.Diagnostic = .{
+        .arena = arena,
+    };
+    const program = try engine.load(std.testing.allocator, &.{.{
+        .rel = "content/index.publr",
+        .source = "<p>{Math.random() < 2 ? 'yes' : 'no'}</p>",
+    }}, &diagnostic, kept.?.options);
+    defer {
+        program.deinit();
+        std.testing.allocator.destroy(program);
+    }
+
+    app.program = program;
+
+    const one: []const App = harness.app[0..1];
+    const said = try loaded_warnings(arena, one);
+
+    try std.testing.expectEqual(@as(usize, 1), said.len);
+    try std.testing.expect(std.mem.startsWith(u8, said[0], "[www] content/index.publr: "));
+    try std.testing.expect(std.mem.indexOf(u8, said[0], "random on purpose") != null);
 }

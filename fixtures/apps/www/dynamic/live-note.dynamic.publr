@@ -4,7 +4,7 @@
 // Disclosure, embedded. The interactive component knows nothing about islands;
 // it is rendered into this fragment per request, script tag and all.
 import Disclosure from '../components/disclosure.publr';
-const served = Publr.request.now();
+const served = new Date().toISOString().slice(0, 19).replace('T', ' ');
 const agent = Publr.request.header('user-agent');
 ---
 <div class="rounded-lg border-2 border-dashed border-accent p-4">

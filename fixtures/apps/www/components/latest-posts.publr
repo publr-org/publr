@@ -8,7 +8,7 @@ const posts = Publr.build.getCollection({ type: 'post', limit: 5 });
   ) : null}
   <ul class="mt-3 divide-y divide-line">
     {posts.map((post) => (
-      <li class="py-2"><a href={`/posts/${post.slug ?? ""}`} class="font-serif text-lg font-semibold hover:text-accent">{post.title}</a> <span class="ml-2 text-xs text-muted">{post.created_at}</span></li>
+      <li class="py-2"><a href={`/posts/${post.slug ?? ""}`} class="font-serif text-lg font-semibold hover:text-accent">{post.title}</a> <span class="ml-2 text-xs text-muted">{post._createdAt?.slice(0, 10)}</span></li>
     ))}
   </ul>
   <slot />

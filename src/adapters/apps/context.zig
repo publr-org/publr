@@ -17,7 +17,6 @@ const record_operations = @import("../../operations/record.zig");
 const term_operations = @import("../../operations/term.zig");
 const user_operations = @import("../../operations/user.zig");
 const http = @import("../../lib/http.zig");
-const time = @import("../../lib/time.zig");
 const changes = @import("../../operations/project/changes.zig");
 const engine = @import("../../template.zig");
 const Project = @import("../../server/project.zig").Project;
@@ -750,51 +749,51 @@ pub const Context = struct {
         return if (std.mem.eql(u8, name, "slug")) ctx.params.slug else null;
     }
 
-    pub fn report_declaration_error(
+    /// A build's `getEntry` found no published record: the build stops, naming the template
+    /// and the type (and the slug), and saying to publish it.
+    pub fn report_missing_entry(
         ctx: *const Context,
         template: []const u8,
-        decl: engine.ast.Decl,
-        err: anyerror,
+        type_id: []const u8,
+        slug: ?[]const u8,
     ) void {
+        std.debug.assert(template.len > 0);
+        std.debug.assert(type_id.len > 0);
+
         if (ctx.request != null) {
             return;
         }
 
         const reason = ctx.app.options.diagnostic orelse return;
 
-        if (err != error.EntryNotFound) {
-            return;
-        }
-
-        switch (decl.value) {
-            .entry => |lookup| {
-                if (lookup.first) {
-                    reason.set("[{s}] `{s}` {s}: no published entry of type '{s}'; " ++
-                        "publish the required content before building", .{
-                        ctx.app.spec.name,
-                        template,
-                        decl.name,
-                        lookup.type_id,
-                    });
-                } else {
-                    reason.set("[{s}] `{s}` {s}: no published entry of type '{s}' " ++
-                        "with slug '{s}'; " ++
-                        "publish the required content before building", .{
-                        ctx.app.spec.name,
-                        template,
-                        decl.name,
-                        lookup.type_id,
-                        lookup.slug orelse ctx.param("slug") orelse "unknown",
-                    });
-                }
-            },
-            else => {},
+        if (slug) |named| {
+            reason.set("[{s}] `{s}`: no published entry of type '{s}' with slug '{s}'; " ++
+                "publish the required content before building", .{
+                ctx.app.spec.name,
+                template,
+                type_id,
+                named,
+            });
+        } else {
+            reason.set("[{s}] `{s}`: no published entry of type '{s}'; " ++
+                "publish the required content before building", .{
+                ctx.app.spec.name,
+                template,
+                type_id,
+            });
         }
     }
 
     pub fn report_javascript_error(ctx: *const Context, message: []const u8) void {
         std.debug.assert(message.len > 0);
         const reason = ctx.app.options.diagnostic orelse return;
+
+        // What the host said first (a record not published) is the reason; the engine's
+        // message about it is only its echo.
+        if (reason.len > 0) {
+            return;
+        }
+
         reason.set("[{s}] template JavaScript: {s}", .{ ctx.app.spec.name, message });
     }
 
@@ -1012,9 +1011,9 @@ pub const Context = struct {
     }
 
     /// `Publr.build.getReference(entry, 'field')`: the first record `ids` name the reader
-    /// reads or may not (restricted, as in `references`), else a blank entry (empty id and
-    /// type, no fields), so a template reads `settings.data.theme ?? "cream"` whether or
-    /// not the field points anywhere.
+    /// reads or may not (restricted, as in `references`), else a blank entry (empty `_id` and
+    /// `_type`, no fields), so a template reads `settings.theme ?? "cream"` whether or not the
+    /// field points anywhere.
     pub fn reference(ctx: *const Context, ids: []const []const u8) !Entry {
         std.debug.assert(ids.len <= references_max);
         std.debug.assert(ctx.app.pages().routes.len > 0);
@@ -1149,8 +1148,8 @@ pub const Context = struct {
             .type = record.type,
             .slug = record.slug,
             .title = record.title,
-            .created_at = try time.date_text(ctx.arena, record.created_at),
-            .updated_at = try time.date_text(ctx.arena, record.updated_at),
+            .created_at = try query_time(ctx.arena, record.created_at),
+            .updated_at = try query_time(ctx.arena, record.updated_at),
             .data = .{
                 .arena = ctx.arena,
                 .document = document,
@@ -1305,7 +1304,6 @@ pub const Context = struct {
     /// The page's language: `Publr.t`'s catalogue for its templates and components.
     pub const language = @import("language.zig").of;
 
-    /// `Publr.build.now()`: when the site was last built, in milliseconds.
     /// `Publr.build.locale()`: the language the page is in (`pl`, the main one's `en`);
     /// empty on a site without languages.
     pub fn locale(ctx: *const Context) []const u8 {
@@ -1354,6 +1352,7 @@ pub const Context = struct {
         return ctx.app.url;
     }
 
+    /// `Date`'s now in a template built ahead: when the app was last built, in milliseconds.
     pub fn build_time(ctx: *const Context) i64 {
         std.debug.assert(ctx.app.built_at >= 0);
         std.debug.assert(ctx.app.css.len > 0);
@@ -1361,7 +1360,7 @@ pub const Context = struct {
         return ctx.app.built_at;
     }
 
-    /// `Publr.request.now()`: the request's clock; the build's in a prerender pass.
+    /// `Date`'s now in a dynamic template: the request's clock; the build's in a prerender pass.
     pub fn now(ctx: *const Context) i64 {
         std.debug.assert(ctx.app.built_at >= 0);
         std.debug.assert(ctx.app.css.len > 0);
@@ -1554,22 +1553,6 @@ pub const Context = struct {
         }
 
         slot.* = path;
-    }
-
-    /// `Publr.request.random(n)`: a number in [0, n); 0 in a prerender pass.
-    pub fn random(ctx: *const Context, bound: u32) i64 {
-        std.debug.assert(bound > 0);
-        std.debug.assert(!ctx.live or ctx.request != null);
-
-        if (ctx.request == null) {
-            return 0;
-        }
-
-        var bytes: [4]u8 = undefined;
-
-        ctx.project.io.randomSecure(&bytes) catch return 0;
-
-        return std.mem.readInt(u32, &bytes, .little) % bound;
     }
 
     /// Every template a render goes through is a dependency of the artifact, and every
@@ -1904,4 +1887,20 @@ test "data: a reference field's ids come back in order, one or many, nothing els
     try std.testing.expectEqualStrings("c", many[1]);
     try std.testing.expectEqual(@as(usize, 0), (try data.getIds(arena, "none")).len);
     try std.testing.expectEqual(@as(usize, 0), (try data.getIds(arena, "missing")).len);
+}
+
+/// A record's time as a query writes `_createdAt`: `2026-09-03T14:05:09.123Z`.
+fn query_time(arena: std.mem.Allocator, ms: i64) ![]const u8 {
+    std.debug.assert(ms >= 0);
+
+    const datetimes = @import("../../lib/groq.zig").datetimes;
+    var buffer: [40]u8 = undefined;
+    const text = datetimes.format(&buffer, .{
+        .seconds = @divFloor(ms, 1000),
+        .nanoseconds = @intCast(@mod(ms, 1000) * 1_000_000),
+    });
+
+    std.debug.assert(text.len > 0);
+
+    return arena.dupe(u8, text);
 }

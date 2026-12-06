@@ -24,11 +24,9 @@ pub fn expression(compiler: *Compiler, source: []const u8) core.Error!ast.Expr {
     const lowered = lower(compiler, wrapped) catch |err| return failure(compiler, err);
     const index: u32 = @intCast(compiler.js_expressions.items.len);
     try compiler.js_expressions.append(compiler.arena, lowered);
+    try compiler.js_expression_lines.append(compiler.arena, line_of(compiler, source));
     return .{
-        .type = .javascript,
-        .node = .{
-            .javascript = index,
-        },
+        .index = index,
     };
 }
 
@@ -52,41 +50,35 @@ pub fn finish(compiler: *Compiler) core.Error!void {
 
     if (template.reads_request and !compiler.context.forced_dynamic(template.rel)) {
         return compiler.fail(
-            "Publr.request requires {s}",
-            .{try core.dynamic_name(compiler.arena, template.rel)},
+            "{s} reads the dynamic API (Publr.request), so it is dynamic and its name " ++
+                "has to say so. Rename it to {s}",
+            .{ template.rel, try core.dynamic_name(compiler.arena, template.rel) },
         );
     }
 
     if (template.reads_request and template.uses_build) {
         return compiler.fail(
-            "use one API namespace per template: Publr.build or Publr.request",
-            .{},
+            "Template {s} is using the dynamic API (Publr.request), so it renders per " ++
+                "request. Read everything through the dynamic API: Publr.request.*, not " ++
+                "Publr.build.*",
+            .{template.rel},
         );
     }
 
-    var source: std.Io.Writer.Allocating = .init(compiler.arena);
-    const out = &source.writer;
+    // Nothing to run: no program, and its renders never reach the engine.
+    const empty = std.mem.trim(u8, compiler.js_frontmatter, " \t\r\n").len == 0 and
+        compiler.js_expressions.items.len == 0 and compiler.js_imports.items.len == 0;
 
-    for (compiler.js_imports.items) |item| {
-        try out.print("{s}\n", .{item});
+    if (empty) {
+        return;
     }
 
     const is_module = compiler.js_imports.items.len > 0;
-    const prefix = if (is_module) "export default function" else "(function";
-    try out.print("{s}(props, Publr, $publr) {{\n", .{prefix});
-    try out.writeAll("\"use strict\";\n");
-    try out.writeAll(compiler.js_frontmatter);
-    try out.writeAll("\nreturn [\n");
-
-    for (compiler.js_expressions.items) |item| {
-        try out.print("() => {s},\n", .{item});
-    }
-
-    try out.writeAll(if (is_module) "];\n}" else "];\n})");
-    var vm = try VM.init(compiler.arena);
+    const text = try program_text(compiler, is_module);
+    var vm = try VM.on(compiler.context.engine, compiler.arena);
     defer vm.deinit();
     compiler_vm(compiler, &vm);
-    template.javascript = vm.compile_kind(source.written(), template.rel, is_module) catch |err| {
+    template.javascript = vm.compile_kind(text, template.rel, is_module) catch |err| {
         if (err == error.OutOfMemory) {
             return error.OutOfMemory;
         }
@@ -97,14 +89,63 @@ pub fn finish(compiler: *Compiler) core.Error!void {
     template.javascript_modules = compiler.js_modules.items;
 }
 
+/// The template's program: its imports, then a function of its props whose body is the
+/// frontmatter and which returns a function per expression.
+fn program_text(compiler: *Compiler, is_module: bool) core.Error![]const u8 {
+    std.debug.assert(compiler.template.compiling);
+    std.debug.assert(compiler.js_expressions.items.len == compiler.js_expression_lines.items.len);
+
+    var source: std.Io.Writer.Allocating = .init(compiler.arena);
+    const out = &source.writer;
+
+    // The program keeps the template's lines, so an error names the line its author sees: the
+    // imports and the wrapper stand where the opening `---` is, the frontmatter follows as
+    // it is, and each expression starts on the line it is written on.
+    for (compiler.js_imports.items) |item| {
+        for (item) |byte| {
+            try out.writeByte(if (byte == '\n') ' ' else byte);
+        }
+
+        try out.writeByte(' ');
+    }
+
+    const prefix = if (is_module) "export default function" else "(function";
+    try out.print("{s}(props, Publr, $publr) {{ \"use strict\";", .{prefix});
+
+    // With no frontmatter the body starts on the first line, and so does the list.
+    var line: u32 = 1;
+
+    if (compiler.js_frontmatter.len > 0) {
+        try out.writeByte('\n');
+        try out.writeAll(compiler.js_frontmatter);
+        try out.writeByte('\n');
+        line = 3 + lines_in(compiler.js_frontmatter);
+    }
+
+    try out.writeAll(" return [");
+
+    for (compiler.js_expressions.items, compiler.js_expression_lines.items) |item, wanted| {
+        while (line < wanted) : (line += 1) {
+            try out.writeByte('\n');
+        }
+
+        try out.print("() => {s},", .{item});
+        line += lines_in(item);
+    }
+
+    try out.writeByte('\n');
+    try out.writeAll(if (is_module) "];\n}" else "];\n})");
+
+    return source.written();
+}
+
 pub fn module(compiler: *Compiler) core.Error!void {
     std.debug.assert(compiler.template.compiling);
-    compiler.javascript = true;
     const source = lower(
         compiler,
         compiler.template.source,
     ) catch |err| return failure(compiler, err);
-    var vm = try VM.init(compiler.arena);
+    var vm = try VM.on(compiler.context.engine, compiler.arena);
     defer vm.deinit();
     compiler_vm(compiler, &vm);
     compiler.template.javascript = vm.compile_kind(
@@ -120,6 +161,7 @@ pub fn module(compiler: *Compiler) core.Error!void {
     };
     compiler.template.javascript_modules = compiler.js_modules.items;
     compiler.template.classes = compiler.classes.items;
+    compiler.template.warnings = compiler.warnings.items;
     compiler.template.compiling = false;
     compiler.template.compiled = true;
 }
@@ -206,8 +248,16 @@ const Emitter = struct {
                 return emitter.node(value.expression.?);
             },
             .JSXText => {
+                const text = emitter.source[value.start..value.end];
+
                 try emitter.out.writeAll("$publr.text(");
-                try emitter.quoted(emitter.source[value.start..value.end]);
+                try emitter.quoted(text);
+
+                // Its line breaks kept between the arguments: what follows stays on its line.
+                for (0..std.mem.count(u8, text, "\n")) |_| {
+                    try emitter.out.writeByte('\n');
+                }
+
                 return emitter.out.writeAll(")");
             },
             else => {},
@@ -255,7 +305,7 @@ const Emitter = struct {
         const line = try std.fmt.allocPrint(emitter.compiler.arena, "import {s} from '{s}';", .{
             value.specifiers[0].local.?.name, value.source.?.value.string,
         });
-        try @import("../frontmatter.zig").import_line(emitter.compiler, line);
+        try @import("../imported.zig").component(emitter.compiler, line);
     }
 
     fn module_import(emitter: *Emitter, value: *Node) anyerror!void {
@@ -283,8 +333,8 @@ const Emitter = struct {
 
         const index = found orelse return compiler.fail("missing helper module {s}", .{resolved});
         try compiler.js_modules.append(compiler.arena, index);
-        compiler.template.javascript_reads = true;
         compiler.template.reads_data = true;
+        compiler.template.reads.any = true;
         const prefix = emitter.source[value.start..value.source.?.start];
         const suffix = emitter.source[value.source.?.end..value.end];
         const path_literal = try std.json.Stringify.valueAlloc(compiler.arena, resolved, .{});
@@ -305,7 +355,6 @@ const Emitter = struct {
 
         if (value.isIdentifier("Publr")) {
             compiler.template.reads_data = true;
-            compiler.template.javascript_reads = true;
         }
 
         if (value.type == .Identifier and std.mem.startsWith(u8, value.name, "$publr")) {
@@ -316,6 +365,12 @@ const Emitter = struct {
             return compiler.fail("dynamic imports are not template dependencies", .{});
         }
 
+        try @import("calls.zig").check(compiler, value, emitter.source);
+
+        if (value.type == .CallExpression) {
+            try @import("reads.zig").note(compiler, value);
+        }
+
         try emitter.known_function(value);
 
         if (value.type != .MemberExpression or !value.object.?.isIdentifier("Publr")) {
@@ -323,26 +378,34 @@ const Emitter = struct {
         }
 
         const property = value.property.?;
-        const name = if (value.computed) property.stringValue() orelse "request" else property.name;
+        const computed_name = if (value.computed) property.stringValue() else null;
+        const name = if (value.computed) computed_name orelse "" else property.name;
         compiler.template.reads_data = true;
-        compiler.template.javascript_reads = true;
 
-        const words = std.mem.eql(u8, name, "t") or std.mem.eql(u8, name, "tn") or
-            std.mem.eql(u8, name, "tx");
-
-        if (words) {
-            return;
+        for (@import("../expression.zig").words_functions) |words| {
+            if (std.mem.eql(u8, name, words)) {
+                return;
+            }
         }
 
         if (std.mem.eql(u8, name, "build")) {
             compiler.template.uses_build = true;
-        } else {
+        } else if (std.mem.eql(u8, name, "request") or (value.computed and name.len == 0)) {
+            // A key computed at render may be `request`: the template reads the request.
             compiler.template.reads_request = true;
+        } else {
+            return compiler.fail(
+                "Publr.* is namespaced by when the answer is known: Publr.build.* or " ++
+                    "Publr.request.*, not Publr.{s}",
+                .{name},
+            );
         }
     }
 
     /// `Publr.build.<name>` and `Publr.request.<name>` name only what templates have
-    /// (`features.zig`): one they lack is refused when the app loads, not read as nothing.
+    /// (`features.zig`): one they lack is refused when the app loads, not read as nothing;
+    /// one only a request has is refused on `Publr.build`, saying why; the rest are recorded
+    /// as what the app uses.
     fn known_function(emitter: *Emitter, value: *Node) !void {
         std.debug.assert(emitter.compiler.template.compiling);
         std.debug.assert(emitter.depth > 0);
@@ -360,19 +423,36 @@ const Emitter = struct {
         }
 
         const side = scope.property.?.name;
+        const request = std.mem.eql(u8, side, "request");
 
-        if (!std.mem.eql(u8, side, "build") and !std.mem.eql(u8, side, "request")) {
+        if (!request and !std.mem.eql(u8, side, "build")) {
             return;
         }
 
+        const compiler = emitter.compiler;
         const name = value.property.?.name;
-
-        if (@import("../features.zig").function_named(name) == null) {
-            return emitter.compiler.fail("Publr.{s}.{s} is not something a template has", .{
+        const feature = @import("../features.zig").function_named(name) orelse {
+            return compiler.fail("Publr.{s}.{s} is not something a template has", .{
                 side,
                 name,
             });
+        };
+
+        if (!request and feature.per_request.len > 0) {
+            const called = if (feature.property) "" else "()";
+
+            return compiler.fail("Publr.build.{s}{s} — {s}: Publr.request.{s}{s}", .{
+                name,
+                called,
+                feature.per_request,
+                name,
+                called,
+            });
         }
+
+        const used = try std.fmt.allocPrint(compiler.arena, "Publr.{s}.{s}", .{ side, name });
+
+        try core.use_feature(compiler, used, feature.deprecated);
     }
 
     fn children(emitter: *Emitter, items: []*Node) anyerror!void {
@@ -569,3 +649,25 @@ const Emitter = struct {
         compiler.template.has_interactive = true;
     }
 };
+
+/// The line of the template `text` starts on, counted from 1, when `text` is a part of the
+/// template's own source; 0 for text made elsewhere.
+fn line_of(compiler: *const Compiler, text: []const u8) u32 {
+    const whole = compiler.template.source;
+    const start = @intFromPtr(text.ptr);
+    const base = @intFromPtr(whole.ptr);
+
+    std.debug.assert(text.len < 1 << 20);
+
+    if (start < base or start > base + whole.len) {
+        return 0;
+    }
+
+    return 1 + lines_in(whole[0 .. start - base]);
+}
+
+fn lines_in(text: []const u8) u32 {
+    std.debug.assert(text.len < 1 << 24);
+
+    return @intCast(std.mem.count(u8, text, "\n"));
+}

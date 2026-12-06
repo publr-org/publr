@@ -14,20 +14,41 @@ pub const Feature = struct {
     name: []const u8,
     kind: Kind,
     deprecated: ?Deprecated = null,
+    /// Why only a request has it (`who is signed in is only known per request`): a
+    /// template reading it from `Publr.build` is refused with these words. Empty when a
+    /// build has it too.
+    per_request: []const u8 = "",
+    /// Read as a value (`Publr.request.session`), not called.
+    property: bool = false,
 };
 
 /// The functions a template calls on `Publr.build` (when the site is built) or
 /// `Publr.request` (on each request), by name: `getCollection`, not `getCollection(…)`.
 pub const functions = [_]Feature{
-    function("getEntry"),     function("getCollection"), function("getReferences"),
-    function("getReference"), function("get"),           function("findOne"),
-    function("find"),         function("query"),         function("media"),
-    function("mediaUrl"),     function("money"),         function("now"),
-    function("locale"),       function("languages"),     function("managed"),
-    function("base"),         function("baseUrl"),       function("session"),
-    function("visitor"),      function("header"),        function("cookie"),
-    function("param"),        function("random"),        function("userField"),
-    function("call"),         function("redirect"),
+    function("getEntry"),
+    function("getCollection"),
+    function("getReferences"),
+    function("getReference"),
+    function("get"),
+    function("findOne"),
+    function("find"),
+    function("query"),
+    function("media"),
+    function("mediaUrl"),
+    function("money"),
+    function("locale"),
+    function("languages"),
+    function("managed"),
+    function("base"),
+    function("baseUrl"),
+    request_value("session", "who is signed in is only known per request"),
+    request_value("visitor", "the visitor is only known per request"),
+    request_function("header", "headers are only known per request"),
+    request_function("cookie", "cookies are only known per request"),
+    request_function("param", "the address's query string is only known per request"),
+    request_function("userField", "who is signed in is only known per request"),
+    request_function("call", "a build writes files and runs no operation"),
+    request_function("redirect", "a build writes files and cannot redirect"),
 };
 
 /// Everything else a template or an app's folder names, each read from where it is handled,
@@ -64,6 +85,25 @@ fn function(comptime name: []const u8) Feature {
     return .{
         .name = name,
         .kind = .function,
+    };
+}
+
+/// A function only a request has, and why.
+fn request_function(comptime name: []const u8, comptime why: []const u8) Feature {
+    return .{
+        .name = name,
+        .kind = .function,
+        .per_request = why,
+    };
+}
+
+/// A value only a request has (`Publr.request.session`), and why.
+fn request_value(comptime name: []const u8, comptime why: []const u8) Feature {
+    return .{
+        .name = name,
+        .kind = .function,
+        .per_request = why,
+        .property = true,
     };
 }
 

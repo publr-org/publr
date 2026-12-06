@@ -1,5 +1,5 @@
 ---
 // Dynamic: the clock is read per request.
-const served = Publr.request.now();
+const served = new Date().toISOString().slice(0, 19).replace('T', ' ');
 ---
 served at <strong class="font-medium text-ink">{served}</strong>

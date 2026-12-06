@@ -1,6 +1,6 @@
 ---
 import SignedIn from '../dynamic/signed-in.dynamic.publr';
-const builtAt = Publr.build.now();
+const builtAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
 ---
 <!DOCTYPE html>
 <html lang="en">

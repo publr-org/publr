@@ -325,27 +325,19 @@ fn term_slugs(
     return slugs.items;
 }
 
-/// The type a template's `Publr.build.getEntry()` reads, from its frontmatter. A template whose
-/// frontmatter runs as JavaScript reads the type its `[slug]` place names, as `getEntry()`
-/// does there.
+/// The type a template's `getEntry` reads, as its source names it; on a `[slug]` route that
+/// does not name one, the type its place names, as `getEntry()` reads there.
 pub fn entry_type_of(template: *const engine.Template) ?[]const u8 {
     std.debug.assert(template.compiled);
     std.debug.assert(template.rel.len > 0);
 
-    for (template.decls) |decl| {
-        switch (decl.value) {
-            .entry => |entry| return entry.type_id,
-            else => {},
-        }
+    if (template.entry) |read| {
+        return read.type_id;
     }
 
     const at_slug = std.mem.indexOf(u8, template.rel, "[slug]") != null;
 
-    if (template.javascript != null and at_slug) {
-        return engine.routes.position_type(template.rel);
-    }
-
-    return null;
+    return if (at_slug) engine.routes.position_type(template.rel) else null;
 }
 
 fn write_assets(app: *const App, summary: *Summary) !void {

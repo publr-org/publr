@@ -2,6 +2,6 @@
 // Dynamic, with a static island prerendered inside it: the build's copy of each, one
 // within the other.
 import Label from '../components/label.publr';
-const now = Publr.request.now();
+const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
 ---
 <p class="text-sm"><Label island /> <strong>{now}</strong></p>

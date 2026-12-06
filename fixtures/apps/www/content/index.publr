@@ -25,7 +25,7 @@ const posts = Publr.build.getCollection({ type: 'post', limit: 9 });
       {posts.map((post) => (
         <li class="rounded-lg border border-line bg-card px-5 py-4">
           <a href={`/posts/${post.slug ?? ""}`} class="font-serif text-xl font-semibold hover:text-accent">{post.title}</a>
-          <p class="mt-1 text-xs text-muted">{post.created_at}</p>
+          <p class="mt-1 text-xs text-muted">{post._createdAt?.slice(0, 10)}</p>
         </li>
       ))}
     </ul>

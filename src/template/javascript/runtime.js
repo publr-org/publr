@@ -21,7 +21,6 @@ globalThis.__publr = (() => {
     getCollection: (...args) => host(scope + ".getCollection", args),
     getReferences: (...args) => host(scope + ".getReferences", args),
     getReference: (...args) => host(scope + ".getReference", args),
-    now: () => host(scope + ".now", []),
     // The language the page is in (`pl`), and the page in every language for a switch.
     locale: () => host(scope + ".locale", []),
     languages: () => host(scope + ".languages", []),
@@ -37,7 +36,6 @@ globalThis.__publr = (() => {
     cookie: name => host(scope + ".cookie", [name]),
     param: name => host(scope + ".param", [name]),
     query: (text, params) => host(scope + ".query", [text, JSON.stringify(params ?? {})]),
-    random: bound => host(scope + ".random", [bound]),
     userField: name => host(scope + ".userField", [name]),
     call: (name, input) => host(scope + ".call", [name, input === undefined ? "" : JSON.stringify(input)]),
     get: (type, id) => host(scope + ".get", [type, id]),
@@ -65,18 +63,19 @@ globalThis.__publr = (() => {
     texted, textOf: value => texts.get(value),
     api: Object.freeze({ build: api("build"), request: api("request"), t, tn, tx }) });
 })();
-// Static computations use explicit, tracked time and randomness.
-Math.random = () => { throw new Error("Use a seeded generator or Publr.request.random(n)"); };
+// "Now" is the clock the page is drawn by: the build's for a page built ahead, the
+// request's for one drawn per request.
 (() => {
   const NativeDate = Date;
-  const trackedTime = () => { throw new Error("Use Publr.build.now() or Publr.request.now()"); };
+  const host = globalThis.__publr_host;
+  const now = () => host("clock.now", []);
   globalThis.Date = new Proxy(NativeDate, {
-    apply: trackedTime,
+    apply: () => new NativeDate(now()).toString(),
     construct(target, args, newTarget) {
-      if (args.length === 0) return trackedTime();
+      if (args.length === 0) return Reflect.construct(target, [now()], newTarget);
       return Reflect.construct(target, args, newTarget);
     }
   });
-  Date.now = trackedTime;
+  Date.now = now;
   NativeDate.prototype.constructor = Date;
 })();

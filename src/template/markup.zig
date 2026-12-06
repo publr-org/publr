@@ -820,27 +820,17 @@ fn class_like(word: []const u8) bool {
     return true;
 }
 
-/// ` name="..."` from an expression: strings escaped, optionals only when present,
-/// booleans as bare attributes, numbers printed.
+/// ` name="..."` from an expression, as JSX writes one (`ast.Node.attr`).
 fn attribute_expression(compiler: *Compiler, name: []const u8, text: []const u8) Error!void {
     std.debug.assert(name.len > 0);
+    std.debug.assert(text.len > 0);
 
-    const value = try expression.expression(compiler, text);
-
-    switch (value.type) {
-        .javascript, .boolean, .opt_string, .string, .int => {
-            try compiler.push(.{
-                .attr = .{
-                    .name = name,
-                    .expr = value,
-                },
-            });
+    try compiler.push(.{
+        .attr = .{
+            .name = name,
+            .expr = try expression.expression(compiler, text),
         },
-        else => return compiler.fail(
-            "attribute {s} has a value of type {s}, which cannot be written",
-            .{ name, @tagName(value.type) },
-        ),
-    }
+    });
 }
 
 /// `set:html={v}` or `set:markdown={v}`: the value written as markup, sanitized; `set:json`,
@@ -848,20 +838,14 @@ fn attribute_expression(compiler: *Compiler, name: []const u8, text: []const u8)
 pub fn write_raw(compiler: *Compiler, set: SetContent) Error!void {
     std.debug.assert(set.expression.len > 0);
 
-    const value = try expression.expression(compiler, set.expression);
+    std.debug.assert(compiler.template.compiling);
 
-    switch (value.type) {
-        .javascript, .string, .opt_string => try compiler.push(.{
-            .raw = .{
-                .expr = value,
-                .kind = set.kind,
-            },
-        }),
-        else => return compiler.fail(
-            "set:{s} needs a string; got a {s}",
-            .{ @tagName(set.kind), @tagName(value.type) },
-        ),
-    }
+    try compiler.push(.{
+        .raw = .{
+            .expr = try expression.expression(compiler, set.expression),
+            .kind = set.kind,
+        },
+    });
 }
 
 pub fn starts_with_tag(text: []const u8, name: []const u8) bool {

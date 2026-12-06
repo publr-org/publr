@@ -111,7 +111,7 @@ pub const App = struct {
     /// stylesheet and the assets) and the app's address. A folder built under another
     /// stamp is another app, rebuilt whole.
     build_stamp: [version_len]u8,
-    /// `Publr.build.now()`: when the app was last built.
+    /// When the app was last built: `Date.now()` in a page built ahead.
     built_at: i64,
     /// A failed static build must not expose partial output or attempt live rendering.
     build_ready: bool = true,
@@ -464,7 +464,7 @@ pub fn check_apps(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io) 
         );
     }
 
-    return check_specs(gpa, arena, specs);
+    return check_specs(gpa, arena, specs, null);
 }
 
 /// The compiled-in plugins' names: their components join an app as `serve` joins them.
@@ -481,17 +481,60 @@ const compiled_in_plugins = names: {
     break :names done;
 };
 
-/// `check_apps` for any apps: the ones a project's folder holds (`publr apps load`).
+/// What the templates of a program do that loads but is likely not meant, each as
+/// `[<app>] <template>: <what>`, added to `out`.
+pub fn warnings_of(
+    arena: std.mem.Allocator,
+    app_name: []const u8,
+    program: *const engine.Program,
+    out: *std.ArrayList([]const u8),
+) !void {
+    std.debug.assert(app_name.len > 0);
+    std.debug.assert(program.templates.len <= engine.templates_max);
+
+    for (program.templates) |template| {
+        for (template.warnings) |warning| {
+            try out.append(arena, try std.fmt.allocPrint(arena, "[{s}] {s}: {s}", .{
+                app_name,
+                template.rel,
+                warning,
+            }));
+        }
+    }
+}
+
+/// What the loaded apps' templates do that loads but is likely not meant: `apps load`'s
+/// warnings, each naming the app and the template.
+pub fn loaded_warnings(arena: std.mem.Allocator, apps: []const App) ![]const []const u8 {
+    std.debug.assert(apps.len <= spec_module.apps_max);
+
+    var out: std.ArrayList([]const u8) = .empty;
+
+    for (apps) |*app| {
+        const program = app.program orelse continue;
+
+        try warnings_of(arena, app.spec.name, program, &out);
+    }
+
+    std.debug.assert(out.items.len <= 1 << 16);
+
+    return out.items;
+}
+
+/// `check_apps` for any apps: the ones a project's folder holds (`publr apps load`). Why one
+/// does not load, null when they all do; what they do that loads but is likely not meant
+/// goes in `warnings`, when it is given.
 pub fn check_specs(
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
     specs: []const Spec,
+    warnings: ?*std.ArrayList([]const u8),
 ) !?[]const u8 {
     std.debug.assert(engine.templates_max > 0);
     std.debug.assert(specs.len <= spec_module.apps_max);
 
     for (specs) |*spec| {
-        if (try check_app(gpa, arena, spec)) |problem| {
+        if (try check_app(gpa, arena, spec, warnings)) |problem| {
             return try std.fmt.allocPrint(arena, "[{s}] {s}", .{ spec.name, problem });
         }
     }
@@ -499,7 +542,12 @@ pub fn check_specs(
     return null;
 }
 
-fn check_app(gpa: std.mem.Allocator, arena: std.mem.Allocator, spec: *const Spec) !?[]const u8 {
+fn check_app(
+    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
+    spec: *const Spec,
+    warnings: ?*std.ArrayList([]const u8),
+) !?[]const u8 {
     std.debug.assert(spec.name.len > 0);
     std.debug.assert(spec.assets.len > 0);
 
@@ -520,6 +568,10 @@ fn check_app(gpa: std.mem.Allocator, arena: std.mem.Allocator, spec: *const Spec
 
             return message;
         };
+
+        if (warnings) |out| {
+            try warnings_of(arena, spec.name, program.?, out);
+        }
     }
 
     var book_arena = std.heap.ArenaAllocator.init(gpa);

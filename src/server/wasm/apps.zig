@@ -91,7 +91,16 @@ pub const Host = struct {
             .context = host,
             .dir = dir,
             .reload = &reload,
+            .warnings = &warnings,
         };
+    }
+
+    fn warnings(context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8 {
+        const host: *Host = @ptrCast(@alignCast(context));
+
+        std.debug.assert(host.project.connection.transaction_depth == 0);
+
+        return apps.loaded_warnings(arena, host.project.apps);
     }
 
     fn reload(context: *anyopaque) ?[]const u8 {

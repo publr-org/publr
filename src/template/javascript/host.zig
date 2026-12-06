@@ -6,7 +6,6 @@ const VM = engine.VM;
 const Value = engine.Value;
 const api = engine.api;
 const property_names = @import("render.zig").property_names;
-const time = @import("../../lib/time.zig");
 
 pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
     return struct {
@@ -95,9 +94,12 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 return vm.check(listed);
             }
 
-            if (std.mem.eql(u8, method, "now")) {
-                const stamp = if (request) frame.ctx.now() else frame.ctx.build_time();
-                return vm.string(try time.datetime_text(vm.arena, stamp));
+            // `Date`'s now: the build's for a template built ahead, the request's for a
+            // dynamic one.
+            if (std.mem.eql(u8, name, "clock.now")) {
+                const dynamic = frame.template.dynamic;
+                const stamp = if (dynamic) frame.ctx.now() else frame.ctx.build_time();
+                return api.publr_js_number(vm.context, @floatFromInt(stamp));
             }
 
             if (!request) {
@@ -155,11 +157,6 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             const first = try vm.item(args, 0);
             defer vm.free(first);
 
-            if (std.mem.eql(u8, method, "random")) {
-                const bound = try positive(vm, first);
-                return api.publr_js_number(vm.context, @floatFromInt(ctx.random(bound)));
-            }
-
             const text = try string(vm, first);
 
             if (std.mem.eql(u8, method, "header")) {
@@ -211,23 +208,29 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             const type_id = type_name orelse try inferred_type(frame.template.rel);
             const at_slug = std.mem.indexOf(u8, frame.template.rel, "[slug]") != null;
 
-            if (slug) |chosen| {
-                return entry(vm, frame, try frame.ctx.entry(type_id, chosen));
-            }
-
-            if (!at_slug and type_name != null) {
-                return entry(vm, frame, try frame.ctx.first(type_id));
-            }
-
-            if (!at_slug) {
+            if (!at_slug and slug == null and type_name == null) {
                 return error.MissingEntryRoute;
             }
 
-            return entry(
-                vm,
-                frame,
-                try frame.ctx.entry(type_id, frame.ctx.param("slug") orelse "unknown"),
-            );
+            const first = !at_slug and slug == null;
+            const wanted = slug orelse frame.ctx.param("slug") orelse "unknown";
+            const found = if (first)
+                frame.ctx.first(type_id)
+            else
+                frame.ctx.entry(type_id, wanted);
+            const record = found catch |err| {
+                if (err == error.EntryNotFound and @hasDecl(Ctx, "report_missing_entry")) {
+                    frame.ctx.report_missing_entry(
+                        frame.template.rel,
+                        type_id,
+                        if (first) null else wanted,
+                    );
+                }
+
+                return err;
+            };
+
+            return entry(vm, frame, record);
         }
 
         /// `get(type, id)`: the live record by id when it is of that type; `findOne(type, field,
@@ -344,6 +347,11 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             return entry_at(vm, frame, value, 0);
         }
 
+        /// A record as a query answers it: its fields, then `_id`, `_type`, `_createdAt` and
+        /// `_updatedAt`, a term's `parent`. One the reader may not read keeps its place as
+        /// `{ _type, _restricted: true, _reason, _message }`, with no id and no field. A
+        /// handle no one sees (not enumerable, not in its JSON) leads back to the record, for
+        /// `getReferences` and the props a component is given.
         fn entry_at(vm: *VM, frame: *Frame, value: Ctx.Entry, depth: u32) anyerror!Value {
             std.debug.assert(frame.template.compiled);
 
@@ -355,30 +363,48 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 return error.TooManyEntries;
             }
 
-            const object = try vm.check(api.JS_NewObject(vm.context));
+            const object = if (value.restricted)
+                try vm.check(api.JS_NewObject(vm.context))
+            else
+                try data_value(vm, frame, value.data, depth + 1);
             errdefer vm.free(object);
 
-            inline for (.{ "id", "type", "title", "created_at", "updated_at" }) |key| {
-                try vm.set(object, key, try vm.string(@field(value, key)));
+            try vm.set(object, "_type", try vm.string(value.type));
+
+            if (value.restricted) {
+                try vm.set(object, "_restricted", api.publr_js_boolean(vm.context, 1));
+                try vm.set(object, "_reason", try vm.string(value.reason));
+                try vm.set(object, "_message", try vm.string(value.message));
+            } else {
+                try vm.set(object, "_id", try vm.string(value.id));
+                try vm.set(object, "_createdAt", try vm.string(value.created_at));
+                try vm.set(object, "_updatedAt", try vm.string(value.updated_at));
             }
 
-            try vm.set(object, "slug", try optional(vm, value.slug));
-            try vm.set(object, "parent", try optional(vm, value.parent));
-            const restricted = api.publr_js_boolean(vm.context, @intFromBool(value.restricted));
+            if (value.parent) |parent| {
+                try vm.set(object, "parent", try vm.string(parent));
+            }
 
-            try vm.set(object, "restricted", restricted);
-            try vm.set(object, "reason", try vm.string(value.reason));
-            try vm.set(
+            const handle = api.publr_js_number(
+                vm.context,
+                @floatFromInt(frame.execution.entries.items.len),
+            );
+
+            if (api.JS_DefinePropertyValueStr(
+                vm.context,
                 object,
                 "__publr_entry",
-                api.publr_js_number(vm.context, @floatFromInt(frame.execution.entries.items.len)),
-            );
+                handle,
+                api.JS_PROP_CONFIGURABLE,
+            ) < 0) {
+                return error.JavaScript;
+            }
+
             try frame.execution.entries.append(vm.arena, value);
-            try vm.set(object, "data", try data_value(vm, frame, value.data, depth + 1));
             return object;
         }
 
-        fn data_value(vm: *VM, frame: *Frame, data: Ctx.Data, depth: u32) !Value {
+        fn data_value(vm: *VM, frame: *Frame, data: Ctx.Data, depth: u32) anyerror!Value {
             const document = try data.javascript_value(vm.arena);
             std.debug.assert(document == .object);
             const object = try json(vm, document);
@@ -409,31 +435,23 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             return object;
         }
 
-        /// A repeater's rows: each an entry with no identity whose `data` is the row, its
-        /// fields on the row itself too (`row.heading`, as a query answers it).
-        fn rows_at(vm: *VM, frame: *Frame, rows: []const Ctx.Entry, depth: u32) !Value {
+        /// A repeater's rows, each its fields (`row.heading`), as a query answers them: a row is
+        /// no record, so it has no `_id` and no handle.
+        fn rows_at(vm: *VM, frame: *Frame, rows: []const Ctx.Entry, depth: u32) anyerror!Value {
             std.debug.assert(rows.len <= 65536);
 
-            const array = try collection_at(vm, frame, rows, depth);
+            if (depth >= 64) {
+                return error.EntryNestingLimit;
+            }
+
+            const array = try vm.check(api.JS_NewArray(vm.context));
             errdefer vm.free(array);
 
             for (rows, 0..) |row, index| {
-                const object = try vm.item(array, @intCast(index));
-                defer vm.free(object);
-                const data = try vm.get(object, "data");
-                defer vm.free(data);
-                const document = try row.data.javascript_value(vm.arena);
+                const object = try data_value(vm, frame, row.data, depth + 1);
 
-                std.debug.assert(document == .object);
-
-                var fields = document.object.iterator();
-
-                while (fields.next()) |field| {
-                    const key = field.key_ptr.*;
-
-                    if (!std.mem.eql(u8, key, "data")) {
-                        try vm.set(object, key, try vm.get(data, key));
-                    }
+                if (api.JS_SetPropertyUint32(vm.context, array, @intCast(index), object) < 0) {
+                    return error.JavaScript;
                 }
             }
 
@@ -686,24 +704,6 @@ fn number_of(object: std.json.Value, key: []const u8) ?u32 {
     }
 
     return @intCast(@min(value.integer, 200));
-}
-
-fn positive(vm: *VM, value: Value) !u32 {
-    std.debug.assert(!api.JS_IsException(value));
-    var number: f64 = 0;
-
-    if (!api.JS_IsNumber(value) or api.JS_ToFloat64(vm.context, &number, value) < 0) {
-        return error.ExpectedNumber;
-    }
-
-    const in_range = std.math.isFinite(number) and number > 0 and
-        number <= std.math.maxInt(u32);
-
-    if (!in_range or @floor(number) != number) {
-        return error.ExpectedNumber;
-    }
-
-    return @intFromFloat(number);
 }
 
 fn inferred_type(rel: []const u8) ![]const u8 {

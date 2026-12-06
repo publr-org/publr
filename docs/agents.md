@@ -545,7 +545,7 @@ work for.
   integer `integer`, a float `number`, `bool` `boolean`, an enum `select`, `publr.Time`
   `datetime`, `publr.Decimal(n)` `decimal`, `publr.Money` `money` (`{ "GBP": 850 }`, minor
   units, in the site's currencies; a template writes it with
-  `Publr.build.money(product.data.price)`), a handle's `Ref` `reference`, `publr.Account`
+  `Publr.build.money(product.price)`), a handle's `Ref` `reference`, `publr.Account`
   `user` (found with `find_one(ctx, .owner, account)`), a struct `group`, a list of structs
   `repeater`. Other kinds are named in `.fields` (`.body = .{ .kind = "text" }`): `text`,
   `richtext`, `slug`, `email`, `url`, `media`, `terms`, `embed`, `color`, `time`,
@@ -850,7 +850,7 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 ---
 <Base title={lesson.title}>
   <h1>{lesson.title}</h1>
-  <div>{lesson.data.body ?? ""}</div>
+  <div>{lesson.body ?? ""}</div>
   <ul>
     {lessons.map((item) => (
       <li><a href={`/learn/lessons/${item.slug ?? ""}`}>{item.title}</a></li>
@@ -862,8 +862,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **Show records on a page.** A page lists records with `Publr.build.getCollection({ type:
   'product', limit: 50 })` in its frontmatter (`apps/<app>/content/index.publr` is the
   app's home page); each entry's fields are in `data`. A `money` field is written with
-  `Publr.build.money(item.data.price)`, a `media` field's picture is
-  `Publr.build.mediaUrl(item.data.photo, { w: 600 })`, a reference is followed with
+  `Publr.build.money(item.price)`, a `media` field's picture is
+  `Publr.build.mediaUrl(item.photo, { w: 600 })`, a reference is followed with
   `Publr.build.getReferences(item, 'field')`. Visitors read only types open to them
   (`"public": true` or the type's access) and live records. `publr record list --type
   product` shows what there is to draw. Buying goes through the shop's plugins' operations
@@ -877,15 +877,15 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   type, one record, edited in the admin: `publr content_type create --definition
   '{"handle":"site","name":"Site","kind":"settings","public":true,"fields":[...]}'` (no
   plugin needed). A page reads it off a slug route with `Publr.build.getEntry({ type:
-  'site' })`, a repeater field as rows (`site.data.hours`, each with `data`). Until its
+  'site' })`, a repeater field as its rows (`site.hours`, each the row's fields). Until its
   record is published the build stops, naming it.
   Find: site settings, editable in the admin, site name, phone, address, opening hours,
   footer, header, global settings, settings page, FAQ, questions and answers, Q&A section,
   list on a page, repeater
-- **Reads go in the frontmatter.** `Publr.build.*` and `Publr.request.*` are called in the
-  frontmatter, named, and the body uses the names; only `Publr.t('...')` works in the body
-  too. `??` is for a value that may be missing and takes a text fallback (`?? ""`); compare
-  a value that may be missing with `null`, any other with a value of its kind.
+- **A template is JavaScript.** The frontmatter and every `{expression}` mean what the same
+  JavaScript means, and share one scope: reads go where they are used. A field that may be
+  empty is null (`post.body ?? ""`), a value that may be null is read with `?.`
+  (`session?.email ?? ""`), and `{true}`, `{false}`, `{null}` write nothing, as in JSX.
 - **Content not everyone may read.** Who reads a record is its access: a type's default
   (`.public = true` for anyone, or
   `.access`: `signed_in`, `role:<name>`, `field:<name>` for the person the record names, a
@@ -919,13 +919,14 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **What a page can read.** Built pages see live records open to anyone: give the plugin's
   record `.public = true` (or access as above), and for pages per record a slug field,
   `slug: ?[]const u8 = null` with `.fields = .{ .slug = .{ .kind = "slug", .options =
-  .{ .source = "title" } } }`. An entry is `id`, `type`, `slug`, `title`, `created_at`,
-  `updated_at` and `data`, its fields (`lesson.data.body`).
+  .{ .source = "title" } } }`. A record reads as a query answers it: its fields
+  (`lesson.title`, `lesson.body`), then `_id`, `_type`, `_createdAt` and `_updatedAt`, the
+  same shape from `getEntry`, `getCollection`, `find` and `query`.
 - **Terms.** A **public** taxonomy's live terms read as records do, under the taxonomy's
   handle as their type: `Publr.build.getCollection({ type: 'section' })`,
   `Publr.build.getEntry({ type: 'section', slug })` for a page per term, and a record's
-  terms field (`dish.data.section`, ids) followed by `getReferences(dish, 'section')`; a
-  term's entry also has `parent`, the id of the term above, null at the root. In
+  terms field (`dish.section`, ids) followed by `getReferences(dish, 'section')`; a
+  term under another also has `parent`, the id of the term above. In
   GROQ a term is a document of `_type == "<taxonomy>"` (`_id`, its fields: `name`, `slug`,
   ..., and `parent`, the id of the term above, null at the root: `parent->name`,
   `*[_type == "section" && parent == ^._id]` for its children); `section[]->name` follows a
@@ -936,13 +937,13 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   --id <id>`; pages see only live ones.
 - **A page per term.** `content/topics/[slug].publr` is a page for each live term of
   `topic`: `const topic = Publr.build.getEntry({ type: 'topic' });` reads the term at that
-  slug, and `Publr.build.query('*[_type == "post" && $id in topic]', { id: topic.id })`
+  slug, and `Publr.build.query('*[_type == "post" && $id in topic]', { id: topic._id })`
   the records filed under it. The taxonomy is public and its terms have a slug field.
   Find: page per term, category page, tag page, taxonomy page, posts in a category, archive
 - **Images.** A media field holds the file's id, not its address:
-  `Publr.build.media(lesson.data.photo)` is the file (`url`, `alt`, `title`, `width`,
+  `Publr.build.media(lesson.photo)` is the file (`url`, `alt`, `title`, `width`,
   `height`), or null when there is none a visitor may see, and
-  `Publr.build.mediaUrl(lesson.data.photo, { w: 800, h: 600, fit: 'cover' })` its address,
+  `Publr.build.mediaUrl(lesson.photo, { w: 800, h: 600, fit: 'cover' })` its address,
   resized. Never query the `media` type: it is the admin's library, closed to visitors.
   Bring images in with `media import_many --urls <a>,<b>,…` (up to 20 a call; one with
   `media import --url`). An address that names no file (`…/photo-1?w=800`) goes in
@@ -970,7 +971,18 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **Computed markup.** JavaScript expressions can generate arrays of JSX elements,
   including SVG patterns. Relative `.js` and `.ts` helpers use ES module imports.
   Static pages save the HTML; no browser JavaScript or Node installation is needed.
-  Use seeded randomness. There is no filesystem, network or asynchronous rendering.
+- **Time and randomness.** `Date.now()` and `new Date()` give the time the page is drawn: the
+  build's for a page built ahead, the request's for a `.dynamic` one. `Math.random()` on a page
+  built ahead draws anew on every build, so the page is rewritten and its cache purged each
+  time: `publr apps load` lists it under `warning:`. When that is what you want, write
+  `// publr: random on purpose` on the line before; when it is not, use a seeded generator.
+  Read every warning `apps load` gives and decide: change the template, or mark it meant.
+- **What a template cannot do.** No `async`, `await` or promises: every read answers at
+  once. No network (`fetch`): a plugin's operation, `Publr.request.call('<namespace>.<verb>')`.
+  No filesystem, Node APIs or npm packages: relative `.js` and `.ts` helpers. No `import()`:
+  a static `import`. Each dynamic page and island is rendered once when the app loads, for a
+  visitor nobody knows: one that throws is refused, the apps before still serving;
+  `publr apps load` says why.
 - **On first visit.** A page named `<name>.isr.publr` is built when it is first opened, not
   with the site's build, then served as a file; when something it read changes, its file
   is dropped and its next visit builds it again. Use it for routes with many pages that are
@@ -1022,6 +1034,10 @@ costs. Check the result without `--dev` before you call it done.
   Find: page fails, page does not build, build error, build failed, 503, temporarily
   unavailable, preview down, why a page fails, see the error, server log, logs, debug a
   template
+
+When the apps load, it also lists what they do that loads but is likely not meant, one
+`warning:` line each, naming the app and the template. Each one is yours to decide: change
+the template, or mark the use as meant where the warning says how.
 
 A `<script>` in a template is written out exactly as it is, with no `{expressions}` filled
 in. An `{expression}` in the opening tag of a `<script>` or `<style>` fails the build

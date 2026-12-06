@@ -1,4 +1,4 @@
-//! A bounded, render-local ECMAScript heap. Only compiler-produced bytecode is loaded.
+//! A bounded, render-local ECMAScript context. Only compiler-produced bytecode is loaded.
 const std = @import("std");
 const log = std.log.scoped(.publr_javascript);
 pub const api = @import("javascript_api");
@@ -8,6 +8,11 @@ pub const memory_bytes_max: u32 = 32 << 20;
 pub const stack_bytes_max: u32 = 512 << 10;
 pub const interrupts_max: u32 = 4096;
 pub const output_bytes_max: u32 = 8 << 20;
+/// A property name read without a copy in the arena; a longer one is copied.
+const key_bytes_max = 128;
+/// The template runtime every render starts from (`__publr`, the time and randomness rules).
+pub const prelude_source = @embedFile("runtime.js");
+pub const Engine = @import("engine.zig").Engine;
 pub const VM = struct {
     runtime: *api.JSRuntime,
     context: *api.JSContext,
@@ -21,6 +26,12 @@ pub const VM = struct {
     factories: std.StringHashMapUnmanaged(Value) = .empty,
     module_load: ?*const fn (*anyopaque, *VM, []const u8) anyerror![]const u8 = null,
     module_source: bool = false,
+    /// Whether `deinit` frees the runtime too: false on an engine's, which outlives it.
+    owns_runtime: bool = true,
+    /// `runtime.js` as bytecode, read instead of compiled when the engine has it.
+    prelude: []const u8 = "",
+    /// The runtime's helpers (`__publr.<name>`), looked up once per context.
+    helpers: std.StringHashMapUnmanaged(Value) = .empty,
 
     pub fn init(arena: std.mem.Allocator) error{OutOfMemory}!VM {
         std.debug.assert(memory_bytes_max > stack_bytes_max);
@@ -36,6 +47,42 @@ pub const VM = struct {
         };
     }
 
+    /// A fresh context on a program's engine: what one render runs in.
+    pub fn on(engine: *const Engine, arena: std.mem.Allocator) error{OutOfMemory}!VM {
+        std.debug.assert(engine.prelude.len > 0);
+        return on_runtime(engine.runtime, arena, engine.prelude);
+    }
+
+    pub fn on_runtime(
+        runtime: *api.JSRuntime,
+        arena: std.mem.Allocator,
+        prelude: []const u8,
+    ) error{OutOfMemory}!VM {
+        const context = api.JS_NewContext(runtime) orelse return error.OutOfMemory;
+
+        std.debug.assert(memory_bytes_max > stack_bytes_max);
+
+        return .{
+            .runtime = runtime,
+            .context = context,
+            .arena = arena,
+            .owns_runtime = false,
+            .prelude = prelude,
+        };
+    }
+
+    /// Points the runtime's interrupt guard and module loader at this context: a render
+    /// inside another (an island's prerender) shares the runtime, so whichever context
+    /// runs next takes them back before it does.
+    pub fn enter(vm: *VM) void {
+        std.debug.assert(api.JS_GetRuntime(vm.context) == vm.runtime);
+        std.debug.assert(vm.roots.items.len <= 65536);
+
+        api.JS_SetInterruptHandler(vm.runtime, interrupt, vm);
+        api.JS_SetContextOpaque(vm.context, vm);
+        api.JS_SetModuleLoaderFunc(vm.runtime, module_name, load_module, vm);
+    }
+
     /// The heap's guard alone, for code that needs no template runtime: a runaway
     /// script is still stopped.
     pub fn guard(vm: *VM) void {
@@ -46,8 +93,7 @@ pub const VM = struct {
 
     pub fn start(vm: *VM) Error!void {
         std.debug.assert(vm.interrupts == 0);
-        vm.guard();
-        api.JS_SetModuleLoaderFunc(vm.runtime, module_name, load_module, vm);
+        vm.enter();
         const global = api.JS_GetGlobalObject(vm.context);
         defer vm.free(global);
         try vm.set(
@@ -55,7 +101,13 @@ pub const VM = struct {
             "__publr_host",
             api.JS_NewCFunction(vm.context, dispatch, "__publr_host", 2),
         );
-        const result = try vm.eval(@embedFile("runtime.js"), "publr:runtime");
+
+        if (vm.prelude.len > 0) {
+            vm.free(try vm.load(vm.prelude));
+            return;
+        }
+
+        const result = try vm.eval(prelude_source, "publr:runtime");
         vm.free(result);
     }
 
@@ -67,7 +119,11 @@ pub const VM = struct {
         }
 
         api.JS_FreeContext(vm.context);
-        api.JS_FreeRuntime(vm.runtime);
+
+        if (vm.owns_runtime) {
+            api.JS_FreeRuntime(vm.runtime);
+        }
+
         vm.* = undefined;
     }
 
@@ -113,6 +169,7 @@ pub const VM = struct {
 
     pub fn eval(vm: *VM, source: []const u8, filename: []const u8) Error!Value {
         std.debug.assert(filename.len > 0);
+        vm.enter();
         const text_z = try vm.arena.dupeSentinel(u8, source, 0);
         const name_z = try vm.arena.dupeSentinel(u8, filename, 0);
         return vm.check(api.JS_Eval(
@@ -161,6 +218,7 @@ pub const VM = struct {
 
     pub fn load(vm: *VM, bytecode: []const u8) Error!Value {
         std.debug.assert(bytecode.len > 0);
+        vm.enter();
         const code = try vm.check(api.JS_ReadObject(
             vm.context,
             bytecode.ptr,
@@ -172,6 +230,7 @@ pub const VM = struct {
 
     pub fn factory(vm: *VM, name: []const u8, bytecode: []const u8) Error!Value {
         std.debug.assert(bytecode.len > 0);
+        vm.enter();
 
         if (vm.factories.get(name)) |value| {
             return vm.dup(value);
@@ -266,18 +325,26 @@ pub const VM = struct {
     /// Calls one of the runtime's helpers (`__publr.<name>`).
     pub fn helper(vm: *VM, name: []const u8, args: []const Value) Error!Value {
         std.debug.assert(name.len > 0);
-        const global = api.JS_GetGlobalObject(vm.context);
-        defer vm.free(global);
-        const helpers = try vm.get(global, "__publr");
-        defer vm.free(helpers);
-        const function = try vm.get(helpers, name);
-        defer vm.free(function);
+        std.debug.assert(args.len <= 8);
+
+        const function = vm.helpers.get(name) orelse found: {
+            const global = api.JS_GetGlobalObject(vm.context);
+            defer vm.free(global);
+            const helpers = try vm.get(global, "__publr");
+            defer vm.free(helpers);
+            const held = try vm.hold(try vm.get(helpers, name));
+
+            try vm.helpers.put(vm.arena, name, held);
+
+            break :found held;
+        };
 
         return vm.call(function, args);
     }
 
     pub fn call(vm: *VM, function: Value, args: []const Value) Error!Value {
         std.debug.assert(args.len <= 65536);
+        vm.enter();
         return vm.check(api.JS_Call(
             vm.context,
             function,
@@ -338,8 +405,41 @@ pub const VM = struct {
         return vm.arena.dupe(u8, bytes[0..size]);
     }
 
+    /// The text of a value, borrowed from the engine: valid until `release`, never copied.
+    pub fn borrow(vm: *VM, value: Value) Error![]const u8 {
+        std.debug.assert(!api.JS_IsException(value));
+        var size: usize = 0;
+        const bytes = api.JS_ToCStringLen(vm.context, &size, value);
+
+        if (bytes == null) {
+            return error.JavaScript;
+        }
+
+        if (size > output_bytes_max) {
+            api.JS_FreeCString(vm.context, bytes);
+            return error.JavaScript;
+        }
+
+        return bytes[0..size];
+    }
+
+    pub fn release(vm: *VM, borrowed: []const u8) void {
+        std.debug.assert(borrowed.len <= output_bytes_max);
+        api.JS_FreeCString(vm.context, borrowed.ptr);
+    }
+
     pub fn get(vm: *VM, object: Value, key: []const u8) Error!Value {
         std.debug.assert(vm.roots.items.len <= 65536);
+
+        if (key.len < key_bytes_max) {
+            var buffer: [key_bytes_max]u8 = undefined;
+
+            @memcpy(buffer[0..key.len], key);
+            buffer[key.len] = 0;
+
+            return vm.check(api.JS_GetPropertyStr(vm.context, object, buffer[0..key.len :0]));
+        }
+
         const key_z = try vm.arena.dupeSentinel(u8, key, 0);
         return vm.check(api.JS_GetPropertyStr(vm.context, object, key_z));
     }

@@ -17,6 +17,8 @@ const Answer = struct {
     loaded: u32 = 0,
     dir: []const u8 = "",
     @"error": ?[]const u8 = null,
+    /// What the apps do that loads but is likely not meant: for the author to change or mark.
+    warnings: []const []const u8 = &.{},
 };
 
 pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const u8) !u8 {
@@ -87,6 +89,8 @@ pub const Checker = struct {
     dir: []const u8 = "",
     /// The installed plugins, whose components the apps import as `serve` reads them.
     sandboxed: ?*const SandboxedPlugins = null,
+    /// What the last check warned of.
+    warned: []const []const u8 = &.{},
 
     pub fn folder(checker: *Checker) @import("../sdk/context.zig").AppsFolder {
         const named = apps_adapter.spec.public_dir;
@@ -99,7 +103,16 @@ pub const Checker = struct {
             .context = checker,
             .dir = checker.dir,
             .reload = &check,
+            .warnings = &warnings,
         };
+    }
+
+    fn warnings(context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8 {
+        const checker: *Checker = @ptrCast(@alignCast(context));
+
+        std.debug.assert(checker.dir.len > 0);
+
+        return arena.dupe([]const u8, checker.warned);
     }
 
     fn check(context: *anyopaque) ?[]const u8 {
@@ -110,6 +123,8 @@ pub const Checker = struct {
         const answer = check_here(checker.init, checker.dir, checker.sandboxed) catch |err| {
             return @errorName(err);
         };
+
+        checker.warned = answer.warnings;
 
         return answer.@"error";
     }
@@ -137,7 +152,9 @@ fn check_here(
     };
     defer source.deinit();
 
-    if (try apps_adapter.check_specs(init.gpa, arena, source.specs)) |problem| {
+    var warnings: std.ArrayList([]const u8) = .empty;
+
+    if (try apps_adapter.check_specs(init.gpa, arena, source.specs, &warnings)) |problem| {
         return .{
             .@"error" = problem,
         };
@@ -146,6 +163,7 @@ fn check_here(
     return .{
         .loaded = @intCast(source.specs.len),
         .dir = dir,
+        .warnings = warnings.items,
     };
 }
 
@@ -168,6 +186,13 @@ fn print(init: std.process.Init, answer: Answer, where: []const u8) !u8 {
             "runs, so nothing was swapped\n", .{ answer.loaded, answer.dir });
 
     try std.Io.File.stdout().writeStreamingAll(init.io, line);
+
+    // Loaded, but likely not meant: the author changes it, or says on the line that it is.
+    for (answer.warnings) |warning| {
+        const said = try std.fmt.allocPrint(init.arena.allocator(), "warning: {s}\n", .{warning});
+
+        try std.Io.File.stdout().writeStreamingAll(init.io, said);
+    }
 
     return 0;
 }
@@ -199,5 +224,6 @@ pub fn handle(
     try response.json(.ok, Answer{
         .loaded = @intCast(host.apps.len),
         .dir = host.dir,
+        .warnings = try apps_adapter.loaded_warnings(response.arena, host.apps),
     });
 }

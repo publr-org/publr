@@ -223,18 +223,11 @@ fn label_of(sdk_ctx: *sdk.Ctx, handle: []const u8) ![]const u8 {
     return std.fmt.allocPrint(sdk_ctx.arena, "Edit {s}", .{if (name.len > 0) name else handle});
 }
 
-fn entry_query_of(template: *const engine.Template) ?engine.ast.Decl.EntryQuery {
+fn entry_query_of(template: *const engine.Template) ?engine.ast.EntryRead {
     std.debug.assert(template.compiled);
     std.debug.assert(template.rel.len > 0);
 
-    for (template.decls) |decl| {
-        switch (decl.value) {
-            .entry => |query| return query,
-            else => {},
-        }
-    }
-
-    return null;
+    return template.entry;
 }
 
 const testing_users = @import("../../operations/user.zig");

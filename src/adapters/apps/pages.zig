@@ -57,6 +57,7 @@ pub fn renderer(arena: std.mem.Allocator, app: *const App, place: model_dimensio
         .templates = app.pages().templates,
         .pjsx = app.spec.pjsx_renders,
         .arena = arena,
+        .engine = app.pages().engine,
         .base = base,
     };
 }
@@ -396,7 +397,7 @@ fn render(
         const params: context_module.Params = .{
             .slug = matched.slug,
         };
-        // Its build is now: `Publr.build.now()` reads this visit's time.
+        // Its build is now: `Date.now()` in it reads this visit's time.
         app.built_at = sdk.context.wall_clock_ms(project.io);
 
         const place = target.place;
@@ -670,9 +671,10 @@ test "render_shown: a [slug] page with nothing published draws a draft or a stan
     const blank_text = try harness.decoded(app, blank);
     try std.testing.expect(std.mem.indexOf(u8, blank_text, "sm:text-5xl\"></h1>") != null);
 
-    var draft = try stand_in(arena, "post", .{
-        .object = .empty,
-    });
+    // A record's title and slug are fields of its document, as a query answers them.
+    const draft_fields = "{\"title\":\"A draft\",\"slug\":\"my-draft\"}";
+    const document = try std.json.parseFromSliceLeaky(std.json.Value, arena, draft_fields, .{});
+    var draft = try stand_in(arena, "post", document);
     draft.slug = "my-draft";
     draft.title = "A draft";
     const drawn = try render_shown(arena, app, index, context, draft);
