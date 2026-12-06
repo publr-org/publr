@@ -18,8 +18,8 @@ import { DropdownMenuTrigger } from "@publr/ui/DropdownMenuTrigger.ptsx";
 export type SettingsSystemProps = {
   /** Whether the viewer may read the activity and error logs: the menu beside the tabs. */
   can_logs?: boolean;
-  /** Plugins' pages that are tabs here, after System settings' own; each draws its own
-   * page with these tabs over it. */
+  /** The tabs after General: the site's settings sets, then plugins' pages that are tabs
+   * here; each draws its own page with these tabs over it. */
   plugin_tabs?: Array<{ label: string; href: string }>;
   /** The languages the admin speaks, the site's default selected; empty while it speaks
    * English alone. */
@@ -34,8 +34,8 @@ export type SettingsSystemProps = {
   notice?: string;
 };
 
-/** The system's own settings, a tabbed page: General, then the tabs plugins' pages add,
- * each a form the admin draws. */
+/** The system's own settings, a tabbed page: General, then the site's settings sets and
+ * the tabs plugins' pages add, each a form the admin draws. */
 export function SettingsSystem({
   can_logs = false,
   plugin_tabs = [],

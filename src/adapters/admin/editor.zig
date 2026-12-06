@@ -1134,8 +1134,15 @@ pub fn Editor(comptime domain: Domain) type {
                     .description = def.description,
                     .has_fields = def.fields.len > 0,
                     .schema_href = try print(arena, "/admin/structure/settings/{s}", .{def.handle}),
+                    .tabs = try frame_pages.set_page_tabs(
+                        views.SettingsDocument.TabsItem,
+                        session,
+                        def.handle,
+                    ),
                     .editor = editor_panel,
-                }, .{});
+                }, .{
+                    .settings_path = system_address,
+                });
             }
 
             const title = if (shape.loaded) |full|
@@ -1561,15 +1568,16 @@ pub fn Editor(comptime domain: Domain) type {
                     }),
                     .type = row.type,
                     .type_name = if (def.kind == .settings)
-                        def.description
+                        try session.translated(system_description, .{})
                     else
                         try nouns.label_of(session, def),
                     .type_href = try type_href_of(session, def, taxonomy),
                     .sensitive = def.vault != null,
                     .title = if (def.kind == .settings)
-                        def.name
+                        try session.translated(system_title, .{})
                     else
                         (try display.titles(&session.ctx, &.{row}))[0],
+                    .tabs = try set_tabs_of(session, def, drawer),
                     .expected_version = try print(arena, "{d}", .{row.version}),
                     .access_href = access.href,
                     .access_summary = access.summary,
@@ -1660,17 +1668,18 @@ pub fn Editor(comptime domain: Domain) type {
                 .action_route = "",
                 .type = def.handle,
                 .type_name = if (def.kind == .settings)
-                    def.description
+                    try session.translated(system_description, .{})
                 else
                     try nouns.label_of(session, def),
                 .type_href = try type_href_of(session, def, taxonomy),
                 .sensitive = def.vault != null,
-                .title = if (def.kind == .settings) def.name else try session.translated(
-                    "New {type}",
-                    .{
+                .title = if (def.kind == .settings)
+                    try session.translated(system_title, .{})
+                else
+                    try session.translated("New {type}", .{
                         .values = try nouns.values(session, def),
-                    },
-                ),
+                    }),
+                .tabs = try set_tabs_of(session, def, drawer),
                 .expected_version = "",
                 .status = "",
                 .status_label = "",
@@ -1810,6 +1819,27 @@ pub fn Editor(comptime domain: Domain) type {
 const held_in_address_max: u32 = 2048;
 const frame_panels = @import("frame/panels.zig");
 const frame_pages = @import("frame/pages.zig");
+
+/// A settings set is a tab of System settings: its header and address.
+const system_title = "System settings";
+const system_description = "How this Publr runs, and the conventions the site follows.";
+const system_address = "/admin/settings/system";
+
+/// System settings' tabs over a settings set's values, the set lit; none for content, or in
+/// a drawer.
+fn set_tabs_of(
+    session: *Session,
+    def: model.content_type.Def,
+    drawer: bool,
+) Error![]const views.RecordEditor.TabsItem {
+    std.debug.assert(def.handle.len > 0);
+
+    if (def.kind != .settings or drawer) {
+        return &.{};
+    }
+
+    return frame_pages.set_page_tabs(views.RecordEditor.TabsItem, session, def.handle);
+}
 const FieldPanel = @typeInfo(@FieldType(fields.Row, "panels")).pointer.child;
 
 /// A top-level field's value as the form holds it: its text, any other value as JSON;

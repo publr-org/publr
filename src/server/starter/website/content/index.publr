@@ -1,5 +1,5 @@
 ---
-// The page this app opens on: chosen per app in Settings › Pages (`home___app__`).
+// The page this app opens on: chosen per app in Settings › System › Pages (`home___app__`).
 const managed = Publr.build.managed();
 const pages = Publr.build.settings('pages');
 const chosen = pages.home___app__ ?? null;
@@ -52,7 +52,7 @@ const home = chosen ? Publr.build.get('pages.page', chosen) : null;
       ) : (
         <div class="copy">
           <h1>To get started, write your home page.</h1>
-          <p>Write a page in Content › Pages and choose it in Settings › Pages, or ask your agent. Looking for more instructions? Head over to the <a href="https://publr.app/docs">docs</a>.</p>
+          <p>Write a page in Content › Pages and choose it in Settings › System › Pages, or ask your agent. Looking for more instructions? Head over to the <a href="https://publr.app/docs">docs</a>.</p>
         </div>
       )}
       <div class="actions">

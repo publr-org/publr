@@ -25,8 +25,6 @@ export type SettingsNavProps = {
     count: string;
     /** Over the first page of a group, the group's name; empty for the rest. */
     group: string;
-    /** Over the first settings section of an app, the app's name; empty for the rest. */
-    heading: string;
   }>;
   /** For the pins' forms: the session's token, and this page to come back to. */
   csrf: string;
@@ -41,13 +39,6 @@ export function SettingsNav({ pages, csrf, back, admin }: SettingsNavProps) {
       {pages.map((page) => (
         <div class="contents">
           {page.group !== "" && <SidebarNavEyebrow>{page.group}</SidebarNavEyebrow>}
-          {page.heading !== "" && (
-            <p class="px-2.5 pb-0.5 pt-2" data-part="settings-app">
-              <Text as="span" variant="body-xs" tone="muted">
-                {page.heading}
-              </Text>
-            </p>
-          )}
         <div class="group flex items-center gap-1">
           <SidebarNavItem href={page.href} active={page.active} classes="min-w-0 flex-1">
             <Icon name={page.icon} custom_icon={page.custom_icon} size="sm" classes="shrink-0" />

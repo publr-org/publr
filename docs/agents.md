@@ -883,7 +883,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   `publr settings save --name pages --values '{"home_www":"<id>"}'`, and `index.publr`
   draws it: `const pages = Publr.build.settings('pages');` then `const home =
   Publr.build.get('pages.page', pages.home_www);`. The admin shows them under Content ›
-  Pages, the choice under Settings › Pages; a page that is a home page cannot be trashed.
+  Pages, the choice under Settings › System › Pages; a page that is a home page cannot be
+  trashed.
   Never make a content type or a settings set for a page or a home page.
   Find: home page, homepage, front page, landing page, about page, contact page, pages,
   page with sections, hero, one-page site, marketing site, add a page

@@ -2,6 +2,8 @@ import { Publr } from "publr-jsx";
 import { FormPage } from "../layouts/FormPage.ptsx";
 import { ReferenceDrawer } from "../components/ReferenceDrawer.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
@@ -11,18 +13,39 @@ export type SettingsDocumentProps = {
   description: string;
   has_fields: boolean;
   schema_href: string;
+  /** System settings' tabs, this set's lit; shown over the way to define its fields (the
+   * editor draws them over its values). */
+  tabs?: Array<{ label: string; href: string; active: boolean }>;
   /** The section's values in the record editor (RecordEditor), drawn by the adapter. */
   editor: JSX.Element;
 };
 
-/** One settings section of the site: its values in the record editor, or, before its
- * fields are defined, the way to define them. */
-export function SettingsDocument({ title, description, has_fields, schema_href, editor }: SettingsDocumentProps) {
+/** One settings set of the site, a tab of System settings: its values in the record
+ * editor, or, before its fields are defined, the way to define them. */
+export function SettingsDocument({
+  title,
+  description,
+  has_fields,
+  schema_href,
+  tabs = [],
+  editor,
+}: SettingsDocumentProps) {
   return (
     <FormPage
       title={title}
       description={description}
       actions={!has_fields && <Button href={schema_href}>{Publr.t("Define fields")}</Button>}
+      tabs={
+        tabs.length > 0 && (
+          <TabNav label={title}>
+            {tabs.map((tab) => (
+              <TabNavLink href={tab.href} active={tab.active}>
+                {tab.label}
+              </TabNavLink>
+            ))}
+          </TabNav>
+        )
+      }
       editor={
         has_fields && (
           <div class="contents">

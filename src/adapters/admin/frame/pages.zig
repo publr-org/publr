@@ -6,6 +6,7 @@ const std = @import("std");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
 const admin_slots = @import("../../../publr/plugin/admin_slots.zig");
+const types = @import("../../../operations/content_type.zig");
 
 const Session = admin.Session;
 
@@ -224,6 +225,10 @@ pub fn header_of(
         if (!found.own_last) {
             try links.append(session.arena, try own_tab(Tab, session, found));
         }
+
+        if (std.mem.eql(u8, found.name, system)) {
+            try links.appendSlice(session.arena, try set_tabs(Tab, session));
+        }
     } else {
         var buffer: [128]u8 = undefined;
         const tabbed = for (list) |one| {
@@ -290,8 +295,27 @@ fn lead_shown(session: *const Session, own: Own) bool {
     return registry.SDK.may_named(&session.ctx, own.lead_operation);
 }
 
-/// Which of core's own tabs is lit: the page's own, or the one leading them all.
-pub const Lit = enum { own, lead };
+/// Which of core's own tabs is lit: the page's own, the one leading them all, or neither
+/// (a settings set's, lit by `set_page_tabs`).
+pub const Lit = enum { own, lead, none };
+
+/// System settings' tabs over the settings set `name`'s page, its own tab lit.
+pub fn set_page_tabs(
+    comptime Tab: type,
+    session: *Session,
+    name: []const u8,
+) admin.Error![]const Tab {
+    std.debug.assert(name.len > 0 and name.len <= 128);
+
+    const tabs = try tabs_lit(Tab, session, system, .none);
+    const href = try std.fmt.allocPrint(session.arena, "/admin/settings/{s}", .{name});
+
+    for (@constCast(tabs)) |*tab| {
+        tab.active = std.mem.eql(u8, tab.href, href);
+    }
+
+    return tabs;
+}
 
 /// The tabs of core's tabbed page `name` as its own page draws them: the plugins' tabs
 /// around its own, which is lit.
@@ -334,6 +358,10 @@ pub fn tabs_lit(
         try links.append(session.arena, lit);
     }
 
+    if (std.mem.eql(u8, own.name, system)) {
+        try links.appendSlice(session.arena, try set_tabs(Tab, session));
+    }
+
     for (try tabs_of(session.arena, list, name)) |tab| {
         try links.append(session.arena, .{
             .label = try session.declared_by(tab.plugin, tab.label),
@@ -347,6 +375,46 @@ pub fn tabs_lit(
     }
 
     return links.items;
+}
+
+/// The site's settings sets, each a tab of System settings after General, at
+/// `/admin/settings/<name>`, none lit. None for someone who may not list them.
+pub fn set_tabs(comptime Tab: type, session: *const Session) admin.Error![]const Tab {
+    std.debug.assert(session.signed_in());
+
+    var reading = session.*;
+    var links: std.ArrayList(Tab) = .empty;
+    const page_size = @import("../../../sdk/operation.zig").page_limit_max;
+    var offset: u32 = 0;
+
+    // Every type a page at a time; only the settings ones are kept.
+    while (true) : (offset += page_size) {
+        const listed = registry.SDK.dispatch(&reading.ctx, types.List, .{
+            .offset = offset,
+            .limit = page_size,
+        }) catch |err| {
+            std.log.warn("admin: the settings sets could not be listed: {t}", .{err});
+            return links.items;
+        };
+
+        for (listed.types) |summary| {
+            if (summary.kind != .settings or summary.menu_hidden) {
+                continue;
+            }
+
+            try links.append(session.arena, .{
+                .label = try session.declared_by(summary.owner, summary.name),
+                .href = try std.fmt.allocPrint(session.arena, "/admin/settings/{s}", .{
+                    summary.handle,
+                }),
+                .active = false,
+            });
+        }
+
+        if (listed.types.len < page_size) {
+            return links.items;
+        }
+    }
 }
 
 /// Every page the viewer may open, compiled-in plugins' first, in name order. A tabbed page

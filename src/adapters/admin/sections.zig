@@ -492,7 +492,6 @@ pub fn sidebar_of(
             .shared = false,
             .count = "",
             .group = one.heading,
-            .heading = "",
         };
     }
 

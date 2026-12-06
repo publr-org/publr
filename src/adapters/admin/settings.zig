@@ -173,15 +173,29 @@ fn languages_of(session: *admin.Session) admin.Error![]const views.SettingsSyste
 }
 
 const PluginTab = views.SettingsSystem.Plugin_tabsItem;
+const SetTab = struct {
+    label: []const u8,
+    href: []const u8,
+    active: bool,
+};
 
+/// The tabs after General: the site's settings sets, then plugins' pages.
 fn plugin_tabs_of(session: *admin.Session) admin.Error![]const PluginTab {
     std.debug.assert(session.signed_in());
 
+    const sets = try frame_pages.set_tabs(SetTab, session);
     const all = try frame_pages.all(session);
     const found = try frame_pages.tabs_of(session.arena, all, frame_pages.system);
-    const items = try session.arena.alloc(PluginTab, found.len);
+    const items = try session.arena.alloc(PluginTab, sets.len + found.len);
 
-    for (found, items) |page, *item| {
+    for (sets, items[0..sets.len]) |set, *item| {
+        item.* = .{
+            .label = set.label,
+            .href = set.href,
+        };
+    }
+
+    for (found, items[sets.len..]) |page, *item| {
         item.* = .{
             .label = try session.declared_by(page.plugin, page.label),
             .href = try page.href(session.arena),

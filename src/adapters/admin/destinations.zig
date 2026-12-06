@@ -1,6 +1,6 @@
 //! The pages a person may pin to their rail, as the sidebars list them and the rail draws
-//! the pinned ones: the admin's own under Settings, plugins' pages, the
-//! settings sections, and plugins' sections in Content. Each named as `rail.pin` takes it,
+//! the pinned ones: the admin's own under Settings, plugins' pages, and plugins' sections
+//! in Content. Each named as `rail.pin` takes it,
 //! shown only to whoever may see it.
 const std = @import("std");
 const admin = @import("../admin.zig");
@@ -28,8 +28,6 @@ pub const Destination = struct {
     shared: bool = false,
     /// Where Settings lists it.
     group: model.admin_pages.Group = .general,
-    /// The app a settings section belongs to; empty for a Global one and the rest.
-    app: []const u8 = "",
 };
 
 /// Everything Settings lists, in its order.
@@ -86,27 +84,18 @@ pub fn settings(session: *const Session) Error![]Destination {
         });
     }
 
-    try append_settings_sections(session, &listed);
     std.sort.insertion(Destination, listed.items, {}, listed_before);
     try mark_pinned(session, listed.items);
 
     return listed.items;
 }
 
-/// Settings' order: by group, and in Apps the sections by their app, each kept in the order
-/// it was added.
+/// Settings' order: by group, each page kept in the order it was added.
 fn listed_before(_: void, left: Destination, right: Destination) bool {
     std.debug.assert(left.page.len > 0);
     std.debug.assert(right.page.len > 0);
 
-    const left_group = @backingInt(left.group);
-    const right_group = @backingInt(right.group);
-
-    if (left_group != right_group) {
-        return left_group < right_group;
-    }
-
-    return std.mem.lessThan(u8, left.app, right.app);
+    return @backingInt(left.group) < @backingInt(right.group);
 }
 
 /// Plugins' sections, as Content lists them.
@@ -270,49 +259,4 @@ fn sees(session: *const Session, who: model.admin_pages.Who) bool {
         .update => registry.SDK.may(&session.ctx, update.Status),
         .ledger => registry.SDK.may(&session.ctx, @import("../../operations/ledger.zig").Check),
     };
-}
-
-fn append_settings_sections(
-    session: *const Session,
-    listed: *std.ArrayList(Destination),
-) Error!void {
-    std.debug.assert(session.signed_in());
-
-    var reading = session.*;
-    const page_size = @import("../../sdk/operation.zig").page_limit_max;
-    var offset: u32 = 0;
-
-    // Every type a page at a time; only the settings ones are kept. The list reads in the
-    // context's scratch memory itself: its answer is never put there.
-    while (true) : (offset += page_size) {
-        const all = registry.SDK.dispatch(&reading.ctx, types.List, .{
-            .offset = offset,
-            .limit = page_size,
-        }) catch |err| {
-            std.log.warn("admin: the settings types could not be listed: {t}", .{err});
-            return;
-        };
-
-        for (all.types) |summary| {
-            if (summary.kind != .settings or summary.menu_hidden) {
-                continue;
-            }
-
-            const page = try std.fmt.allocPrint(session.arena, "settings/{s}", .{summary.handle});
-
-            try listed.append(session.arena, .{
-                .plugin = "",
-                .page = page,
-                .label = try session.arena.dupe(u8, summary.name),
-                .icon = "file",
-                .href = try std.fmt.allocPrint(session.arena, "/admin/{s}", .{page}),
-                .group = .apps,
-                .app = try session.arena.dupe(u8, summary.app),
-            });
-        }
-
-        if (all.types.len < page_size) {
-            return;
-        }
-    }
 }

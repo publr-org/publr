@@ -44,7 +44,7 @@ pub const Preset = struct {
 pub const ask_mark = "{ask}";
 
 /// A website's: its home page and every other page drawn from the `pages` plugin's pages,
-/// the home page the one chosen for the app in Settings › Pages.
+/// the home page the one chosen for the app in Settings › System › Pages.
 const website_files = [_]File{
     .{
         .path = "content/index.publr",
@@ -84,7 +84,7 @@ pub const all = [_]Preset{
         .plugins = &.{"pages"},
         .steps = &.{
             "Write your home page in Content › Pages",
-            "Choose it as the home page in Settings › Pages",
+            "Choose it as the home page in Settings › System › Pages",
             "Add the pages you need, like About and Contact",
         },
         .message = "This Publr project was just set up as a website: one app, `www`, " ++
