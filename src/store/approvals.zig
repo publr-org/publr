@@ -164,6 +164,32 @@ fn count_of(connection: *db.Db, approval_id: []const u8) db.Error!u32 {
     return @intCast(select.read_int());
 }
 
+/// The device's waiting approval, if any.
+pub fn waiting_of_device(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    device_id: []const u8,
+) db.Error!?[]const u8 {
+    std.debug.assert(device_id.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT id FROM approvals WHERE device_id = ?1 " ++
+        "AND state = 'waiting' ORDER BY created_at DESC LIMIT 1");
+    defer select.finalize();
+
+    try select.bind_text(1, device_id);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    const Row = struct {
+        id: []const u8,
+    };
+
+    return (try select.read(Row, arena)).id;
+}
+
 /// The device's waiting approval asking something for this plugin, if any.
 pub fn waiting_for(
     connection: *db.Db,

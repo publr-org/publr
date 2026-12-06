@@ -14,6 +14,8 @@ const remote = @import("remote.zig");
 const json_module = @import("../lib/json.zig");
 const oauth = @import("oauth.zig");
 const agents = @import("agents.zig");
+const mcp_approve = @import("mcp_approve.zig");
+const store = @import("../store.zig");
 const Project = @import("project.zig").Project;
 
 const Request = http.Request;
@@ -85,6 +87,11 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
         return rpc_error(response, .null, -32600, "Invalid request");
     }
 
+    // The client's answer to a question Publr asked its person (`approve`).
+    if (try mcp_approve.answered(project, response, ctx, message, identity.caller.token)) {
+        return;
+    }
+
     const method = string_of(message, "method") orelse "";
     // A notification: nothing to answer.
     const id = message.object.get("id") orelse return response.text(.accepted, "");
@@ -113,6 +120,14 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
         return tools(response, ctx.arena, id);
     }
 
+    if (eql(method, "tools/call") and tool_of(message, "approve")) {
+        if (try mcp_approve.ask(project, request, ctx, id, identity.caller.token)) {
+            return;
+        }
+
+        return text_result(response, id, try unasked(project, ctx.arena, identity.caller), false);
+    }
+
     if (eql(method, "tools/call")) {
         return call(project, request, response, ctx.arena, .{
             .id = id,
@@ -131,6 +146,34 @@ pub fn refuse_stream(request: *Request, response: *Response, ctx: *Context) http
 
     try response.set_header("Allow", "POST");
     try response.text(.method_not_allowed, "Use POST\n");
+}
+
+/// Whether the call is to the tool named `name`.
+fn tool_of(message: Value, name: []const u8) bool {
+    std.debug.assert(message == .object);
+    std.debug.assert(name.len > 0);
+
+    const params = message.object.get("params") orelse return false;
+
+    return params == .object and eql(string_of(params, "name") orelse "", name);
+}
+
+/// `approve` when Publr cannot ask here: nothing waits, or the client takes no stream.
+fn unasked(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+) http.Error![]const u8 {
+    std.debug.assert(device == .token);
+    std.debug.assert(project.base.len == 0 or project.base[0] == '/');
+
+    const reading = identity_module.context(project, arena, device);
+    const found = store.approvals.waiting_of_device(reading.db, arena, device.token.id) catch null;
+    const waiting = found orelse return "Nothing waits for your person's approval.";
+    const path = try @import("../operations/approval.zig").path_of(arena, waiting);
+
+    return std.fmt.allocPrint(arena, "Publr cannot ask your person in this terminal. Ask " ++
+        "them to approve it at {s} in the admin, and wait for their answer.", .{path});
 }
 
 fn unauthorized(
@@ -175,6 +218,11 @@ fn tools(response: *Response, arena: std.mem.Allocator, id: Value) http.Error!vo
             .{
                 .name = "guide",
                 .description = "How to build on Publr: read it before anything else.",
+                .inputSchema = empty_input,
+            },
+            .{
+                .name = "approve",
+                .description = mcp_approve.description,
                 .inputSchema = empty_input,
             },
             .{

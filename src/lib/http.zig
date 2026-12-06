@@ -5,8 +5,10 @@
 const publr_http = @import("publr_http");
 
 pub const websocket = publr_http.extensions.websocket;
+pub const events = publr_http.extensions.events;
 pub const App = publr_http.Server(.{
     .websocket = websocket,
+    .events = events,
 });
 pub const Context = App.Context;
 pub const Router = App.Router;

@@ -627,6 +627,8 @@ const Helpers = struct {
     site_hub: site_live.Hub = .{
         .gpa = std.heap.page_allocator,
     },
+    /// What Publr asked agents' people in their terminals (`mcp_approve.zig`).
+    questions: @import("mcp_approve.zig").Questions = .{},
     updater: update.Updater,
 
     fn attach(
@@ -643,6 +645,7 @@ const Helpers = struct {
         helpers.site_hub.gpa = init.gpa;
         try helpers.site_hub.init();
         project.site_live = &helpers.site_hub;
+        project.questions = &helpers.questions;
 
         project.operator_key = key;
 

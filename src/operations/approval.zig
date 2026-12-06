@@ -115,7 +115,7 @@ pub fn held_back(ctx: *Ctx, decoded: *const plugin_state.Decoded, choice: Choice
     return false;
 }
 
-pub fn path_of(arena: std.mem.Allocator, id: []const u8) Error![]const u8 {
+pub fn path_of(arena: std.mem.Allocator, id: []const u8) error{OutOfMemory}![]const u8 {
     std.debug.assert(id.len > 0);
     std.debug.assert(id.len <= 64);
 
