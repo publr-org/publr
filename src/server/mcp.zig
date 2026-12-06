@@ -121,11 +121,15 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
     }
 
     if (eql(method, "tools/call") and tool_of(message, "approve")) {
-        if (try mcp_approve.ask(project, request, ctx, id, identity.caller.token)) {
+        const env = argument_of(message, "env");
+
+        if (try mcp_approve.ask(project, request, ctx, id, identity.caller.token, env)) {
             return;
         }
 
-        return text_result(response, id, try unasked(project, ctx.arena, identity.caller), false);
+        const text = try unasked(project, ctx.arena, identity.caller, env);
+
+        return text_result(response, id, text, false);
     }
 
     if (eql(method, "tools/call")) {
@@ -158,14 +162,37 @@ fn tool_of(message: Value, name: []const u8) bool {
     return params == .object and eql(string_of(params, "name") orelse "", name);
 }
 
+/// A tool call's text argument `name`, empty when it has none.
+fn argument_of(message: Value, name: []const u8) []const u8 {
+    std.debug.assert(message == .object);
+    std.debug.assert(name.len > 0);
+
+    const params = message.object.get("params") orelse return "";
+
+    if (params != .object) {
+        return "";
+    }
+
+    const arguments = params.object.get("arguments") orelse return "";
+
+    return if (arguments == .object) string_of(arguments, name) orelse "" else "";
+}
+
 /// `approve` when Publr cannot ask here: nothing waits, or the client takes no stream.
 fn unasked(
     project: *const Project,
     arena: std.mem.Allocator,
     device: sdk.Caller,
+    env: []const u8,
 ) http.Error![]const u8 {
     std.debug.assert(device == .token);
     std.debug.assert(project.base.len == 0 or project.base[0] == '/');
+
+    if (env.len > 0) {
+        return std.fmt.allocPrint(arena, "Nothing waits for your person in the branch {s}, " ++
+            "or Publr cannot ask them in this terminal: ask them to open the branch's " ++
+            "admin, Approvals.", .{env});
+    }
 
     const reading = identity_module.context(project, arena, device);
     const found = store.approvals.waiting_of_device(reading.db, arena, device.token.id) catch null;
@@ -206,6 +233,12 @@ fn tools(response: *Response, arena: std.mem.Allocator, id: Value) http.Error!vo
     const empty_input = std.json.parseFromSliceLeaky(Value, arena, empty_schema, .{}) catch {
         return error.OutOfMemory;
     };
+    const approve_input = std.json.parseFromSliceLeaky(
+        Value,
+        arena,
+        mcp_approve.input_schema,
+        .{},
+    ) catch return error.OutOfMemory;
 
     try result(response, id, .{
         .tools = .{
@@ -223,7 +256,7 @@ fn tools(response: *Response, arena: std.mem.Allocator, id: Value) http.Error!vo
             .{
                 .name = "approve",
                 .description = mcp_approve.description,
-                .inputSchema = empty_input,
+                .inputSchema = approve_input,
             },
             .{
                 .name = "run",

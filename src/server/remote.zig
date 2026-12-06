@@ -153,32 +153,90 @@ pub fn run_in(
         return run_words(project, arena, device, args);
     }
 
-    const list = registry.copies_list orelse return refused("Branches are unavailable here");
-    const dot = std.mem.indexOfScalar(u8, list, '.').?;
-    const words = [_][]const u8{ list[0..dot], list[dot + 1 ..] };
-    const listed = try run_words(project, arena, device, &words);
-
-    if (listed.code != 0) {
-        return listed;
-    }
-
-    const parsed = std.json.parseFromSliceLeaky(Copies, arena, listed.out, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch return refused("The copies could not be read");
-    const copy = copy_named(parsed.copies, args[1]) orelse {
-        return refused("No environment, branch or alias of that name");
+    const copy = switch (try copy_of(project, arena, device, args[1])) {
+        .copy => |found| found,
+        .refused => |answer| return answer,
     };
 
     if (copy.current) {
         return run_words(project, arena, device, args[2..]);
     }
 
-    if (project.binary.len == 0 or project.db_path.len == 0) {
-        return refused("Copies cannot be reached from here");
+    return run_copy(project, arena, &.{ "--device", device.token.id }, copy.name, args[2..]);
+}
+
+/// A command's words run in the copy called `env` as the person whose account `email` is,
+/// never here: what the device's person decided there, applied there. The device names the
+/// copy, as its own commands would.
+pub fn run_as_person_in(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+    email: []const u8,
+    env: []const u8,
+    args: []const []const u8,
+) error{OutOfMemory}!Answer {
+    std.debug.assert(device == .token);
+    std.debug.assert(email.len > 0);
+
+    const copy = switch (try copy_of(project, arena, device, env)) {
+        .copy => |found| found,
+        .refused => |answer| return answer,
+    };
+
+    if (copy.current) {
+        return refused("That is this copy, not a branch");
     }
 
-    return run_copy(project, arena, device.token.id, copy.name, args[2..]);
+    return run_copy(project, arena, &.{ "--as", email }, copy.name, args);
+}
+
+const Found = union(enum) {
+    copy: Copy,
+    refused: Answer,
+};
+
+/// The copy called `name` among those the device sees, or why it cannot be reached.
+fn copy_of(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+    name: []const u8,
+) error{OutOfMemory}!Found {
+    std.debug.assert(device == .token);
+
+    const list = registry.copies_list orelse return .{
+        .refused = try refused("Branches are unavailable here"),
+    };
+    const dot = std.mem.indexOfScalar(u8, list, '.').?;
+    const words = [_][]const u8{ list[0..dot], list[dot + 1 ..] };
+    const listed = try run_words(project, arena, device, &words);
+
+    if (listed.code != 0) {
+        return .{
+            .refused = listed,
+        };
+    }
+
+    const parsed = std.json.parseFromSliceLeaky(Copies, arena, listed.out, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch return .{
+        .refused = try refused("The copies could not be read"),
+    };
+    const copy = copy_named(parsed.copies, name) orelse return .{
+        .refused = try refused("No environment, branch or alias of that name"),
+    };
+
+    if (!copy.current and (project.binary.len == 0 or project.db_path.len == 0)) {
+        return .{
+            .refused = try refused("Copies cannot be reached from here"),
+        };
+    }
+
+    return .{
+        .copy = copy,
+    };
 }
 
 fn refused(text: []const u8) error{OutOfMemory}!Answer {
@@ -193,21 +251,19 @@ fn refused(text: []const u8) error{OutOfMemory}!Answer {
 
 const copy_output_bytes_max: u32 = 16 << 20;
 
+/// `acting`: `--device <id>` or `--as <email>`, who the command runs as there.
 fn run_copy(
     project: *const Project,
     arena: std.mem.Allocator,
-    device_id: []const u8,
+    acting: *const [2][]const u8,
     copy: []const u8,
     args: []const []const u8,
 ) error{OutOfMemory}!Answer {
-    std.debug.assert(device_id.len > 0);
+    std.debug.assert(acting[1].len > 0);
     std.debug.assert(copy.len > 0);
 
-    const head = [_][]const u8{
-        project.binary, "--db",     project.db_path, "--env",
-        copy,           "--device", device_id,
-    };
-    const argv = try std.mem.concat(arena, []const u8, &.{ &head, args });
+    const head = [_][]const u8{ project.binary, "--db", project.db_path, "--env", copy };
+    const argv = try std.mem.concat(arena, []const u8, &.{ &head, acting, args });
     const ran = std.process.run(arena, project.io, .{
         .argv = argv,
         .cwd = .{

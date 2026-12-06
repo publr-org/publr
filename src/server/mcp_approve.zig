@@ -7,11 +7,16 @@
 //!
 //! A client that takes no stream, or answers that it cannot ask, gets the approval's
 //! address in the admin instead: never the agent's word alone.
+//!
+//! An agent working in a branch (`--env <name>`, a device that works on copies) asked there,
+//! so its approval waits in the branch's own database: it names the branch (`env`), Publr
+//! reads the approval there as the device, and applies the answer there as its person.
 const std = @import("std");
 const http = @import("../lib/http.zig");
 const sdk = @import("../sdk.zig");
 const store = @import("../store.zig");
 const registry = @import("registry.zig");
+const remote = @import("remote.zig");
 const approval = @import("../operations/approval.zig");
 const identity_module = @import("../adapters/rest/identity.zig");
 const Project = @import("project.zig").Project;
@@ -36,10 +41,17 @@ const Pending = struct {
     rpc_id_len: u32 = 0,
     device: [id_max]u8 = undefined,
     device_len: u32 = 0,
+    /// The branch the approval waits in; empty for this copy.
+    env: [id_max]u8 = undefined,
+    env_len: u32 = 0,
     stream: http.events.Stream = undefined,
 
     fn approval_id(pending: *const Pending) []const u8 {
         return pending.approval[0..pending.approval_len];
+    }
+
+    fn env_name(pending: *const Pending) []const u8 {
+        return pending.env[0..pending.env_len];
     }
 };
 
@@ -51,8 +63,14 @@ pub const Questions = struct {
 
 pub const description = "Ask your person to approve what you asked a plugin to be granted " ++
     "that only they may grant (a plugin's answer says `approval` when one waits). Publr asks " ++
-    "them in this terminal; you get their decision. On No, stop that step: tell them why you " ++
-    "need it and what else you could do.";
+    "them in this terminal; you get their decision. If you asked in a branch (`--env <name>`), " ++
+    "give that name as `env`. On No, stop that step: tell them why you need it and what else " ++
+    "you could do.";
+
+/// The tool's input: the branch the approval was asked in, if any.
+pub const input_schema = "{\"type\":\"object\",\"properties\":{\"env\":{\"type\":" ++
+    "\"string\",\"description\":\"The branch you asked in (what you gave --env), if you " ++
+    "worked in one\"}}}";
 
 /// `tools/call approve`: the device's waiting approval asked of its person, over a stream.
 pub fn ask(
@@ -61,18 +79,17 @@ pub fn ask(
     ctx: *Context,
     rpc_id: Value,
     device: sdk.Caller.Token,
+    env: []const u8,
 ) http.Error!bool {
     std.debug.assert(device.id.len > 0);
     std.debug.assert(device.user_id.len > 0);
 
-    var reading = identity_module.context(project, ctx.arena, .{
-        .token = device,
-    });
-    const found = store.approvals.waiting_of_device(reading.db, ctx.arena, device.id) catch null;
-    const waiting = found orelse return false;
-    const got = registry.SDK.dispatch(&reading, approval.Get, .{
-        .id = waiting,
-    }) catch return false;
+    if (env.len > id_max) {
+        return false;
+    }
+
+    const got = try waiting_of(project, ctx.arena, device, env) orelse return false;
+    const waiting = got.approval.id;
     const accepts = request.header("accept") orelse "";
 
     if (std.mem.indexOf(u8, accepts, "text/event-stream") == null) {
@@ -88,7 +105,7 @@ pub fn ask(
         return false;
     }
 
-    const question = try question_of(ctx.arena, request, got);
+    const question = try question_of(ctx.arena, request, got, env);
     const asked = std.json.Stringify.valueAlloc(ctx.arena, .{
         .jsonrpc = "2.0",
         .id = try std.fmt.allocPrint(ctx.arena, question_prefix ++ "{s}", .{waiting}),
@@ -117,11 +134,13 @@ pub fn ask(
         .approval_len = @intCast(waiting.len),
         .rpc_id_len = @intCast(rpc_text.len),
         .device_len = @intCast(device.id.len),
+        .env_len = @intCast(env.len),
         .stream = stream,
     };
     @memcpy(slot.approval[0..waiting.len], waiting);
     @memcpy(slot.rpc_id[0..rpc_text.len], rpc_text);
     @memcpy(slot.device[0..device.id.len], device.id);
+    @memcpy(slot.env[0..env.len], env);
 
     return true;
 }
@@ -155,7 +174,10 @@ pub fn answered(
         return true;
     };
     const decision = decision_of(message);
-    const text = try decide(project, ctx.arena, device, approval_id, decision);
+    const text = try decide(project, ctx.arena, device, .{
+        .id = approval_id,
+        .env = pending.env_name(),
+    }, decision);
     const rpc_id = std.json.parseFromSliceLeaky(
         Value,
         ctx.arena,
@@ -222,18 +244,87 @@ fn decision_of(message: Value) Decision {
     return .yes;
 }
 
+/// An approval: its id, and the branch it waits in (empty: this copy).
+const Asked = struct {
+    id: []const u8,
+    env: []const u8,
+};
+
+/// The approval the device's agent waits on, here or in the branch it names; null when none
+/// waits (or the branch cannot be read).
+fn waiting_of(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller.Token,
+    env: []const u8,
+) http.Error!?approval.Get.Out {
+    std.debug.assert(device.id.len > 0);
+    std.debug.assert(env.len <= id_max);
+
+    if (env.len == 0) {
+        var reading = identity_module.context(project, arena, .{
+            .token = device,
+        });
+        const found = store.approvals.waiting_of_device(reading.db, arena, device.id) catch null;
+        const waiting = found orelse return null;
+
+        return registry.SDK.dispatch(&reading, approval.Get, .{
+            .id = waiting,
+        }) catch null;
+    }
+
+    const answer = try remote.run_in(project, arena, .{
+        .token = device,
+    }, &.{ "--env", env, "approval", "get" });
+
+    if (answer.code != 0) {
+        return null;
+    }
+
+    return answer_of(arena, answer.out);
+}
+
+fn answer_of(arena: std.mem.Allocator, out: []const u8) ?approval.Get.Out {
+    std.debug.assert(out.len <= 1 << 26);
+    std.debug.assert(id_max > 0);
+
+    const got = std.json.parseFromSliceLeaky(approval.Get.Out, arena, out, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch return null;
+
+    if (got.approval.id.len == 0 or got.approval.id.len > id_max) {
+        return null;
+    }
+
+    return got;
+}
+
+/// Where the person decides it in the admin: the branch's own admin when it waits there.
+fn path_in(arena: std.mem.Allocator, asked: Asked) http.Error![]const u8 {
+    std.debug.assert(asked.id.len > 0);
+
+    const path = try approval.path_of(arena, asked.id);
+
+    if (asked.env.len == 0) {
+        return path;
+    }
+
+    return std.fmt.allocPrint(arena, "{s} in the branch {s}'s admin", .{ path, asked.env });
+}
+
 /// The person's answer applied, as them: what the agent is told.
 fn decide(
     project: *const Project,
     arena: std.mem.Allocator,
     device: sdk.Caller.Token,
-    approval_id: []const u8,
+    asked: Asked,
     decision: Decision,
 ) http.Error![]const u8 {
-    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(asked.id.len > 0);
     std.debug.assert(device.user_id.len > 0);
 
-    const path = try approval.path_of(arena, approval_id);
+    const path = try path_in(arena, asked);
 
     if (decision == .dismissed or decision == .unable) {
         return std.fmt.allocPrint(arena, "Your person did not decide here; it still waits " ++
@@ -242,29 +333,18 @@ fn decide(
 
     const reading = identity_module.context(project, arena, .system);
     const account = store.users.find_by_id(reading.db, arena, device.user_id) catch null;
-    const roles = if (account) |found| found.user.roles else &.{};
-    var person = identity_module.context(project, arena, .{
-        .user = .{
-            .id = device.user_id,
-            .roles = roles,
-        },
-    });
-    const decided = if (decision == .yes)
-        registry.SDK.dispatch(&person, approval.Approve, .{
-            .id = approval_id,
-        })
+    const got = if (asked.env.len == 0)
+        decided_here(project, arena, device, asked.id, decision, account)
     else
-        registry.SDK.dispatch(&person, approval.Refuse, .{
-            .id = approval_id,
-        });
-    const got = decided catch |err| {
+        decided_in_branch(project, arena, device, asked, decision, account);
+    const decided = got catch |err| {
         return std.fmt.allocPrint(arena, "Your answer could not be applied ({t}); it waits " ++
             "at {s}.", .{ err, path });
     };
 
     var granted: std.ArrayList(u8) = .empty;
 
-    for (got.items) |item| {
+    for (decided.items) |item| {
         const line = .{ item.plugin, item.sentence, item.state };
 
         granted.print(arena, "\n- {s}: {s} ({s})", line) catch return error.OutOfMemory;
@@ -281,10 +361,70 @@ fn decide(
         "needs less, another way, or going on without that part.", .{granted.items});
 }
 
+/// Decided here, as the device's person with their own roles.
+fn decided_here(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller.Token,
+    approval_id: []const u8,
+    decision: Decision,
+    account: ?store.users.Credentials,
+) !approval.Get.Out {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(decision == .yes or decision == .no);
+
+    const roles = if (account) |found| found.user.roles else &.{};
+    var person = identity_module.context(project, arena, .{
+        .user = .{
+            .id = device.user_id,
+            .roles = roles,
+        },
+    });
+
+    if (decision == .yes) {
+        return registry.SDK.dispatch(&person, approval.Approve, .{
+            .id = approval_id,
+        });
+    }
+
+    return registry.SDK.dispatch(&person, approval.Refuse, .{
+        .id = approval_id,
+    });
+}
+
+/// Decided in the branch it waits in, as the device's person there (people travel into a
+/// branch with their accounts).
+fn decided_in_branch(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller.Token,
+    asked: Asked,
+    decision: Decision,
+    account: ?store.users.Credentials,
+) !approval.Get.Out {
+    std.debug.assert(asked.env.len > 0);
+    std.debug.assert(decision == .yes or decision == .no);
+
+    const found = account orelse return error.NotFound;
+    const verb = if (decision == .yes) "approve" else "refuse";
+    const answer = try remote.run_as_person_in(project, arena, .{
+        .token = device,
+    }, found.user.email, asked.env, &.{ "approval", verb, "--id", asked.id });
+
+    if (answer.code != 0) {
+        std.log.info("approve: the branch {s} refused: {s}", .{ asked.env, answer.err });
+
+        return error.Conflict;
+    }
+
+    return answer_of(arena, answer.out) orelse error.Invalid;
+}
+
 fn question_of(
     arena: std.mem.Allocator,
     request: *const Request,
     got: approval.Get.Out,
+    env: []const u8,
 ) http.Error![]const u8 {
     std.debug.assert(got.approval.id.len > 0);
     std.debug.assert(got.items.len <= store.approvals.items_max);
@@ -292,7 +432,12 @@ fn question_of(
     const host = request.header("host") orelse "this site";
     var text: std.ArrayList(u8) = .empty;
 
-    text.print(arena, "Approve for {s}?", .{host}) catch return error.OutOfMemory;
+    if (env.len == 0) {
+        text.print(arena, "Approve for {s}?", .{host}) catch return error.OutOfMemory;
+    } else {
+        text.print(arena, "Approve for {s}, in the branch {s}?", .{ host, env }) catch
+            return error.OutOfMemory;
+    }
 
     var last: []const u8 = "";
 

@@ -79,6 +79,14 @@ test "an agent grants what it picks at low tiers; a high one waits for its perso
 
     const id = detail.approval["/admin/approvals/".len..];
 
+    // Without an id the device reads the one waiting for its person: how Publr asks about
+    // an approval made in a branch, where the agent knows no id.
+    var looking = scenario.ctx(agent);
+    const waiting = try registry.SDK.dispatch(&looking, approval.Get, .{});
+
+    try std.testing.expectEqualStrings(id, waiting.approval.id);
+    try std.testing.expectEqualStrings("waiting", waiting.approval.state);
+
     // The device cannot approve its own ask.
     var again = scenario.ctx(agent);
 

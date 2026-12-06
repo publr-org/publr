@@ -198,7 +198,8 @@ pub const Get = struct {
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
 
-        const row = try own(ctx, in.id);
+        const id = if (in.id.len > 0) in.id else try waiting_of_caller(ctx);
+        const row = try own(ctx, id);
 
         return answer_of(ctx, row);
     }
@@ -334,6 +335,19 @@ fn summary_of(ctx: *Ctx, row: approvals.Approval) Error!Summary {
         .decided_by = row.decided_by,
         .decided_at = row.decided_at,
     };
+}
+
+/// The approval waiting that the calling device asked for: what `approval.get` reads without
+/// an id.
+fn waiting_of_caller(ctx: *Ctx) Error![]const u8 {
+    std.debug.assert(approvals.approvals_max > 0);
+
+    if (ctx.caller != .token) {
+        return error.Invalid;
+    }
+
+    return try approvals.waiting_of_device(ctx.db, ctx.arena, ctx.caller.token.id) orelse
+        error.NotFound;
 }
 
 fn own(ctx: *Ctx, id: []const u8) Error!approvals.Approval {

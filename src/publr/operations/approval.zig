@@ -99,13 +99,14 @@ pub const Get = struct {
     pub const description = "Read an approval: what each plugin asks to be granted, in words";
     pub const details =
         \\The caller's own approvals only. An agent reads it to know whether its person has
-        \\decided yet.
+        \\decided yet; without an id, a device reads the one waiting for its person, which is
+        \\how Publr asks about an approval made in a branch.
     ;
     pub const kind: operation.Kind = .read;
     pub const open = true;
     pub const example_signed_in = true;
     pub const In = struct {
-        id: []const u8,
+        id: []const u8 = "",
     };
     pub const Out = struct {
         approval: Summary,
@@ -122,7 +123,7 @@ pub const Get = struct {
         .path = "/admin/approvals/0190a1b2c3d40001a1b2c3d4",
     };
     pub const field_docs: operation.Docs(In) = .{
-        .id = "The approval's id",
+        .id = "The approval's id; empty: the one waiting that this device asked for",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .approval = "The approval",
