@@ -1641,6 +1641,11 @@ test "a settings type uses the shared editor and publishes only after a guarded 
     const page = try flow.call("GET", "/admin/settings/website", "");
     try std.testing.expectEqual(.ok, page.status);
     try std.testing.expect(std.mem.indexOf(u8, page.body, "Hero title") != null);
+    // Settings' sidebar links it, under its app's heading: reachable by clicking.
+    const system_page = try flow.call("GET", "/admin/settings/system", "");
+    const link = "href=\"/admin/settings/website\"";
+
+    try std.testing.expect(std.mem.indexOf(u8, system_page.body, link) != null);
     try std.testing.expect(std.mem.indexOf(u8, page.body, "Fee rows") != null);
     const csrf = flow.csrf_of(page.body);
     _ = try flow.call(

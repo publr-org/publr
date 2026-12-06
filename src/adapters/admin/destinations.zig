@@ -282,20 +282,16 @@ fn append_settings_sections(
     const page_size = @import("../../sdk/operation.zig").page_limit_max;
     var offset: u32 = 0;
 
-    // Every type a page at a time; only the settings ones are kept.
+    // Every type a page at a time; only the settings ones are kept. The list reads in the
+    // context's scratch memory itself: its answer is never put there.
     while (true) : (offset += page_size) {
-        const scratch = try reading.ctx.scratch();
-        const begun = scratch.mark();
-        defer scratch.rewind(begun);
-
-        var paged = reading.ctx;
-
-        paged.arena = scratch.allocator();
-
-        const all = registry.SDK.dispatch(&paged, types.List, .{
+        const all = registry.SDK.dispatch(&reading.ctx, types.List, .{
             .offset = offset,
             .limit = page_size,
-        }) catch return;
+        }) catch |err| {
+            std.log.warn("admin: the settings types could not be listed: {t}", .{err});
+            return;
+        };
 
         for (all.types) |summary| {
             if (summary.kind != .settings or summary.menu_hidden) {
