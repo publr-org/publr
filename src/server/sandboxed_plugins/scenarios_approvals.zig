@@ -119,4 +119,99 @@ test "an agent grants what it picks at low tiers; a high one waits for its perso
     });
 
     try std.testing.expectEqualStrings("granted", held(after, "users.read"));
+
+    // The plugin's page says who approved it, for which agent.
+    const said = (try store.approvals.granted_by(system.db, arena, "jobs", "users.read")).?;
+
+    try std.testing.expectEqualStrings(person_id, said.decided_by);
+
+    // A device cannot take it back; its person can, and the plugin holds it no more.
+    var device_again = scenario.ctx(agent);
+
+    try std.testing.expectError(error.Failed, registry.SDK.dispatch(
+        &device_again,
+        approval.TakeBack,
+        .{
+            .id = id,
+        },
+    ));
+
+    var person_again = scenario.ctx(in_person);
+    const taken = try registry.SDK.dispatch(&person_again, approval.TakeBack, .{
+        .id = id,
+    });
+
+    try std.testing.expectEqualStrings("taken_back", taken.approval.state);
+    try std.testing.expectEqualStrings("taken_back", taken.items[0].state);
+
+    var reading_again = scenario.ctx(.system);
+    const revoked = try registry.SDK.dispatch(&reading_again, plugin_operations.Get, .{
+        .name = "jobs",
+    });
+
+    try std.testing.expect(!std.mem.eql(u8, held(revoked, "users.read"), "granted"));
+    const still = try store.approvals.granted_by(system.db, arena, "jobs", "users.read");
+
+    try std.testing.expect(still == null);
+}
+
+test "an agent updating a plugin leaves what the new version asks that is high to its person" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenario.install();
+    try scenario.temporary.dir.writeFile(std.testing.io, .{
+        .sub_path = "greeter-next.wasm",
+        .data = @embedFile("sandboxed_plugin_greeter_next"),
+    });
+
+    const next = try std.mem.concat(std.testing.allocator, u8, &.{
+        scenario.path[0 .. scenario.path.len - "greeter.wasm".len],
+        "greeter-next.wasm",
+    });
+    defer std.testing.allocator.free(next);
+
+    try std.testing.expect((try scenario.add(next)).update);
+
+    const system = scenario.ctx(.system);
+    const arena = scenario.harness.fixed.allocator();
+    const person_id = try store.users.insert(system.db, std.testing.io, arena, .{
+        .email = "ada@example.com",
+        .display_name = "Ada",
+        .password_hash = null,
+        .roles = &.{"admin"},
+        .now_ms = 1_700_000_000_000,
+    });
+    var device = scenario.ctx(agent_of(person_id));
+    const updated = try registry.SDK.dispatch(&device, plugin_operations.Update, .{
+        .name = "greeter",
+    });
+
+    // The new version runs; its new high request waits for the person, never granted.
+    try std.testing.expectEqualStrings("0.2.0", updated.version);
+    try std.testing.expect(!std.mem.eql(u8, held(updated, "users.read"), "granted"));
+
+    var looking = scenario.ctx(agent_of(person_id));
+    const waiting = try registry.SDK.dispatch(&looking, approval.Get, .{});
+
+    try std.testing.expectEqualStrings("users.read", waiting.items[0].key);
+
+    var person = scenario.ctx(.{
+        .user = .{
+            .id = person_id,
+            .roles = &.{"admin"},
+        },
+    });
+
+    _ = try registry.SDK.dispatch(&person, approval.Approve, .{
+        .id = waiting.approval.id,
+    });
+
+    var reading = scenario.ctx(.system);
+    const after = try registry.SDK.dispatch(&reading, plugin_operations.Get, .{
+        .name = "greeter",
+    });
+
+    try std.testing.expectEqualStrings("granted", held(after, "users.read"));
 }

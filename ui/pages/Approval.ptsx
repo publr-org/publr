@@ -15,15 +15,18 @@ export type ApprovalProps = {
   /** "Claude Code on Ada's laptop asks". */
   heading: string;
   waiting: boolean;
-  /** "Approved by Ada, 6 Dec 2026 14:02", once decided. */
+  /** Approved and not taken back: what it granted can be revoked here. */
+  approved: boolean;
+  /** "Approved by Ada, 2026-12-06 14:02", once decided. */
   decided: string;
   approve_action: string;
   refuse_action: string;
+  take_back_action: string;
   items: Array<{
     plugin: string;
     sentence: string;
     key: string;
-    /** `waiting`, `granted`, `refused` or `failed`. */
+    /** `waiting`, `granted`, `refused`, `failed` or `taken_back`. */
     state: string;
     message: string;
   }>;
@@ -31,14 +34,19 @@ export type ApprovalProps = {
 
 /** What an agent asked plugins to be granted that only you may grant: approve all of it, or
  * none. */
-export function Approval({ heading, waiting, decided, approve_action, refuse_action, items }: ApprovalProps) {
+export function Approval({ heading, waiting, approved, decided, approve_action, refuse_action, take_back_action, items }: ApprovalProps) {
   return (
     <IndexPage
       title={Publr.t("Approve plugin permissions")}
       description={heading}
       notice={!waiting && decided !== "" && <Callout title={decided} />}
       actions={
-        waiting && (
+        approved ? (
+          <form method="post" action={take_back_action}>
+            <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+            <Button type="submit" hierarchy="secondary">{Publr.t("Take back")}</Button>
+          </form>
+        ) : waiting && (
           <div class="flex items-center gap-2">
             <form method="post" action={refuse_action}>
               <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
@@ -76,6 +84,7 @@ export function Approval({ heading, waiting, decided, approve_action, refuse_act
                 {item.state === "granted" && <Status tone="success">{Publr.t("Granted")}</Status>}
                 {item.state === "refused" && <Status tone="neutral">{Publr.t("Refused")}</Status>}
                 {item.state === "failed" && <Status tone="error">{item.message}</Status>}
+                {item.state === "taken_back" && <Status tone="neutral">{Publr.t("Taken back")}</Status>}
               </TableCell>
             </TableRow>
           ))}

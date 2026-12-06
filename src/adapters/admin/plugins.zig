@@ -287,13 +287,13 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .grants_action = try std.fmt.allocPrint(arena, "{s}/grants", .{base}),
         .remove_action = try std.fmt.allocPrint(arena, "{s}/remove", .{base}),
         .restore_action = try std.fmt.allocPrint(arena, "{s}/restore-data", .{base}),
-        .requests = try rows.requests(
+        .requests = try with_approvals(&session, detail.name, try rows.requests(
             views.Plugin.RequestsItem,
             &session,
             detail.requests,
             detail.secrets,
             if (compiled_in) .read_only else .switches,
-        ),
+        )),
         .missing = try rows.missing(&session, detail.secrets),
         .pieces = pieces.items,
         .kept = try kept_of(&session, pieces.items),
@@ -944,4 +944,41 @@ fn redirect_to(session: *Session, name: []const u8) Error!void {
 
 test {
     _ = @import("plugin_answers.zig");
+}
+
+/// Each granted request an agent's approval granted says so under its key: "Approved for
+/// <device>'s session by <person>".
+fn with_approvals(
+    session: *admin.Session,
+    plugin: []const u8,
+    given: []const views.Plugin.RequestsItem,
+) Error![]const views.Plugin.RequestsItem {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(given.len <= 256);
+
+    const arena = session.arena;
+    const shown = try arena.dupe(views.Plugin.RequestsItem, given);
+
+    for (shown) |*row| {
+        if (!std.mem.eql(u8, row.state, "granted")) {
+            continue;
+        }
+
+        const store = @import("../../store.zig");
+        const found = store.approvals.granted_by(session.ctx.db, arena, plugin, row.key) catch null;
+        const granted = found orelse continue;
+        const asker = if (granted.device_name.len > 0) granted.device_name else "an agent";
+        const who = try @import("approvals.zig").person_of(session, granted.decided_by);
+        const said = try std.fmt.allocPrint(arena, "Approved for {s}'s session by {s}", .{
+            asker,
+            who,
+        });
+
+        row.note = if (row.note.len == 0)
+            said
+        else
+            try std.fmt.allocPrint(arena, "{s} · {s}", .{ row.note, said });
+    }
+
+    return shown;
 }

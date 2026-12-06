@@ -1,0 +1,82 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Pager } from "../components/Pager.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type ApprovalsProps = {
+  approvals: Array<{
+    href: string;
+    /** "Claude Code asked 2 permissions" */
+    label: string;
+    /** `waiting`, `approved`, `refused` or `taken_back`. */
+    state: string;
+    /** "Approved by you, 2026-12-06 14:02"; empty while it waits. */
+    decided: string;
+    created: string;
+  }>;
+  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  range: string;
+  previous_href: string;
+  next_href: string;
+};
+
+/** Every approval an agent asked of you: what it asked, and who decided it and when. */
+export function Approvals({ approvals, range, previous_href, next_href }: ApprovalsProps) {
+  return (
+    <IndexPage
+      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      title={Publr.t("Approvals")}
+      description={Publr.t("What agents asked plugins to be granted that only you may grant, and what you decided.")}
+      empty={
+        approvals.length === 0 && (
+          <Empty>
+            <EmptyTitle>{Publr.t("No approvals yet")}</EmptyTitle>
+            <EmptyDescription>
+              {Publr.t("When an agent asks for a permission only you may grant, it waits here.")}
+            </EmptyDescription>
+          </Empty>
+        )
+      }
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Asked")}</TableHead>
+            <TableHead>{Publr.t("Where it stands")}</TableHead>
+            <TableHead>{Publr.t("Made")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {approvals.map((item) => (
+            <TableRow>
+              <TableCell>
+                <Link href={item.href}>{item.label}</Link>
+              </TableCell>
+              <TableCell>
+                <div class="flex flex-col gap-1">
+                  {item.state === "waiting" && <Status tone="warning">{Publr.t("Waiting for you")}</Status>}
+                  {item.state === "approved" && <Status tone="success">{Publr.t("Approved")}</Status>}
+                  {item.state === "refused" && <Status tone="neutral">{Publr.t("Refused")}</Status>}
+                  {item.state === "taken_back" && <Status tone="neutral">{Publr.t("Taken back")}</Status>}
+                  {item.decided !== "" && <Text as="span" variant="body-xs" tone="muted">{item.decided}</Text>}
+                </div>
+              </TableCell>
+              <TableCell>{item.created}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </IndexPage>
+  );
+}

@@ -152,6 +152,12 @@ pub const all = [_]Page{
         .group = .data,
     },
     .{
+        .page = "approvals",
+        .label = "Approvals",
+        .icon = "check",
+        .group = .data,
+    },
+    .{
         .page = "settings/apps",
         .label = "Apps",
         .icon = "layout-grid",

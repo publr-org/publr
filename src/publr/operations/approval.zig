@@ -156,6 +156,29 @@ pub const Approve = struct {
     };
 };
 
+pub const TakeBack = struct {
+    pub const name = "approval.take_back";
+    pub const description = "Revoke everything an approved approval granted";
+    pub const details =
+        \\Each permission it granted is revoked from its plugin; the approval says it was
+        \\taken back, by whom and when. A person only, never a device.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const open = true;
+    pub const example_signed_in = true;
+    pub const In = struct {
+        id: []const u8,
+    };
+    pub const Out = Get.Out;
+    pub const example: In = .{
+        .id = example_summary.id,
+    };
+    pub const example_out: Out = Get.example_out;
+    pub const field_docs: operation.Docs(In) = .{
+        .id = "The approval's id",
+    };
+};
+
 pub const Refuse = struct {
     pub const name = "approval.refuse";
     pub const description = "Grant nothing an approval asks";

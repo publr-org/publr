@@ -306,7 +306,7 @@ pub fn items(
     return rows.items;
 }
 
-pub const ItemState = enum { waiting, granted, refused, failed };
+pub const ItemState = enum { waiting, granted, refused, failed, taken_back };
 
 pub fn settle(
     connection: *db.Db,
@@ -327,6 +327,59 @@ pub fn settle(
     try update.bind_text(3, @tagName(state));
     try update.bind_text(4, message);
     try update.exec();
+}
+
+/// The approval taken back: what it granted is revoked; `taken_back`, by whom and when.
+pub fn take_back(
+    connection: *db.Db,
+    approval_id: []const u8,
+    by: []const u8,
+    now_ms: i64,
+) db.Error!void {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(by.len > 0);
+
+    var update = try connection.prepare("UPDATE approvals SET state = 'taken_back', " ++
+        "decided_by = ?2, decided_at = ?3 WHERE id = ?1");
+    defer update.finalize();
+
+    try update.bind_text(1, approval_id);
+    try update.bind_text(2, by);
+    try update.bind_int(3, now_ms);
+    try update.exec();
+}
+
+/// A grant made through an approval: the device it was asked for, who approved it, when.
+pub const Granted = struct {
+    device_name: []const u8,
+    decided_by: []const u8,
+    decided_at: i64,
+};
+
+/// The latest approval that granted the plugin `key` and still stands; null when none did.
+pub fn granted_by(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    plugin: []const u8,
+    key: []const u8,
+) db.Error!?Granted {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(key.len > 0);
+
+    var select = try connection.prepare("SELECT a.device_name, a.decided_by, a.decided_at " ++
+        "FROM approval_items i JOIN approvals a ON a.id = i.approval_id " ++
+        "WHERE i.plugin = ?1 AND i.key = ?2 AND i.state = 'granted' AND a.state = 'approved' " ++
+        "ORDER BY a.decided_at DESC LIMIT 1");
+    defer select.finalize();
+
+    try select.bind_text(1, plugin);
+    try select.bind_text(2, key);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    return try select.read(Granted, arena);
 }
 
 /// The approval decided: `approved` or `refused`, by whom and when.

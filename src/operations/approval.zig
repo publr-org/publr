@@ -21,7 +21,7 @@ const Request = model.sandboxed_plugin.Request;
 
 pub const namespace = public.namespace;
 
-pub const operations = [_]type{ List, Get, Approve, Refuse };
+pub const operations = [_]type{ List, Get, Approve, Refuse, TakeBack };
 
 pub const Summary = public.Summary;
 pub const Item = public.Item;
@@ -248,6 +248,69 @@ pub const Refuse = struct {
         return decide(ctx, in.id, false);
     }
 };
+
+pub const TakeBack = struct {
+    pub const shape = public.TakeBack;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        return take_back(ctx, in.id);
+    }
+};
+
+/// Revokes, as the person, each request the approval granted; then it is taken back.
+fn take_back(ctx: *Ctx, id: []const u8) Error!Get.Out {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (ctx.caller == .token) {
+        return ctx.fail(no_device);
+    }
+
+    const row = try own(ctx, id);
+
+    if (!std.mem.eql(u8, row.state, "approved")) {
+        return error.Conflict;
+    }
+
+    for (try approvals.items(ctx.db, ctx.arena, row.id)) |item| {
+        if (!std.mem.eql(u8, item.state, "granted")) {
+            continue;
+        }
+
+        const input = std.json.Stringify.valueAlloc(ctx.arena, .{
+            .name = item.plugin,
+            .key = item.key,
+        }, .{}) catch return error.OutOfMemory;
+
+        ctx.failure = null;
+
+        _ = registry.SDK.call_json(ctx, "plugin.revoke", input) catch |err| {
+            const why = if (ctx.failure) |failure| failure.message else @errorName(err);
+
+            try approvals.settle(ctx.db, row.id, @intCast(item.position), .failed, why);
+            continue;
+        };
+
+        try approvals.settle(ctx.db, row.id, @intCast(item.position), .taken_back, "");
+    }
+
+    try approvals.take_back(ctx.db, row.id, ctx.caller.user_id().?, ctx.now_ms);
+
+    return answer_of(ctx, (try approvals.get(ctx.db, ctx.arena, row.id)).?);
+}
 
 /// Grants every waiting request as the person, or none: then the approval is decided.
 pub fn decide(ctx: *Ctx, id: []const u8, approved: bool) Error!Get.Out {

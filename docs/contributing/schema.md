@@ -493,7 +493,7 @@ item is then granted through `plugin.set_grant` as that person.
 | `user_id` | text | The device's person, who decides |
 | `device_id`, `device_name` | text | The device that asked, as its person named it |
 | `conversation_id` | text | The agent conversation it came from, if any |
-| `state` | text | `waiting`, `approved` or `refused` |
+| `state` | text | `waiting`, `approved`, `refused` or `taken_back` (its person revoked what it granted) |
 | `created_at` | integer | When it was opened |
 | `decided_by`, `decided_at` | text, integer | Who decided, and when |
 
@@ -501,7 +501,7 @@ item is then granted through `plugin.set_grant` as that person.
 
 Primary key `(approval_id, position)`: `plugin`, `key` (the request),
 `sentence` (what it lets the plugin do), `input` (the `plugin.set_grant` input that grants
-it), `state` (`waiting`, `granted`, `refused`, `failed`) and `message` (why one failed).
+it), `state` (`waiting`, `granted`, `refused`, `failed`, `taken_back`) and `message` (why one failed).
 
 ## `trash`
 

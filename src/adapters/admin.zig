@@ -1348,6 +1348,13 @@ test "admin over http: setup, login, types and content through plain forms" {
     const settings_again = try flow.call("GET", "/admin/content?type=homepage", "");
     try std.testing.expectEqualStrings(settings_location, settings_again.header("Location").?);
 
+    // Approvals: the list, empty, and Settings' sidebar leading to it.
+    const approvals_page = try flow.call("GET", "/admin/approvals", "");
+    try std.testing.expectEqual(.ok, approvals_page.status);
+    try std.testing.expect(std.mem.indexOf(u8, approvals_page.body, "No approvals yet") != null);
+    const approvals_link = "href=\"/admin/approvals\"";
+    try std.testing.expect(std.mem.indexOf(u8, approvals_page.body, approvals_link) != null);
+
     const no_csrf = try flow.call("POST", "/admin/content/create", "type=post&title=Nope");
     try std.testing.expect(std.mem.indexOf(u8, no_csrf.body, "This page is out of date") != null);
 
