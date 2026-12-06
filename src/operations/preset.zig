@@ -32,6 +32,7 @@ pub const List = struct {
     pub const find_words = shape.find_words;
     pub const details = shape.details;
     pub const kind = shape.kind;
+    pub const needs_no_site = shape.needs_no_site;
     pub const In = shape.In;
     pub const Out = shape.Out;
     pub const example = shape.example;

@@ -63,6 +63,8 @@ pub const List = struct {
         \\picked when nobody chooses. Changes nothing.
     ;
     pub const kind: operation.Kind = .read;
+    /// Asked before there is a project (Desktop's welcome, `publr new`): run in any folder.
+    pub const needs_no_site = true;
     pub const In = struct {};
     pub const Out = struct {
         presets: []const Entry,

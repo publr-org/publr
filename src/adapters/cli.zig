@@ -415,7 +415,12 @@ pub fn CLI(comptime SDK: type) type {
                         const nobody_named = command.acting == .anonymous or
                             command.acting == .admin;
 
-                        if (Operation.kind == .write and nobody_named) {
+                        // One that answers the same in any folder (`preset.list`, asked
+                        // before there is a project) reads in a site made for it.
+                        const anywhere = @hasDecl(Operation, "needs_no_site") and
+                            Operation.needs_no_site;
+
+                        if ((Operation.kind == .write or anywhere) and nobody_named) {
                             return null;
                         }
                     }
