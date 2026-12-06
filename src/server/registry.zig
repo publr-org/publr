@@ -20,6 +20,7 @@ const device = @import("../operations/device.zig");
 const apps = @import("../operations/apps.zig");
 const preset_operations = @import("../operations/preset.zig");
 const removal = @import("../operations/removal.zig");
+const approval_operations = @import("../operations/approval.zig");
 const trash = @import("../operations/trash.zig");
 const identity = @import("../operations/identity.zig");
 const status = @import("../operations/status.zig");
@@ -208,7 +209,8 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     secret.operations ++ connection_operations.operations ++ http_operations.operations ++
     mail_operations.operations ++
     update.operations ++
-    removal.operations ++ trash.operations ++ design_operations.operations ++
+    removal.operations ++ approval_operations.operations ++ trash.operations ++
+    design_operations.operations ++
     health.operations ++ operation_operations.operations ++ event_operations.operations ++
     mod_operations.operations ++
     provider_operations.operations ++ money_operations.operations ++ ledger_operations.operations ++
@@ -255,6 +257,7 @@ const core_namespaces = [_]sdk.operation.Namespace{
     mail_operations.namespace,
     update.namespace,
     removal.namespace,
+    approval_operations.namespace,
     trash.namespace,
     design_operations.namespace,
     health.namespace,

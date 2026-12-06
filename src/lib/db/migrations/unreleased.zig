@@ -59,10 +59,47 @@ pub fn up(connection: *db.Db) db.Error!void {
     try sign_in_codes(connection);
     try merge_tables(connection);
     try vaults(connection);
+    try approvals(connection);
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+}
+
+/// What a device asked a plugin to be granted that only its person may grant.
+fn approvals(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS approvals (
+        \\    id              TEXT PRIMARY KEY,
+        \\    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    device_id       TEXT NOT NULL,
+        \\    device_name     TEXT NOT NULL DEFAULT '',
+        \\    conversation_id TEXT NOT NULL DEFAULT '',
+        \\    state           TEXT NOT NULL,
+        \\    created_at      INTEGER NOT NULL,
+        \\    decided_by      TEXT NOT NULL DEFAULT '',
+        \\    decided_at      INTEGER NOT NULL DEFAULT 0
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS approvals_user ON approvals(user_id, state, created_at)",
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS approval_items (
+        \\    approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE,
+        \\    position    INTEGER NOT NULL,
+        \\    plugin      TEXT NOT NULL,
+        \\    key         TEXT NOT NULL,
+        \\    sentence    TEXT NOT NULL,
+        \\    input       TEXT NOT NULL,
+        \\    state       TEXT NOT NULL,
+        \\    message     TEXT NOT NULL DEFAULT '',
+        \\    PRIMARY KEY (approval_id, position)
+        \\) STRICT
+    );
+    std.debug.assert(try db.schema.has_column(connection, "approval_items", "input"));
 }
 
 /// Vaults Publr opens, their keys sealed with the project's key; and on each file who sent

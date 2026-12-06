@@ -501,6 +501,32 @@ CREATE TABLE IF NOT EXISTS removal_items (
     PRIMARY KEY (removal_id, position)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS approvals (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id       TEXT NOT NULL,
+    device_name     TEXT NOT NULL DEFAULT '',
+    conversation_id TEXT NOT NULL DEFAULT '',
+    state           TEXT NOT NULL,
+    created_at      INTEGER NOT NULL,
+    decided_by      TEXT NOT NULL DEFAULT '',
+    decided_at      INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS approvals_user ON approvals(user_id, state, created_at);
+
+CREATE TABLE IF NOT EXISTS approval_items (
+    approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    plugin      TEXT NOT NULL,
+    key         TEXT NOT NULL,
+    sentence    TEXT NOT NULL,
+    input       TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    message     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (approval_id, position)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS trash (
     id              TEXT PRIMARY KEY,
     kind            TEXT NOT NULL,

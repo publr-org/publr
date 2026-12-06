@@ -1,0 +1,86 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type ApprovalProps = {
+  /** "Claude Code on Ada's laptop asks". */
+  heading: string;
+  waiting: boolean;
+  /** "Approved by Ada, 6 Dec 2026 14:02", once decided. */
+  decided: string;
+  approve_action: string;
+  refuse_action: string;
+  items: Array<{
+    plugin: string;
+    sentence: string;
+    key: string;
+    /** `waiting`, `granted`, `refused` or `failed`. */
+    state: string;
+    message: string;
+  }>;
+};
+
+/** What an agent asked plugins to be granted that only you may grant: approve all of it, or
+ * none. */
+export function Approval({ heading, waiting, decided, approve_action, refuse_action, items }: ApprovalProps) {
+  return (
+    <IndexPage
+      title={Publr.t("Approve plugin permissions")}
+      description={heading}
+      notice={!waiting && decided !== "" && <Callout title={decided} />}
+      actions={
+        waiting && (
+          <div class="flex items-center gap-2">
+            <form method="post" action={refuse_action}>
+              <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+              <Button type="submit" hierarchy="secondary">{Publr.t("No")}</Button>
+            </form>
+            <form method="post" action={approve_action}>
+              <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+              <Button type="submit">{Publr.t("Yes, approve")}</Button>
+            </form>
+          </div>
+        )
+      }
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Plugin")}</TableHead>
+            <TableHead>{Publr.t("Asks to")}</TableHead>
+            <TableHead>{Publr.t("Where it stands")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => (
+            <TableRow>
+              <TableCell>{item.plugin}</TableCell>
+              <TableCell>
+                <div class="flex flex-col">
+                  <Text as="span" variant="body-sm">{item.sentence}</Text>
+                  <Text as="span" variant="body-xs" tone="muted">{item.key}</Text>
+                </div>
+              </TableCell>
+              <TableCell>
+                <Status tone="error">{Publr.t("High risk")}</Status>
+                {item.state === "waiting" && <Status tone="warning">{Publr.t("Waiting for you")}</Status>}
+                {item.state === "granted" && <Status tone="success">{Publr.t("Granted")}</Status>}
+                {item.state === "refused" && <Status tone="neutral">{Publr.t("Refused")}</Status>}
+                {item.state === "failed" && <Status tone="error">{item.message}</Status>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </IndexPage>
+  );
+}

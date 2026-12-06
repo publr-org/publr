@@ -1,0 +1,326 @@
+//! Approvals: the high-tier plugin requests a device asked for, waiting for its person
+//! (`operations/approval.zig`). One waiting approval per device at a time; what it asks
+//! next joins it.
+const std = @import("std");
+const ids = @import("../lib/id.zig");
+const next_id = @import("next_id.zig");
+const db = @import("../lib/db.zig");
+
+pub const id_len = ids.len;
+/// Approvals answered at once, at most.
+pub const approvals_max: u32 = 50;
+/// Requests one approval holds, at most.
+pub const items_max: u32 = 64;
+
+/// One row of `approvals`. Field order is the column order of `select_approval`.
+pub const Approval = struct {
+    id: []const u8,
+    user_id: []const u8,
+    device_id: []const u8,
+    device_name: []const u8,
+    conversation_id: []const u8,
+    state: []const u8,
+    created_at: i64,
+    decided_by: []const u8,
+    decided_at: i64,
+};
+
+const select_approval = "SELECT id, user_id, device_id, device_name, conversation_id, " ++
+    "state, created_at, decided_by, decided_at FROM approvals";
+
+/// One row of `approval_items`. Field order is the column order of `select_item`.
+pub const Item = struct {
+    position: i64,
+    plugin: []const u8,
+    key: []const u8,
+    sentence: []const u8,
+    /// The `plugin.set_grant` input that grants it, as the device asked.
+    input: []const u8,
+    state: []const u8,
+    message: []const u8,
+};
+
+const select_item = "SELECT position, plugin, key, sentence, input, state, message " ++
+    "FROM approval_items";
+
+pub const New = struct {
+    user_id: []const u8,
+    device_id: []const u8,
+    device_name: []const u8,
+    conversation_id: []const u8 = "",
+};
+
+/// The device's approval still waiting, else a new one.
+pub fn open_for(
+    connection: *db.Db,
+    io: std.Io,
+    arena: std.mem.Allocator,
+    new: New,
+    now_ms: i64,
+) db.Error![]const u8 {
+    std.debug.assert(new.user_id.len > 0);
+    std.debug.assert(new.device_id.len > 0);
+
+    var select = try connection.prepare(
+        "SELECT id FROM approvals WHERE device_id = ?1 AND state = 'waiting' " ++
+            "ORDER BY created_at DESC LIMIT 1",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, new.device_id);
+
+    if (try select.step()) {
+        const Row = struct {
+            id: []const u8,
+        };
+
+        return (try select.read(Row, arena)).id;
+    }
+
+    var id_buffer: [id_len]u8 = undefined;
+    const made = try next_id.next("approvals", connection, io, now_ms, &id_buffer);
+    const id = arena.dupe(u8, made) catch return error.OutOfMemory;
+    var insert = try connection.prepare(
+        "INSERT INTO approvals (id, user_id, device_id, device_name, conversation_id, state, " ++
+            "created_at, decided_by, decided_at) VALUES (?1, ?2, ?3, ?4, ?5, 'waiting', ?6, '', 0)",
+    );
+    defer insert.finalize();
+
+    try insert.bind_text(1, id);
+    try insert.bind_text(2, new.user_id);
+    try insert.bind_text(3, new.device_id);
+    try insert.bind_text(4, new.device_name);
+    try insert.bind_text(5, new.conversation_id);
+    try insert.bind_int(6, now_ms);
+    try insert.exec();
+
+    return id;
+}
+
+pub const NewItem = struct {
+    plugin: []const u8,
+    key: []const u8,
+    sentence: []const u8,
+    input: []const u8,
+};
+
+/// Adds a request after the approval's last, or replaces the one it holds for the same
+/// plugin and key (what it asks for now wins). Null once the approval is full.
+pub fn add(connection: *db.Db, approval_id: []const u8, item: NewItem) db.Error!?u32 {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(item.plugin.len > 0 and item.key.len > 0);
+
+    var update = try connection.prepare(
+        "UPDATE approval_items SET input = ?4, sentence = ?5 WHERE approval_id = ?1 " ++
+            "AND plugin = ?2 AND key = ?3 RETURNING position",
+    );
+    defer update.finalize();
+
+    try update.bind_text(1, approval_id);
+    try update.bind_text(2, item.plugin);
+    try update.bind_text(3, item.key);
+    try update.bind_text(4, item.input);
+    try update.bind_text(5, item.sentence);
+
+    if (try update.step()) {
+        return @intCast(update.read_int());
+    }
+
+    const count = try count_of(connection, approval_id);
+
+    if (count >= items_max) {
+        return null;
+    }
+
+    var insert = try connection.prepare(
+        "INSERT INTO approval_items (approval_id, position, plugin, key, sentence, input, " ++
+            "state, message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', '')",
+    );
+    defer insert.finalize();
+
+    try insert.bind_text(1, approval_id);
+    try insert.bind_int(2, count + 1);
+    try insert.bind_text(3, item.plugin);
+    try insert.bind_text(4, item.key);
+    try insert.bind_text(5, item.sentence);
+    try insert.bind_text(6, item.input);
+    try insert.exec();
+
+    return count + 1;
+}
+
+fn count_of(connection: *db.Db, approval_id: []const u8) db.Error!u32 {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(items_max > 0);
+
+    var select = try connection.prepare(
+        "SELECT count(*) FROM approval_items WHERE approval_id = ?1",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, approval_id);
+    std.debug.assert(try select.step());
+
+    return @intCast(select.read_int());
+}
+
+/// The device's waiting approval asking something for this plugin, if any.
+pub fn waiting_for(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    device_id: []const u8,
+    plugin: []const u8,
+) db.Error!?[]const u8 {
+    std.debug.assert(device_id.len > 0);
+    std.debug.assert(plugin.len > 0);
+
+    var select = try connection.prepare("SELECT a.id FROM approvals a JOIN approval_items i " ++
+        "ON i.approval_id = a.id WHERE a.device_id = ?1 AND a.state = 'waiting' " ++
+        "AND i.plugin = ?2 AND i.state = 'waiting' LIMIT 1");
+    defer select.finalize();
+
+    try select.bind_text(1, device_id);
+    try select.bind_text(2, plugin);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    const Row = struct {
+        id: []const u8,
+    };
+
+    return (try select.read(Row, arena)).id;
+}
+
+pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?Approval {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    // A caller's text: no row is kept under an empty key.
+    if (id.len == 0) {
+        return null;
+    }
+
+    var select = try connection.prepare(select_approval ++ " WHERE id = ?1");
+    defer select.finalize();
+
+    try select.bind_text(1, id);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    return try select.read(Approval, arena);
+}
+
+pub fn list_by_user(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    user_id: []const u8,
+    waiting_only: bool,
+    offset: u32,
+    limit: u32,
+) db.Error![]Approval {
+    std.debug.assert(user_id.len > 0);
+    std.debug.assert(limit > 0 and limit <= approvals_max);
+
+    var select = try connection.prepare(select_approval ++
+        " WHERE user_id = ?1 AND (?2 = 0 OR state = 'waiting') " ++
+        "ORDER BY created_at DESC, id DESC LIMIT ?3 OFFSET ?4");
+    defer select.finalize();
+
+    try select.bind_text(1, user_id);
+    try select.bind_int(2, @intFromBool(waiting_only));
+    try select.bind_int(3, limit);
+    try select.bind_int(4, offset);
+
+    var rows: std.ArrayList(Approval) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(Approval, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+pub fn count_by_user(connection: *db.Db, user_id: []const u8, waiting_only: bool) db.Error!u32 {
+    std.debug.assert(user_id.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT count(*) FROM approvals WHERE user_id = ?1 " ++
+        "AND (?2 = 0 OR state = 'waiting')");
+    defer select.finalize();
+
+    try select.bind_text(1, user_id);
+    try select.bind_int(2, @intFromBool(waiting_only));
+    std.debug.assert(try select.step());
+
+    return @intCast(select.read_int());
+}
+
+pub fn items(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    approval_id: []const u8,
+) db.Error![]Item {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(items_max > 0);
+
+    var select = try connection.prepare(select_item ++ " WHERE approval_id = ?1 ORDER BY position");
+    defer select.finalize();
+
+    try select.bind_text(1, approval_id);
+
+    var rows: std.ArrayList(Item) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(Item, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+pub const ItemState = enum { waiting, granted, refused, failed };
+
+pub fn settle(
+    connection: *db.Db,
+    approval_id: []const u8,
+    position: u32,
+    state: ItemState,
+    message: []const u8,
+) db.Error!void {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(position > 0);
+
+    var update = try connection.prepare("UPDATE approval_items SET state = ?3, message = ?4 " ++
+        "WHERE approval_id = ?1 AND position = ?2");
+    defer update.finalize();
+
+    try update.bind_text(1, approval_id);
+    try update.bind_int(2, position);
+    try update.bind_text(3, @tagName(state));
+    try update.bind_text(4, message);
+    try update.exec();
+}
+
+/// The approval decided: `approved` or `refused`, by whom and when.
+pub fn decide(
+    connection: *db.Db,
+    approval_id: []const u8,
+    approved: bool,
+    by: []const u8,
+    now_ms: i64,
+) db.Error!void {
+    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(by.len > 0);
+
+    var update = try connection.prepare("UPDATE approvals SET state = ?2, decided_by = ?3, " ++
+        "decided_at = ?4 WHERE id = ?1");
+    defer update.finalize();
+
+    try update.bind_text(1, approval_id);
+    try update.bind_text(2, if (approved) "approved" else "refused");
+    try update.bind_text(3, by);
+    try update.bind_int(4, now_ms);
+    try update.exec();
+}

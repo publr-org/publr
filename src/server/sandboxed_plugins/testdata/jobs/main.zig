@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.3.0",
+    .version = "0.4.0",
 };
 
 /// CV
@@ -203,7 +203,19 @@ fn confide(ctx: *publr.Ctx, in: ConfideIn) publr.Error!ConfideOut {
     };
 }
 
+const permissions = .{
+    .{
+        .key = "users.names",
+        .reason = "Shows who reviewed an application",
+    },
+    .{
+        .key = "users.read",
+        .reason = "Matches an applicant to an account by email",
+    },
+};
+
 pub const plugin = publr.plugin.define(manifest, .{
+    .permissions = permissions,
     .records = &.{ Cvs, Applications, Documents, Submissions },
     .operations = &.{ Apply, Confide },
 });

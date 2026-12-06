@@ -6,6 +6,7 @@ const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
 const state = @import("state.zig");
+const store = @import("../../store.zig");
 const versions = @import("versions.zig");
 const contracts = @import("contracts.zig");
 const public = @import("../../publr/operations/plugin/detail.zig");
@@ -105,7 +106,22 @@ pub fn detail_among(
         .blocked = remotes.blocked,
         .off = remotes.off,
         .secrets = try secrets_of(ctx, manifest),
+        .approval = try approval_of(ctx, manifest.name),
     };
+}
+
+/// The device's waiting approval holding this plugin's requests: where its person decides.
+fn approval_of(ctx: *Ctx, plugin: []const u8) Error![]const u8 {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (ctx.caller != .token) {
+        return "";
+    }
+
+    const id = try store.approvals.waiting_for(ctx.db, ctx.arena, ctx.caller.token.id, plugin);
+
+    return if (id) |found| @import("../approval.zig").path_of(ctx.arena, found) else "";
 }
 
 /// What its checks warned of, then each type its taxonomies wait for although the type's

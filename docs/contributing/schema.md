@@ -479,6 +479,30 @@ Up to 100 per list.
 
 Primary key: `(removal_id, position)`.
 
+## `approvals`
+
+What a device (an agent) asked a plugin to be granted that only a person may grant: its
+high-tier requests (`operations/approval.zig`). One waiting approval per device; what it
+asks next joins it, one item per plugin and request. The person approves all of it or
+refuses it, in the admin (`/admin/approvals/<id>`) or in the agent's own terminal; each
+item is then granted through `plugin.set_grant` as that person.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | text, primary key | The approval |
+| `user_id` | text | The device's person, who decides |
+| `device_id`, `device_name` | text | The device that asked, as its person named it |
+| `conversation_id` | text | The agent conversation it came from, if any |
+| `state` | text | `waiting`, `approved` or `refused` |
+| `created_at` | integer | When it was opened |
+| `decided_by`, `decided_at` | text, integer | Who decided, and when |
+
+## `approval_items`
+
+Primary key `(approval_id, position)`: `plugin`, `key` (the request),
+`sentence` (what it lets the plugin do), `input` (the `plugin.set_grant` input that grants
+it), `state` (`waiting`, `granted`, `refused`, `failed`) and `message` (why one failed).
+
 ## `trash`
 
 A copy of what a removal took, kept until the trash empties it: anything removed (a

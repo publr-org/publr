@@ -433,8 +433,7 @@ pub const SetGrant = struct {
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
         var decoded = try state.load(ctx, in.name);
-
-        try grants.apply(ctx.arena, &decoded, .{
+        const choice: grants.Choice = .{
             .key = in.key,
             .on = in.on,
             .drafts = in.drafts,
@@ -442,7 +441,14 @@ pub const SetGrant = struct {
             .internal = in.internal,
             .publish = in.publish,
             .domains = in.domains,
-        });
+        };
+
+        // What only a person may grant waits for them, as a device asked it.
+        if (try @import("approval.zig").held_back(ctx, &decoded, choice)) {
+            return detail_of(ctx, decoded);
+        }
+
+        try grants.apply(ctx.arena, &decoded, choice);
         try @import("plugin/statuses.zig").leave(ctx, in.name, &decoded);
         try state.save(ctx, decoded);
 

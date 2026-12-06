@@ -78,6 +78,9 @@ pub const Detail = struct {
     off: []const Off = &.{},
     /// The secrets it declares: shown under its `http.fetch` request, never their values.
     secrets: []const Secret = &.{},
+    /// Where the caller's person approves what this plugin asked that only a person may grant
+    /// (`/admin/approvals/<id>`), while it waits; empty when nothing does.
+    approval: []const u8 = "",
 
     /// A secret the plugin declares, and whether it has a value; never the value.
     pub const Secret = struct {

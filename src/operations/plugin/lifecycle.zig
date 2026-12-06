@@ -1,6 +1,7 @@
 //! Adding, enabling, disabling and removing a plugin: what is checked before a module
 //! is taken, what enabling grants, and what removing leaves. Versions are `versions.zig`.
 const std = @import("std");
+const approval = @import("../approval.zig");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
@@ -741,6 +742,11 @@ pub fn enable_among(
     }
 
     for (chosen) |choice| {
+        // What only a person may grant waits for them, as a device asked it.
+        if (try approval.held_back(ctx, &decoded, choice)) {
+            continue;
+        }
+
         try grants.apply(ctx.arena, &decoded, choice);
     }
 
@@ -880,6 +886,13 @@ pub fn decide(ctx: *Ctx, name: []const u8, key: []const u8, change: Change) Erro
         .grant => {
             if (request.state == .unavailable) {
                 return error.Invalid;
+            }
+
+            if (try approval.held_back(ctx, &decoded, .{
+                .key = request.key,
+                .on = true,
+            })) {
+                return decoded;
             }
 
             decoded.granted = try state.with(ctx.arena, decoded.granted, request.key);

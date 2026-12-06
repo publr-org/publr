@@ -116,6 +116,14 @@ pub const owned = [_]Owned{
         .key = "removal_id",
         .of = "removals",
     },
+    .{
+        .table = "approvals",
+    },
+    .{
+        .table = "approval_items",
+        .key = "approval_id",
+        .of = "approvals",
+    },
 };
 
 /// A person's search text, made from their profile fields: no foreign key, so it is cleared
@@ -308,7 +316,11 @@ const production_people = "INSERT INTO users (id, email, display_name, created_a
     "INSERT INTO removals (id, user_id, state, created_at, updated_at) " ++
     "VALUES ('r1', 'cloud', 'done', 1, 1); " ++
     "INSERT INTO removal_items (removal_id, position, operation, input, label, state) " ++
-    "VALUES ('r1', 0, 'record.delete', '{}', 'Post', 'done')";
+    "VALUES ('r1', 0, 'record.delete', '{}', 'Post', 'done'); " ++
+    "INSERT INTO approvals (id, user_id, device_id, state, created_at) " ++
+    "VALUES ('a1', 'cloud', 'd1', 'approved', 1); " ++
+    "INSERT INTO approval_items (approval_id, position, plugin, key, sentence, input, state) " ++
+    "VALUES ('a1', 1, 'jobs', 'users.read', 'Read accounts', '{}', 'granted')";
 
 test "a pushed branch has production's people only; a copy takes in newcomers" {
     var scratch = std.testing.tmpDir(.{});

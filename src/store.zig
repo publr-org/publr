@@ -49,6 +49,7 @@ pub const trash = @import("store/trash.zig");
 pub const health_kept = @import("store/health_kept.zig");
 pub const secrets = @import("store/secrets.zig");
 pub const vaults = @import("store/vaults.zig");
+pub const approvals = @import("store/approvals.zig");
 pub const connections = @import("store/connections.zig");
 pub const internal_records = @import("store/internal_records.zig");
 pub const activity = @import("store/activity.zig");
