@@ -29,6 +29,8 @@ const Sides = struct {
     there: *publr.Ctx,
     /// Where the unit's files are read from, what this page has read of them.
     files: *shown_files.Reader,
+    /// The unit's type as `here` and `there` have it, read once for every part's label.
+    types: [2]?labels.Def,
 };
 
 pub fn unit(
@@ -62,6 +64,7 @@ pub fn unit(
         .here = into.copy.ctx,
         .there = to.copy.ctx,
         .files = &reader,
+        .types = try types_here_there(arena, into.copy.ctx, to.copy.ctx, found),
     };
     const named = try labels.of(arena, if (ours.len > 0) into.copy.ctx else to.copy.ctx, found);
 
@@ -111,6 +114,7 @@ pub fn step(
         .here = copy,
         .there = copy,
         .files = &reader,
+        .types = try types_here_there(arena, copy, copy, found),
     };
 
     return .{
@@ -333,6 +337,20 @@ fn plugin_values(arena: std.mem.Allocator, parts: merge.Parts) !admin_compare.pl
     });
 }
 
+/// The unit's type here and there, each read once.
+fn types_here_there(
+    arena: std.mem.Allocator,
+    here: *publr.Ctx,
+    there: *publr.Ctx,
+    found: Unit,
+) ![2]?labels.Def {
+    std.debug.assert(found.key.len > 0);
+
+    const read = try labels.types_of(arena, &.{ here, there }, found);
+
+    return .{ read[0], read[1] };
+}
+
 fn column_text(parts: merge.Parts, name: []const u8, empty: []const u8) []const u8 {
     const value = parts.get(name) orelse return empty;
 
@@ -352,11 +370,11 @@ fn part_of(arena: std.mem.Allocator, found: Unit, sides: Sides, name: []const u8
         return shown_files.part(arena, sides.files, found, name, state, .{ base, ours, theirs });
     }
 
-    const copies: []const *publr.Ctx = if (sides.ours.count() > 0)
-        &.{ sides.here, sides.there }
+    const types: []const ?labels.Def = if (sides.ours.count() > 0)
+        &.{ sides.types[0], sides.types[1] }
     else
-        &.{ sides.there, sides.here };
-    const named = try labels.part(arena, copies, found, name);
+        &.{ sides.types[1], sides.types[0] };
+    const named = try labels.part_in(arena, types, found, name);
     const state = state_of(arena, base, ours, theirs);
     const base_values = try merge.values_of(arena, base);
     const our_values = try merge.values_of(arena, ours);

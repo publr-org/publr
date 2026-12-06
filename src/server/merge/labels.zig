@@ -10,7 +10,7 @@ const documents = @import("documents.zig");
 
 const Ctx = publr.Ctx;
 const Unit = units.Unit;
-const Def = documents.Def;
+pub const Def = documents.Def;
 
 pub const Named = struct {
     label: []const u8,
@@ -98,6 +98,33 @@ pub fn part(
 ) !PartNamed {
     std.debug.assert(unit.key.len > 0);
     std.debug.assert(copies.len > 0);
+
+    return part_in(arena, try types_of(arena, copies, unit), unit, name);
+}
+
+/// The unit's type definition in each of `copies`, in their order (null where a copy has
+/// not the document or its type): read once for all the unit's parts, never once a part.
+pub fn types_of(arena: std.mem.Allocator, copies: []const *Ctx, unit: Unit) ![]const ?Def {
+    std.debug.assert(copies.len > 0);
+    std.debug.assert(unit.key.len > 0);
+
+    const found = try arena.alloc(?Def, copies.len);
+
+    for (copies, found) |ctx, *def| {
+        def.* = try definition_of(arena, ctx, unit);
+    }
+
+    return found;
+}
+
+/// `part`, with the copies' definitions already read (`types_of`).
+pub fn part_in(
+    arena: std.mem.Allocator,
+    types: []const ?Def,
+    unit: Unit,
+    name: []const u8,
+) !PartNamed {
+    std.debug.assert(unit.key.len > 0);
     std.debug.assert(name.len > 0);
 
     if (std.mem.indexOf(u8, name, ", changed ") != null) {
@@ -150,14 +177,13 @@ pub fn part(
         };
     };
 
-    return value_part(arena, copies, unit, name[0..hash], name[hash + 1 ..]);
+    return value_part(arena, types, name[0..hash], name[hash + 1 ..]);
 }
 
 /// A value's part, `<table>#<slot>.<path>`: labelled by its field, settled by its kind.
 fn value_part(
     arena: std.mem.Allocator,
-    copies: []const *Ctx,
-    unit: Unit,
+    types: []const ?Def,
     table: []const u8,
     rest: []const u8,
 ) !PartNamed {
@@ -180,8 +206,8 @@ fn value_part(
     }
 
     const top = path[0 .. std.mem.indexOfScalar(u8, path, '.') orelse path.len];
-    const field = for (copies) |ctx| {
-        const def = try definition_of(arena, ctx, unit) orelse continue;
+    const field = for (types) |given| {
+        const def = given orelse continue;
 
         if (documents.field_of(def, top)) |found| {
             break found;

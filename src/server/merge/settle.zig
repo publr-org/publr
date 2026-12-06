@@ -23,9 +23,10 @@ pub fn conflicts_of(
     std.debug.assert(unit.key.len > 0);
 
     const found = try arena.alloc(interface.Conflict, parts.len);
+    const types = try labels.types_of(arena, copies, unit);
 
     for (parts, found) |part, *conflict| {
-        const named = try labels.part(arena, copies, unit, part.name);
+        const named = try labels.part_in(arena, types, unit, part.name);
         const both = if (std.mem.eql(u8, named.mode, "list"))
             try list_both(arena, part.base, part.ours, part.theirs)
         else if (std.mem.eql(u8, named.mode, "text"))

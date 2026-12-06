@@ -190,3 +190,55 @@ test "units captured, listed and named through project.get, here and on another 
     // Reading there left this copy's own calls as they were.
     try std.testing.expectEqualStrings(post_state, try capture(io, arena, copy, post));
 }
+
+test "a record of many fields is labelled part by part from its type read once" {
+    const labels = @import("labels.zig");
+    const fields_count = 40;
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var site: publr.testing.Site = undefined;
+    try site.init();
+    defer site.deinit();
+
+    var definition: std.ArrayList(u8) = .empty;
+
+    try definition.appendSlice(arena, "{\"definition\":{\"handle\":\"home\",\"name\":\"Home\"," ++
+        "\"fields\":[");
+
+    for (0..fields_count) |index| {
+        const comma = if (index == 0) "" else ",";
+
+        try definition.print(arena, "{s}{{\"name\":\"f{d}\",\"label\":\"Field {d}\"," ++
+            "\"kind\":\"string\"}}", .{ comma, index, index });
+    }
+
+    try definition.appendSlice(arena, "]}}");
+    _ = try site.json(.admin, "content_type.create", definition.items);
+
+    const created = try site.json(.admin, "record.create", "{\"type\":\"home\",\"document\":" ++
+        "{\"f0\":\"Stepwise\"}}");
+    const ctx = try site.ctx(.{
+        .plugin = .{
+            .name = "merge",
+        },
+    });
+    const record: Unit = .{
+        .kind = .record,
+        .key = try arena.dupe(u8, id_in(created)),
+    };
+    // Read once for the unit; every part's label then reads nothing more.
+    const types = try labels.types_of(arena, &.{ ctx, ctx }, record);
+
+    try std.testing.expectEqual(@as(usize, 2), types.len);
+    try std.testing.expect(types[0] != null);
+
+    for (0..fields_count) |index| {
+        const part = try std.fmt.allocPrint(arena, "record_values#live.f{d}", .{index});
+        const label = try std.fmt.allocPrint(arena, "Field {d}", .{index});
+        const named = try labels.part_in(arena, types, record, part);
+
+        try std.testing.expectEqualStrings(label, named.label);
+        try std.testing.expectEqualStrings("text", named.mode);
+    }
+}
