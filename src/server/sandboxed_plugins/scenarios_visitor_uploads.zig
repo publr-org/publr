@@ -4,6 +4,8 @@
 //! file the caller names itself never taken.
 const std = @import("std");
 const registry = @import("../registry.zig");
+const sdk = @import("../../sdk.zig");
+const sealed_value = @import("../../model/sealed_value.zig");
 const scenarios = @import("scenarios.zig");
 const scenarios_remotes = @import("scenarios_remotes.zig");
 const files_module = @import("../../lib/files.zig");
@@ -271,4 +273,61 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
         .upload = "ffffffffffffffffffff",
         .filename = "cv.pdf",
     }));
+}
+
+test "an interview goes into the vault its plugin's rule chooses, record by record" {
+    // The project's key from the environment: the test database has no folder to keep it in.
+    const secret_key = "77777777777777777777777777777777" ++ "77777777777777777777777777777777";
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", secret_key, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenarios_remotes.put(&scenario, "jobs.wasm", jobs);
+    try scenarios_remotes.enable(&scenario, "jobs");
+
+    const record_operations = record;
+    const arena = scenario.harness.fixed.allocator();
+    var system = scenario.ctx(.system);
+    const secret = try registry.SDK.dispatch(&system, record_operations.Create, .{
+        .type = "jobs.interview",
+        .document = .{
+            .text = "{\"candidate\":\"Ann\",\"notes\":\"Asked about salary\"," ++
+                "\"confidential\":true}",
+        },
+    });
+    const open = try registry.SDK.dispatch(&system, record_operations.Create, .{
+        .type = "jobs.interview",
+        .document = .{
+            .text = "{\"candidate\":\"Ben\",\"notes\":\"Friendly chat\",\"confidential\":false}",
+        },
+    });
+
+    // The confidential one is sealed, its candidate in clear; the other stays as it is.
+    try std.testing.expect(sealed_value.is_sealed(try notes_of(&system, arena, secret.id)));
+    try std.testing.expectEqualStrings("Friendly chat", try notes_of(&system, arena, open.id));
+
+    // Both read back as written.
+    const got = try registry.SDK.dispatch(&system, record_operations.Get, .{
+        .id = secret.id,
+    });
+
+    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Asked about salary") != null);
+}
+
+/// What the database keeps for an interview's notes, as text.
+fn notes_of(ctx: *sdk.Ctx, arena: std.mem.Allocator, id: []const u8) ![]const u8 {
+    std.debug.assert(id.len > 0);
+
+    for (try store.values.read(ctx.db, arena, id, store.values.live)) |row| {
+        if (std.mem.eql(u8, row.field, "notes") and row.value == .text) {
+            return row.value.text;
+        }
+    }
+
+    return error.TestUnexpectedResult;
 }

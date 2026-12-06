@@ -551,7 +551,7 @@ pub fn Of(comptime Domain: type) type {
         }
 
         pub fn filter_of(
-            ctx: *const Ctx,
+            ctx: *Ctx,
             def: Def,
             field_name: ?[]const u8,
             value: ?[]const u8,
@@ -562,6 +562,25 @@ pub fn Of(comptime Domain: type) type {
             const name = field_name orelse return null;
             const text = value orelse return error.Invalid;
             const found = document_rules.find_path(def.fields, name) orelse return error.Invalid;
+
+            // A sealed field is found only by its exact value, through its fingerprint.
+            if (found.encrypted) {
+                if (!found.lookup) {
+                    return error.Invalid;
+                }
+
+                const sealing = @import("sealing.zig");
+                const lookup = try sealing.lookup_of(ctx, def, name, text) orelse return .{
+                    .field = try sealed_value_lookup(ctx, name),
+                    .text = "",
+                };
+
+                return .{
+                    .field = lookup.field,
+                    .text = lookup.fingerprint,
+                };
+            }
+
             const kind = model.kinds.lookup(registry.kinds(ctx), found.kind);
 
             return switch (model.kinds.column_of(kind.storage)) {
@@ -592,6 +611,13 @@ pub fn Of(comptime Domain: type) type {
 /// any other required field is.
 /// Whether a write in `status` is a draft, whose required values wait for it to go live: a
 /// record's, in a status that is not live. Settings and components are checked whole.
+fn sealed_value_lookup(ctx: *Ctx, name: []const u8) Error![]const u8 {
+    std.debug.assert(name.len > 0);
+
+    return @import("../../model/sealed_value.zig").lookup_field(ctx.arena, name) catch
+        error.OutOfMemory;
+}
+
 pub fn drafts(def: Def, status: []const u8) bool {
     std.debug.assert(def.handle.len > 0);
     std.debug.assert(status.len > 0);

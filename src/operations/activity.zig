@@ -504,9 +504,7 @@ fn sealed_record(ctx: *Ctx, entry: *const Entry) Error!bool {
     const type_of = try type_named(ctx, parsed) orelse return false;
     const found = definitions.find(ctx, type_of) catch return false;
     const type_row = found orelse return false;
-    const vault = type_row.def.vault orelse return false;
-
-    return type_row.def.kind != .media and vault.encrypted == .at_rest;
+    return @import("document/sealing.zig").seals_any(type_row.def);
 }
 
 /// The most of a call's input a log entry keeps, in bytes: a bulk call's whole input

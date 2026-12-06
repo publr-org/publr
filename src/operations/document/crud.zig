@@ -690,7 +690,7 @@ pub fn Of(comptime Domain: type) type {
         /// `slug` is a filter on the definition's slug field; it cannot be combined with
         /// another, and neither it nor a field filter has a meaning across definitions.
         fn slug_or_filter(
-            ctx: *const Ctx,
+            ctx: *Ctx,
             span: access_module.Span,
             in: ListInput,
         ) Error!?store.documents.Filter {

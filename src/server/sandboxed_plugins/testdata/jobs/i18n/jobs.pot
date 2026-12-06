@@ -57,6 +57,42 @@ msgid "Someone applying for a job, with their CV."
 msgstr ""
 
 #: main.zig
+msgid "Case note"
+msgstr ""
+
+#: main.zig
+msgid "What staff note about an applicant: kept sealed in the system vault, its case number\nalone in clear."
+msgstr ""
+
+#: main.zig
+msgid "Interview"
+msgstr ""
+
+#: main.zig
+msgid "What was said in an interview: sealed in the system vault when it is marked\nconfidential, kept in clear otherwise."
+msgstr ""
+
+#: main.zig
+msgid "What Publr asks a vault rule (`publr.vault.Asked`)"
+msgstr ""
+
+#: main.zig
+msgid "What Publr asks a vault rule (`publr.vault.Asked`)."
+msgstr ""
+
+#: main.zig
+msgid "A vault rule's answer (`publr.vault.Chosen`)"
+msgstr ""
+
+#: main.zig
+msgid "A vault rule's answer (`publr.vault.Chosen`)."
+msgstr ""
+
+#: main.zig
+msgid "Which vault an interview goes into"
+msgstr ""
+
+#: main.zig
 msgid "Apply for a job with a CV"
 msgstr ""
 
@@ -90,6 +126,42 @@ msgstr ""
 
 #: main.zig
 msgid "Cv"
+msgstr ""
+
+#: main.zig
+msgid "The vault to seal it in, or empty to keep it in clear"
+msgstr ""
+
+#: main.zig
+msgid "The record's type"
+msgstr ""
+
+#: main.zig
+msgid "The record's document, as it will be stored"
+msgstr ""
+
+#: main.zig
+msgid "Candidate"
+msgstr ""
+
+#: main.zig
+msgid "Notes"
+msgstr ""
+
+#: main.zig
+msgid "Confidential"
+msgstr ""
+
+#: main.zig
+msgid "Case"
+msgstr ""
+
+#: main.zig
+msgid "Note"
+msgstr ""
+
+#: main.zig
+msgid "Interviews"
 msgstr ""
 
 #: main.zig

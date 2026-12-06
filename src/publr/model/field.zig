@@ -19,6 +19,10 @@ pub const Def = struct {
     filterable: bool = true,
     /// Lists can order by it; null: as its kind does (numbers, money, dates, times).
     sortable: ?bool = null,
+    /// Its values kept sealed, in the type's vault, else the system vault.
+    encrypted: bool = false,
+    /// With `encrypted`: an exact value finds the record, through a keyed fingerprint.
+    lookup: bool = false,
     /// The dimensions it holds a value per combination of, beside the main one
     /// (`name@language=pl`); `"*"` for every one the site has. How it holds each: listed only
     /// here, an empty value shows the main one; also in `required_in`, every value going live

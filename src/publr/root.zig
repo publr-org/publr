@@ -353,6 +353,8 @@ pub const vault = struct {
     pub const system = @import("model/vault.zig").system;
     pub const Vault = @import("model/vault.zig").Vault;
     pub const Encrypted = @import("model/vault.zig").Encrypted;
+    pub const Asked = @import("model/vault.zig").Asked;
+    pub const Chosen = @import("model/vault.zig").Chosen;
 };
 /// A value whose shape comes with the data, read where it lies: `value.get("title")`,
 /// `value.at(0)`, `value.text()`; written with `publr.value.Builder`, or from a struct with

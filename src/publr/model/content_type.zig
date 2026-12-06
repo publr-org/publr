@@ -64,6 +64,10 @@ pub const Def = struct {
     /// media type's files are sealed; another type's values, at rest, but for its title, its
     /// slug and references (`operations/document/sealing.zig`).
     vault: ?@import("vault.zig").Vault = null,
+    /// Record by record: `<plugin>.<operation>`, asked as each record is written which of
+    /// `vault_choices` it goes into, if any (`publr.vault.Asked` in, `publr.vault.Chosen` out).
+    vault_rule: []const u8 = "",
+    vault_choices: []const @import("vault.zig").Vault = &.{},
     /// Private: the staff roles that reach it in the admin, administrators always; empty:
     /// every role whose grants reach records. A shop's orders are its administrators', not
     /// every editor's.

@@ -67,14 +67,26 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
         overrides_named(Document, name, options);
 
         const vault = vault_of(name, options, Definition.record_kind);
+        const rule = vault_rule_of(name, options, vault);
         const title = title_field_of(Document, options);
 
         for (std.meta.fieldNames(Document)) |field_name| {
             const made = field_of(Definition, Docs, field_name);
-            const kept = if (vault != null and Definition.record_kind != .media)
-                sealed_field(name, title, made)
-            else
-                made;
+
+            if (made.lookup and rule.operation.len > 0) {
+                @compileError("record " ++ name ++ ", field " ++ made.name ++ ": `.lookup` " ++
+                    "needs one vault's key, and `.vault_rule` chooses one record by record");
+            }
+
+            if (made.lookup and !made.encrypted) {
+                @compileError("record " ++ name ++ ", field " ++ made.name ++ ": `.lookup` " ++
+                    "finds a sealed value by its exact value; give `.encrypted = true` too");
+            }
+
+            const whole = (vault != null or rule.operation.len > 0) and
+                Definition.record_kind != .media;
+            const sealed = whole or made.encrypted;
+            const kept = if (sealed) sealed_field(name, title, made) else made;
 
             fields = fields ++ [_]field_model.Def{kept};
         }
@@ -100,6 +112,8 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .icon = record_menu.icon_of(Definition) orelse "",
             .kind = Definition.record_kind,
             .vault = vault,
+            .vault_rule = rule.operation,
+            .vault_choices = rule.choices,
             .system = true,
             .title_field = title_field_of(Document, options),
             .fields = fields,
@@ -152,6 +166,72 @@ fn vault_of(
     }
 }
 
+const Rule = struct {
+    operation: []const u8 = "",
+    choices: []const vault_model.Vault = &.{},
+};
+
+/// `.vault_rule = "sealed_interview"` with `.vaults = &.{ Clinic, publr.vault.system }`: one
+/// of the plugin's own operations decides, record by record, which of the vaults a record
+/// goes into, if any. Never with `.vault` or `.encrypted`, which seal every record.
+fn vault_rule_of(
+    comptime name: []const u8,
+    options: anytype,
+    comptime vault: ?vault_model.Vault,
+) Rule {
+    comptime {
+        const Options = @TypeOf(options);
+        const ruled = @hasField(Options, "vault_rule");
+
+        if (ruled != @hasField(Options, "vaults")) {
+            @compileError("record " ++ name ++ ": `.vault_rule` and `.vaults` go together: " ++
+                "the operation choosing, and the vaults it may choose");
+        }
+
+        if (!ruled) {
+            return .{};
+        }
+
+        if (vault != null) {
+            @compileError("record " ++ name ++ ": `.vault_rule` chooses record by record; " ++
+                "`.vault` and `.encrypted` seal every record. Give one of them");
+        }
+
+        const operation: []const u8 = options.vault_rule;
+
+        if (operation.len == 0 or std.mem.indexOfScalar(u8, operation, '.') != null) {
+            @compileError("record " ++ name ++ ": `.vault_rule` names one of the plugin's " ++
+                "own operations, without its name: `sealed_interview`");
+        }
+
+        const dot = std.mem.indexOfScalar(u8, name, '.') orelse
+            @compileError("record " ++ name ++ ": a type with `.vault_rule` is a plugin's");
+        var choices: []const vault_model.Vault = &.{};
+
+        for (options.vaults) |choice| {
+            const one: vault_model.Vault = choice;
+
+            if (one.encrypted != .at_rest) {
+                @compileError("record " ++ name ++ ": `.vaults` holds vaults sealed at rest; " ++
+                    "records sealed end to end are not built yet");
+            }
+
+            choices = choices ++ &[_]vault_model.Vault{one};
+        }
+
+        if (choices.len == 0) {
+            @compileError("record " ++ name ++ ": `.vaults` names at least one vault");
+        }
+
+        const done = choices;
+
+        return .{
+            .operation = name[0..dot] ++ "." ++ operation,
+            .choices = done,
+        };
+    }
+}
+
 /// A field of a type in a vault, its values sealed: never searched, filtered, sorted or kept
 /// unique (the database sees only sealed bytes). The title and the slug stay plain, and so do
 /// references (ids). Asking for any of it on a sealed field does not build.
@@ -162,6 +242,12 @@ fn sealed_field(
 ) field_model.Def {
     comptime {
         if (std.mem.eql(u8, made.name, title) or std.mem.eql(u8, made.name, "slug")) {
+            if (made.encrypted) {
+                @compileError("record " ++ type_name ++ ", field " ++ made.name ++ ": the " ++
+                    "title and the slug stay plain (lists and addresses show them); keep " ++
+                    "the sensitive value in another field");
+            }
+
             return made;
         }
 
@@ -173,8 +259,8 @@ fn sealed_field(
             }
         }
 
-        const at = "record " ++ type_name ++ ", field " ++ made.name ++ ": its type is in a " ++
-            "vault, so its values are sealed and ";
+        const at = "record " ++ type_name ++ ", field " ++ made.name ++ ": its values are " ++
+            "sealed, so it ";
 
         if (made.searchable) {
             @compileError(at ++ "can't be searched; leave `.searchable` off");
@@ -190,7 +276,8 @@ fn sealed_field(
 
         var kept = made;
 
-        kept.filterable = false;
+        // Found only by its exact value, through its fingerprint, when it has `.lookup`.
+        kept.filterable = made.lookup;
         kept.sortable = false;
 
         return kept;

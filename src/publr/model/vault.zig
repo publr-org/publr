@@ -30,6 +30,22 @@ pub const system: Vault = .{
 
 pub const name_len_max: u32 = 96;
 
+/// What a type's vault rule (`.vault_rule`) is asked as a record is written: the type, and
+/// the record's document as it will be stored.
+pub const Asked = struct {
+    /// The record's type
+    type: []const u8,
+    /// The record's document, as it will be stored
+    document: @import("../operation.zig").Json,
+};
+
+/// The rule's answer: the name of one of the type's `.vaults` to seal the record in, or empty
+/// to keep it in clear.
+pub const Chosen = struct {
+    /// The vault to seal it in, one of the type's; empty to keep it in clear
+    vault: []const u8 = "",
+};
+
 const option_names = [_][]const u8{ "name", "encrypted" };
 
 /// A vault of the plugin's own:

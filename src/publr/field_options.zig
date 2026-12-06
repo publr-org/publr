@@ -22,6 +22,12 @@ pub const Overrides = struct {
     filterable: bool = true,
     /// Lists can order by it; null: as its kind does (numbers, money, dates, times).
     sortable: ?bool = null,
+    /// Its values kept sealed, in the type's vault, else the system vault: never searched,
+    /// filtered, sorted or kept unique.
+    encrypted: bool = false,
+    /// With `encrypted`: an exact value finds the record (a PESEL typed whole), through a keyed
+    /// fingerprint of the value kept beside it; equal values share it.
+    lookup: bool = false,
     validation: Validation = .{},
     options: Options = .{},
     visibility: Visibility = .{},

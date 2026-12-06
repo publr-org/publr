@@ -163,3 +163,86 @@ test "a type in a vault keeps its records sealed in the database, opened as they
     // The activity log never holds it.
     try std.testing.expectEqual(@as(u32, 0), try logged(&system, "Asthma"));
 }
+
+const applicant: model.content_type.Def = .{
+    .handle = "applicant",
+    .name = "Applicant",
+    .fields = &.{
+        .{
+            .name = "title",
+            .label = "Name",
+            .kind = "string",
+        },
+        .{
+            .name = "pesel",
+            .label = "PESEL",
+            .kind = "string",
+            .encrypted = true,
+            .lookup = true,
+            .sortable = false,
+        },
+        .{
+            .name = "city",
+            .label = "City",
+            .kind = "string",
+        },
+    },
+};
+
+test "a field sealed on its own, found only by its exact value" {
+    const key_hex = "66666666666666666666666666666666" ++ "66666666666666666666666666666666";
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", key_hex, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    _ = try SDK.dispatch(&system, types.Create, .{
+        .definition = applicant,
+    });
+
+    const made = try SDK.dispatch(&system, record.Create, .{
+        .type = "applicant",
+        .document = .{
+            .text = "{\"title\":\"Ann\",\"pesel\":\"90010112345\",\"city\":\"Gdynia\"}",
+        },
+    });
+
+    // Only the field asked for is sealed; its fingerprint sits beside it, not the value.
+    try std.testing.expect(sealed_value.is_sealed(try stored(&system, made.id, "pesel")));
+    try std.testing.expectEqualStrings("Gdynia", try stored(&system, made.id, "city"));
+
+    const print = try stored(&system, made.id, "pesel" ++ sealed_value.lookup_suffix);
+
+    try std.testing.expect(std.mem.indexOf(u8, print, "9001") == null);
+
+    // The whole value finds it; part of it finds nothing.
+    const whole = try SDK.dispatch(&system, record.List, .{
+        .type = "applicant",
+        .filter_field = "pesel",
+        .filter_value = "90010112345",
+    });
+
+    try std.testing.expectEqual(@as(usize, 1), whole.records.len);
+
+    const part = try SDK.dispatch(&system, record.List, .{
+        .type = "applicant",
+        .filter_field = "pesel",
+        .filter_value = "9001011234",
+    });
+
+    try std.testing.expectEqual(@as(usize, 0), part.records.len);
+
+    // Read back, opened.
+    const got = try SDK.dispatch(&system, record.Get, .{
+        .id = made.id,
+    });
+
+    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "90010112345") != null);
+}

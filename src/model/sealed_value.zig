@@ -109,6 +109,45 @@ pub fn open(
     return value_of(plain);
 }
 
+/// The row a field with `.lookup` keeps its fingerprint in, beside its sealed value: `~`
+/// appears in no field path, so the row is never read as a value.
+pub const lookup_suffix = "~lookup";
+const fingerprint_label = "publr lookup";
+pub const fingerprint_bytes: u32 = 16;
+
+/// `field`'s fingerprint row name.
+pub fn lookup_field(arena: std.mem.Allocator, field: []const u8) error{OutOfMemory}![]const u8 {
+    std.debug.assert(field.len > 0);
+
+    return std.fmt.allocPrint(arena, "{s}" ++ lookup_suffix, .{field});
+}
+
+/// The keyed fingerprint of a value of `field`: what an exact lookup compares. The vault's
+/// key and the field are in it, so it says nothing of the value to whoever lacks the key;
+/// equal values of the field share it.
+pub fn fingerprint(
+    arena: std.mem.Allocator,
+    key: Key,
+    field: []const u8,
+    text: []const u8,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(field.len > 0);
+
+    var hmac = Hmac.init(&key);
+    var mac: [Hmac.mac_length]u8 = undefined;
+
+    hmac.update(fingerprint_label);
+    hmac.update(&.{0});
+    hmac.update(field);
+    hmac.update(&.{0});
+    hmac.update(text);
+    hmac.final(&mac);
+
+    const hex = std.fmt.bytesToHex(mac[0..fingerprint_bytes].*, .lower);
+
+    return arena.dupe(u8, &hex);
+}
+
 /// Where a record's value lives, as its sealing is bound to: `<record>.<field>`.
 pub fn context_of(arena: std.mem.Allocator, record: []const u8, field: []const u8) ![]const u8 {
     std.debug.assert(record.len > 0);
@@ -215,4 +254,20 @@ test "numbers keep their kind through sealing" {
 
     try std.testing.expectEqual(@as(i64, -42), (try open(arena, key, at, whole)).?.integer);
     try std.testing.expectEqual(@as(f64, 3.25), (try open(arena, key, at, decimal)).?.real);
+}
+
+test "a fingerprint is the same for the same value of the field, and says nothing of it" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const key: Key = @splat(3);
+    const one = try fingerprint(arena, key, "pesel", "90010112345");
+
+    try std.testing.expectEqualStrings(one, try fingerprint(arena, key, "pesel", "90010112345"));
+    const other_value = try fingerprint(arena, key, "pesel", "90010112346");
+    const other_field = try fingerprint(arena, key, "phone", "90010112345");
+
+    try std.testing.expect(!std.mem.eql(u8, one, other_value));
+    try std.testing.expect(!std.mem.eql(u8, one, other_field));
+    try std.testing.expect(std.mem.indexOf(u8, one, "9001") == null);
 }

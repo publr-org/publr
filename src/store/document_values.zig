@@ -54,8 +54,12 @@ pub const LinkKey = struct {
 pub const Sealing = struct {
     key: sealed_value.Key,
     arena: std.mem.Allocator,
-    /// Top-level fields kept as they are.
-    plain: []const []const u8,
+    /// Top-level fields kept as they are (a whole type in a vault).
+    plain: []const []const u8 = &.{},
+    /// When any: only these top-level fields are sealed (fields `.encrypted` on their own).
+    only: []const []const u8 = &.{},
+    /// Top-level fields whose single value also keeps its fingerprint (`.lookup`).
+    lookups: []const []const u8 = &.{},
 
     /// Whether a row of `field` (a path: `seo.title`, `faq@1.question`) in `column` is sealed.
     pub fn seals(sealing: *const Sealing, field_path: []const u8, column: field.Column) bool {
@@ -65,18 +69,41 @@ pub const Sealing = struct {
             return false;
         }
 
-        const top = field_path[0 .. std.mem.indexOfAny(u8, field_path, ".@") orelse
-            field_path.len];
+        const top = top_of(field_path);
 
-        for (sealing.plain) |kept| {
-            if (std.mem.eql(u8, kept, top)) {
-                return false;
-            }
+        if (sealing.only.len > 0) {
+            return named(sealing.only, top);
         }
 
-        return true;
+        return !named(sealing.plain, top);
+    }
+
+    /// Whether the row (sealed) is a field's whole value whose fingerprint is kept too.
+    pub fn looks_up(sealing: *const Sealing, field_path: []const u8) bool {
+        std.debug.assert(field_path.len > 0);
+
+        return std.mem.eql(u8, top_of(field_path), field_path) and
+            named(sealing.lookups, field_path);
     }
 };
+
+fn top_of(field_path: []const u8) []const u8 {
+    std.debug.assert(field_path.len > 0);
+
+    return field_path[0 .. std.mem.indexOfAny(u8, field_path, ".@") orelse field_path.len];
+}
+
+fn named(names: []const []const u8, name: []const u8) bool {
+    std.debug.assert(name.len > 0);
+
+    for (names) |candidate| {
+        if (std.mem.eql(u8, candidate, name)) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 /// Where a sealed value lives, as its sealing is bound to: the record, the field's path, its
 /// place in a list. The slot is not in it: promoting pending to live moves sealed rows as
@@ -206,6 +233,35 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 };
             }
 
+            /// A `.lookup` field's fingerprint, in its own row beside the sealed value.
+            fn store_fingerprint(
+                writing: *Writing,
+                sealing: *const Sealing,
+                row_flat: document.Flat,
+            ) Error!void {
+                std.debug.assert(row_flat.field.len > 0);
+
+                const arena = sealing.arena;
+                const text = switch (row_flat.value) {
+                    .text => |text| text,
+                    .integer => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+                    .real => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+                };
+                const field_path = row_flat.field;
+                const print = try sealed_value.fingerprint(arena, sealing.key, field_path, text);
+                const insert = writing.insert;
+
+                insert.reset();
+                try insert.bind_text(1, writing.record_id);
+                try insert.bind_text(2, writing.slot);
+                try insert.bind_text(3, writing.type_id);
+                try insert.bind_text(4, try sealed_value.lookup_field(arena, row_flat.field));
+                try insert.bind_int(5, 0);
+                try insert.bind_text(6, "text");
+                try insert.bind_text(7, print);
+                try insert.exec();
+            }
+
             fn store(writing: *Writing, row_flat: document.Flat) Error!void {
                 std.debug.assert(row_flat.field.len > 0);
 
@@ -257,6 +313,10 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 }
 
                 try insert.exec();
+
+                if (sealed and writing.sealing.?.looks_up(row_flat.field)) {
+                    try writing.store_fingerprint(writing.sealing.?, row_flat);
+                }
 
                 if (row_flat.searchable and !sealed) {
                     const fts = writing.fts;

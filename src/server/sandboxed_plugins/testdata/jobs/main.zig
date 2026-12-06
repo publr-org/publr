@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.5.0",
+    .version = "0.6.0",
 };
 
 /// CV
@@ -108,6 +108,68 @@ pub const CaseNotes = publr.record.define(CaseNote, .{
     .title_field = .case,
     .encrypted = true,
 });
+
+/// Interview
+///
+/// What was said in an interview: sealed in the system vault when it is marked
+/// confidential, kept in clear otherwise.
+pub const Interview = struct {
+    /// Candidate
+    candidate: []const u8,
+    /// Notes
+    notes: []const u8 = "",
+    /// Confidential
+    confidential: bool = false,
+};
+
+pub const Interviews = publr.record.define(Interview, .{
+    .name = "jobs.interview",
+    .title_field = .candidate,
+    .vaults = &.{publr.vault.system},
+    .vault_rule = "sealed_interview",
+});
+
+/// What Publr asks a vault rule (`publr.vault.Asked`).
+pub const VaultAsked = struct {
+    /// The record's type
+    type: []const u8,
+    /// The record's document, as it will be stored
+    document: publr.operation.Json,
+};
+
+/// A vault rule's answer (`publr.vault.Chosen`).
+pub const VaultChosen = struct {
+    /// The vault to seal it in, or empty to keep it in clear
+    vault: []const u8 = "",
+};
+
+/// Which vault an interview goes into
+///
+/// Asked by Publr as an interview is written: a confidential one goes into the system
+/// vault; any other stays in clear.
+///
+/// Example:
+///   in: { "type": "jobs.interview", "document": { "candidate": "Ann", "notes": "Strong",
+///     "confidential": true } }
+///   out: { "vault": "system" }
+pub const SealedInterview = publr.operation.define(VaultAsked, VaultChosen, .{
+    .name = "sealed_interview",
+    .kind = .read,
+    .run = sealed_interview,
+});
+
+fn sealed_interview(ctx: *publr.Ctx, in: VaultAsked) publr.Error!VaultChosen {
+    std.debug.assert(in.type.len > 0);
+
+    const Marked = struct {
+        confidential: bool = false,
+    };
+    const marked = try in.document.as(Marked, ctx.arena());
+
+    return .{
+        .vault = if (marked.confidential) publr.vault.system.name else "",
+    };
+}
 
 pub const ApplyIn = struct {
     /// The applicant's name
@@ -235,6 +297,6 @@ const permissions = .{
 
 pub const plugin = publr.plugin.define(manifest, .{
     .permissions = permissions,
-    .records = &.{ Cvs, Applications, Documents, Submissions, CaseNotes },
-    .operations = &.{ Apply, Confide },
+    .records = &.{ Cvs, Applications, Documents, Submissions, CaseNotes, Interviews },
+    .operations = &.{ Apply, Confide, SealedInterview },
 });
