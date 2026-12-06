@@ -156,8 +156,10 @@ fn report(
 
     app.index.executed(batch, name, outcome, detail);
 
-    if (app.options.log or outcome == .removed or outcome == .failed) {
+    if (outcome == .failed) {
         std.debug.print("apps: rebuilt {s}: {s} {s}\n", .{ name, @tagName(outcome), detail });
+    } else if (app.options.log or outcome == .removed) {
+        report_module.info("apps: rebuilt {s}: {s} {s}\n", .{ name, @tagName(outcome), detail });
     }
 
     return outcome;
