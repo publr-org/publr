@@ -4,6 +4,7 @@ const public = @import("../publr/operations/apps.zig");
 const trash = @import("trash.zig");
 const file_path = @import("../model/app/file_path.zig");
 const key_page = @import("../model/key_page.zig");
+const model_app = @import("../model/app.zig");
 const file_content = @import("../model/app/file_content.zig");
 
 const Ctx = sdk.Ctx;
@@ -14,7 +15,15 @@ pub const files_max: u32 = 4096;
 
 pub const namespace = public.namespace;
 
-pub const operations = [_]type{ Files, Read, Write, Remove, Load, @import("apps/edit.zig").Edit };
+pub const operations = [_]type{
+    Files,
+    Read,
+    Write,
+    Remove,
+    Load,
+    List,
+    @import("apps/edit.zig").Edit,
+};
 
 /// The apps folder of the running server; `Unavailable` with none.
 fn folder_of(ctx: *const Ctx) Error!sdk.context.AppsFolder {
@@ -323,3 +332,88 @@ pub const Load = struct {
         });
     }
 };
+
+pub const List = struct {
+    pub const shape = public.List;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+
+    pub fn run(ctx: *Ctx, _: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.now_ms >= 0);
+
+        const folder = ctx.apps orelse return .{
+            .apps = &.{},
+        };
+        var root = std.Io.Dir.cwd().openDir(ctx.io, folder.dir, .{
+            .iterate = true,
+        }) catch |err| {
+            if (err == error.FileNotFound) {
+                return .{
+                    .apps = &.{},
+                };
+            }
+
+            return error.Unavailable;
+        };
+        defer root.close(ctx.io);
+
+        var found: std.ArrayList(public.App) = .empty;
+        var iterator = root.iterate();
+
+        while (iterator.next(ctx.io) catch return error.Unavailable) |entry| {
+            if (entry.kind != .directory or found.items.len == listed_max) {
+                continue;
+            }
+
+            const config = config_of(ctx, root, entry.name) orelse continue;
+            const address = switch (config.mount) {
+                .path => |path| path,
+                .subdomain => |sub| try std.fmt.allocPrint(ctx.arena, "{s}.", .{sub}),
+            };
+
+            try found.append(ctx.arena, .{
+                .name = config.name,
+                .label = if (config.label.len > 0) config.label else config.name,
+                .address = address,
+            });
+        }
+
+        std.mem.sort(public.App, found.items, {}, by_name);
+
+        return .{
+            .apps = found.items,
+        };
+    }
+
+    fn by_name(_: void, a: public.App, b: public.App) bool {
+        return std.mem.lessThan(u8, a.name, b.name);
+    }
+};
+
+const listed_max: u32 = 256;
+const zon_bytes_max: u32 = 64 << 10;
+
+/// An app folder's `app.zon`, or null when it has none Publr reads.
+pub fn config_of(ctx: *Ctx, root: std.Io.Dir, folder: []const u8) ?model_app.Config {
+    std.debug.assert(folder.len > 0);
+
+    const path = std.fs.path.join(ctx.arena, &.{ folder, "app.zon" }) catch return null;
+    const limit: std.Io.Limit = .limited(zon_bytes_max);
+    const text = root.readFileAllocOptions(ctx.io, path, ctx.arena, limit, .of(u8), 0) catch
+        return null;
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+
+    return std.zon.parse.fromSlice(model_app.Config, .{
+        .gpa = ctx.arena,
+        .arena = ctx.arena,
+        .source = text,
+        .diagnostics = &diagnostics,
+    }) catch null;
+}

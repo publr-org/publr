@@ -21,7 +21,6 @@ pub const namespace = public.namespace;
 pub const operations = [_]type{ List, Apply };
 
 /// An `app.zon` read back, at most.
-const zon_bytes_max: u32 = 64 << 10;
 /// The apps looked at for a name or a place already taken, at most.
 const apps_seen_max: u32 = 256;
 
@@ -177,7 +176,7 @@ fn refuse_taken(ctx: *Ctx, app: []const u8, mount: model_app.Mount) Error!void {
             break;
         }
 
-        const config = config_of(ctx, root, entry.name) orelse {
+        const config = apps.config_of(ctx, root, entry.name) orelse {
             if (std.mem.eql(u8, entry.name, app)) {
                 return taken(ctx, "A folder of that name is in `apps/` already: give the " ++
                     "app another name (`app`).");
@@ -203,24 +202,6 @@ fn taken(ctx: *Ctx, comptime message: []const u8) Error!void {
         .field = "app",
         .message = message,
     }});
-}
-
-/// An app folder's `app.zon`, or null when it has none Publr reads.
-fn config_of(ctx: *Ctx, root: std.Io.Dir, folder: []const u8) ?model_app.Config {
-    std.debug.assert(folder.len > 0);
-
-    const path = std.fs.path.join(ctx.arena, &.{ folder, "app.zon" }) catch return null;
-    const limit: std.Io.Limit = .limited(zon_bytes_max);
-    const text = root.readFileAllocOptions(ctx.io, path, ctx.arena, limit, .of(u8), 0) catch
-        return null;
-    var diagnostics: std.zon.parse.Diagnostics = undefined;
-
-    return std.zon.parse.fromSlice(model_app.Config, .{
-        .gpa = ctx.arena,
-        .arena = ctx.arena,
-        .source = text,
-        .diagnostics = &diagnostics,
-    }) catch null;
 }
 
 /// The preset's files and an `app.zon` naming the app, its place, today's API and the

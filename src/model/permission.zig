@@ -132,6 +132,7 @@ pub const always = [_][]const u8{
     "internal.sum",         "internal.holds_until",      "secret.digest",
     "access.rule_changed",  "settings.define",           "settings.get",
     "settings.save",        "settings.list",             "settings.remove",
+    "apps.list",
 };
 
 /// The record operations a plugin reaches on its own content types without asking.

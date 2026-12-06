@@ -200,3 +200,37 @@ pub const Load = struct {
             "app and the template; empty when there is nothing to say",
     };
 };
+
+/// An app as `apps.list` shows it.
+pub const App = struct {
+    /// Its name: `www`.
+    name: []const u8,
+    /// What people read: `Website`; the name when `app.zon` gives none.
+    label: []const u8,
+    /// Where it answers: `/`, `/learn`, or `shop.` for a subdomain.
+    address: []const u8,
+};
+
+pub const List = struct {
+    pub const name = "apps.list";
+    pub const description = "The project's apps: each one's name, label and address";
+    pub const details =
+        \\Read from each app's `app.zon`, sorted by name. Plugins call it to keep
+        \\something per app (`settings define` with a field per app). A project with no
+        \\apps answers none.
+    ;
+    pub const kind: operation.Kind = .read;
+    pub const In = struct {};
+    pub const Out = struct {
+        apps: []const App,
+    };
+    pub const example: In = .{};
+    pub const example_out: Out = .{
+        .apps = &.{.{
+            .name = "www",
+            .label = "Website",
+            .address = "/",
+        }},
+    };
+    pub const field_docs: operation.Docs(In) = .{};
+};
