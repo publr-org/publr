@@ -253,9 +253,10 @@ pub const plugin = publr.plugin.define(manifest, .{
 
 In `plugins/guestbook/main.zig`, `publr plugin check --dir plugins/guestbook` checks it and
 `publr plugin build --name guestbook` builds and installs it. `Entries` is content people
-add to; `Page` is a settings type (`.kind = .settings`): one record, edited in the admin,
-with a text, a media and a repeater field (a list of structs), read by pages as
-`Publr.build.getEntry({ type: 'guestbook.page' })`.
+add to; `Page` is a settings set (`.kind = .settings`): one set of values, edited in the
+admin under Settings and live once saved, with a text, a media and a repeater field (a list
+of structs), read by pages as `Publr.build.settings('guestbook.page')`. A settings set is
+never content: `getEntry` and `getCollection` refuse it.
 
 - **One registration.** Everything the plugin brings goes in `publr.plugin.define`, last in
   `main.zig`. Options are struct fields, so a misspelt one fails the build. Write every use
@@ -812,13 +813,14 @@ one takes `--app <name>` and answers at `/<name>`. Its `message` says what was s
 build on top of it, never next to it.
 
 **Words in records, layout in templates.** Everything a person would change on the site
-lives in content types and records the templates read: each page's title and body (a
-`page` type with title, slug and body, one `[slug].publr` drawing them all), the menu
-(records, or a list on a settings type), the site's name, phone, address and opening
-hours (a `kind = settings` type, one record). Templates hold the layout and the look,
-never the words. A site built this way is edited in the admin by its owner, and a small
-change is one `record update`: live at once, no file written, nothing loaded. Hard-coded
-text in a template is a site its owner cannot edit.
+lives in records and settings the templates read: each page, the home page included, is a
+record of the `pages` plugin's `pages.page` (title, slug, body; `[slug].publr` draws them
+all, `index.publr` the one chosen as the app's home page); the menu is records, or a list
+in a settings set; the site's name, phone, address and opening hours are a settings set
+(`publr settings define`). Templates hold the layout and the look, never the words. A site
+built this way is edited in the admin by its owner, and a small change is one `record
+update`: live at once, no file written, nothing loaded. Hard-coded text in a template is a
+site its owner cannot edit.
 
 ```
 apps/courses/app.zon                      .{ .name = "courses", .label = "Courses", .mount = .{ .path = "/learn" } }
@@ -870,15 +872,30 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   (`<mount>/_actions/app.orders.add`, from a form or an island); what differs per visitor,
   such as the cart's item count, is a dynamic island (`<CartCount dynamic />`) on the built
   page, never a page drawn per visitor.
-  Find: homepage, home page, front page, show products, list products, prices, photos,
-  images, display records, catalog, listing, template, getCollection, add to cart, cart count,
-  landing page, one-page site, marketing site, page sections, hero, build a page
-- **Site settings.** The site's name, phone, address, opening hours, footer text: a settings
-  type, one record, edited in the admin: `publr content_type create --definition
-  '{"handle":"site","name":"Site","kind":"settings","public":true,"fields":[...]}'` (no
-  plugin needed). A page reads it off a slug route with `Publr.build.getEntry({ type:
-  'site' })`, a repeater field as its rows (`site.hours`, each the row's fields). Until its
-  record is published the build stops, naming it.
+  Find: show products, list products, prices, photos, images, display records, catalog,
+  listing, template, getCollection, add to cart, cart count, build a page
+- **Pages, the home page included.** A site's pages are records of `pages.page` (the
+  `pages` plugin, which the Website preset installs: `publr plugin install --name pages`
+  otherwise): `publr record create --type pages.page --document '{"title":"About"}'`, then
+  `publr record transition --id <id> --transition publish`; each answers at its slug through
+  `content/[slug].publr` (`Publr.build.getEntry({ type: 'pages.page' })`). Each app's home
+  page is one of them, chosen in the `pages` settings set (`home_<app>`, every app listed):
+  `publr settings save --name pages --values '{"home_www":"<id>"}'`, and `index.publr`
+  draws it: `const pages = Publr.build.settings('pages');` then `const home =
+  Publr.build.get('pages.page', pages.home_www);`. The admin shows them under Content ›
+  Pages, the choice under Settings › Pages; a page that is a home page cannot be trashed.
+  Never make a content type or a settings set for a page or a home page.
+  Find: home page, homepage, front page, landing page, about page, contact page, pages,
+  page with sections, hero, one-page site, marketing site, add a page
+- **Site settings.** What is not a page: the site's name, phone, address, opening hours,
+  footer text. A settings set: one set of values, edited in the admin under Settings, live
+  once saved: `publr settings define --definition '{"name":"site","label":"Site","fields":
+  [...]}'` (fields as a content type's, no plugin needed), `publr settings save --name site
+  --values '{"phone":"..."}'`. A page reads it with `Publr.build.settings('site')`: an
+  object of its fields (`site.phone`, a repeater as rows, each with `data`), empty until
+  something is saved; saving builds the pages that read it again. `getEntry` and
+  `getCollection` refuse a settings set, and `content_type create` refuses `kind:
+  settings`.
   Find: site settings, editable in the admin, site name, phone, address, opening hours,
   footer, header, global settings, settings page, FAQ, questions and answers, Q&A section,
   list on a page, repeater

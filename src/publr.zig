@@ -89,6 +89,7 @@ pub const sign_on_token = public.sign_on_token;
 pub const app = public.app;
 pub const testing = public.testing;
 pub const AppsLoaded = public.AppsLoaded;
+pub const PluginsLoaded = public.PluginsLoaded;
 pub const access = public.access;
 pub const ledger = public.ledger;
 pub const messaging = public.messaging;

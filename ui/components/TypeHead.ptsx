@@ -153,21 +153,13 @@ export function TypeHead({
             {Publr.t("Kind")}
           </Text>
         </legend>
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-2">
           <ChoiceCard
             name="kind"
             value="record"
             checked={is_record}
             title={Publr.t("Record type")}
             description={Publr.t("Holds any number of records: posts, pages, hotels, players.")}
-            onChange={onKind}
-          />
-          <ChoiceCard
-            name="kind"
-            value="settings"
-            checked={is_settings}
-            title={Publr.t("Settings")}
-            description={Publr.t("Holds exactly one record: the homepage, the header, general options.")}
             onChange={onKind}
           />
           <ChoiceCard

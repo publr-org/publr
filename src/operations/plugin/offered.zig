@@ -23,7 +23,8 @@ const events = [_]type{
     role.Created,                                 role.Updated,
     role.Removed,                                 role.GrantDropped,
     internal.Created,                             internal.Saved,
-    internal.Deleted,
+    internal.Deleted,                             sdk.AppsLoaded,
+    sdk.PluginsLoaded,
 };
 
 pub const event_names = names: {

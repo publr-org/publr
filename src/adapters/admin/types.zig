@@ -55,7 +55,8 @@ pub fn kind_text(session: *const Session, kind: Kind) admin.Error!KindText {
             .kind = .settings,
             .label = try session.translated("Settings", .{}),
             .description = try session.translated(
-                "Holds exactly one record: the homepage, the header, general options.",
+                "One set of values, live once saved: the site's name, contact details, the " ++
+                    "footer. Never a page.",
                 .{},
             ),
         },

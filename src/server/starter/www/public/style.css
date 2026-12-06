@@ -114,3 +114,7 @@ code {
   .actions { width: 100%; flex-direction: column; }
   .button { width: 100%; }
 }
+
+.page { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; color: var(--ink); }
+.page h1 { margin: 0 0 1.5rem; font-size: 2.5rem; line-height: 1.1; }
+.page .body { font-size: 1.125rem; line-height: 1.6; }

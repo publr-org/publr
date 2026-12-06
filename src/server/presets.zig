@@ -43,16 +43,31 @@ pub const Preset = struct {
 /// Where the person's words go in a first message.
 pub const ask_mark = "{ask}";
 
-const starter_files = [_]File{
+/// A website's: its home page and every other page drawn from the `pages` plugin's pages,
+/// the home page the one chosen for the app in Settings › Pages.
+const website_files = [_]File{
     .{
         .path = "content/index.publr",
-        .data = @embedFile("starter/www/content/index.publr"),
+        .data = @embedFile("starter/website/content/index.publr"),
+    },
+    .{
+        .path = "content/[slug].publr",
+        .data = @embedFile("starter/website/content/[slug].publr"),
     },
     .{
         .path = "public/style.css",
         .data = @embedFile("starter/www/public/style.css"),
     },
 };
+
+/// What a website's first message says about its pages and settings.
+const pages_message = " Its pages, the home page included, are records of `pages.page` " ++
+    "(the `pages` plugin, installed with it): write the home page as one, publish it and " ++
+    "choose it with `publr settings save --name pages --values " ++
+    "'{\"home_www\":\"<id>\"}'` (`home_<app>` for each app); every other page answers " ++
+    "at its slug. Never make a " ++
+    "content type or a settings set for a page. Settings (`publr settings define`) are for " ++
+    "what is not a page: the site's name, contact details, the footer.";
 
 const after_message = " For each feature, run `publr find \"<what it needs>\"` first and " ++
     "build it the way the answer says. When it works, show the person the site.";
@@ -65,18 +80,19 @@ pub const all = [_]Preset{
         .app = "www",
         .app_label = "Website",
         .mount = "/",
-        .files = &starter_files,
+        .files = &website_files,
+        .plugins = &.{"pages"},
         .steps = &.{
-            "Open your site and look at the starting page",
-            "Replace it with your own home page",
+            "Write your home page in Content › Pages",
+            "Choose it as the home page in Settings › Pages",
             "Add the pages you need, like About and Contact",
         },
         .message = "This Publr project was just set up as a website: one app, `www`, " ++
-            "answering at `/`, with a starting page to replace. The person wants: " ++
-            ask_mark ++ "." ++ after_message,
+            "answering at `/`." ++ pages_message ++ " The person wants: " ++ ask_mark ++
+            "." ++ after_message,
         .message_unasked = "This Publr project was just set up as a website: one app, " ++
-            "`www`, answering at `/`, with a starting page to replace. Ask the person what " ++
-            "the site is for, then build it." ++ after_message,
+            "`www`, answering at `/`." ++ pages_message ++ " Ask the person what the site " ++
+            "is for, then build it." ++ after_message,
         .questions = &.{.{
             .name = "describe",
             .label = "Describe it",
@@ -92,18 +108,19 @@ pub const all = [_]Preset{
         .app = "www",
         .app_label = "Website",
         .mount = "/",
-        .files = &starter_files,
+        .files = &website_files,
+        .plugins = &.{"pages"},
         .steps = &.{
             "Hand the move to your AI tool: it brings the pages, posts and pictures over",
             "Compare the two sites page by page",
         },
         .message = "This Publr project was just set up to take over an existing site: one " ++
-            "app, `www`, answering at `/`, with a starting page to replace. Move the " ++
+            "app, `www`, answering at `/`." ++ pages_message ++ " Move the " ++
             "person's site here: its pages, posts, pictures and look. What they said: " ++
             ask_mark ++ ". Ask for the old site's address or an export if you do not have " ++
             "it." ++ after_message,
         .message_unasked = "This Publr project was just set up to take over an existing " ++
-            "site: one app, `www`, answering at `/`, with a starting page to replace. Ask " ++
+            "site: one app, `www`, answering at `/`." ++ pages_message ++ " Ask " ++
             "the person for the old site's address or an export, then move its pages, " ++
             "posts, pictures and look here." ++ after_message,
         .questions = &.{

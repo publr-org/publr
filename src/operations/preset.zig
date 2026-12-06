@@ -233,7 +233,11 @@ fn write_app(
     try write_file(ctx, SDK, app, "app.zon", zon);
 
     for (preset.files) |file| {
-        const data = std.mem.replaceOwned(u8, ctx.arena, file.data, "__api__", today) catch {
+        const dated = std.mem.replaceOwned(u8, ctx.arena, file.data, "__api__", today) catch {
+            return error.OutOfMemory;
+        };
+        // The app's own name where a file needs it: its home page's setting, `home_<app>`.
+        const data = std.mem.replaceOwned(u8, ctx.arena, dated, "__app__", app) catch {
             return error.OutOfMemory;
         };
 

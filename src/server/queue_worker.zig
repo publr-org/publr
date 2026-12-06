@@ -7,6 +7,8 @@ const server = @import("../server.zig");
 const queued_jobs = @import("queued_jobs.zig");
 const store = @import("../store.zig");
 const spawn = @import("../lib/spawn.zig");
+const apps_folder = @import("../adapters/apps/folder.zig");
+const apps_state = @import("../adapters/apps/state.zig");
 
 const Project = @import("project.zig").Project;
 
@@ -38,6 +40,12 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     };
 
     project.outside = try outside_of(init.arena.allocator(), args);
+    // The apps `serve` loads from the same folder: what plugins read of them (`apps.list`).
+    project.apps_elsewhere = .{
+        .context = &project,
+        .dir = apps_folder.resolve_dir(init.io, apps_state.apps_dir_default),
+        .reload = loaded_by_serve,
+    };
     project.on_copy = @import("project.zig").copy_of_environment();
 
     var clock: queued_jobs.Clock = .{};
@@ -60,6 +68,11 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     }
 
     return 0;
+}
+
+/// Apps are loaded by `serve`, never by the worker.
+fn loaded_by_serve(_: *anyopaque) ?[]const u8 {
+    return "Apps load where `serve` runs";
 }
 
 /// Where its plugins' outside calls may go: the rule `serve` follows, from the origins

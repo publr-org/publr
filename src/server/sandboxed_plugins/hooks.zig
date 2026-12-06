@@ -213,7 +213,24 @@ pub fn event(context: *anyopaque, ctx: *sdk.Ctx, happened: sdk.Event) void {
     if (changed_plugins(happened) and ctx.db.transaction_depth == 0) {
         host.load_all(ctx.db) catch |err| std.log.err("plugins: reload failed: {t}", .{err});
         answer_at_install(ctx);
+        announce_loaded(ctx, happened.completed.operation_name);
     }
+}
+
+/// `plugins.loaded`, as the system: the plugins just started set up what they keep.
+fn announce_loaded(ctx: *sdk.Ctx, operation: []const u8) void {
+    std.debug.assert(ctx.db.transaction_depth == 0);
+    std.debug.assert(operation.len > 0);
+
+    var announcing = ctx.*;
+
+    announcing.caller = .system;
+    announcing.plugin = "";
+    announcing.parent = null;
+
+    @import("../registry.zig").SDK.announce(&announcing, sdk.PluginsLoaded, .{
+        .operation = operation,
+    });
 }
 
 /// Providers installed or updated are asked what their contracts ask at install, once the

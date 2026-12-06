@@ -21,6 +21,9 @@ pub const namespace: operation.Namespace = .{
     ,
 };
 
+/// A field of a set: as a content type's (`name`, `label`, `kind`, `options`, ...).
+pub const Field = field.Def;
+
 /// A settings set as `settings.define` takes it.
 pub const Def = struct {
     /// What it is known by: `[a-z][a-z0-9_]*`, a plugin's under its own name
@@ -32,7 +35,7 @@ pub const Def = struct {
     description: []const u8 = "",
     /// Pages may read it.
     public: bool = true,
-    fields: []const field.Def = &.{},
+    fields: []const Field = &.{},
 };
 
 /// A settings set as `settings.list` shows it.

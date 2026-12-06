@@ -1,0 +1,18 @@
+---
+// Every other page of the site: a page's slug is its address.
+const page = Publr.build.getEntry({ type: 'pages.page' });
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{page.title}</title>
+</head>
+<body>
+  <main class="page">
+    <h1>{page.title}</h1>
+    <div class="body" set:html={page.data.body ?? ''} />
+  </main>
+</body>
+</html>

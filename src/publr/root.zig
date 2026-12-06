@@ -415,6 +415,7 @@ pub const testing = @import("testing.zig");
 /// An app loaded from the folder, as the server started or the folder changed:
 /// `publr.after(publr.AppsLoaded, run)`.
 pub const AppsLoaded = @import("apps_loaded.zig").AppsLoaded;
+pub const PluginsLoaded = @import("plugins_loaded.zig").PluginsLoaded;
 /// What a plugin's keys and rules operations take and answer (`.access_keys`,
 /// `.access_rules` on `plugin.define`): `Asked` in, `Keys` or `Opened` out.
 pub const access = struct {

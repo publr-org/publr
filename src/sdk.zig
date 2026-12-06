@@ -79,6 +79,7 @@ pub const Event = hooks.Event;
 /// An app loaded from the folder, as the server started or the folder changed: core's own
 /// event, emitted outside any operation.
 pub const AppsLoaded = @import("publr/apps_loaded.zig").AppsLoaded;
+pub const PluginsLoaded = @import("publr/plugins_loaded.zig").PluginsLoaded;
 pub const Scratch = scratch.Scratch;
 pub const DefinitionCache = definition_cache.DefinitionCache;
 

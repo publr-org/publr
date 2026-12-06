@@ -58,6 +58,22 @@ const pinned = [_]Pinned{
         .first = "Show records on a page",
     },
     .{
+        .query = "home page",
+        .first = "Pages, the home page included",
+    },
+    .{
+        .query = "a landing page with a hero and features",
+        .first = "Pages, the home page included",
+    },
+    .{
+        .query = "add an about page",
+        .first = "Pages, the home page included",
+    },
+    .{
+        .query = "site name and phone number on every page",
+        .first = "Site settings",
+    },
+    .{
         .query = "set the site's currencies",
         .first = "Currencies",
     },
