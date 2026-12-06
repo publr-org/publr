@@ -42,7 +42,9 @@ pub const File = struct {
             return error.NotFound;
         }
 
-        if (!try open_to(ctx, row.record)) {
+        const on_device = try sealed_on_device(ctx, row);
+
+        if (!try open_to(ctx, row, in.holder, on_device)) {
             return error.NotFound;
         }
 
@@ -58,17 +60,45 @@ pub const File = struct {
             .hash = row.hash,
             .focal_x = @intCast(std.math.clamp(focal.across orelse 50, 0, 100)),
             .focal_y = @intCast(std.math.clamp(focal.down orelse 50, 0, 100)),
+            .vault = row.vault,
+            .on_device = on_device,
         };
     }
 };
 
+/// Whether only the holder's device opens the file: its type's vault opens there.
+pub fn sealed_on_device(ctx: *Ctx, row: store.media.Row) Error!bool {
+    std.debug.assert(row.record.len > 0);
+    std.debug.assert(row.storage_key.len > 0);
+
+    if (row.vault.len == 0) {
+        return false;
+    }
+
+    const def = try library.type_of_record(ctx, row.record);
+    const into = def.vault orelse return false;
+
+    return into.encrypted == .end_to_end;
+}
+
 /// Whether the caller may download the file `id`: staff whose roles read the library do,
 /// whatever access says; anyone else when access opens the file to them.
-fn open_to(ctx: *Ctx, id: []const u8) Error!bool {
-    std.debug.assert(id.len > 0);
+fn open_to(ctx: *Ctx, row: store.media.Row, holder: []const u8, on_device: bool) Error!bool {
+    std.debug.assert(row.record.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
+    const id = row.record;
+
+    // Whoever has the key of a file sealed on its sender's device fetches it (sealed).
+    if (on_device and holder.len > 0 and std.mem.eql(u8, holder, row.holder)) {
+        return true;
+    }
+
     const reader = access_read.reader_of(ctx.caller) orelse return true;
+
+    if (row.sender.len > 0 and std.mem.eql(u8, reader.user_id, row.sender)) {
+        return true;
+    }
 
     if (reader.user_id.len > 0) {
         const staff = registry.SDK.authorize_request(ctx, .{

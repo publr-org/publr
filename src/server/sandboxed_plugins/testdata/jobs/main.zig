@@ -1,14 +1,18 @@
 //! A job board, for the tests of visitor uploads.
 //!
 //! An app's visitors apply for a job (`app.jobs.apply`) with their name and a CV, a PDF of at
-//! most 1 MiB. Publr keeps the CV as a private file of the plugin's own media type before
-//! `apply` runs; the application holds it, and only staff open either.
+//! most 1 MiB. Publr keeps the CV as a private file of the plugin's own media type, encrypted
+//! at rest, before `apply` runs; the application holds it, and only staff open either.
+//!
+//! A visitor may also send a confidential document (`app.jobs.confide`): a file in a vault
+//! that is end to end. Their browser seals it before it is sent and gives them the key; the
+//! site keeps it sealed and nobody here ever opens it.
 const std = @import("std");
 const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.1.0",
+    .version = "0.2.0",
 };
 
 /// CV
@@ -22,7 +26,44 @@ pub const Cv = struct {
 pub const Cvs = publr.record.define(Cv, .{
     .name = "jobs.cv",
     .kind = .media,
+    .encrypted = true,
     .title_field = .title,
+});
+
+/// Only the visitor who sends a confidential document opens it.
+pub const Confidential = publr.vault.define(.{
+    .name = "jobs.confidential",
+    .encrypted = .end_to_end,
+});
+
+/// Confidential document
+///
+/// A document an applicant sent sealed in their browser: only their key opens it.
+pub const Document = struct {
+    /// Title
+    title: []const u8,
+};
+
+pub const Documents = publr.record.define(Document, .{
+    .name = "jobs.document",
+    .kind = .media,
+    .vault = Confidential,
+    .title_field = .title,
+});
+
+/// Confidential submission
+///
+/// A document someone sent that only they can open.
+pub const Submission = struct {
+    /// Name
+    name: []const u8,
+    /// Document
+    document: Documents.Ref,
+};
+
+pub const Submissions = publr.record.define(Submission, .{
+    .name = "jobs.submission",
+    .title_field = .name,
 });
 
 /// Application
@@ -98,7 +139,62 @@ fn apply(ctx: *publr.Ctx, in: ApplyIn) publr.Error!ApplyOut {
     };
 }
 
+pub const ConfideIn = struct {
+    /// The sender's name
+    name: []const u8,
+    /// The document, sealed in their browser
+    document: publr.Upload,
+};
+
+pub const ConfideOut = struct {
+    /// The submission
+    submission: []const u8,
+};
+
+/// Send a confidential document
+///
+/// Anyone may send one from an app's page that includes Publr's sealing script
+/// (`/_app/vault.js`): the browser seals the document before it is sent and gives the sender
+/// its key. The site keeps it sealed; only that key opens it, at `/_app/vault`.
+///
+/// Example:
+///   in: { "name": "Ann", "document": { "id": "0190a1b2c3d40001a1b2c3d4",
+///     "filename": "sealed-file.sealed", "mime_type": "application/octet-stream",
+///     "size": 48213 } }
+///   out: { "submission": "0190a1b2c3d40002a1b2c3d4" }
+pub const Confide = publr.operation.define(ConfideIn, ConfideOut, .{
+    .name = "confide",
+    .kind = .write,
+    .untrusted_callers = true,
+    .fields = .{
+        .document = .{
+            .type = "jobs.document",
+            .max_size = 5 << 20,
+        },
+    },
+    .run = confide,
+});
+
+fn confide(ctx: *publr.Ctx, in: ConfideIn) publr.Error!ConfideOut {
+    std.debug.assert(in.document.size > 0);
+
+    if (in.name.len == 0 or in.name.len > 200) {
+        return error.Invalid;
+    }
+
+    const submission = try Submissions.create(ctx, .{
+        .name = in.name,
+        .document = .{
+            .id = in.document.id,
+        },
+    });
+
+    return .{
+        .submission = submission,
+    };
+}
+
 pub const plugin = publr.plugin.define(manifest, .{
-    .records = &.{ Cvs, Applications },
-    .operations = &.{Apply},
+    .records = &.{ Cvs, Applications, Documents, Submissions },
+    .operations = &.{ Apply, Confide },
 });

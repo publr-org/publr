@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Your sealed files</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; color: #111; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+    .note { color: #555; margin: 0 0 1.5rem; }
+    label { display: block; font-weight: 600; margin-bottom: .5rem; }
+    ul { list-style: none; padding: 0; margin: 1.5rem 0 0; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .75rem 0; border-top: 1px solid #ddd; }
+    button { padding: .4rem .9rem; }
+    [role=alert] { color: #b00020; }
+  </style>
+  <script src="vault.js" defer></script>
+</head>
+<body>
+  <h1>Your sealed files</h1>
+  <p class="note">Files you sent sealed in your browser open only with your key. Choose the key you saved; it stays on this device and is never sent.</p>
+  <label for="key">Your key file</label>
+  <input id="key" type="file" accept=".txt,text/plain" />
+  <label for="pasted" style="margin-top:1rem">Or paste your key</label>
+  <input id="pasted" autocomplete="off" spellcheck="false" style="width:100%;font:13px monospace;padding:.4rem;box-sizing:border-box" />
+  <button id="use" type="button" style="margin-top:.5rem">Show my files</button>
+  <p id="said" role="alert"></p>
+  <ul id="files"></ul>
+  <script>
+    const said = document.getElementById("said");
+    const list = document.getElementById("files");
+    const base = location.pathname.replace(/vault\/?$/, "");
+
+    function size(bytes) {
+      return bytes >= 1 << 20 ? (bytes / (1 << 20)).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB";
+    }
+
+    document.getElementById("key").addEventListener("change", (event) => {
+      if (event.target.files[0]) show(event.target.files[0]);
+    });
+    document.getElementById("use").addEventListener("click", () => {
+      show(document.getElementById("pasted").value);
+    });
+
+    async function show(given) {
+      said.textContent = "";
+      list.replaceChildren();
+      const key = await PublrVault.keyFrom(given);
+      if (!key) {
+        said.textContent = "This is not a Publr key.";
+        return;
+      }
+      const holder = PublrVault.hex(await PublrVault.holderOf(key));
+      const answer = await fetch(`${base}vault/files?holder=${holder}`);
+      const files = answer.ok ? await answer.json() : [];
+      if (files.length === 0) {
+        said.textContent = "No files here are sealed with this key.";
+        return;
+      }
+      for (const held of files) {
+        const row = document.createElement("li");
+        const what = document.createElement("span");
+        what.textContent = `Sealed file, sent ${new Date(held.created_at).toLocaleString()}, ${size(held.size)}`;
+        const open = document.createElement("button");
+        open.type = "button";
+        open.textContent = "Open";
+        open.addEventListener("click", async () => {
+          open.disabled = true;
+          try {
+            const fetched = await fetch(held.url, { headers: { "Publr-Holder": holder }, credentials: "same-origin" });
+            if (!fetched.ok) throw new Error("the file is not here any more");
+            const opened = await PublrVault.open(key, new Uint8Array(await fetched.arrayBuffer()));
+            what.textContent = `${opened.meta.name}, ${size(opened.blob.size)}`;
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(opened.blob);
+            link.download = opened.meta.name;
+            link.textContent = "Save";
+            row.append(link);
+            const view = document.createElement("a");
+            view.href = link.href;
+            view.target = "_blank";
+            view.rel = "noopener";
+            view.textContent = "View";
+            row.append(view);
+            open.remove();
+          } catch (error) {
+            said.textContent = "It did not open: " + error.message;
+            open.disabled = false;
+          }
+        });
+        row.append(what, open);
+        list.append(row);
+      }
+    }
+  </script>
+</body>
+</html>

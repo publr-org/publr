@@ -58,10 +58,42 @@ pub fn up(connection: *db.Db) db.Error!void {
     try connections(connection);
     try sign_in_codes(connection);
     try merge_tables(connection);
+    try vaults(connection);
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+}
+
+/// Vaults Publr opens, their keys sealed with the project's key; and on each file who sent
+/// it, the vault it is sealed in and the holder of the key that opens it.
+fn vaults(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS vaults (
+        \\    name       TEXT PRIMARY KEY,
+        \\    sealed     BLOB NOT NULL,
+        \\    created_at INTEGER NOT NULL
+        \\) STRICT
+    );
+
+    if (!try db.schema.has_column(connection, "media", "sender")) {
+        try connection.exec("ALTER TABLE media ADD COLUMN sender TEXT NOT NULL DEFAULT ''");
+    }
+
+    if (!try db.schema.has_column(connection, "media", "vault")) {
+        try connection.exec("ALTER TABLE media ADD COLUMN vault TEXT NOT NULL DEFAULT ''");
+    }
+
+    if (!try db.schema.has_column(connection, "media", "holder")) {
+        try connection.exec("ALTER TABLE media ADD COLUMN holder TEXT NOT NULL DEFAULT ''");
+    }
+
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS media_holder ON media(holder) WHERE holder != ''",
+    );
+    std.debug.assert(try db.schema.has_column(connection, "media", "holder"));
 }
 
 /// A plugin's connections to accounts elsewhere (OAuth 2), their tokens sealed.

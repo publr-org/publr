@@ -69,12 +69,18 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     var sdk_ctx = identity.context(project, ctx.arena, who.caller);
     const facts = registry.SDK.dispatch(&sdk_ctx, media.File, .{
         .key = key,
+        .holder = request.header("publr-holder") orelse "",
     }) catch |err| {
         return switch (err) {
             error.NotFound, error.Invalid => response.text(.not_found, "Not Found"),
             else => err,
         };
     };
+    // A sealed file is never resized or cut: no copy of it is kept in clear.
+    if (facts.vault.len > 0) {
+        return sealed(request, response, ctx, &sdk_ctx, files, key, facts);
+    }
+
     const asked = params_of(ctx.arena, request.query(), facts) catch {
         return response.text(.bad_request, "Bad size");
     };
@@ -93,15 +99,7 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
         try response.set_header("Content-Disposition", value);
     }
 
-    // A file opened on its own must not run what it carries: an SVG's script, a text file
-    // a browser takes for a page. A PDF keeps its viewer, which a sandbox would block.
-    if (!std.mem.eql(u8, facts.mime_type, "application/pdf")) {
-        try response.set_header(
-            "Content-Security-Policy",
-            "default-src 'none'; img-src 'self' data:; media-src 'self'; " ++
-                "style-src 'unsafe-inline'; sandbox",
-        );
-    }
+    try sandboxed(response, facts.mime_type);
 
     if (matches_etag(request.header("if-none-match"), etag)) {
         return response.set_body(.not_modified, facts.mime_type, "");
@@ -192,6 +190,64 @@ fn matches_etag(header: ?[]const u8, etag: []const u8) bool {
     }
 
     return false;
+}
+
+/// A file opened on its own must not run what it carries: an SVG's script, a text file a
+/// browser takes for a page. A PDF keeps its viewer, which a sandbox would block.
+fn sandboxed(response: *http.Response, mime_type: []const u8) !void {
+    std.debug.assert(mime_type.len > 0);
+    std.debug.assert(response.headers_len <= 64);
+
+    if (!std.mem.eql(u8, mime_type, "application/pdf")) {
+        try response.set_header(
+            "Content-Security-Policy",
+            "default-src 'none'; img-src 'self' data:; media-src 'self'; " ++
+                "style-src 'unsafe-inline'; sandbox",
+        );
+    }
+}
+
+/// A file sealed in a vault: opened here when the site holds a key (the reader may read it,
+/// `media.file` said so), else sent sealed for the holder's device to open.
+fn sealed(
+    request: *http.Request,
+    response: *http.Response,
+    ctx: *http.Context,
+    sdk_ctx: *@import("../sdk.zig").Ctx,
+    files: files_module.Files,
+    key: []const u8,
+    facts: media.File.Out,
+) !void {
+    std.debug.assert(facts.vault.len > 0);
+    std.debug.assert(files_module.valid_key(key));
+
+    try response.set_header("Cache-Control", "private, no-store");
+    try response.set_header("X-Content-Type-Options", "nosniff");
+
+    const room = ctx.options.response_bytes_max - 4096;
+    const limit: u32 = @min(room, files_module.bytes_max);
+    const bytes = files.read(ctx.arena, .files, key, limit) catch |err| {
+        return switch (err) {
+            error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
+            error.TooLarge => response.text(.payload_too_large, "Too large to serve whole"),
+            else => response.text(.not_found, "Not Found"),
+        };
+    };
+
+    if (facts.on_device) {
+        return response.set_body(.ok, "application/octet-stream", bytes);
+    }
+
+    const opened = media.vaulted.open(sdk_ctx, facts.vault, bytes) catch {
+        return response.text(.service_unavailable, "This file does not open");
+    };
+
+    if (try disposition_of(ctx.arena, request.query(), key)) |value| {
+        try response.set_header("Content-Disposition", value);
+    }
+
+    try sandboxed(response, facts.mime_type);
+    try response.set_body(.ok, facts.mime_type, opened);
 }
 
 /// The file as uploaded, when it fits one response.

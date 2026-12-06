@@ -118,6 +118,8 @@ export type RecordFieldsProps = {
       card_status: string;
       card_tone: string;
       card_href: string;
+      card_file: string;
+      card_facts: string;
       formats: string;
       src: string;
       id: string;
@@ -156,6 +158,8 @@ export type RecordFieldsProps = {
       card_status: string;
       card_tone: string;
       card_href: string;
+      card_file: string;
+      card_facts: string;
       formats: string;
       src: string;
       remove: string;
@@ -219,6 +223,8 @@ export type RecordFieldsProps = {
         card_status: string;
         card_tone: string;
         card_href: string;
+        card_file: string;
+        card_facts: string;
         formats: string;
       src: string;
         remove: string;

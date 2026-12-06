@@ -2,6 +2,7 @@
 //! type's declaration, each internal record's collection, and the `.register_fields` groups
 //! (`publr/plugin/record_define.zig` is what a plugin writes).
 const std = @import("std");
+const vault_model = @import("../../publr/model/vault.zig");
 const content_type = @import("../../model/content_type.zig");
 const field_model = @import("../../model/field.zig");
 const internal_record = @import("../../model/internal_record.zig");
@@ -89,6 +90,7 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .plural_name = if (@hasField(Options, "plural_name")) options.plural_name else "",
             .icon = record_menu.icon_of(Definition) orelse "",
             .kind = if (@hasField(Options, "kind")) options.kind else .record,
+            .vault = vault_of(name, options),
             .system = true,
             .title_field = title_field_of(Document, options),
             .fields = fields,
@@ -98,6 +100,40 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .view = record_menu.view_of(Definition, record_flow.status_id, fields),
             .taxonomies = taxonomies_of(Definition),
         };
+    }
+}
+
+/// `.vault = Applicants`: the vault a media type's files are sealed in; `.encrypted = true`
+/// is `.vault = publr.vault.system`.
+fn vault_of(comptime name: []const u8, options: anytype) ?vault_model.Vault {
+    comptime {
+        const Options = @TypeOf(options);
+        const encrypted = @hasField(Options, "encrypted") and options.encrypted;
+
+        if (encrypted and @hasField(Options, "vault")) {
+            @compileError("record " ++ name ++ ": `.encrypted = true` is `.vault = " ++
+                "publr.vault.system`; give one of them");
+        }
+
+        if (!@hasField(Options, "vault") and !encrypted) {
+            return null;
+        }
+
+        const kind = if (@hasField(Options, "kind")) options.kind else .record;
+
+        if (kind != .media) {
+            @compileError("record " ++ name ++ ": `.vault` and `.encrypted` seal a media " ++
+                "type's files; records and fields in a vault are not built yet");
+        }
+
+        const vault: vault_model.Vault = if (encrypted) vault_model.system else options.vault;
+
+        if (!vault_model.valid_name(vault.name)) {
+            @compileError("record " ++ name ++ ": `.vault` takes `publr.vault.system` or a " ++
+                "vault from `publr.vault.define`");
+        }
+
+        return vault;
     }
 }
 

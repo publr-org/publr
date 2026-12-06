@@ -24,6 +24,8 @@ export type RecordSingleProps = {
     card_status: string;
     card_tone: string;
     card_href: string;
+    card_file: string;
+    card_facts: string;
     formats: string;
     src: string;
     remove: string;
@@ -91,6 +93,8 @@ export function RecordSingle({
               card_status={item.card_status}
               card_tone={item.card_tone}
               card_href={item.card_href}
+              card_file={item.card_file}
+              card_facts={item.card_facts}
               formats={item.formats}
               src={item.src}
               remove={item.remove}

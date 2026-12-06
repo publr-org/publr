@@ -78,6 +78,7 @@ pub fn library(
         .all = @floatFromInt(listed.all),
         .unsorted = @floatFromInt(listed.unsorted),
         .all_href = sides.all_href,
+        .file_types = try @import("media_types.zig").sidebar_of(&session),
         .unsorted_href = sides.unsorted_href,
         .unreviewed = @floatFromInt(listed.unreviewed),
         .unreviewed_href = sides.unreviewed_href,

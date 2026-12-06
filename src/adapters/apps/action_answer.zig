@@ -6,6 +6,7 @@ const http = @import("../../lib/http.zig");
 const deps = @import("../../lib/deps.zig");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
+const store = @import("../../store.zig");
 const rest_auth = @import("../rest/auth.zig");
 const api = @import("api.zig");
 const Sent = @import("action_files.zig").Sent;
@@ -47,6 +48,13 @@ pub fn answer(
     };
 
     sent.kept = true;
+
+    // A signed-in visitor's files are theirs to open again.
+    if (sdk_ctx.caller.user_id()) |sender| {
+        for (sent.uploads) |id| {
+            try store.media.set_sender(sdk_ctx.db, id, sender);
+        }
+    }
 
     if (!answering.json) {
         return response.redirect(.see_other, back);

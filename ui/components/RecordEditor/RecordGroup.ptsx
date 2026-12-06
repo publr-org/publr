@@ -39,6 +39,8 @@ export type RecordGroupProps = {
     card_status: string;
     card_tone: string;
     card_href: string;
+    card_file: string;
+    card_facts: string;
     formats: string;
     remove: string;
     up: string;
@@ -125,6 +127,8 @@ export function RecordGroup({
                   card_status={cell.card_status}
                   card_tone={cell.card_tone}
                   card_href={cell.card_href}
+                  card_file={cell.card_file}
+                  card_facts={cell.card_facts}
                   formats={cell.formats}
                   remove={cell.remove}
                   up={cell.up}
@@ -186,6 +190,8 @@ export function RecordGroup({
             card_status={child.card_status}
             card_tone={child.card_tone}
             card_href={child.card_href}
+            card_file={child.card_file}
+            card_facts={child.card_facts}
             formats={child.formats}
             remove={child.remove}
             up={child.up}

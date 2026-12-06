@@ -29,6 +29,8 @@ export type Cell = {
   card_status: string;
   card_tone: string;
   card_href: string;
+  card_file: string;
+  card_facts: string;
   formats: string;
   remove: string;
   up: string;
@@ -87,6 +89,8 @@ export function RecordCell({
   card_status,
   card_tone,
   card_href,
+  card_file,
+  card_facts,
   formats,
   remove,
   up,
@@ -123,6 +127,8 @@ export function RecordCell({
         card_status={card_status}
         card_tone={card_tone}
         card_href={card_href}
+        card_file={card_file}
+        card_facts={card_facts}
         formats={formats}
         remove={remove}
         up={up}

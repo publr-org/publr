@@ -45,6 +45,8 @@ export type RecordRepeaterProps = {
       card_status: string;
       card_tone: string;
       card_href: string;
+      card_file: string;
+      card_facts: string;
       formats: string;
       remove: string;
       up: string;
@@ -177,6 +179,8 @@ export function RecordRepeater({
                   card_status={child.card_status}
                   card_tone={child.card_tone}
                   card_href={child.card_href}
+                  card_file={child.card_file}
+                  card_facts={child.card_facts}
                   formats={child.formats}
                   remove={child.remove}
                   up={child.up}

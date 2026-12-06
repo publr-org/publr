@@ -95,11 +95,31 @@ pub fn media_type(ctx: *Ctx, handle: []const u8) Error!store.content_types.Row {
     return row;
 }
 
+/// The media type a file's record is of.
+pub fn type_of_record(ctx: *Ctx, record_id: []const u8) Error!model.content_type.Def {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const type_id = try store.media.type_id_of(ctx.db, ctx.arena, record_id) orelse {
+        return error.NotFound;
+    };
+    const row = try content_types.find_raw(ctx, type_id) orelse return error.NotFound;
+
+    return row.def;
+}
+
 /// Whether a media type takes a file of this family: any the library takes when it names
 /// none.
 pub fn takes(def: model.content_type.Def, family: []const u8) bool {
     std.debug.assert(def.kind == .media);
     std.debug.assert(family.len > 0);
+
+    // A sealed file goes only where only its holder's device opens it, and only it does.
+    const on_device = def.vault != null and def.vault.?.encrypted == .end_to_end;
+
+    if (on_device or std.mem.eql(u8, family, media.sealed_family)) {
+        return on_device and std.mem.eql(u8, family, media.sealed_family);
+    }
 
     if (def.families.len == 0) {
         return true;

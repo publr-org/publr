@@ -4,6 +4,7 @@
 //! again as it comes. JSON and plain forms are held whole, as before, up to `api.body_bytes_max`.
 //! Once the body is in, the call is answered as any other (`action_files.zig`).
 const std = @import("std");
+const sealed_file = @import("../../model/sealed_file.zig");
 const http = @import("../../lib/http.zig");
 const files_module = @import("../../lib/files.zig");
 const ids = @import("../../lib/id.zig");
@@ -201,7 +202,7 @@ fn open(request: *http.Request, response: *http.Response, ctx: *http.Context) an
 
     if (boundary != null) {
         for (rules[0..@min(rules.len, files_max)]) |rule| {
-            allowed += rule.max_size;
+            allowed += sent_max(rule.max_size);
         }
     }
 
@@ -234,7 +235,7 @@ fn open(request: *http.Request, response: *http.Response, ctx: *http.Context) an
             const file = &call.files[call.files_len];
 
             file.* = .{
-                .max_size = rule.max_size,
+                .max_size = sent_max(rule.max_size),
             };
             file.field_len = @intCast(@min(rule.field.len, file.field_buffer.len));
             @memcpy(file.field_buffer[0..file.field_len], rule.field[0..file.field_len]);
@@ -354,4 +355,13 @@ fn release(call: *Call) void {
 
     call.deinit();
     std.heap.page_allocator.destroy(call);
+}
+
+/// The most a file of `max_size` bytes may take on its way in: sealed on its sender's device
+/// it is a little larger. `media.take` holds a file in clear to `max_size` itself.
+fn sent_max(max_size: u64) u64 {
+    std.debug.assert(max_size > 0);
+    std.debug.assert(max_size <= 1 << 32);
+
+    return sealed_file.sealed_size(max_size, sealed_file.meta_max);
 }

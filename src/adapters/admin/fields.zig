@@ -7,6 +7,10 @@ const std = @import("std");
 const visibility = @import("../../operations/document/visibility.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
+const store = @import("../../store.zig");
+const media_base = @import("../../sdk/media_base.zig");
+const media_serve = @import("../../operations/media/serve.zig");
+const media_library = @import("../../operations/media/library.zig");
 const model = @import("../../model.zig");
 const statuses = @import("../../operations/status.zig");
 const record_operations = @import("../../operations/record.zig");
@@ -166,6 +170,10 @@ const Instance = struct {
     card_status: []const u8 = "",
     card_tone: []const u8 = "neutral",
     card_href: []const u8 = "",
+    /// When the card is a file: where staff open it (empty when only its sender's key
+    /// does), and its name, kind and size, or that it is sealed.
+    card_file: []const u8 = "",
+    card_facts: []const u8 = "",
     /// The formatting a rich text value's editor offers, comma separated.
     formats: []const u8 = "",
     /// The same card as the design system's ItemList takes its items, so a list of
@@ -1645,6 +1653,8 @@ fn fill_input(
         instance.card_tone = "warning";
     }
 
+    try card_file_of(&context, instance);
+
     if (instance.card_title.len == 0) {
         instance.card_title = instance.card_type;
     }
@@ -1659,6 +1669,63 @@ fn fill_input(
     if (!in_list) {
         instance.remove = try print(context.arena, "clear:{s}", .{instance.name});
     }
+}
+
+/// A card pointing at a file (a record of a media type): the file itself, named, sized and
+/// opened from the card; a file sealed on its sender's device says only that.
+fn card_file_of(context: *const Context, instance: anytype) Error!void {
+    std.debug.assert(instance.value.len > 0);
+    std.debug.assert(std.mem.eql(u8, instance.control, "card"));
+
+    var reading = context.session.ctx;
+    const ctx = &reading;
+    const row = (store.media.get(ctx.db, context.arena, instance.value) catch return) orelse return;
+    const size = try size_of(context.arena, row.size);
+    const end_to_end = media_serve.sealed_on_device(ctx, row) catch false;
+
+    if (instance.card_type.len == 0) {
+        const def = media_library.type_of_record(ctx, row.record) catch null;
+
+        instance.card_type = if (def) |known| try context.session.declared(known.name) else "";
+    }
+
+    if (end_to_end) {
+        if (std.mem.eql(u8, instance.card_title, instance.value)) {
+            instance.card_title = try context.session.declared("Sealed file");
+        }
+
+        instance.card_facts = try print(context.arena, "{s} · {s}", .{
+            try context.session.declared("Sealed in the sender's browser: only their key opens it"),
+            size,
+        });
+
+        return;
+    }
+
+    if (std.mem.eql(u8, instance.card_title, instance.value)) {
+        instance.card_title = row.filename;
+    }
+
+    const sealed = if (row.vault.len > 0)
+        try print(context.arena, " · {s}", .{try context.session.declared("Encrypted at rest")})
+    else
+        "";
+
+    instance.card_file = media_base.url(ctx, row.storage_key) catch return;
+    instance.card_facts = try print(context.arena, "{s} · {s}{s}", .{ row.filename, size, sealed });
+}
+
+fn size_of(arena: std.mem.Allocator, bytes: i64) Error![]const u8 {
+    std.debug.assert(bytes >= 0);
+    std.debug.assert(bytes < 1 << 50);
+
+    if (bytes >= 1 << 20) {
+        const tenths = @divTrunc(bytes * 10, 1 << 20);
+
+        return print(arena, "{d}.{d} MB", .{ @divTrunc(tenths, 10), @mod(tenths, 10) });
+    }
+
+    return print(arena, "{d} KB", .{@max(1, @divTrunc(bytes + 1023, 1024))});
 }
 
 /// The status registry's colour as the design system's status tone.

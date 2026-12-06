@@ -36,6 +36,7 @@ const user_type_pages = @import("admin/user_types.zig");
 const live_pages = @import("admin/live.zig");
 const removal_pages = @import("admin/removals.zig");
 const trash_pages = @import("admin/trash.zig");
+const media_type_pages = @import("admin/media_types.zig");
 const health_pages = @import("admin/health.zig");
 const rail_pages = @import("admin/rail.zig");
 const design_pages = @import("admin/design.zig");
@@ -203,6 +204,7 @@ pub const page_bytes_max: u32 = 4 << 20;
 pub const routes_count: u32 = 176 + assets.routes_count + @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
+    media_type_pages.routes_count +
     @import("admin/queue.zig").routes_count +
     rail_pages.routes_count + @import("admin/updates.zig").routes_count +
     provider_pages.routes_count + user_type_pages.routes_count + live_pages.routes_count +
@@ -355,6 +357,7 @@ fn register_settings_pages(router: *http.Router) void {
     live_pages.register(router);
     removal_pages.register(router);
     trash_pages.register(router);
+    media_type_pages.register(router);
     @import("admin/queue.zig").register(router);
     health_pages.register(router);
     rail_pages.register(router);

@@ -1,0 +1,117 @@
+//! A vault: a place for sensitive data, sealed with a key of its own. Data is put into one
+//! by naming it (`publr.record.define(..., .{ .kind = .media, .vault = Applicants })`); who
+//! holds a key that opens the vault is not the vault's concern.
+//!
+//! A vault never decides who reads: grants, roles, access and a file's sender do, as for
+//! anything else. `.encrypted` says who holds its keys, and so who can let anyone in:
+//! - `.at_rest` (the default): Publr holds its key, sealed with the project's key, and works
+//!   with the data as usual, opening it for whoever may read it. The data is sealed on disk
+//!   and in backups. `publr.vault.system` is the vault every site has, for data that only
+//!   wants sealing; a plugin's own has a key of its own (rotated or destroyed on its own).
+//! - `.end_to_end`: each person who puts data in makes their own vault as they do (their
+//!   browser makes the key, seals a file before it is sent and offers the key to keep).
+//!   Only they, and those they let in from their own device, open it; never Publr, its staff
+//!   or the plugin. A lost key loses the data.
+const std = @import("std");
+
+pub const Encrypted = enum { at_rest, end_to_end };
+
+pub const Vault = struct {
+    /// `<plugin>.<name>`, or `system`.
+    name: []const u8,
+    encrypted: Encrypted = .at_rest,
+};
+
+/// Publr's own vault, opened on the server with the project's key: for data that only wants
+/// to be sealed and handled as ever.
+pub const system: Vault = .{
+    .name = "system",
+};
+
+pub const name_len_max: u32 = 96;
+
+const option_names = [_][]const u8{ "name", "encrypted" };
+
+/// A vault of the plugin's own:
+///
+///     pub const Applicants = publr.vault.define(.{
+///         .name = "jobs.applicants",
+///         .encrypted = .end_to_end,
+///     });
+pub fn define(comptime options: anytype) Vault {
+    comptime {
+        for (std.meta.fieldNames(@TypeOf(options))) |option| {
+            for (option_names) |known| {
+                if (std.mem.eql(u8, known, option)) {
+                    break;
+                }
+            } else {
+                @compileError("publr.vault.define has no option `." ++ option ++
+                    "`; it takes `.name` and `.encrypted`");
+            }
+        }
+
+        if (!@hasField(@TypeOf(options), "name")) {
+            @compileError("publr.vault.define needs `.name`: `<plugin>.<vault>`");
+        }
+
+        if (!valid_name(options.name) or std.mem.eql(u8, options.name, system.name)) {
+            @compileError("publr.vault.define: `" ++ options.name ++ "` is no vault name; " ++
+                "it is `<plugin>.<vault>`, lowercase letters, digits and underscores");
+        }
+
+        return .{
+            .name = options.name,
+            .encrypted = if (@hasField(@TypeOf(options), "encrypted"))
+                options.encrypted
+            else
+                .at_rest,
+        };
+    }
+}
+
+/// `system`, or `<plugin>.<vault>` in lowercase letters, digits and underscores.
+pub fn valid_name(name: []const u8) bool {
+    std.debug.assert(name_len_max > 0);
+    std.debug.assert(system.name.len > 0);
+
+    if (std.mem.eql(u8, name, system.name)) {
+        return true;
+    }
+
+    if (name.len == 0 or name.len > name_len_max) {
+        return false;
+    }
+
+    const dot = std.mem.indexOfScalar(u8, name, '.') orelse return false;
+
+    if (dot == 0 or dot == name.len - 1) {
+        return false;
+    }
+
+    for (name, 0..) |byte, index| {
+        const word = std.ascii.isLower(byte) or std.ascii.isDigit(byte) or byte == '_';
+
+        if (!word and index != dot) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+test "vault names" {
+    try std.testing.expect(valid_name("system"));
+    try std.testing.expect(valid_name("jobs.applicants"));
+    try std.testing.expect(!valid_name("jobs"));
+    try std.testing.expect(!valid_name("jobs.Applicants"));
+    try std.testing.expect(!valid_name("jobs.a.b"));
+
+    const applicants = comptime define(.{
+        .name = "jobs.applicants",
+        .encrypted = .end_to_end,
+    });
+
+    try std.testing.expectEqual(Encrypted.end_to_end, applicants.encrypted);
+    try std.testing.expectEqual(Encrypted.at_rest, system.encrypted);
+}

@@ -188,6 +188,8 @@ const Option = enum {
     access,
     sign_in_message,
     access_message,
+    vault,
+    encrypted,
 };
 
 const record_flow = @import("record_flow.zig");

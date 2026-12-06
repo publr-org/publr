@@ -80,6 +80,8 @@ export function FieldDefault({
                   card_status=""
                   card_tone="neutral"
                   card_href=""
+                  card_file=""
+                  card_facts=""
                   remove=""
                   up=""
                   down=""

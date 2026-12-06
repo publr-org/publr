@@ -340,6 +340,15 @@ pub const Money = @import("money.zig").Money;
 /// operation's `.fields` (`.type`, `.accept`, `.max_size`). Publr keeps the file as a private
 /// file of the plugin's media type and hands over this reference to it.
 pub const Upload = @import("model/upload.zig").Upload;
+
+/// A place for sensitive data, sealed with a key of its own: `publr.vault.define(.{ .name,
+/// .encrypted })`, or `publr.vault.system`. A media type's files go into one with `.vault`.
+pub const vault = struct {
+    pub const define = @import("model/vault.zig").define;
+    pub const system = @import("model/vault.zig").system;
+    pub const Vault = @import("model/vault.zig").Vault;
+    pub const Encrypted = @import("model/vault.zig").Encrypted;
+};
 /// A value whose shape comes with the data, read where it lies: `value.get("title")`,
 /// `value.at(0)`, `value.text()`; written with `publr.value.Builder`, or from a struct with
 /// `publr.value.of(arena, value)`.

@@ -11,6 +11,8 @@ const ids = @import("../../lib/id.zig");
 const record = @import("../record.zig");
 const library = @import("library.zig");
 const media_base = @import("../../sdk/media_base.zig");
+const vault = @import("../vault.zig");
+const sealed_file = @import("../../model/sealed_file.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -168,6 +170,8 @@ pub const Keeping = struct {
     folder: ?[]const u8 = null,
     /// Only whoever may read its type opens it.
     private: bool = false,
+    /// The signed-in visitor who sent it: they open it too.
+    sender: []const u8 = "",
 };
 
 /// `add`, its folder and privacy given: a visitor's file is private whatever its type.
@@ -201,7 +205,9 @@ pub fn keep(
         media.key_of(&key_buffer, def.handle, ctx.now_ms, filename, random),
     );
 
-    files.write(.files, key, kept) catch |err| return library.fail(err);
+    const sealing = try sealing_of(ctx, def, filename, kept);
+
+    files.write(.files, key, sealing.stored) catch |err| return library.fail(err);
 
     return added(ctx, .{
         .type = def.handle,
@@ -209,9 +215,97 @@ pub fn keep(
         .key = key,
         .bytes = kept,
         .folder = folder,
-        .private = keeping.private,
+        .private = keeping.private or sealing.holder.len > 0,
+        .sender = keeping.sender,
+        .vault = sealing.vault,
+        .holder = sealing.holder,
     });
 }
+
+/// A file sealed on its sender's device, kept as it came: a file of a type whose vault is
+/// end to end. Nobody here reads more than its size and which key opens it.
+pub fn keep_sealed(
+    ctx: *Ctx,
+    files: files_module.Files,
+    def: model.content_type.Def,
+    sealed: []const u8,
+) Error!library.Item {
+    std.debug.assert(def.kind == .media);
+    std.debug.assert(def.vault != null and def.vault.?.encrypted == .end_to_end);
+
+    const head = sealed_file.head_of(sealed) orelse return error.Invalid;
+    var random_hex: [ids.len]u8 = undefined;
+    var key_buffer: [files_module.key_len_max]u8 = undefined;
+    const random = ids.random(ctx.io, &random_hex)[0..media.random_len];
+    const key = try ctx.arena.dupe(
+        u8,
+        media.key_of(&key_buffer, def.handle, ctx.now_ms, sealed_name, random),
+    );
+    const holder = std.fmt.bytesToHex(head.holder, .lower);
+
+    files.write(.files, key, sealed) catch |err| return library.fail(err);
+
+    return added(ctx, .{
+        .type = def.handle,
+        .filename = sealed_name,
+        .key = key,
+        .bytes = sealed,
+        .private = true,
+        .vault = def.vault.?.name,
+        .holder = try ctx.arena.dupe(u8, &holder),
+    });
+}
+
+/// What a sealed file is called here: its own name is sealed inside it.
+pub const sealed_name = "sealed-file.sealed";
+
+const Sealing = struct {
+    /// What goes on disk: the bytes, or the bytes sealed.
+    stored: []const u8,
+    vault: []const u8 = "",
+    holder: []const u8 = "",
+};
+
+/// A file of a type in a vault Publr opens, sealed with the vault's key; any other as it is.
+fn sealing_of(
+    ctx: *Ctx,
+    def: model.content_type.Def,
+    filename: []const u8,
+    bytes: []const u8,
+) Error!Sealing {
+    std.debug.assert(def.kind == .media);
+    std.debug.assert(bytes.len > 0);
+
+    const into = def.vault orelse return .{
+        .stored = bytes,
+    };
+
+    if (into.encrypted == .end_to_end) {
+        // Only the holder's device seals these: a file in clear is never kept.
+        return ctx.fail(sealed_on_device);
+    }
+
+    const key = (try vault.key_of(ctx, into, .make)).?;
+    const meta = try sdk.stringify(ctx.arena, .{
+        .name = filename,
+        .type = media.kind_of(filename).?.mime_type,
+    });
+    const sealed = sealed_file.seal(ctx.arena, ctx.io, key, meta, bytes) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
+
+    return .{
+        .stored = sealed,
+        .vault = into.name,
+        .holder = try vault.holder_hex(ctx.arena, key),
+    };
+}
+
+const sealed_on_device: sdk.operation.Failure = .{
+    .name = "SealedOnDevice",
+    .status = 422,
+    .message = "Files of this type are sealed on the sender's own device before they are sent.",
+};
 
 /// A library file whose bytes come later (`fill`): its record and row made now, Pending
 /// (no bytes yet), so it can be referenced at once. What `media.import` makes before
@@ -310,6 +404,9 @@ pub const Kept = struct {
     unreviewed: bool = false,
     /// Only signed-in users may open it.
     private: bool = false,
+    sender: []const u8 = "",
+    vault: []const u8 = "",
+    holder: []const u8 = "",
 };
 
 /// The record and row of a file whose bytes are kept under its key.
@@ -343,6 +440,9 @@ pub fn added(ctx: *Ctx, kept: Kept) Error!library.Item {
         .private = kept.private,
         .created_at = ctx.now_ms,
         .unreviewed = kept.unreviewed,
+        .sender = kept.sender,
+        .vault = kept.vault,
+        .holder = kept.holder,
     };
 
     try store.media.insert(ctx.db, row);

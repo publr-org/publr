@@ -535,6 +535,20 @@ it leaves.
 | `sealed` | blob | The nonce, the encrypted value and its tag |
 | `updated_at` | integer | When it was last set |
 
+## `vaults`
+
+The vaults Publr holds a key for (`.encrypted = .at_rest`), each key random and sealed with
+the project's key as `secrets` are (bound to `vault:<name>`), made the first time a file is
+sealed in it. A file in such a vault is sealed on disk (`model/sealed_file.zig`) and opened
+only as it is served to someone who may read it. A vault that is end to end has no row:
+only its holders' devices have its keys.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `name` | text, primary key | `system`, or `<plugin>.<vault>` |
+| `sealed` | blob | The vault's key: the nonce, the encrypted key and its tag |
+| `created_at` | integer | When it was made |
+
 ## `connections`
 
 A plugin's connection to an account elsewhere (OAuth 2), one row per plugin and connection
@@ -1091,9 +1105,13 @@ the database under `storage_key`.
 | `created_at` | integer | Upload time, ms |
 | `unreviewed` | integer | `1`: taken in from the media folder by `media sync`; `0` once someone changes the file |
 | `missing` | integer | `1`: the last `media sync` found its bytes gone from the media folder |
+| `sender` | text | The signed-in visitor who sent it (they open it too); empty otherwise |
+| `vault` | text | The vault its bytes are sealed in (`system`, `jobs.confidential`); empty in clear |
+| `holder` | text | Which key opens it: the first 16 bytes of the key's SHA-256, hex; empty in clear |
 
 Index `media_created (created_at, record)` serves the newest-first list;
-`media_hash (hash)` finds an upload of the same bytes.
+`media_hash (hash)` finds an upload of the same bytes; `media_holder (holder)`, partial,
+lists a key holder's sealed files.
 
 ## `deps_edges`, `deps_artifacts`, `deps_pending`, `deps_changes`, `deps_published`, `deps_values`, `deps_value_keys`, `deps_meta`
 

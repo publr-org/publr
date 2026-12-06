@@ -9,6 +9,7 @@ const files_module = @import("../../lib/files.zig");
 const library = @import("library.zig");
 const upload = @import("upload.zig");
 const uploads = @import("../../sdk/uploads.zig");
+const sealed_file = @import("../../model/sealed_file.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -49,6 +50,11 @@ pub const Take = struct {
         defer files.remove(.incoming, in.upload);
 
         const def = try type_of(ctx, in.operation, rule);
+
+        if (def.vault != null and def.vault.?.encrypted == .end_to_end) {
+            return sealed(ctx, files, def, rule, in.upload);
+        }
+
         const found = media.kind_of(in.filename);
         const known = media.valid_filename(in.filename) and found != null;
 
@@ -86,6 +92,48 @@ pub const Take = struct {
         };
     }
 };
+
+/// A file sealed in its sender's browser (its type's vault is end to end): only its layout
+/// and size are checked, nothing else of it can be.
+fn sealed(
+    ctx: *Ctx,
+    files: files_module.Files,
+    def: model.content_type.Def,
+    rule: model.upload.Rule,
+    token: []const u8,
+) Error!Take.Out {
+    std.debug.assert(def.vault != null);
+    std.debug.assert(rule.max_size > 0);
+
+    const most = sealed_file.sealed_size(rule.max_size, sealed_file.meta_max);
+    const limit: u32 = @intCast(most + 1);
+    const bytes = files.read(library.file_allocator, .incoming, token, limit) catch |err| {
+        return if (err == error.TooLarge) too_large(ctx, rule) else library.fail(err);
+    };
+    defer library.file_allocator.free(bytes);
+
+    const head = sealed_file.head_of(bytes) orelse {
+        return refuse(ctx, rule.field, "This file is sealed in your browser before it is " ++
+            "sent: send it from its page with JavaScript on.");
+    };
+
+    if (head.size > rule.max_size) {
+        return too_large(ctx, rule);
+    }
+
+    if (head.size == 0) {
+        return refuse(ctx, rule.field, "The file is empty.");
+    }
+
+    const item = try upload.keep_sealed(ctx, files, def, bytes);
+
+    return .{
+        .id = item.id,
+        .filename = item.filename,
+        .mime_type = item.mime_type,
+        .size = head.size,
+    };
+}
 
 /// The field's media type: one the operation's own plugin declares.
 fn type_of(

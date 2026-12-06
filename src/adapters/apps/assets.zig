@@ -7,6 +7,7 @@ const apps_adapter = @import("../apps.zig");
 const context_module = @import("context.zig");
 const state = @import("state.zig");
 const language = @import("language.zig");
+const vault = @import("vault.zig");
 const Project = @import("../../server/project.zig").Project;
 
 const Request = http.Request;
@@ -37,6 +38,10 @@ pub fn serve(
 
     if (path.len == 0) {
         return response.text(.not_found, "Not Found");
+    }
+
+    if (try vault.serve(path, request, response, ctx)) {
+        return;
     }
 
     if (language.script_of(project, path)) |script| {

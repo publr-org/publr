@@ -121,6 +121,8 @@ export const state = Publr.reactive({
   all_href: "/admin/media",
   unsorted_href: "/admin/media?folder=unsorted",
   unreviewed_href: "/admin/media?folder=unreviewed",
+  /** Plugins' own file types, each listed on a page of its own. */
+  file_types: [] as Array<{ label: string; href: string; count: number }>,
   /** The files live in a folder on a server, which people can put files into by hand. */
   on_server: false,
   server_busy: false,
@@ -971,6 +973,7 @@ export type MediaLibraryProps = {
   unreviewed?: number;
   all_href?: string;
   unsorted_href?: string;
+  file_types?: Array<{ label: string; href: string; count: number }>;
   unreviewed_href?: string;
   on_server?: boolean;
   time_zone?: string;
@@ -1045,6 +1048,7 @@ export function MediaLibrary({
   unreviewed = 0,
   all_href = "?",
   unsorted_href = "?folder=unsorted",
+  file_types = [],
   unreviewed_href = "?folder=unreviewed",
   on_server = false,
   time_zone = "UTC",
@@ -1089,6 +1093,7 @@ export function MediaLibrary({
   state.unsorted = unsorted;
   state.all_href = all_href;
   state.unsorted_href = unsorted_href;
+  state.file_types = file_types;
   state.unreviewed = unreviewed;
   state.unreviewed_shown = unreviewed > 0 || folder === "unreviewed";
   state.unreviewed_href = unreviewed_href;

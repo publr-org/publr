@@ -53,7 +53,12 @@ pub const kinds = [_]Kind{
     known("woff", "font/woff", "font", "wOFF", 0),
     known("ttf", "font/ttf", "font", "\x00\x01\x00\x00", 0),
     known("otf", "font/otf", "font", "OTTO", 0),
+    // A file sealed on its sender's device (`sealed_file.zig`): kept only by a media type in
+    // a vault opened there, its name and kind sealed inside.
+    known("sealed", "application/octet-stream", sealed_family, "PUBLRSF1", 0),
 };
+
+pub const sealed_family = "sealed";
 
 fn known(
     extension: []const u8,

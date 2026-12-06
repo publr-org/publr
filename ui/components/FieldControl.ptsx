@@ -53,6 +53,8 @@ export type FieldControlProps = {
   card_status: string;
   card_tone: string;
   card_href: string;
+  card_file: string;
+  card_facts: string;
   /** The formatting a rich text value's editor offers, comma separated; empty for plain. */
   formats?: string;
   /** A plugin kind's editor (`editor`): its frame's address. */
@@ -107,6 +109,8 @@ export function FieldControl({
   card_status,
   card_tone,
   card_href,
+  card_file,
+  card_facts,
   formats = "",
   src = "",
   delete_note = "",
@@ -354,6 +358,19 @@ export function FieldControl({
               </Dialog>
             )}
           </ReferenceCard>
+        )}
+        {control === "card" && card_facts !== "" && (
+          <div class="mt-1.5 flex items-center gap-3 px-1" data-part="reference-file">
+            <Icon name={card_file !== "" ? "file" : "lock"} size="xs" />
+            <Text as="span" variant="body-xs" tone="muted" classes="truncate">
+              {card_facts}
+            </Text>
+            {card_file !== "" && (
+              <a href={card_file} target="_blank" rel="noopener" class="ml-auto shrink-0 text-xs underline">
+                {Publr.t("Open file")}
+              </a>
+            )}
+          </div>
         )}
       </div>
       {remove !== "" && control !== "card" && (

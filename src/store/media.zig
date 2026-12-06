@@ -23,10 +23,16 @@ pub const Row = struct {
     missing: bool = false,
     /// Its bytes are on their way (`media.import`); `filled` once they came.
     pending: bool = false,
+    /// Who sent it, when a signed-in visitor did: they open it too.
+    sender: []const u8 = "",
+    /// The vault its bytes are sealed in; empty when they are in clear.
+    vault: []const u8 = "",
+    /// Which key opens it, as hex (`sealed_file.holder_of`); empty when in clear.
+    holder: []const u8 = "",
 };
 
 const columns = "record, filename, mime_type, size, width, height, storage_key, hash, " ++
-    "private, created_at, unreviewed, missing, pending";
+    "private, created_at, unreviewed, missing, pending, sender, vault, holder";
 
 pub fn insert(connection: *db.Db, row: Row) db.Error!void {
     std.debug.assert(row.record.len > 0 and row.storage_key.len > 0);
@@ -34,7 +40,7 @@ pub fn insert(connection: *db.Db, row: Row) db.Error!void {
 
     var statement = try connection.prepare(
         "INSERT INTO media (" ++ columns ++ ") VALUES " ++
-            "(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
     );
     defer statement.finalize();
 
@@ -51,6 +57,9 @@ pub fn insert(connection: *db.Db, row: Row) db.Error!void {
     try statement.bind_int(11, @intFromBool(row.unreviewed));
     try statement.bind_int(12, @intFromBool(row.missing));
     try statement.bind_int(13, @intFromBool(row.pending));
+    try statement.bind_text(14, row.sender);
+    try statement.bind_text(15, row.vault);
+    try statement.bind_text(16, row.holder);
     try statement.exec();
 }
 
@@ -151,6 +160,139 @@ pub fn set_private(connection: *db.Db, record: []const u8, private: bool) db.Err
 
     try update.bind_text(1, record);
     try update.bind_int(2, @intFromBool(private));
+    try update.exec();
+}
+
+/// The id of the type a file's record is of; null when there is no such record.
+pub fn type_id_of(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    record: []const u8,
+) db.Error!?[]const u8 {
+    std.debug.assert(record.len > 0 and record.len <= 128);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT type_id FROM records WHERE id = ?1");
+    defer select.finalize();
+
+    try select.bind_text(1, record);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    const Row_ = struct {
+        type_id: []const u8,
+    };
+
+    return (try select.read(Row_, arena)).type_id;
+}
+
+/// A plugin's own media type, with how many files it holds.
+pub const OwnType = struct {
+    id: []const u8,
+    handle: []const u8,
+    name: []const u8,
+    count: i64,
+};
+
+/// The media types besides the library's (plugins' own: a job board's CVs), by name.
+pub fn own_types(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    library: []const u8,
+) db.Error![]OwnType {
+    std.debug.assert(library.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare(
+        "SELECT c.id, c.handle, c.name, " ++
+            "(SELECT COUNT(*) FROM media m JOIN records r ON r.id = m.record " ++
+            "WHERE r.type_id = c.id) AS count FROM content_types c " ++
+            "WHERE json_extract(c.definition, '$.kind') = 'media' AND c.handle != ?1 " ++
+            "ORDER BY c.name LIMIT 64",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, library);
+
+    var rows: std.ArrayList(OwnType) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(OwnType, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+/// The newest files of a media type, at most 200.
+pub fn of_type(connection: *db.Db, arena: std.mem.Allocator, type_id: []const u8) db.Error![]Row {
+    std.debug.assert(type_id.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare(
+        "SELECT " ++ prefixed ++ " FROM media m JOIN records r ON r.id = m.record " ++
+            "WHERE r.type_id = ?1 ORDER BY m.created_at DESC LIMIT 200",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, type_id);
+
+    var rows: std.ArrayList(Row) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(Row, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+const prefixed = "m.record, m.filename, m.mime_type, m.size, m.width, m.height, " ++
+    "m.storage_key, m.hash, m.private, m.created_at, m.unreviewed, m.missing, m.pending, " ++
+    "m.sender, m.vault, m.holder";
+
+/// A file sealed for a holder's key, as its holder lists it.
+pub const Held = struct {
+    storage_key: []const u8,
+    size: i64,
+    created_at: i64,
+};
+
+pub const held_max: u32 = 100;
+
+/// The files sealed for the key whose holder is `holder` (hex), newest first.
+pub fn held_by(connection: *db.Db, arena: std.mem.Allocator, holder: []const u8) db.Error![]Held {
+    std.debug.assert(holder.len == 32);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare(
+        "SELECT storage_key, size, created_at FROM media WHERE holder = ?1 " ++
+            "ORDER BY created_at DESC LIMIT 100",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, holder);
+
+    var rows: std.ArrayList(Held) = .empty;
+
+    while (try select.step()) {
+        std.debug.assert(rows.items.len < held_max);
+        rows.append(arena, try select.read(Held, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+/// The signed-in visitor who sent the file: they open it too.
+pub fn set_sender(connection: *db.Db, record: []const u8, sender: []const u8) db.Error!void {
+    std.debug.assert(record.len > 0 and record.len <= 128);
+    std.debug.assert(sender.len > 0 and sender.len <= 128);
+
+    var update = try connection.prepare("UPDATE media SET sender = ?2 WHERE record = ?1");
+    defer update.finalize();
+
+    try update.bind_text(1, record);
+    try update.bind_text(2, sender);
     try update.exec();
 }
 

@@ -13,7 +13,7 @@ msgid "A job board, for the tests of visitor uploads."
 msgstr ""
 
 #: main.zig
-msgid "An app's visitors apply for a job (`app.jobs.apply`) with their name and a CV, a PDF of at\nmost 1 MiB. Publr keeps the CV as a private file of the plugin's own media type before\n`apply` runs; the application holds it, and only staff open either."
+msgid "An app's visitors apply for a job (`app.jobs.apply`) with their name and a CV, a PDF of at\nmost 1 MiB. Publr keeps the CV as a private file of the plugin's own media type, encrypted\nat rest, before `apply` runs; the application holds it, and only staff open either.\n\nA visitor may also send a confidential document (`app.jobs.confide`): a file in a vault\nthat is end to end. Their browser seals it before it is sent and gives them the key; the\nsite keeps it sealed and nobody here ever opens it."
 msgstr ""
 
 #: main.zig
@@ -22,6 +22,30 @@ msgstr ""
 
 #: main.zig
 msgid "An applicant's CV, as they sent it."
+msgstr ""
+
+#: main.zig
+msgid "Only the visitor who sends a confidential document opens it"
+msgstr ""
+
+#: main.zig
+msgid "Only the visitor who sends a confidential document opens it."
+msgstr ""
+
+#: main.zig
+msgid "Confidential document"
+msgstr ""
+
+#: main.zig
+msgid "A document an applicant sent sealed in their browser: only their key opens it."
+msgstr ""
+
+#: main.zig
+msgid "Confidential submission"
+msgstr ""
+
+#: main.zig
+msgid "A document someone sent that only they can open."
 msgstr ""
 
 #: main.zig
@@ -37,11 +61,27 @@ msgid "Apply for a job with a CV"
 msgstr ""
 
 #: main.zig
-msgid "The applicant's name"
+msgid "Send a confidential document"
+msgstr ""
+
+#: main.zig
+msgid "The sender's name"
 msgstr ""
 
 #: main.zig
 msgid "Name"
+msgstr ""
+
+#: main.zig
+msgid "The document, sealed in their browser"
+msgstr ""
+
+#: main.zig
+msgid "Document"
+msgstr ""
+
+#: main.zig
+msgid "The applicant's name"
 msgstr ""
 
 #: main.zig

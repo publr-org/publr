@@ -333,11 +333,21 @@ CREATE TABLE IF NOT EXISTS media (
     created_at  INTEGER NOT NULL,
     unreviewed  INTEGER NOT NULL DEFAULT 0,
     missing     INTEGER NOT NULL DEFAULT 0,
-    pending     INTEGER NOT NULL DEFAULT 0
+    pending     INTEGER NOT NULL DEFAULT 0,
+    sender      TEXT NOT NULL DEFAULT '',
+    vault       TEXT NOT NULL DEFAULT '',
+    holder      TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS media_created ON media(created_at, record);
 CREATE INDEX IF NOT EXISTS media_hash ON media(hash);
+CREATE INDEX IF NOT EXISTS media_holder ON media(holder) WHERE holder != '';
+
+CREATE TABLE IF NOT EXISTS vaults (
+    name       TEXT PRIMARY KEY,
+    sealed     BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS views (
     id         TEXT PRIMARY KEY,

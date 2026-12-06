@@ -45,6 +45,8 @@ export type MediaProps = {
   unsorted: number;
   all_href: string;
   unsorted_href: string;
+  /** Plugins' own file types (a job board's CVs), each with its page. */
+  file_types?: Array<{ label: string; href: string; count: number }>;
   unreviewed: number;
   unreviewed_href: string;
   on_server: boolean;
@@ -103,6 +105,7 @@ export function Media({
   unsorted,
   all_href,
   unsorted_href,
+  file_types = [],
   unreviewed,
   unreviewed_href,
   on_server,
@@ -146,6 +149,7 @@ export function Media({
         unsorted={unsorted}
         all_href={all_href}
         unsorted_href={unsorted_href}
+        file_types={file_types}
         unreviewed={unreviewed}
         unreviewed_href={unreviewed_href}
         on_server={on_server}

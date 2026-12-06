@@ -20,6 +20,16 @@ const Sending = struct {
     token: []const u8,
     name: []const u8,
     bytes: []const u8,
+    operation: []const u8 = "jobs.apply",
+    field: []const u8 = "cv",
+};
+
+const sealed_file = @import("../../model/sealed_file.zig");
+const vaulted = @import("../../operations/media/vaulted.zig");
+
+const Environment = struct {
+    extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+    extern "c" fn unsetenv(name: [*:0]const u8) c_int;
 };
 
 fn taken(scenario: *Scenario, files: files_module.Files, sending: Sending) !Take.Out {
@@ -33,8 +43,8 @@ fn taken(scenario: *Scenario, files: files_module.Files, sending: Sending) !Take
     system.files = files;
 
     return registry.SDK.dispatch(&system, Take, .{
-        .operation = "jobs.apply",
-        .field = "cv",
+        .operation = sending.operation,
+        .field = sending.field,
         .upload = sending.token,
         .filename = sending.name,
     });
@@ -51,19 +61,27 @@ fn problem_of(scenario: *Scenario, files: files_module.Files, sending: Sending) 
     system.files = files;
 
     const refused = registry.SDK.dispatch(&system, Take, .{
-        .operation = "jobs.apply",
-        .field = "cv",
+        .operation = sending.operation,
+        .field = sending.field,
         .upload = sending.token,
         .filename = sending.name,
     });
 
     try std.testing.expectError(error.Invalid, refused);
-    try std.testing.expectEqualStrings("cv", system.problems[0].field);
+    try std.testing.expectEqualStrings(sending.field, system.problems[0].field);
 
     return system.problems[0].message;
 }
 
 test "a visitor's CV: kept private as the plugin's file, handed to the operation by reference" {
+    // The project's key from the environment: the test database has no folder to keep it in.
+    const secret_key = "44444444444444444444444444444444" ++ "44444444444444444444444444444444";
+
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", secret_key, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
     var scenario: Scenario = undefined;
     try scenario.init();
     defer scenario.deinit();
@@ -97,6 +115,15 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
     try std.testing.expect(row.private);
     try std.testing.expectEqualStrings("application/pdf", cv.mime_type);
     try std.testing.expectEqual(@as(u64, pdf.len), cv.size);
+
+    // Encrypted at rest: sealed on disk with the system vault's key, opened for its readers.
+    try std.testing.expectEqualStrings("system", row.vault);
+
+    var opener = scenario.ctx(.system);
+    const stored = try files.read(arena, .files, row.storage_key, 1 << 20);
+
+    try std.testing.expect(std.mem.indexOf(u8, stored, "%PDF") == null);
+    try std.testing.expectEqualStrings(pdf, try vaulted.open(&opener, row.vault, stored));
 
     // The visitor's call names the kept file: the application holds it.
     var visitor = scenario.ctx(.anonymous);
@@ -151,6 +178,37 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
     try std.testing.expect(std.mem.indexOf(u8, zip, "not taken") != null);
     try std.testing.expect(std.mem.indexOf(u8, big, "1 MB") != null);
     try std.testing.expect(std.mem.indexOf(u8, lying, "not what its name says") != null);
+
+    // End to end: a document comes sealed from the sender's browser and is kept as it came,
+    // for the key that sealed it; one in clear is refused.
+    const owned: sealed_file.Key = @splat(9);
+    const sealed = try sealed_file.seal(arena, std.testing.io, owned, "{\"name\":\"id.pdf\"}", pdf);
+    const document = try taken(&scenario, files, .{
+        .token = "gggggggggggggggggggg",
+        .name = "sealed-file.sealed",
+        .bytes = sealed,
+        .operation = "jobs.confide",
+        .field = "document",
+    });
+    const kept = (try store.media.get(system.db, arena, document.id)).?;
+    const holder = std.fmt.bytesToHex(sealed_file.holder_of(owned), .lower);
+
+    try std.testing.expectEqualStrings("jobs.confidential", kept.vault);
+    try std.testing.expectEqualStrings(&holder, kept.holder);
+    try std.testing.expectEqual(@as(u64, pdf.len), document.size);
+    const on_disk = try files.read(arena, .files, kept.storage_key, 1 << 20);
+
+    try std.testing.expectEqualSlices(u8, sealed, on_disk);
+
+    const in_clear = try problem_of(&scenario, files, .{
+        .token = "hhhhhhhhhhhhhhhhhhhh",
+        .name = "id.pdf",
+        .bytes = pdf,
+        .operation = "jobs.confide",
+        .field = "document",
+    });
+
+    try std.testing.expect(std.mem.indexOf(u8, in_clear, "sealed in your browser") != null);
 
     // Only core keeps a visitor's file.
     try files.write(.incoming, "ffffffffffffffffffff", pdf);

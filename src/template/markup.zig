@@ -728,6 +728,9 @@ fn root_path(value: []const u8) bool {
     return value.len > 0 and value[0] == '/' and (value.len == 1 or value[1] != '/');
 }
 
+/// What every app's `/_app/` serves besides what it generates (`adapters/apps/vault.zig`).
+pub const core_assets = [_][]const u8{ "vault.js", "vault" };
+
 fn generated_asset(compiler: *const Compiler, url: []const u8) bool {
     std.debug.assert(compiler.template.compiling);
     std.debug.assert(compiler.context.options.assets.len <= 1 << 16);
@@ -737,6 +740,13 @@ fn generated_asset(compiler: *const Compiler, url: []const u8) bool {
 
     if (std.mem.eql(u8, path, compile.stylesheet)) {
         return true;
+    }
+
+    // Publr's own for every app: the sealing script and the page opening sealed files.
+    for (core_assets) |own| {
+        if (std.mem.eql(u8, own, path)) {
+            return true;
+        }
     }
 
     for (compiler.context.options.assets) |asset| {
