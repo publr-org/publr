@@ -13,6 +13,7 @@ const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
 const Error = sdk.Error;
 const snapshot = store.snapshots;
+const sealing = @import("document/sealing.zig");
 
 const Item = public.Item;
 
@@ -59,7 +60,12 @@ pub const List = struct {
                 .by = found.by,
                 .title = found.title,
                 .document = if (in.documents) .{
-                    .text = try readable(ctx, type_row.def.fields, found.document),
+                    .text = try readable(ctx, type_row.def.fields, try sealing.opened_text(
+                        ctx,
+                        type_row.def,
+                        row.id,
+                        found.document,
+                    )),
                 } else null,
             };
         }
@@ -99,8 +105,10 @@ pub const Get = struct {
         };
         var item = item_of(found);
 
+        const opened = try sealing.opened_text(ctx, type_row.def, row.id, found.document);
+
         item.document = .{
-            .text = try readable(ctx, type_row.def.fields, found.document),
+            .text = try readable(ctx, type_row.def.fields, opened),
         };
 
         return item;
@@ -128,7 +136,8 @@ pub const Take = struct {
         const type_row = try types.find(ctx, row.type_id) orelse return error.NotFound;
         const live = store.values.live;
         const document = try document_module.document_of(ctx, row.id, live, type_row.def);
-        const text = try std.json.Stringify.valueAlloc(ctx.arena, document, .{});
+        const plain = try std.json.Stringify.valueAlloc(ctx.arena, document, .{});
+        const text = try sealing.sealed_text(ctx, type_row.def, row.id, plain);
         const seq = try snapshot.take(
             ctx.db,
             row.id,
@@ -166,11 +175,13 @@ pub const Restore = struct {
         const row = try access.load(ctx, in.id, granted) orelse return error.NotFound;
         const found = try snapshot.get(ctx.db, ctx.arena, row.id, in.seq);
         const item = found orelse return error.NotFound;
+        const type_row = try types.find(ctx, row.type_id) orelse return error.NotFound;
+        const opened = try sealing.opened_text(ctx, type_row.def, row.id, item.document);
         const record_operations = @import("record.zig");
         const saved = try registry.SDK.dispatch(ctx, record_operations.Save, .{
             .id = row.id,
             .document = .{
-                .text = item.document,
+                .text = opened,
             },
             .expected_version = in.expected_version,
         });

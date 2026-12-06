@@ -42,6 +42,9 @@ pub const count_in_dimension = Store.count_in_dimension;
 const record_terms = @import("record_terms.zig");
 const taxonomy = @import("../model/taxonomy.zig");
 
+pub const Sealing = document_values.Sealing;
+pub const sealing_context = document_values.sealing_context;
+
 /// The values, and, for every `terms` field, the assignments in `record_terms`.
 pub fn write(
     known: []const kinds.Kind,
@@ -53,10 +56,45 @@ pub fn write(
     fields: []const Def,
     value: Value,
 ) Error!void {
+    return write_sealed(
+        known,
+        reader,
+        connection,
+        record_id,
+        slot,
+        type_id,
+        fields,
+        value,
+        null,
+    );
+}
+
+/// `write`, a type in a vault's values sealed as `sealing` says (terms are ids: as they are).
+pub fn write_sealed(
+    known: []const kinds.Kind,
+    reader: ?*anyopaque,
+    connection: *db.Db,
+    record_id: []const u8,
+    slot: []const u8,
+    type_id: []const u8,
+    fields: []const Def,
+    value: Value,
+    sealing: ?*const Sealing,
+) Error!void {
     std.debug.assert(record_id.len > 0);
     std.debug.assert(slot.len > 0);
 
-    try Store.write(known, reader, connection, record_id, slot, type_id, fields, value);
+    try Store.write_sealed(
+        known,
+        reader,
+        connection,
+        record_id,
+        slot,
+        type_id,
+        fields,
+        value,
+        sealing,
+    );
 
     var assigning = taxonomy.terms_fields(fields);
 

@@ -4,6 +4,7 @@
 //! status.
 
 const std = @import("std");
+const sealing = @import("sealing.zig");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
@@ -183,16 +184,7 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(slot.len > 0);
             std.debug.assert(parsed == .object);
 
-            try values.write(
-                registry.kinds(ctx),
-                ctx,
-                ctx.db,
-                row.id,
-                slot,
-                row.type_id,
-                def.fields,
-                parsed,
-            );
+            try sealing.write(values, ctx, def, row.id, slot, row.type_id, def.fields, parsed);
         }
 
         /// The given document, which must be a JSON object: the fields to write.

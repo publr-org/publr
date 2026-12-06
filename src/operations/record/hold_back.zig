@@ -1,6 +1,7 @@
 //! What of a record goes live: the combinations of the site's dimensions it holds back.
 
 const std = @import("std");
+const sealing = @import("../document/sealing.zig");
 const public = @import("../../publr/operations/record/hold_back.zig");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
@@ -96,10 +97,10 @@ pub const HoldBack = struct {
         if (!row.changed) {
             const document = try domain.document.document_of(ctx, row.id, values.live, def);
 
-            try values.write(
-                registry.kinds(ctx),
+            try sealing.write(
+                values,
                 ctx,
-                ctx.db,
+                def,
                 row.id,
                 values.pending,
                 row.type_id,

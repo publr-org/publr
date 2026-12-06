@@ -1,6 +1,7 @@
 //! The status moves: transition, publish (pending edits applied), discard, delete, purge.
 
 const std = @import("std");
+const sealing = @import("sealing.zig");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
@@ -183,9 +184,8 @@ pub fn Of(comptime Domain: type) type {
                 }
 
                 const copy = try document.document_of(ctx, row.id, slot, def);
-                const kinds = registry.kinds(ctx);
 
-                try values.write(kinds, ctx, ctx.db, row.id, slot, row.type_id, def.fields, copy);
+                try sealing.write(values, ctx, def, row.id, slot, row.type_id, def.fields, copy);
             }
         }
 
@@ -218,7 +218,9 @@ pub fn Of(comptime Domain: type) type {
                 const actor = ctx.author();
                 const kind = store.snapshots.revision;
 
-                _ = try store.snapshots.take(ctx.db, row.id, kind, ctx.now_ms, actor, was.live.?);
+                const kept = try sealing.sealed_text(ctx, def, row.id, was.live.?);
+
+                _ = try store.snapshots.take(ctx.db, row.id, kind, ctx.now_ms, actor, kept);
             }
 
             if (std.mem.eql(u8, was.status, row.status)) {
@@ -776,10 +778,10 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(slot.len > 0);
             std.debug.assert(document_value == .object);
 
-            try values.write(
-                registry.kinds(ctx),
+            try sealing.write(
+                values,
                 ctx,
-                ctx.db,
+                def,
                 row.id,
                 slot,
                 row.type_id,

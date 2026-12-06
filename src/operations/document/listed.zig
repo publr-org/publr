@@ -105,7 +105,8 @@ pub fn Of(comptime Domain: type) type {
                     cached_def = found.def;
                 }
 
-                const rows = grouped.get(record.id) orelse &.{};
+                const stored = grouped.get(record.id) orelse &.{};
+                const rows = try @import("sealing.zig").opened(ctx, cached_def, record.id, stored);
                 var parsed = try model.document.assemble(
                     registry.kinds(ctx),
                     ctx.arena,

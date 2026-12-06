@@ -1565,6 +1565,7 @@ pub fn Editor(comptime domain: Domain) type {
                     else
                         try nouns.label_of(session, def),
                     .type_href = try type_href_of(session, def, taxonomy),
+                    .sensitive = def.vault != null,
                     .title = if (def.kind == .settings)
                         def.name
                     else
@@ -1663,6 +1664,7 @@ pub fn Editor(comptime domain: Domain) type {
                 else
                     try nouns.label_of(session, def),
                 .type_href = try type_href_of(session, def, taxonomy),
+                .sensitive = def.vault != null,
                 .title = if (def.kind == .settings) def.name else try session.translated(
                     "New {type}",
                     .{

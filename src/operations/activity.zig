@@ -450,9 +450,63 @@ pub fn input_of(ctx: *Ctx, logged: []const u8) Error!?sdk.operation.Json {
 fn masked_input(ctx: *Ctx, entry: *const Entry) Error![]const u8 {
     std.debug.assert(entry.secret.len <= 64);
 
-    const masked = try model.secret.masked(ctx.arena, entry.input, entry.secret);
+    const declared = if (try sealed_record(ctx, entry))
+        try std.mem.concat(ctx.arena, []const u8, &.{ entry.secret, &sealed_parts })
+    else
+        entry.secret;
+    const masked = try model.secret.masked(ctx.arena, entry.input, declared);
 
     return kept_input(ctx.arena, masked);
+}
+
+/// The parts of a record call's input that carry its values: masked like secrets when its
+/// type is in a vault, so the log never holds what the database keeps sealed.
+const sealed_parts = [_][]const u8{ "document", "documents", "changes", "values" };
+
+/// The type a record call names: its `type`, else the type of the record its `id` names.
+fn type_named(ctx: *Ctx, input: std.json.Value) Error!?[]const u8 {
+    std.debug.assert(input == .object);
+
+    if (input.object.get("type")) |given| {
+        if (given == .string and given.string.len > 0) {
+            return given.string;
+        }
+    }
+
+    const id = input.object.get("id") orelse return null;
+
+    if (id != .string) {
+        return null;
+    }
+
+    const row = try store.records.get(ctx.db, ctx.arena, id.string) orelse return null;
+
+    return row.type_id;
+}
+
+/// Whether the call is a record's whose type is in a vault (named by `type`, or by the
+/// record its `id` names).
+fn sealed_record(ctx: *Ctx, entry: *const Entry) Error!bool {
+    std.debug.assert(entry.operation.len > 0);
+
+    if (!std.mem.startsWith(u8, entry.operation, "record.") or entry.input.len == 0) {
+        return false;
+    }
+
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, entry.input, .{}) catch
+        return false;
+
+    if (parsed != .object) {
+        return false;
+    }
+
+    const definitions = @import("record.zig").domain.definition;
+    const type_of = try type_named(ctx, parsed) orelse return false;
+    const found = definitions.find(ctx, type_of) catch return false;
+    const type_row = found orelse return false;
+    const vault = type_row.def.vault orelse return false;
+
+    return type_row.def.kind != .media and vault.encrypted == .at_rest;
 }
 
 /// The most of a call's input a log entry keeps, in bytes: a bulk call's whole input

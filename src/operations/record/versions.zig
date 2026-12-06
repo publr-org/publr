@@ -355,6 +355,8 @@ pub const SaveVersion = struct {
             };
         }
 
+        try @import("../document/sealing.zig").refuse_scheduled(ctx, in.id);
+
         const text = std.json.Stringify.valueAlloc(ctx.arena, Value{
             .object = changes,
         }, .{}) catch return error.OutOfMemory;

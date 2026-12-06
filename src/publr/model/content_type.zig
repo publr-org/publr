@@ -60,8 +60,9 @@ pub const Def = struct {
     /// Public: anyone reaching an app the type reaches reads its live records: its default
     /// access includes anyone. Private: only those `access` names, and staff.
     public: bool = false,
-    /// The vault its records' data is sealed in (`publr.vault`); null keeps it in clear.
-    /// Media types only for now: each file's bytes are sealed.
+    /// The vault its records' data is sealed in (`publr.vault`); null keeps it in clear. A
+    /// media type's files are sealed; another type's values, at rest, but for its title, its
+    /// slug and references (`operations/document/sealing.zig`).
     vault: ?@import("vault.zig").Vault = null,
     /// Private: the staff roles that reach it in the admin, administrators always; empty:
     /// every role whose grants reach records. A shop's orders are its administrators', not

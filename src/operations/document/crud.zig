@@ -1,6 +1,7 @@
 //! Create, get, save, list, referrers and validate: the bodies both domains share.
 
 const std = @import("std");
+const sealing = @import("sealing.zig");
 const visibility = @import("visibility.zig");
 const field_conditions = @import("field_conditions.zig");
 const sdk = @import("../../sdk.zig");
@@ -132,9 +133,7 @@ pub fn Of(comptime Domain: type) type {
                 .app = app,
             }, ctx.now_ms);
 
-            const known = registry.kinds(ctx);
-
-            try values.write(known, ctx, ctx.db, id, values.live, row.id, def.fields, parsed);
+            try sealing.write(values, ctx, def, id, values.live, row.id, def.fields, parsed);
             ctx.publishes = ctx.publishes or model.flow.is_live(row.def.flow, status);
 
             return .{

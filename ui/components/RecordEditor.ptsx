@@ -836,6 +836,8 @@ export type RecordEditorProps = {
   type_name: string;
   /** The type's schema page; empty when the person may not change types. */
   type_href: string;
+  /** Its type is in a vault: its values are kept sealed. */
+  sensitive: boolean;
   title: string;
   expected_version: string;
   status: string;
@@ -945,6 +947,7 @@ export function RecordEditor({
   action_route,
   type,
   type_name,
+  sensitive,
   type_href,
   title,
   expected_version,
@@ -1041,7 +1044,7 @@ export function RecordEditor({
         bare={preview}
         focus={focus}
         in_drawer={in_drawer}
-        header={<RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} />}
+        header={<RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} sensitive={sensitive} />}
         meta={
           <div class="contents">
             <StatusStrip

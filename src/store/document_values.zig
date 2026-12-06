@@ -8,6 +8,7 @@ const field = @import("../model/field.zig");
 const kinds = @import("../model/kinds.zig");
 const document = @import("../model/document.zig");
 const tables_module = @import("tables.zig");
+const sealed_value = @import("../model/sealed_value.zig");
 
 const Def = field.Def;
 const Value = std.json.Value;
@@ -47,6 +48,51 @@ pub const LinkKey = struct {
     holder: []const u8 = "",
     field: []const u8 = "",
 };
+/// A type in a vault: every value it writes sealed with `key`, but for the fields kept plain
+/// (its title, its slug) and references (ids, which links between records need). Sealed
+/// values are not in the search index.
+pub const Sealing = struct {
+    key: sealed_value.Key,
+    arena: std.mem.Allocator,
+    /// Top-level fields kept as they are.
+    plain: []const []const u8,
+
+    /// Whether a row of `field` (a path: `seo.title`, `faq@1.question`) in `column` is sealed.
+    pub fn seals(sealing: *const Sealing, field_path: []const u8, column: field.Column) bool {
+        std.debug.assert(field_path.len > 0);
+
+        if (column == .ref) {
+            return false;
+        }
+
+        const top = field_path[0 .. std.mem.indexOfAny(u8, field_path, ".@") orelse
+            field_path.len];
+
+        for (sealing.plain) |kept| {
+            if (std.mem.eql(u8, kept, top)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+};
+
+/// Where a sealed value lives, as its sealing is bound to: the record, the field's path, its
+/// place in a list. The slot is not in it: promoting pending to live moves sealed rows as
+/// they are.
+pub fn sealing_context(
+    arena: std.mem.Allocator,
+    record_id: []const u8,
+    field_path: []const u8,
+    ordinal: i64,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(field_path.len > 0);
+
+    return std.fmt.allocPrint(arena, "{s}.{s}#{d}", .{ record_id, field_path, ordinal });
+}
+
 /// A value row with the record it belongs to, from a read of many records.
 pub const Owned = struct {
     record: []const u8,
@@ -70,6 +116,31 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             type_id: []const u8,
             fields: []const Def,
             value: Value,
+        ) Error!void {
+            return write_sealed(
+                known,
+                reader,
+                connection,
+                record_id,
+                slot,
+                type_id,
+                fields,
+                value,
+                null,
+            );
+        }
+
+        /// `write`, each value of a type in a vault sealed as `sealing` says.
+        pub fn write_sealed(
+            known: []const kinds.Kind,
+            reader: ?*anyopaque,
+            connection: *db.Db,
+            record_id: []const u8,
+            slot: []const u8,
+            type_id: []const u8,
+            fields: []const Def,
+            value: Value,
+            sealing: ?*const Sealing,
         ) Error!void {
             std.debug.assert(record_id.len > 0);
             std.debug.assert(slot.len > 0 and slot.len <= slot_len_max);
@@ -98,6 +169,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 .slot = slot,
                 .type_id = type_id,
                 .reader = reader,
+                .sealing = sealing,
             };
 
             // Each row stored as the walk reaches it, while its path is there.
@@ -120,6 +192,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             slot: []const u8,
             type_id: []const u8,
             reader: ?*anyopaque,
+            sealing: ?*const Sealing = null,
             failed: ?Error = null,
 
             fn row(context: *anyopaque, flat: document.Flat) document.Error!void {
@@ -144,9 +217,40 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 try insert.bind_text(3, writing.type_id);
                 try insert.bind_text(4, row_flat.field);
                 try insert.bind_int(5, row_flat.ordinal);
-                try insert.bind_text(6, @tagName(row_flat.column));
 
-                switch (row_flat.value) {
+                const sealed = if (writing.sealing) |sealing|
+                    sealing.seals(row_flat.field, row_flat.column)
+                else
+                    false;
+
+                // Sealed, any value is text kept as `long`: never in the lookup index, its
+                // kind inside the seal.
+                try insert.bind_text(6, if (sealed) "long" else @tagName(row_flat.column));
+
+                if (sealed) {
+                    const sealing = writing.sealing.?;
+                    const at = try sealing_context(
+                        sealing.arena,
+                        writing.record_id,
+                        row_flat.field,
+                        row_flat.ordinal,
+                    );
+                    const plain: sealed_value.Value = switch (row_flat.value) {
+                        .text => |text| .{
+                            .text = text,
+                        },
+                        .integer => |number| .{
+                            .integer = number,
+                        },
+                        .real => |number| .{
+                            .real = number,
+                        },
+                    };
+
+                    const text = try sealed_value.seal(sealing.arena, sealing.key, at, plain);
+
+                    try insert.bind_text(7, text);
+                } else switch (row_flat.value) {
                     .text => |text| try insert.bind_text(7, text),
                     .integer => |number| try insert.bind_int(7, number),
                     .real => |number| try insert.bind_real(7, number),
@@ -154,7 +258,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
 
                 try insert.exec();
 
-                if (row_flat.searchable) {
+                if (row_flat.searchable and !sealed) {
                     const fts = writing.fts;
 
                     // A plugin's kind is found by what its `.text` says.

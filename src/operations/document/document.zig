@@ -122,7 +122,8 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(record_id.len > 0);
             std.debug.assert(def.fields.len <= model.field.fields_max);
 
-            const rows = try values.read(ctx.db, ctx.arena, record_id, slot);
+            const stored = try values.read(ctx.db, ctx.arena, record_id, slot);
+            const rows = try @import("sealing.zig").opened(ctx, def, record_id, stored);
 
             return try document_rules.assemble(registry.kinds(ctx), ctx.arena, def.fields, rows);
         }
@@ -536,7 +537,8 @@ pub fn Of(comptime Domain: type) type {
             }
 
             const document = try document_of(ctx, row.id, values.live, def);
-            const text = try std.json.Stringify.valueAlloc(ctx.arena, document, .{});
+            const plain = try std.json.Stringify.valueAlloc(ctx.arena, document, .{});
+            const text = try @import("sealing.zig").sealed_text(ctx, def, row.id, plain);
 
             _ = try store.snapshots.take(
                 ctx.db,

@@ -1,6 +1,7 @@
 //! The record's status moves, declared; the bodies are the domain's `lifecycle`.
 
 const std = @import("std");
+const sealing = @import("../document/sealing.zig");
 const public = @import("../../publr/operations/record/lifecycle.zig");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
@@ -111,6 +112,8 @@ pub const TransitionAt = struct {
                 .entry = try scheduled.add(ctx.db, entry),
             };
         }
+
+        try @import("../document/sealing.zig").refuse_scheduled(ctx, in.id);
 
         if (base) |on| {
             return .{
@@ -757,9 +760,7 @@ fn replace_live(ctx: *Ctx, id: []const u8, document: []const u8) !void {
 
     const fields = type_row.def.fields;
 
-    const known = registry.kinds(ctx);
-
-    try store.values.write(known, ctx, ctx.db, id, "live", row.type_id, fields, value);
+    try sealing.write(store.values, ctx, type_row.def, id, "live", row.type_id, fields, value);
 }
 
 test "a document whose rows were replaced from outside lands as a person's move would" {

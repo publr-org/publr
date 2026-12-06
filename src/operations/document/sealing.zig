@@ -1,0 +1,251 @@
+//! A type in a vault, encrypted at rest: its records' values are sealed as they are written
+//! (`store/document_values.zig` `Sealing`) and opened as a document is put together from
+//! its rows, for whoever reads it. The title and the slug stay plain, and so do references
+//! (ids): lists, pickers, addresses and links work as for any type.
+const std = @import("std");
+const sdk = @import("../../sdk.zig");
+const model = @import("../../model.zig");
+const store = @import("../../store.zig");
+const registry = @import("../../server/registry.zig");
+const vault = @import("../vault.zig");
+const sealed_value = @import("../../model/sealed_value.zig");
+
+const Ctx = sdk.Ctx;
+const Error = sdk.Error;
+const Def = store.definitions.Def;
+const Row = model.document.Row;
+const Sealing = store.values.Sealing;
+
+/// The top-level fields a type in a vault keeps plain.
+fn plain_of(arena: std.mem.Allocator, def: Def) error{OutOfMemory}![]const []const u8 {
+    std.debug.assert(def.title_field.len > 0);
+
+    const kept = try arena.alloc([]const u8, 2);
+
+    kept[0] = def.title_field;
+    kept[1] = "slug";
+
+    return kept;
+}
+
+/// The vault a type's values are sealed in at rest; null for a type in clear, and for a media
+/// type, whose files are what its vault seals (`operations/media`), not its record's values.
+fn vault_of(def: Def) ?@import("../../publr/model/vault.zig").Vault {
+    std.debug.assert(def.handle.len > 0);
+
+    const in = def.vault orelse return null;
+
+    if (def.kind == .media or in.encrypted != .at_rest) {
+        return null;
+    }
+
+    return in;
+}
+
+/// How the type's values are sealed as they are written; null for a type in clear. The
+/// vault's key is made the first time a record is written into it.
+pub fn of(ctx: *Ctx, def: Def) Error!?Sealing {
+    std.debug.assert(def.fields.len <= model.field.fields_max);
+
+    const in = vault_of(def) orelse return null;
+
+    const key = try vault.key_of(ctx, in, .make) orelse return null;
+
+    return .{
+        .key = key,
+        .arena = ctx.arena,
+        .plain = try plain_of(ctx.arena, def),
+    };
+}
+
+/// The record's values written into `slot` of `values` (the records' store), sealed when its
+/// type is in a vault.
+pub fn write(
+    comptime values: type,
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    slot: []const u8,
+    type_id: []const u8,
+    fields: []const model.field.Def,
+    value: std.json.Value,
+) Error!void {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(slot.len > 0);
+
+    const known = registry.kinds(ctx);
+
+    if (comptime @hasDecl(values, "write_sealed")) {
+        if (try of(ctx, def)) |sealing| {
+            return values.write_sealed(
+                known,
+                ctx,
+                ctx.db,
+                record_id,
+                slot,
+                type_id,
+                fields,
+                value,
+                &sealing,
+            );
+        }
+    }
+
+    return values.write(known, ctx, ctx.db, record_id, slot, type_id, fields, value);
+}
+
+/// The record's rows with every sealed value opened; as they are for a type in clear. A
+/// value that does not open (no key here, or damaged) stays sealed text.
+pub fn opened(ctx: *Ctx, def: Def, record_id: []const u8, rows: []const Row) Error![]const Row {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(rows.len <= model.document.rows_max);
+
+    const in = vault_of(def) orelse return rows;
+
+    const key = try vault.key_of(ctx, in, .read) orelse return rows;
+    const out = ctx.arena.dupe(Row, rows) catch return error.OutOfMemory;
+
+    for (out) |*row| {
+        if (row.value != .text or !sealed_value.is_sealed(row.value.text)) {
+            continue;
+        }
+
+        const at = try store.values.sealing_context(ctx.arena, record_id, row.field, row.ordinal);
+        const value = try sealed_value.open(ctx.arena, key, at, row.value.text) orelse continue;
+
+        row.value = switch (value) {
+            .text => |text| .{
+                .text = text,
+            },
+            .integer => |number| .{
+                .integer = number,
+            },
+            .real => |number| .{
+                .real = number,
+            },
+        };
+    }
+
+    return out;
+}
+
+/// A whole copy of a record's document as JSON (a version, a named snapshot, a scheduled
+/// change) with each value of a type in a vault sealed, top-level field by field: the title,
+/// the slug and references stay as they are, so a list of versions still shows titles. As it
+/// is for a type in clear.
+pub fn sealed_text(ctx: *Ctx, def: Def, record_id: []const u8, text: []const u8) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+
+    const sealing = try of(ctx, def) orelse return text;
+
+    return rewritten(ctx, def, record_id, text, .{
+        .seal = &sealing,
+    });
+}
+
+/// `sealed_text` opened again; a value that does not open stays sealed text.
+pub fn opened_text(ctx: *Ctx, def: Def, record_id: []const u8, text: []const u8) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+
+    const in = vault_of(def) orelse return text;
+
+    if (text.len == 0) {
+        return text;
+    }
+
+    const key = try vault.key_of(ctx, in, .read) orelse return text;
+
+    return rewritten(ctx, def, record_id, text, .{
+        .open = key,
+    });
+}
+
+const Way = union(enum) {
+    seal: *const Sealing,
+    open: sealed_value.Key,
+};
+
+fn rewritten(
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    text: []const u8,
+    way: Way,
+) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+
+    var parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch
+        return error.Invalid;
+
+    if (parsed != .object) {
+        return text;
+    }
+
+    const plain = try plain_of(ctx.arena, def);
+
+    for (def.fields) |field| {
+        const value = parsed.object.getPtr(field.name) orelse continue;
+        const kept = for (plain) |name| {
+            if (std.mem.eql(u8, name, field.name)) break true;
+        } else false;
+        const kind = @import("../../model/kinds.zig").find(registry.kinds(ctx), field.kind);
+        const reference = if (kind) |found| found.storage == .ref else false;
+
+        if (kept or reference or value.* == .null) {
+            continue;
+        }
+
+        const at = try std.fmt.allocPrint(ctx.arena, "{s}.{s}#copy", .{ record_id, field.name });
+
+        switch (way) {
+            .seal => |sealing| {
+                const json = std.json.Stringify.valueAlloc(ctx.arena, value.*, .{}) catch
+                    return error.OutOfMemory;
+
+                value.* = .{
+                    .string = try sealed_value.seal(ctx.arena, sealing.key, at, .{
+                        .text = json,
+                    }),
+                };
+            },
+            .open => |key| {
+                if (value.* != .string) {
+                    continue;
+                }
+
+                const opened_value = try sealed_value.open(ctx.arena, key, at, value.string) orelse
+                    continue;
+
+                value.* = std.json.parseFromSliceLeaky(
+                    std.json.Value,
+                    ctx.arena,
+                    opened_value.text,
+                    .{},
+                ) catch continue;
+            },
+        }
+    }
+
+    return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
+}
+
+const scheduled_sealed: sdk.operation.Failure = .{
+    .name = "SealedSchedule",
+    .status = 409,
+    .message = "Changes can't be scheduled yet for a record whose type is in a vault: " ++
+        "publish them when they are due",
+};
+
+/// Scheduled changes keep the values they will publish: refused for a type in a vault until
+/// they are sealed too.
+pub fn refuse_scheduled(ctx: *Ctx, record_id: []const u8) Error!void {
+    std.debug.assert(record_id.len > 0);
+
+    const row = try store.records.get(ctx.db, ctx.arena, record_id) orelse return;
+    const found = try @import("../record.zig").domain.definition.find(ctx, row.type_id) orelse
+        return;
+
+    if (vault_of(found.def) != null) {
+        return ctx.fail(scheduled_sealed);
+    }
+}

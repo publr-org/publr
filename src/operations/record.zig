@@ -643,6 +643,7 @@ test {
     _ = @import("record/requests_tests.zig");
     _ = @import("record/grant_tests.zig");
     _ = @import("record/access_tests.zig");
+    _ = @import("record/sealed_tests.zig");
     _ = remote_view;
 }
 

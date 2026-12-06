@@ -3,6 +3,7 @@
 //! follow the new definition.
 
 const std = @import("std");
+const sealing = @import("sealing.zig");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
@@ -706,14 +707,12 @@ pub fn Of(comptime Domain: type) type {
 
                         _ = try document.unique_slug(ctx, type_id, new, doc, title, own, false);
 
-                        const known = registry.kinds(ctx);
-
                         const fields = new.fields;
 
-                        try values.write(
-                            known,
+                        try sealing.write(
+                            values,
                             ctx,
-                            ctx.db,
+                            new,
                             record.id,
                             slot,
                             type_id,
@@ -797,7 +796,7 @@ pub fn Of(comptime Domain: type) type {
                 };
             };
 
-            try values.write(known, ctx, ctx.db, record_id, slot, type_id, new.fields, converted);
+            try sealing.write(values, ctx, new, record_id, slot, type_id, new.fields, converted);
         }
 
         fn prepared(ctx: *Ctx, definition: Def) Error!Def {

@@ -66,8 +66,17 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
 
         overrides_named(Document, name, options);
 
+        const vault = vault_of(name, options, Definition.record_kind);
+        const title = title_field_of(Document, options);
+
         for (std.meta.fieldNames(Document)) |field_name| {
-            fields = fields ++ [_]field_model.Def{field_of(Definition, Docs, field_name)};
+            const made = field_of(Definition, Docs, field_name);
+            const kept = if (vault != null and Definition.record_kind != .media)
+                sealed_field(name, title, made)
+            else
+                made;
+
+            fields = fields ++ [_]field_model.Def{kept};
         }
 
         return .{
@@ -90,7 +99,7 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
             .plural_name = if (@hasField(Options, "plural_name")) options.plural_name else "",
             .icon = record_menu.icon_of(Definition) orelse "",
             .kind = Definition.record_kind,
-            .vault = vault_of(name, options, Definition.record_kind),
+            .vault = vault,
             .system = true,
             .title_field = title_field_of(Document, options),
             .fields = fields,
@@ -123,12 +132,16 @@ fn vault_of(
             return null;
         }
 
-        if (kind != .media) {
-            @compileError("record " ++ name ++ ": `.vault` and `.encrypted` seal a media " ++
-                "type's files; records and fields in a vault are not built yet");
+        if (kind == .component) {
+            @compileError("record " ++ name ++ ": a component holds no records to seal");
         }
 
         const vault: vault_model.Vault = if (encrypted) vault_model.system else options.vault;
+
+        if (kind != .media and vault.encrypted == .end_to_end) {
+            @compileError("record " ++ name ++ ": records sealed end to end are not built " ++
+                "yet; `.encrypted = true` (or a vault `.encrypted = .at_rest`) seals them at rest");
+        }
 
         if (!vault_model.valid_name(vault.name)) {
             @compileError("record " ++ name ++ ": `.vault` takes `publr.vault.system` or a " ++
@@ -136,6 +149,51 @@ fn vault_of(
         }
 
         return vault;
+    }
+}
+
+/// A field of a type in a vault, its values sealed: never searched, filtered, sorted or kept
+/// unique (the database sees only sealed bytes). The title and the slug stay plain, and so do
+/// references (ids). Asking for any of it on a sealed field does not build.
+fn sealed_field(
+    comptime type_name: []const u8,
+    comptime title: []const u8,
+    comptime made: field_model.Def,
+) field_model.Def {
+    comptime {
+        if (std.mem.eql(u8, made.name, title) or std.mem.eql(u8, made.name, "slug")) {
+            return made;
+        }
+
+        const kinds = @import("../../model/kinds.zig");
+
+        if (kinds.find(&kinds.core, made.kind)) |kind| {
+            if (kind.storage == .ref) {
+                return made;
+            }
+        }
+
+        const at = "record " ++ type_name ++ ", field " ++ made.name ++ ": its type is in a " ++
+            "vault, so its values are sealed and ";
+
+        if (made.searchable) {
+            @compileError(at ++ "can't be searched; leave `.searchable` off");
+        }
+
+        if (made.validation.unique) {
+            @compileError(at ++ "can't be kept unique; leave `.unique` off");
+        }
+
+        if (made.sortable orelse false) {
+            @compileError(at ++ "can't be sorted by; leave `.sortable` off");
+        }
+
+        var kept = made;
+
+        kept.filterable = false;
+        kept.sortable = false;
+
+        return kept;
     }
 }
 

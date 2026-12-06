@@ -1,0 +1,165 @@
+//! A type in a vault, encrypted at rest: what the database holds of its records is sealed,
+//! but for the title and the slug; reading a record opens it.
+const std = @import("std");
+const sdk = @import("../../sdk.zig");
+const model = @import("../../model.zig");
+const registry = @import("../../server/registry.zig");
+const record = @import("../record.zig");
+const types = @import("../content_type.zig");
+const sealed_value = @import("../../model/sealed_value.zig");
+const snapshots = @import("../snapshot.zig");
+const store = @import("../../store.zig");
+
+const SDK = registry.SDK;
+
+const Environment = struct {
+    extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+    extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+};
+
+const patient: model.content_type.Def = .{
+    .handle = "patient",
+    .name = "Patient",
+    .vault = @import("../../publr/model/vault.zig").system,
+    .fields = &.{
+        .{
+            .name = "title",
+            .label = "Case",
+            .kind = "string",
+        },
+        .{
+            .name = "diagnosis",
+            .label = "Diagnosis",
+            .kind = "text",
+            .filterable = false,
+            .sortable = false,
+        },
+        .{
+            .name = "visits",
+            .label = "Visits",
+            .kind = "integer",
+            .filterable = false,
+            .sortable = false,
+        },
+    },
+};
+
+/// What the database keeps for the record's live `field`, as text.
+fn stored(ctx: *sdk.Ctx, id: []const u8, field: []const u8) ![]const u8 {
+    std.debug.assert(id.len > 0);
+
+    for (try store.values.read(ctx.db, ctx.arena, id, store.values.live)) |row| {
+        if (std.mem.eql(u8, row.field, field)) {
+            return switch (row.value) {
+                .text => |text| text,
+                .integer, .real => "a number in clear",
+            };
+        }
+    }
+
+    return error.TestUnexpectedResult;
+}
+
+/// How many entries of the activity log hold `text` in their input.
+fn logged(ctx: *sdk.Ctx, text: []const u8) !u32 {
+    std.debug.assert(text.len > 0);
+
+    var count: u32 = 0;
+
+    for (try store.activity.list(ctx.db, ctx.arena, .{}, 100)) |entry| {
+        count += @intFromBool(std.mem.indexOf(u8, entry.input, text) != null);
+    }
+
+    return count;
+}
+
+test "a type in a vault keeps its records sealed in the database, opened as they are read" {
+    // The project's key from the environment: the test database has no folder to keep it in.
+    const key_hex = "55555555555555555555555555555555" ++ "55555555555555555555555555555555";
+
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", key_hex, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    _ = try SDK.dispatch(&system, types.Create, .{
+        .definition = patient,
+    });
+
+    const made = try SDK.dispatch(&system, record.Create, .{
+        .type = "patient",
+        .document = .{
+            .text = "{\"title\":\"Case 12\",\"diagnosis\":\"Asthma\",\"visits\":3}",
+        },
+    });
+    const sealed = try stored(&system, made.id, "diagnosis");
+
+    // The database holds sealed bytes, never the value; the title stays as it is.
+    try std.testing.expect(sealed_value.is_sealed(sealed));
+    try std.testing.expect(std.mem.indexOf(u8, sealed, "Asthma") == null);
+    try std.testing.expect(sealed_value.is_sealed(try stored(&system, made.id, "visits")));
+    try std.testing.expectEqualStrings("Case 12", try stored(&system, made.id, "title"));
+    const found = try SDK.dispatch(&system, record.List, .{
+        .type = "patient",
+        .search = "Asthma",
+    });
+
+    try std.testing.expectEqual(@as(usize, 0), found.records.len);
+
+    // Read back: opened, numbers as numbers.
+    const got = try SDK.dispatch(&system, record.Get, .{
+        .id = made.id,
+    });
+
+    const text = got.document.text;
+
+    try std.testing.expect(std.mem.indexOf(u8, text, "\"diagnosis\":\"Asthma\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\"visits\":3") != null);
+
+    // Written again unchanged: the same sealed bytes, so a save shows no change.
+    _ = try SDK.dispatch(&system, record.Save, .{
+        .id = made.id,
+        .document = .{
+            .text = "{\"title\":\"Case 12\",\"diagnosis\":\"Asthma\",\"visits\":3}",
+        },
+    });
+
+    try std.testing.expectEqualStrings(sealed, try stored(&system, made.id, "diagnosis"));
+
+    // A list with documents opens them too.
+    const listed = try SDK.dispatch(&system, record.List, .{
+        .type = "patient",
+        .documents = true,
+    });
+
+    try std.testing.expectEqual(@as(usize, 1), listed.documents.len);
+    try std.testing.expect(std.mem.indexOf(u8, listed.documents[0].text, "Asthma") != null);
+
+    // A snapshot keeps it sealed, its title readable, and opens it again.
+    const taken = try SDK.dispatch(&system, snapshots.Take, .{
+        .id = made.id,
+        .kind = "named",
+    });
+
+    const raw = (try store.snapshots.get(system.db, system.arena, made.id, taken.seq)).?;
+
+    try std.testing.expect(std.mem.indexOf(u8, raw.document, "Asthma") == null);
+    try std.testing.expect(std.mem.indexOf(u8, raw.document, "Case 12") != null);
+
+    const kept = try SDK.dispatch(&system, snapshots.Get, .{
+        .id = made.id,
+        .seq = taken.seq,
+    });
+
+    try std.testing.expect(std.mem.indexOf(u8, kept.document.?.text, "Asthma") != null);
+
+    // The activity log never holds it.
+    try std.testing.expectEqual(@as(u32, 0), try logged(&system, "Asthma"));
+}
