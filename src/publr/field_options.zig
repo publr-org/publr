@@ -7,6 +7,7 @@
 //! unit and keeps the number's other settings at their defaults. Two names are not here:
 //! `.fields` (a group or repeater's own fields, the same way) and a dimension's field option,
 //! named by the plugin that owns the dimension (`.translatable = .required`).
+const std = @import("std");
 const written = @import("../model/field/json.zig");
 
 /// A select's choices at most, and the labels beside them.
@@ -38,12 +39,7 @@ pub const Overrides = struct {
 /// or `.rule("operation")`, one of the plugin's own operations deciding per record); the
 /// declaring plugin always sees it, administrators only when a rule names their role. Who
 /// does not see it sees it locked (`message`), or, `unlisted`, not at all.
-///
-/// `restricted` and `special` are the old levels, kept until plugins move to rules:
-/// restricted is the plugin, `roles` and administrators; special the plugin and `roles` only.
 pub const Visibility = struct {
-    restricted: bool = false,
-    special: bool = false,
     /// The roles that see it besides its plugin.
     roles: []const []const u8 = &.{},
     /// Only its plugin sees it.
@@ -64,6 +60,63 @@ pub const Visibility = struct {
     /// Written sparsely: only what differs from the defaults.
     pub fn jsonStringify(visibility: Visibility, writer: anytype) !void {
         return written.sparse(Visibility, visibility, writer);
+    }
+
+    /// Read back, definitions stored before rules included: their `restricted` (the plugin,
+    /// its roles and administrators) and `special` (the plugin and its roles alone) read as
+    /// the rules that mean the same.
+    pub fn jsonParse(
+        allocator: std.mem.Allocator,
+        source: anytype,
+        options: std.json.ParseOptions,
+    ) !Visibility {
+        return stored_rules(allocator, try std.json.innerParse(Stored, allocator, source, options));
+    }
+
+    pub fn jsonParseFromValue(
+        allocator: std.mem.Allocator,
+        source: std.json.Value,
+        options: std.json.ParseOptions,
+    ) !Visibility {
+        const stored = try std.json.innerParseFromValue(Stored, allocator, source, options);
+
+        return stored_rules(allocator, stored);
+    }
+
+    const Stored = struct {
+        roles: []const []const u8 = &.{},
+        plugin_only: bool = false,
+        rule: []const u8 = "",
+        unlisted: bool = false,
+        message: []const u8 = "",
+        plugin: []const u8 = "",
+        restricted: bool = false,
+        special: bool = false,
+    };
+
+    fn stored_rules(allocator: std.mem.Allocator, stored: Stored) !Visibility {
+        std.debug.assert(stored.roles.len <= 64);
+
+        var visibility: Visibility = .{
+            .roles = stored.roles,
+            .plugin_only = stored.plugin_only,
+            .rule = stored.rule,
+            .unlisted = stored.unlisted,
+            .message = stored.message,
+            .plugin = stored.plugin,
+        };
+
+        if (stored.special and stored.roles.len == 0) {
+            visibility.plugin_only = true;
+        } else if (stored.restricted and !stored.special) {
+            const with_admin = try allocator.alloc([]const u8, stored.roles.len + 1);
+
+            @memcpy(with_admin[0..stored.roles.len], stored.roles);
+            with_admin[stored.roles.len] = "admin";
+            visibility.roles = with_admin;
+        }
+
+        return visibility;
     }
 };
 

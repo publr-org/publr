@@ -245,7 +245,7 @@ pub const visibility = struct {
 pub const field = struct {
     pub const kind = @import("plugin/field_kind_define.zig").kind;
     /// What one field of `record.define`'s `.fields` takes: `.{ .validation = .{ .max_len =
-    /// 80 }, .options = .{ ... }, .visibility = .{ .restricted = true } }`.
+    /// 80 }, .options = .{ ... }, .visibility = publr.visibility.role("admin") }`.
     pub const Overrides = @import("field_options.zig").Overrides;
     pub const Validation = @import("field_options.zig").Validation;
     pub const Options = @import("field_options.zig").Options;

@@ -207,6 +207,16 @@ fn apply_group(
         std.debug.assert(@hasField(field_model.Def, group));
 
         for (std.meta.fieldNames(@TypeOf(values))) |part| {
+            const old_level = std.mem.eql(u8, part, "restricted") or
+                std.mem.eql(u8, part, "special");
+
+            if (std.mem.eql(u8, group, "visibility") and old_level) {
+                @compileError("record " ++ record_name ++ ": field `" ++ def.name ++
+                    "`: `.visibility." ++ part ++ "` is gone; give a rule: " ++
+                    "`.visibility = publr.visibility.role(\"admin\")`, `.roles(...)`, " ++
+                    "`.plugin_only`, or `.rule(\"operation\")`");
+            }
+
             if (!@hasField(Public, part)) {
                 @compileError("record " ++ record_name ++ ": field `" ++ def.name ++
                     "` has no option `." ++ group ++ "." ++ part ++ "`");

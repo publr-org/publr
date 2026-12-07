@@ -1,9 +1,9 @@
 //! Who sees a field (`field.Visibility`): a record as read leaves out each top-level field
 //! the reader may not see. The declaring plugin always sees it. A rule (`roles`,
 //! `plugin_only`, a plugin's own `rule` operation) admits whom it names, administrators only
-//! when it names their role; the old levels keep their meaning: restricted is the plugin, its
-//! roles and administrators (and the system); special the plugin and its roles alone. Viewing
-//! as someone (`Ctx.view_as`), the field is judged as for them.
+//! when it names their role; the system (builds, jobs) sees every field but a plugin-only
+//! one; a device or a visitor only what a rule names for them. Viewing as someone
+//! (`Ctx.view_as`), the field is judged as for them.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
@@ -31,26 +31,36 @@ pub fn strip(ctx: *const Ctx, fields: []const model.field.Def, document: *Value)
     std.debug.assert(document.* == .object);
 }
 
-/// `strip` for one record: a field decided by its plugin's rule asks the rule about it.
+/// `strip` for one record: a field decided by its plugin's rule asks the rule about it. The
+/// fields left out that the reader is told of (all but `unlisted` ones), for the answer's
+/// `restricted`.
 pub fn strip_record(
     ctx: *Ctx,
     fields: []const model.field.Def,
     record_id: []const u8,
     document: *Value,
-) void {
+) error{OutOfMemory}![]const []const u8 {
     std.debug.assert(fields.len <= model.field.fields_max);
 
     if (document.* != .object) {
-        return;
+        return &.{};
     }
+
+    var told: std.ArrayList([]const u8) = .empty;
 
     for (fields) |field| {
         const narrowed = model.field.hidden(field.visibility);
 
         if (narrowed and !sees_record(ctx, field.visibility, record_id)) {
             _ = document.object.orderedRemove(field.name);
+
+            if (!field.visibility.unlisted) {
+                try told.append(ctx.arena, field.name);
+            }
         }
     }
+
+    return told.items;
 }
 
 /// Whether any field of `fields` is one only some may read.
@@ -105,22 +115,12 @@ fn seen(ctx: *const Ctx, visibility: model.field.Visibility) ?bool {
         return false;
     }
 
-    const legacy = visibility.restricted or visibility.special;
-    const held = held_roles(ctx);
+    const held = held_roles(ctx) orelse {
+        // The system reads on everyone's behalf (builds, jobs); a device or a visitor not.
+        return ctx.caller == .system and ctx.view_as == null;
+    };
 
-    if (held == null) {
-        // The system: the old restricted level admits it, and every new rule does (builds
-        // and jobs read on everyone's behalf); special never.
-        const system = ctx.caller == .system and ctx.view_as == null;
-
-        return system and !visibility.special;
-    }
-
-    for (held.?) |name| {
-        if (legacy and !visibility.special and std.mem.eql(u8, name, role.admin)) {
-            return true;
-        }
-
+    for (held) |name| {
         for (visibility.roles) |allowed| {
             if (std.mem.eql(u8, name, allowed)) {
                 return true;
@@ -194,47 +194,6 @@ fn asked(ctx: *Ctx, visibility: model.field.Visibility, record_id: []const u8) b
     return answer.visible;
 }
 
-test "a restricted field: its plugin, its roles and administrators; a special one, not them" {
-    var harness: sdk.testing.Harness = undefined;
-    try harness.init();
-    defer harness.deinit();
-
-    const restricted: model.field.Visibility = .{
-        .restricted = true,
-        .roles = &.{"pharmacist"},
-        .plugin = "pharmacy",
-    };
-    var special = restricted;
-
-    special.special = true;
-
-    const admin = harness.ctx(.{
-        .user = .{
-            .id = "u1",
-        },
-    });
-    const pharmacist = harness.ctx(.{
-        .user = .{
-            .id = "u2",
-            .roles = &.{"pharmacist"},
-        },
-    });
-    var plugin = harness.ctx(.anonymous);
-
-    plugin.plugin = "pharmacy";
-
-    const visitor = harness.ctx(.anonymous);
-    const system = harness.ctx(.system);
-
-    try std.testing.expect(sees(&admin, restricted));
-    try std.testing.expect(!sees(&admin, special));
-    try std.testing.expect(sees(&pharmacist, special));
-    try std.testing.expect(sees(&plugin, special));
-    try std.testing.expect(!sees(&visitor, restricted));
-    try std.testing.expect(sees(&system, restricted));
-    try std.testing.expect(!sees(&system, special));
-}
-
 test "a rule admits whom it names: administrators only when named; viewing as, as them" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
@@ -285,4 +244,48 @@ test "a rule admits whom it names: administrators only when named; viewing as, a
 
     try std.testing.expect(sees(&viewing, doctors));
     try std.testing.expect(!sees(&viewing, only_plugin));
+}
+
+test "a field withheld is named to the reader; an unlisted one is not" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const fields: []const model.field.Def = &.{
+        .{
+            .name = "salary",
+            .label = "Salary",
+            .kind = "string",
+            .visibility = .{
+                .roles = &.{"editor"},
+                .plugin = "jobs",
+            },
+        },
+        .{
+            .name = "flag",
+            .label = "Flag",
+            .kind = "string",
+            .visibility = .{
+                .roles = &.{"editor"},
+                .unlisted = true,
+                .plugin = "jobs",
+            },
+        },
+    };
+    var reader = harness.ctx(.{
+        .user = .{
+            .id = "u1",
+            .roles = &.{"contributor"},
+        },
+    });
+    var document = try std.json.parseFromSliceLeaky(Value, reader.arena,
+        \\{"name":"Ann","salary":"14 000","flag":"yes"}
+    , .{});
+    const told = try strip_record(&reader, fields, "r1", &document);
+
+    try std.testing.expectEqual(@as(usize, 1), told.len);
+    try std.testing.expectEqualStrings("salary", told[0]);
+    try std.testing.expect(document.object.get("salary") == null);
+    try std.testing.expect(document.object.get("flag") == null);
+    try std.testing.expect(document.object.get("name") != null);
 }

@@ -44,8 +44,7 @@ pub const Wrapped = public.Wrapped;
 pub fn hidden(visibility: Visibility) bool {
     std.debug.assert(visibility.roles.len <= 64);
 
-    return visibility.restricted or visibility.special or visibility.roles.len > 0 or
-        visibility.plugin_only or visibility.rule.len > 0;
+    return visibility.roles.len > 0 or visibility.plugin_only or visibility.rule.len > 0;
 }
 
 pub const Problem = public.Problem;
@@ -1096,7 +1095,7 @@ test "a field's visibility is written only when it hides the field" {
         .label = "Cost",
         .kind = "number",
         .visibility = .{
-            .restricted = true,
+            .roles = &.{"admin"},
         },
     };
     const open_text = try std.json.Stringify.valueAlloc(arena, open, .{});
@@ -1104,9 +1103,26 @@ test "a field's visibility is written only when it hides the field" {
 
     try std.testing.expect(std.mem.indexOf(u8, open_text, "visibility") == null);
     try std.testing.expect(std.mem.indexOf(u8, open_text, "\"sortable\":null") != null);
-    try std.testing.expect(std.mem.indexOf(u8, hidden_text, "\"restricted\":true") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hidden_text, "\"roles\":[\"admin\"]") != null);
 
     const read = try std.json.parseFromSliceLeaky(Def, arena, hidden_text, .{});
 
-    try std.testing.expect(read.visibility.restricted);
+    try std.testing.expectEqualStrings("admin", read.visibility.roles[0]);
+}
+
+test "a definition stored with the old levels reads as the rules that mean the same" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const restricted = try std.json.parseFromSliceLeaky(Visibility, arena,
+        \\{"restricted":true,"roles":["pharmacist"],"plugin":"pharmacy"}
+    , .{});
+    const special = try std.json.parseFromSliceLeaky(Visibility, arena,
+        \\{"special":true,"plugin":"pharmacy"}
+    , .{});
+
+    try std.testing.expectEqual(@as(usize, 2), restricted.roles.len);
+    try std.testing.expectEqualStrings("admin", restricted.roles[1]);
+    try std.testing.expect(special.plugin_only);
+    try std.testing.expect(hidden(special));
 }

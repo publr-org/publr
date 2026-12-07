@@ -197,10 +197,16 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(slot.len > 0);
             const parsed = try document.document_of(ctx, record.id, slot, type_row.def);
             var readable = parsed;
+            var restricted: []const []const u8 = &.{};
 
             if (visibility.any_hidden(type_row.def.fields)) {
                 readable = try copied(ctx, parsed);
-                visibility.strip_record(ctx, type_row.def.fields, record.id, &readable);
+                restricted = try visibility.strip_record(
+                    ctx,
+                    type_row.def.fields,
+                    record.id,
+                    &readable,
+                );
             }
 
             const text = try std.json.Stringify.valueAlloc(ctx.arena, readable, .{});
@@ -217,6 +223,7 @@ pub fn Of(comptime Domain: type) type {
                 .document = .{
                     .text = text,
                 },
+                .restricted = restricted,
             };
         }
 

@@ -270,6 +270,10 @@ pub const List = struct {
         records: []const Record,
         /// With `documents`: each record's live document, in the records' order.
         documents: []const operation.Json = &.{},
+        /// With `documents`: each record's fields this reader may not see, their values left
+        /// out of its document, in the records' order; empty when no record has any. A field
+        /// whose existence is hidden too (`unlisted`) is not named.
+        restricted: []const []const []const u8 = &.{},
         /// With `count`: how many records the conditions keep, every page together; null
         /// without it.
         total: ?u32 = null,

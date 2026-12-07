@@ -19,6 +19,9 @@ pub const Got = struct {
     record: Record,
     slot: []const u8,
     document: operation.Json,
+    /// The fields this reader may not see, their values left out of `document`; a field
+    /// whose existence is hidden too (`unlisted`) is not named.
+    restricted: []const []const u8 = &.{},
     /// What is scheduled for it (`record.transition_at`), soonest first; read for the editor.
     scheduled: []const Scheduled = &.{},
 };

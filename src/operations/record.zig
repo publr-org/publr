@@ -538,10 +538,11 @@ pub const List = struct {
             };
         }
 
+        var told: @import("document/listed.zig").Told = .empty;
         const read = if (crud.reads_latest(ctx))
-            try domain.listed.edit_documents_of(ctx, granted, listed)
+            try domain.listed.edit_documents_of(ctx, granted, listed, &told)
         else
-            try domain.listed.documents_of(ctx, listed);
+            try domain.listed.documents_of(ctx, listed, &told);
         var records_shown: []const Record = listed;
         var documents = read;
 
@@ -572,8 +573,31 @@ pub const List = struct {
         return .{
             .records = records_shown,
             .documents = try sdk.operation.Json.list(ctx.arena, documents),
+            .restricted = try restricted_in(ctx, records_shown, &told),
             .total = total,
         };
+    }
+
+    /// Each shown record's withheld fields, in the records' order; none when no record has
+    /// any.
+    fn restricted_in(
+        ctx: *Ctx,
+        shown: []const Record,
+        told: *const @import("document/listed.zig").Told,
+    ) Error![]const []const []const u8 {
+        std.debug.assert(shown.len <= 1024);
+
+        var any = false;
+        const names = ctx.arena.alloc([]const []const u8, shown.len) catch {
+            return error.OutOfMemory;
+        };
+
+        for (shown, names) |record, *withheld| {
+            withheld.* = told.get(record.id) orelse &.{};
+            any = any or withheld.len > 0;
+        }
+
+        return if (any) names else &.{};
     }
 };
 

@@ -348,9 +348,9 @@ pub const List = struct {
 
         // A signed-in caller's documents are the latest copies, as `record.list` reads them.
         const read = if (in.documents and crud.reads_latest(ctx))
-            try domain.listed.edit_documents_of(ctx, granted, listed)
+            try domain.listed.edit_documents_of(ctx, granted, listed, null)
         else
-            try domain.listed.documents_of(ctx, listed);
+            try domain.listed.documents_of(ctx, listed, null);
 
         if (resolving) {
             const writable = @constCast(read);

@@ -12,14 +12,21 @@ const Ctx = sdk.Ctx;
 const Error = sdk.Error;
 const Record = store.documents.Record;
 
+/// The fields each record's reader is told were left out (`restricted`), by record id.
+pub const Told = std.StringHashMapUnmanaged([]const []const u8);
+
 pub fn Of(comptime Domain: type) type {
     return struct {
         const values = Domain.values;
         const definitions = Domain.definition;
 
         /// Each record's live document as JSON text, in the records' order.
-        pub fn documents_of(ctx: *Ctx, records: []const Record) Error![]const []const u8 {
-            return documents_in(ctx, records, values.live);
+        pub fn documents_of(
+            ctx: *Ctx,
+            records: []const Record,
+            told: ?*Told,
+        ) Error![]const []const u8 {
+            return documents_in(ctx, records, values.live, told);
         }
 
         /// What an editor sees: the pending copy of a record with unpublished changes, the
@@ -28,10 +35,11 @@ pub fn Of(comptime Domain: type) type {
             ctx: *Ctx,
             granted: *const sdk.Grant,
             records: []const Record,
+            told: ?*Told,
         ) Error![]const []const u8 {
             std.debug.assert(records.len <= 1024);
 
-            const live = try documents_in(ctx, records, values.live);
+            const live = try documents_in(ctx, records, values.live, told);
             var changed: std.ArrayList(Record) = .empty;
             const pending_of = try ctx.arena.alloc(bool, records.len);
 
@@ -47,7 +55,7 @@ pub fn Of(comptime Domain: type) type {
                 return live;
             }
 
-            const pending = try documents_in(ctx, changed.items, values.pending);
+            const pending = try documents_in(ctx, changed.items, values.pending, told);
             const texts = @constCast(live);
             var next: u32 = 0;
 
@@ -77,6 +85,7 @@ pub fn Of(comptime Domain: type) type {
             ctx: *Ctx,
             records: []const Record,
             slot: []const u8,
+            told: ?*Told,
         ) Error![]const []const u8 {
             std.debug.assert(records.len <= 1024);
             std.debug.assert(ctx.now_ms >= 0);
@@ -114,7 +123,16 @@ pub fn Of(comptime Domain: type) type {
                     rows,
                 );
 
-                @import("visibility.zig").strip_record(ctx, cached_def.fields, record.id, &parsed);
+                const names = try @import("visibility.zig").strip_record(
+                    ctx,
+                    cached_def.fields,
+                    record.id,
+                    &parsed,
+                );
+
+                if (told) |into| {
+                    into.put(ctx.arena, record.id, names) catch return error.OutOfMemory;
+                }
 
                 text.* = std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch {
                     return error.OutOfMemory;
