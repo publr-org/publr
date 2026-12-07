@@ -40,7 +40,7 @@ pub const Def = public.Def;
 pub const Visibility = public.Visibility;
 pub const Wrapped = public.Wrapped;
 
-/// Whether only some may read the field's value: restricted or special-category.
+/// Whether only some may read the field's value: a visibility rule narrows it.
 pub fn hidden(visibility: Visibility) bool {
     std.debug.assert(visibility.roles.len <= 64);
 
@@ -1121,8 +1121,8 @@ test "a definition stored with the old levels reads as the rules that mean the s
         \\{"special":true,"plugin":"pharmacy"}
     , .{});
 
-    try std.testing.expectEqual(@as(usize, 2), restricted.roles.len);
-    try std.testing.expectEqualStrings("admin", restricted.roles[1]);
+    try std.testing.expectEqual(@as(usize, 1), restricted.roles.len);
+    try std.testing.expectEqualStrings("pharmacist", restricted.roles[0]);
     try std.testing.expect(special.plugin_only);
     try std.testing.expect(hidden(special));
 }

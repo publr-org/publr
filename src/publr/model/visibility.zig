@@ -4,8 +4,9 @@
 //!
 //!     .fields = .{ .diagnosis = .{ .visibility = publr.visibility.role("clinic.doctor") } }
 //!
-//! The declaring plugin always sees the field; administrators only when a rule names their
-//! role. Who does not see it sees it locked; `unlisted` hides that it exists.
+//! The declaring plugin and administrators always see the field (an administrator could
+//! give themselves any role); only `plugin_only` keeps administrators out. Who does not
+//! see it sees it locked; `unlisted` hides that it exists.
 const std = @import("std");
 const Visibility = @import("../field_options.zig").Visibility;
 

@@ -196,7 +196,7 @@ pub const Candidates = publr.record.define(Candidate, .{
             .encrypted = true,
             .lookup = true,
         },
-        // Seen by editors (the hiring team) alone, locked for anyone else.
+        // Seen by editors (the hiring team) and administrators, locked for anyone else.
         .salary = .{
             .visibility = publr.visibility.role("editor"),
         },

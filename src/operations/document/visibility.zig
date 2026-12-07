@@ -1,9 +1,10 @@
 //! Who sees a field (`field.Visibility`): a record as read leaves out each top-level field
 //! the reader may not see. The declaring plugin always sees it. A rule (`roles`,
-//! `plugin_only`, a plugin's own `rule` operation) admits whom it names, administrators only
-//! when it names their role; the system (builds, jobs) sees every field but a plugin-only
-//! one; a device or a visitor only what a rule names for them. Viewing as someone
-//! (`Ctx.view_as`), the field is judged as for them.
+//! `plugin_only`, a plugin's own `rule` operation) admits whom it names, and administrators
+//! always (they could give themselves any role); only `plugin_only` keeps them out.
+//! The system (builds, jobs) sees every field but a plugin-only one; a device or a visitor
+//! only what a rule names for them. Viewing as someone (`Ctx.view_as`), the field is judged
+//! as for them.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
@@ -121,6 +122,10 @@ fn seen(ctx: *const Ctx, visibility: model.field.Visibility) ?bool {
     };
 
     for (held) |name| {
+        if (std.mem.eql(u8, name, role.admin)) {
+            return true;
+        }
+
         for (visibility.roles) |allowed| {
             if (std.mem.eql(u8, name, allowed)) {
                 return true;
@@ -194,7 +199,7 @@ fn asked(ctx: *Ctx, visibility: model.field.Visibility, record_id: []const u8) b
     return answer.visible;
 }
 
-test "a rule admits whom it names: administrators only when named; viewing as, as them" {
+test "a rule admits whom it names and administrators; viewing as, as them" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -223,7 +228,8 @@ test "a rule admits whom it names: administrators only when named; viewing as, a
 
     plugin.plugin = "clinic";
 
-    try std.testing.expect(!sees(&admin, doctors));
+    try std.testing.expect(sees(&admin, doctors));
+    try std.testing.expect(!sees(&admin, only_plugin));
     try std.testing.expect(sees(&doctor, doctors));
     try std.testing.expect(sees(&plugin, doctors));
     try std.testing.expect(!sees(&doctor, only_plugin));

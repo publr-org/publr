@@ -37,8 +37,8 @@ pub const Overrides = struct {
 /// Who sees a field's value among those who may read its record: by default all of them. A
 /// rule narrows it (`publr.visibility.role("clinic.doctor")`, `.roles(...)`, `.plugin_only`,
 /// or `.rule("operation")`, one of the plugin's own operations deciding per record); the
-/// declaring plugin always sees it, administrators only when a rule names their role. Who
-/// does not see it sees it locked (`message`), or, `unlisted`, not at all.
+/// declaring plugin and administrators always see it, but administrators not a `plugin_only`
+/// one. Who does not see it sees it locked (`message`), or, `unlisted`, not at all.
 pub const Visibility = struct {
     /// The roles that see it besides its plugin.
     roles: []const []const u8 = &.{},
@@ -62,15 +62,14 @@ pub const Visibility = struct {
         return written.sparse(Visibility, visibility, writer);
     }
 
-    /// Read back, definitions stored before rules included: their `restricted` (the plugin,
-    /// its roles and administrators) and `special` (the plugin and its roles alone) read as
-    /// the rules that mean the same.
+    /// Read back, definitions stored before rules included: their `restricted` reads as its
+    /// roles, and `special` with no roles as `plugin_only`.
     pub fn jsonParse(
         allocator: std.mem.Allocator,
         source: anytype,
         options: std.json.ParseOptions,
     ) !Visibility {
-        return stored_rules(allocator, try std.json.innerParse(Stored, allocator, source, options));
+        return stored_rules(try std.json.innerParse(Stored, allocator, source, options));
     }
 
     pub fn jsonParseFromValue(
@@ -80,7 +79,7 @@ pub const Visibility = struct {
     ) !Visibility {
         const stored = try std.json.innerParseFromValue(Stored, allocator, source, options);
 
-        return stored_rules(allocator, stored);
+        return stored_rules(stored);
     }
 
     const Stored = struct {
@@ -94,29 +93,17 @@ pub const Visibility = struct {
         special: bool = false,
     };
 
-    fn stored_rules(allocator: std.mem.Allocator, stored: Stored) !Visibility {
+    fn stored_rules(stored: Stored) Visibility {
         std.debug.assert(stored.roles.len <= 64);
 
-        var visibility: Visibility = .{
+        return .{
             .roles = stored.roles,
-            .plugin_only = stored.plugin_only,
             .rule = stored.rule,
             .unlisted = stored.unlisted,
             .message = stored.message,
             .plugin = stored.plugin,
+            .plugin_only = stored.plugin_only or (stored.special and stored.roles.len == 0),
         };
-
-        if (stored.special and stored.roles.len == 0) {
-            visibility.plugin_only = true;
-        } else if (stored.restricted and !stored.special) {
-            const with_admin = try allocator.alloc([]const u8, stored.roles.len + 1);
-
-            @memcpy(with_admin[0..stored.roles.len], stored.roles);
-            with_admin[stored.roles.len] = "admin";
-            visibility.roles = with_admin;
-        }
-
-        return visibility;
     }
 };
 
