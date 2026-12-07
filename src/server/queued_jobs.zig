@@ -127,9 +127,16 @@ fn transitions(project: *const Project, gpa: std.mem.Allocator, now_ms: i64) voi
 }
 
 /// One entry made: its changes published, or its transition.
-fn make_scheduled(ctx: *sdk.Ctx, one: store.scheduled_changes.Entry) anyerror!void {
-    std.debug.assert(one.record_id.len > 0);
-    std.debug.assert(one.id > 0);
+fn make_scheduled(ctx: *sdk.Ctx, due_one: store.scheduled_changes.Entry) anyerror!void {
+    std.debug.assert(due_one.record_id.len > 0);
+    std.debug.assert(due_one.id > 0);
+
+    // Its values opened as the record's type sealed them.
+    const one = (try @import("../operations/record/scheduled.zig").get(
+        ctx,
+        due_one.record_id,
+        due_one.id,
+    )) orelse due_one;
 
     if (one.changes.len == 0 and one.held_back == null) {
         _ = try registry.SDK.dispatch(ctx, record.Transition, .{

@@ -18,7 +18,7 @@ const Value = std.json.Value;
 const Entry = store.scheduled_changes.Entry;
 const Def = model.content_type.Def;
 const change_set = model.change_set;
-const scheduled = store.scheduled_changes;
+const scheduled = @import("scheduled.zig");
 
 /// Whether an entry changes content (a draft included), not only the record's status.
 pub fn is_change(entry: Entry) bool {
@@ -49,7 +49,7 @@ pub fn find(ctx: *Ctx, record_id: []const u8, entry: i64) Error!?Found {
     std.debug.assert(record_id.len > 0);
     std.debug.assert(entry > 0);
 
-    const entries = try scheduled.of_record(ctx.db, ctx.arena, record_id);
+    const entries = try scheduled.of_record(ctx, record_id);
     const index = index_of(entries, entry) orelse return null;
 
     return .{
@@ -271,7 +271,7 @@ pub fn dropped(ctx: *Ctx, record_id: []const u8, entry: Entry) Error!void {
     std.debug.assert(record_id.len > 0);
     std.debug.assert(entry.id > 0);
 
-    const entries = try scheduled.of_record(ctx.db, ctx.arena, record_id);
+    const entries = try scheduled.of_record(ctx, record_id);
 
     if (draft_on(entries, entry.id)) |draft| {
         _ = try scheduled.remove(ctx.db, record_id, draft.id);
@@ -355,16 +355,14 @@ pub const SaveVersion = struct {
             };
         }
 
-        try @import("../document/sealing.zig").refuse_scheduled(ctx, in.id);
-
         const text = std.json.Stringify.valueAlloc(ctx.arena, Value{
             .object = changes,
         }, .{}) catch return error.OutOfMemory;
 
         if (kept) |draft| {
-            _ = try scheduled.set_changes(ctx.db, in.id, draft.id, text, null);
+            _ = try scheduled.set_changes(ctx, in.id, draft.id, text, null);
         } else {
-            _ = try scheduled.add(ctx.db, .{
+            _ = try scheduled.add(ctx, .{
                 .record_id = in.id,
                 .transition = "publish",
                 .changes = text,
@@ -424,7 +422,7 @@ pub const SaveIntoScheduled = struct {
             .object = merged,
         }, .{}) catch return error.OutOfMemory;
 
-        _ = try scheduled.set_changes(ctx.db, in.id, entry.id, text, entry.held_back);
+        _ = try scheduled.set_changes(ctx, in.id, entry.id, text, entry.held_back);
         _ = try scheduled.remove(ctx.db, in.id, draft.id);
 
         return .{

@@ -286,7 +286,7 @@ fn scheduled_of(ctx: *Ctx, id: []const u8) Error![]const crud_module.Scheduled {
     std.debug.assert(id.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
-    const entries = try store.scheduled_changes.of_record(ctx.db, ctx.arena, id);
+    const entries = try @import("record/scheduled.zig").of_record(ctx, id);
     const out = try ctx.arena.alloc(crud_module.Scheduled, entries.len);
 
     for (entries, out) |entry, *one| {

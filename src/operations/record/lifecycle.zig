@@ -79,7 +79,7 @@ pub const TransitionAt = struct {
             .id = in.id,
         });
 
-        const scheduled = store.scheduled_changes;
+        const scheduled = @import("scheduled.zig");
         const at = in.at orelse {
             _ = try scheduled.remove_transition(ctx.db, in.id, in.transition);
 
@@ -109,11 +109,9 @@ pub const TransitionAt = struct {
         if (!std.mem.eql(u8, in.transition, "publish")) {
             return .{
                 .scheduled = true,
-                .entry = try scheduled.add(ctx.db, entry),
+                .entry = try scheduled.add(ctx, entry),
             };
         }
-
-        try @import("../document/sealing.zig").refuse_scheduled(ctx, in.id);
 
         if (base) |on| {
             return .{
@@ -126,7 +124,7 @@ pub const TransitionAt = struct {
 
         return .{
             .scheduled = true,
-            .entry = try scheduled.add(ctx.db, entry),
+            .entry = try scheduled.add(ctx, entry),
         };
     }
 
@@ -163,7 +161,7 @@ pub const TransitionAt = struct {
         std.debug.assert(base > 0);
 
         const versions = @import("versions.zig");
-        const entries = try store.scheduled_changes.of_record(ctx.db, ctx.arena, id);
+        const entries = try @import("scheduled.zig").of_record(ctx, id);
         const draft = versions.draft_on(entries, base) orelse {
             return ctx.refuse(&.{.{
                 .field = "transition",
@@ -229,7 +227,7 @@ pub const TransitionAt = struct {
             return error.OutOfMemory;
         };
         const versions = @import("versions.zig");
-        const entries = try store.scheduled_changes.of_record(ctx.db, ctx.arena, id);
+        const entries = try @import("scheduled.zig").of_record(ctx, id);
 
         if (try versions.clash(ctx, entries, null, changes.keys(), null)) |found| {
             return versions.refuse_clash(ctx, found);
@@ -343,8 +341,8 @@ pub const RunScheduled = struct {
             .id = in.id,
         });
 
-        const scheduled = store.scheduled_changes;
-        const next = try scheduled.next_of(ctx.db, ctx.arena, in.id) orelse {
+        const scheduled = @import("scheduled.zig");
+        const next = try scheduled.next_of(ctx, in.id) orelse {
             return error.NotFound;
         };
 

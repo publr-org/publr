@@ -2590,7 +2590,8 @@ fn schedule_of(
     std.debug.assert(row.id.len > 0);
 
     const arena = session.arena;
-    const entries = store.scheduled_changes.of_record(session.ctx.db, arena, row.id) catch &.{};
+    const scheduled = @import("../../operations/record/scheduled.zig");
+    const entries = scheduled.of_record(&session.ctx, row.id) catch &.{};
     const tree: Tree = .{
         .session = session,
         .def = def,

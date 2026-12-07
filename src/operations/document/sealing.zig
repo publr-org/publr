@@ -308,6 +308,28 @@ pub fn sealed_text(ctx: *Ctx, def: Def, record_id: []const u8, text: []const u8)
     });
 }
 
+/// `sealed_text` for part of a record (a scheduled change's fields): the type's rule, if it
+/// has one, is asked about `judged`, the record as it will be, not about the part.
+pub fn sealed_part(
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    text: []const u8,
+    judged: std.json.Value,
+) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+
+    if (text.len == 0) {
+        return text;
+    }
+
+    const sealing = try of(ctx, def, judged) orelse return text;
+
+    return rewritten(ctx, def, record_id, text, .{
+        .seal = &sealing,
+    });
+}
+
 /// `sealed_text` opened again; a value that does not open stays sealed text.
 pub fn opened_text(ctx: *Ctx, def: Def, record_id: []const u8, text: []const u8) Error![]const u8 {
     std.debug.assert(record_id.len > 0);
@@ -391,27 +413,6 @@ fn rewritten(
     }
 
     return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
-}
-
-const scheduled_sealed: sdk.operation.Failure = .{
-    .name = "SealedSchedule",
-    .status = 409,
-    .message = "Changes can't be scheduled yet for a record whose type is in a vault: " ++
-        "publish them when they are due",
-};
-
-/// Scheduled changes keep the values they will publish: refused for a type in a vault until
-/// they are sealed too.
-pub fn refuse_scheduled(ctx: *Ctx, record_id: []const u8) Error!void {
-    std.debug.assert(record_id.len > 0);
-
-    const row = try store.records.get(ctx.db, ctx.arena, record_id) orelse return;
-    const found = try @import("../record.zig").domain.definition.find(ctx, row.type_id) orelse
-        return;
-
-    if (seals_any(found.def)) {
-        return ctx.fail(scheduled_sealed);
-    }
 }
 
 /// What the record's editor says of its sealing, in a sentence; empty when none of it is

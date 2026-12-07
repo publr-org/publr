@@ -311,3 +311,83 @@ test "a type moved into a vault seals the records it has, and moved out opens th
 
     try std.testing.expect(std.mem.indexOf(u8, back.document, "Asthma") != null);
 }
+
+test "a change scheduled for a sealed record is kept sealed, and published opened when due" {
+    const key_hex = "99999999999999999999999999999999" ++ "99999999999999999999999999999999";
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", key_hex, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    _ = try SDK.dispatch(&system, types.Create, .{
+        .definition = patient,
+    });
+
+    const made = try SDK.dispatch(&system, record.Create, .{
+        .type = "patient",
+        .document = .{
+            .text = "{\"title\":\"Case 4\",\"diagnosis\":\"Asthma\",\"visits\":1}",
+        },
+    });
+
+    _ = try SDK.dispatch(&system, record.Publish, .{
+        .id = made.id,
+    });
+    _ = try SDK.dispatch(&system, record.Save, .{
+        .id = made.id,
+        .document = .{
+            .text = "{\"title\":\"Case 4\",\"diagnosis\":\"Bronchitis\",\"visits\":1}",
+        },
+    });
+
+    const person_id = try store.users.insert(system.db, std.testing.io, system.arena, .{
+        .email = "ada@example.com",
+        .display_name = "Ada",
+        .password_hash = null,
+        .roles = &.{"admin"},
+        .now_ms = system.now_ms,
+    });
+    var person = harness.ctx(.{
+        .user = .{
+            .id = person_id,
+            .roles = &.{"admin"},
+        },
+    });
+    const scheduled = try SDK.dispatch(&person, record.TransitionAt, .{
+        .id = made.id,
+        .transition = "publish",
+        .at = system.now_ms + 60 * std.time.ms_per_min,
+    });
+
+    try std.testing.expect(scheduled.scheduled);
+
+    // Kept sealed: the store holds no value of the change; read through operations, opened.
+    const raw = try store.scheduled_changes.of_record(system.db, system.arena, made.id);
+
+    try std.testing.expectEqual(@as(usize, 1), raw.len);
+    try std.testing.expect(std.mem.indexOf(u8, raw[0].changes, "Bronchitis") == null);
+
+    const entries = try @import("scheduled.zig").of_record(&system, made.id);
+
+    try std.testing.expect(std.mem.indexOf(u8, entries[0].changes, "Bronchitis") != null);
+
+    // Made now: published opened, sealed again in the record.
+    _ = try SDK.dispatch(&system, record.RunScheduled, .{
+        .id = made.id,
+        .entry = entries[0].id,
+    });
+
+    const got = try SDK.dispatch(&system, record.Get, .{
+        .id = made.id,
+    });
+
+    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Bronchitis") != null);
+    try std.testing.expect(sealed_value.is_sealed(try stored(&system, made.id, "diagnosis")));
+}
