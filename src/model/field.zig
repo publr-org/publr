@@ -44,7 +44,8 @@ pub const Wrapped = public.Wrapped;
 pub fn hidden(visibility: Visibility) bool {
     std.debug.assert(visibility.roles.len <= 64);
 
-    return visibility.restricted or visibility.special;
+    return visibility.restricted or visibility.special or visibility.roles.len > 0 or
+        visibility.plugin_only or visibility.rule.len > 0;
 }
 
 pub const Problem = public.Problem;

@@ -213,8 +213,16 @@ fn apply_group(
             }
 
             if (std.mem.eql(u8, group, "visibility") and std.mem.eql(u8, part, "plugin")) {
-                @compileError("record " ++ record_name ++ ": field `" ++ def.name ++
-                    "` sets `.visibility.plugin`, which Publr sets from the type");
+                // A ready-made rule (`publr.visibility.role(...)`) comes whole, its plugin
+                // empty: Publr fills it in. Naming one is never a plugin's to do.
+                const named: []const u8 = @field(values, part);
+
+                if (named.len > 0) {
+                    @compileError("record " ++ record_name ++ ": field `" ++ def.name ++
+                        "` sets `.visibility.plugin`, which Publr sets from the type");
+                }
+
+                continue;
             }
 
             @field(@field(def, group), part) = coerced(

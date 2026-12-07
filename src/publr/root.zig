@@ -229,6 +229,19 @@ pub const location = struct {
     pub const Operator = @import("model/conditions.zig").Operator;
     pub const Rule = @import("plugin/location_rule_define.zig").Rule;
 };
+/// Who sees a field's value among those who may read its record: `role(name)`,
+/// `roles(names)`, `plugin_only`, `rule("operation")`, each `unlisted(...)` to hide that the
+/// field exists from who does not see it.
+pub const visibility = struct {
+    pub const role = @import("model/visibility.zig").role;
+    pub const roles = @import("model/visibility.zig").roles;
+    pub const plugin_only = @import("model/visibility.zig").plugin_only;
+    pub const rule = @import("model/visibility.zig").rule;
+    pub const unlisted = @import("model/visibility.zig").unlisted;
+    pub const Asked = @import("model/visibility.zig").Asked;
+    pub const Reader = @import("model/visibility.zig").Reader;
+    pub const Answer = @import("model/visibility.zig").Answer;
+};
 pub const field = struct {
     pub const kind = @import("plugin/field_kind_define.zig").kind;
     /// What one field of `record.define`'s `.fields` takes: `.{ .validation = .{ .max_len =

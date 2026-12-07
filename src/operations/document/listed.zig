@@ -114,7 +114,7 @@ pub fn Of(comptime Domain: type) type {
                     rows,
                 );
 
-                @import("visibility.zig").strip(ctx, cached_def.fields, &parsed);
+                @import("visibility.zig").strip_record(ctx, cached_def.fields, record.id, &parsed);
 
                 text.* = std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch {
                     return error.OutOfMemory;

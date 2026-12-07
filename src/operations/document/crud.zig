@@ -200,7 +200,7 @@ pub fn Of(comptime Domain: type) type {
 
             if (visibility.any_hidden(type_row.def.fields)) {
                 readable = try copied(ctx, parsed);
-                visibility.strip(ctx, type_row.def.fields, &readable);
+                visibility.strip_record(ctx, type_row.def.fields, record.id, &readable);
             }
 
             const text = try std.json.Stringify.valueAlloc(ctx.arena, readable, .{});

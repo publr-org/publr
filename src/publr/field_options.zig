@@ -33,15 +33,28 @@ pub const Overrides = struct {
     visibility: Visibility = .{},
 };
 
-/// Who may read a field's value: by default whoever reads its record. A restricted field is
-/// read only by the plugin that declares it, people holding one of `roles`, and
-/// administrators; a special-category field (health data) only by the plugin and `roles`,
-/// never by administrators or agents, and never in views, exports, search or emails.
+/// Who sees a field's value among those who may read its record: by default all of them. A
+/// rule narrows it (`publr.visibility.role("clinic.doctor")`, `.roles(...)`, `.plugin_only`,
+/// or `.rule("operation")`, one of the plugin's own operations deciding per record); the
+/// declaring plugin always sees it, administrators only when a rule names their role. Who
+/// does not see it sees it locked (`message`), or, `unlisted`, not at all.
+///
+/// `restricted` and `special` are the old levels, kept until plugins move to rules:
+/// restricted is the plugin, `roles` and administrators; special the plugin and `roles` only.
 pub const Visibility = struct {
     restricted: bool = false,
     special: bool = false,
-    /// The roles that read it besides its plugin.
+    /// The roles that see it besides its plugin.
     roles: []const []const u8 = &.{},
+    /// Only its plugin sees it.
+    plugin_only: bool = false,
+    /// One of the plugin's own operations, by its name without the plugin's: asked per
+    /// record who sees it (`{ record, reader }` in, `{ visible }` out).
+    rule: []const u8 = "",
+    /// Who does not see it does not see that it exists: not drawn, left out of the API.
+    unlisted: bool = false,
+    /// Shown in its place, locked, to who does not see it; empty for Publr's own words.
+    message: []const u8 = "",
     /// The plugin declaring it: set by Publr from the type or field group it is on, never
     /// by a plugin declaring it.
     plugin: []const u8 = "",
