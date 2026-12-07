@@ -161,7 +161,8 @@ fn print_example(comptime Operation: type, out: *std.Io.Writer) Error!void {
             break :blk std.meta.eql(default, value);
         };
 
-        if (!is_default and !is_null(value)) {
+        // Decided as it builds: an empty list's printing is never compiled.
+        if (comptime !is_default and !is_null(value)) {
             out.print(" --{s} ", .{field_name}) catch return error.WriteFailed;
             try print_example_value(value, out);
         }
@@ -294,9 +295,12 @@ fn is_null(value: anytype) bool {
     comptime std.debug.assert(@typeInfo(Value) != .void);
 
     return switch (@typeInfo(Value)) {
-        .optional => value == null,
+        .optional => value == null or is_null(value.?),
         // An empty list is typed by leaving the flag out.
-        .pointer => |pointer| pointer.size == .slice and pointer.child != u8 and value.len == 0,
+        .pointer => |pointer| switch (pointer.size) {
+            .slice => pointer.child != u8 and value.len == 0,
+            else => false,
+        },
         else => false,
     };
 }
@@ -377,4 +381,13 @@ test "an example value prints the way a shell reads it, apostrophes inside doubl
 test {
     _ = example_json;
     _ = wrap;
+}
+
+test "an empty list in an example is typed by leaving its flag out" {
+    const none: []const []const u8 = &.{};
+    const maybe_none: ?[]const []const u8 = &.{};
+
+    try std.testing.expect(is_null(none));
+    try std.testing.expect(is_null(maybe_none));
+    try std.testing.expect(!is_null(@as([]const []const u8, &.{"a"})));
 }
