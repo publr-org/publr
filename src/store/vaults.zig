@@ -30,6 +30,27 @@ pub fn sealed_key(
     return row.sealed.bytes;
 }
 
+/// A vault and its key, still sealed.
+pub const Kept = struct {
+    name: []const u8,
+    sealed: db.Blob,
+};
+
+/// The first vault by name; null when Publr holds no vault's key yet.
+pub fn first(connection: *db.Db, arena: std.mem.Allocator) db.Error!?Kept {
+    std.debug.assert(connection.transaction_depth <= 8);
+    std.debug.assert(vault.name_len_max > 0);
+
+    var select = try connection.prepare("SELECT name, sealed FROM vaults ORDER BY name LIMIT 1");
+    defer select.finalize();
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    return try select.read(Kept, arena);
+}
+
 /// Keeps a new vault's sealed key; one already kept stays.
 pub fn put(connection: *db.Db, name: []const u8, sealed: []const u8, now_ms: i64) db.Error!void {
     std.debug.assert(vault.valid_name(name));

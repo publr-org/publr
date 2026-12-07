@@ -255,7 +255,7 @@ environment variable of the same name when a built-in plugin declares it or the 
 lists it in `PUBLR_SECRETS_FROM_ENVIRONMENT` (names separated by spaces or commas; an
 installed plugin names its own secrets, so for one a variable not listed is never read),
 else from what an administrator set (on the
-plugin's page or under Settings › Secrets, [`secret`](cli/secret.md)). With no value the
+plugin's page or under Settings › Security › Secrets, [`secret`](cli/secret.md)). With no value the
 request is refused in words: "Supplier API key isn't set" (`SecretMissing`).
 
 ### Connecting an account (OAuth)

@@ -1,0 +1,16 @@
+import { Publr } from "publr-jsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Code } from "@publr/ui/Code.ptsx";
+
+/** Settings › Security, when the database holds data sealed with a key this site does not
+ * have: restored without its `secret.key`, or with another one. */
+export function KeyMismatch() {
+  return (
+    <Callout tone="error" title={Publr.t("Sealed with a key this site does not have")}>
+      <span>
+        {Publr.t("Secrets and sensitive data in this database were sealed with another")} <Code>secret.key</Code>
+        {Publr.t(". Put back the one from your backup beside the database, or set PUBLR_SECRET_KEY to it, and start the site again. Until then they cannot be read, and nothing new can be saved.")}
+      </span>
+    </Callout>
+  );
+}

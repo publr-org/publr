@@ -74,6 +74,7 @@ pub const List = struct {
         return .{
             .secrets = listed.items,
             .key = try key_source(ctx),
+            .key_fits = try vault.key_fits(ctx),
             .total = set_count + @as(u32, @intCast(missing.len)),
         };
     }
@@ -279,7 +280,16 @@ pub fn key_of(ctx: *Ctx, want: Want) Error!?secrets.Key {
 
     const path = try key_path(ctx) orelse return null;
     const text = try key_text(ctx, path) orelse {
-        return if (want == .make) try make_key(ctx, path) else null;
+        if (want == .read) {
+            return null;
+        }
+
+        // A database restored without its key: a new one would never open what it holds.
+        if (try vault.holds_sealed(ctx)) {
+            return ctx.fail(key_missing);
+        }
+
+        return try make_key(ctx, path);
     };
 
     if (secrets.key_of(text)) |key| {
@@ -382,6 +392,14 @@ pub fn key_source(ctx: *Ctx) Error![]const u8 {
 
     return if (site_key.opened_key(ctx) != null) "opened" else "sealed";
 }
+
+const key_missing: sdk.operation.Failure = .{
+    .name = "KeyMissing",
+    .status = 503,
+    .message = "This database holds secrets and sensitive data sealed with a key that is " ++
+        "not here: put back secret.key from the backup beside the database, or set " ++
+        "PUBLR_SECRET_KEY to it",
+};
 
 const bad_key: sdk.operation.Failure = .{
     .name = "BadKey",

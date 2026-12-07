@@ -1,5 +1,5 @@
-//! Settings › Secrets: what plugins declare and what is set, with the plugins using each, a
-//! value pasted for each (never shown again), and Remove.
+//! Settings › Security › Secrets: what plugins declare and what is set, with the plugins
+//! using each, a value pasted for each (never shown again), and Remove.
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
@@ -13,22 +13,23 @@ const Context = admin.Context;
 const Error = admin.Error;
 const views = admin.views;
 
-pub const back = "/admin/settings/secrets";
+pub const back = "/admin/settings/security";
 pub const key_back = back ++ "/key";
+const secrets_back = back ++ "/secrets";
 const page_size: u32 = 50;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
 
     router.get(back, &list);
-    router.post(back ++ "/set", &set);
+    router.post(secrets_back ++ "/set", &set);
     router.get(key_back, &key_page);
     router.post(key_back ++ "/passkey", &add_passkey);
     router.post(key_back ++ "/decrypt", &decrypt);
     router.post(key_back ++ "/passkey/remove", &remove_passkey);
     router.post(key_back ++ "/disk", &back_to_disk);
     router.post(key_back ++ "/encrypt", &encrypt);
-    router.post(back ++ "/:name/remove", &remove);
+    router.post(secrets_back ++ "/:name/remove", &remove);
 }
 
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -72,7 +73,7 @@ fn screen(
             .source = item.source,
             .used_by = try std.mem.join(arena, ", ", item.used_by),
             .remove_action = if (kept)
-                try std.fmt.allocPrint(arena, "{s}/{s}/remove", .{ back, item.name })
+                try std.fmt.allocPrint(arena, "{s}/{s}/remove", .{ secrets_back, item.name })
             else
                 "",
         };
@@ -90,6 +91,7 @@ fn screen(
     try admin.screen(session, status, views.Secrets, .{
         .secrets = rows,
         .key = listed.key,
+        .key_fits = listed.key_fits,
         .range = pages.range,
         .previous_href = pages.previous_href,
         .next_href = pages.next_href,
@@ -98,7 +100,7 @@ fn screen(
     }, .{});
 }
 
-/// `POST /admin/settings/secrets/set`: a value for a secret, new or replacing.
+/// `POST /admin/settings/security/secrets/set`: a value for a secret, new or replacing.
 pub fn set(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
@@ -124,7 +126,7 @@ pub fn set(request: *Request, response: *Response, ctx: *Context) Error!void {
     try response.redirect(.see_other, back ++ "?saved=1");
 }
 
-/// `POST /admin/settings/secrets/:name/remove`.
+/// `POST /admin/settings/security/secrets/:name/remove`.
 pub fn remove(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
@@ -142,7 +144,7 @@ pub fn remove(request: *Request, response: *Response, ctx: *Context) Error!void 
     try response.redirect(.see_other, back);
 }
 
-/// Settings › Secrets › Encryption key: whether `secret.key` is encrypted, and the passkeys
+/// Settings › Security › Encryption key: whether `secret.key` is encrypted, and the passkeys
 /// that open it.
 pub fn key_page(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
@@ -209,6 +211,7 @@ fn key_screen(
 
     try admin.screen(session, status, views.SecretsKey, .{
         .key = listed.key,
+        .key_fits = listed.key_fits,
         .passkeys = rows,
         .passkeys_json = try slots_json(arena, slots),
         .script = try script_url(arena),
@@ -262,7 +265,7 @@ fn key_failed(session: *admin.Session, err: anyerror) Error!void {
     return key_screen(session, .unprocessable_content, "", problem);
 }
 
-/// `POST /admin/settings/secrets/key/passkey`: a passkey added as a way to open the key,
+/// `POST /admin/settings/security/key/passkey`: a passkey added as a way to open the key,
 /// with what it answered for the salt (`credential_id`, `salt`, `prf`, base64url). The first
 /// one encrypts `secret.key` in place.
 pub fn add_passkey(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -290,7 +293,7 @@ pub fn add_passkey(request: *Request, response: *Response, ctx: *Context) Error!
     try response.redirect(.see_other, key_back ++ "?key=added");
 }
 
-/// `POST /admin/settings/secrets/key/decrypt`: Reveal. `encryption.decrypt` with a passkey's
+/// `POST /admin/settings/security/key/decrypt`: Reveal. `encryption.decrypt` with a passkey's
 /// answer (`credential_id`, `prf`), then back to the page it was asked from.
 pub fn decrypt(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
@@ -308,7 +311,7 @@ pub fn decrypt(request: *Request, response: *Response, ctx: *Context) Error!void
     try response.redirect(.see_other, returned(session) orelse key_back ++ "?key=opened");
 }
 
-/// `POST /admin/settings/secrets/key/encrypt`: Encrypt. `encryption.encrypt`, then back to
+/// `POST /admin/settings/security/key/encrypt`: Encrypt. `encryption.encrypt`, then back to
 /// the page it was asked from, its sensitive data encrypted again.
 pub fn encrypt(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
@@ -335,8 +338,8 @@ fn returned(session: *admin.Session) ?[]const u8 {
     return if (safe) wanted else null;
 }
 
-/// `POST /admin/settings/secrets/key/passkey/remove`: one passkey (`credential_id`) no longer opens
-/// the key; never the last one.
+/// `POST /admin/settings/security/key/passkey/remove`: one passkey (`credential_id`) no
+/// longer opens the key; never the last one.
 pub fn remove_passkey(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
 
@@ -359,7 +362,7 @@ pub fn remove_passkey(request: *Request, response: *Response, ctx: *Context) Err
     try response.redirect(.see_other, key_back ++ "?key=removed");
 }
 
-/// `POST /admin/settings/secrets/key/disk`: `secret.key` decrypted in place from the key in
+/// `POST /admin/settings/security/key/disk`: `secret.key` decrypted in place from the key in
 /// memory, the passkeys no longer needed.
 pub fn back_to_disk(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);

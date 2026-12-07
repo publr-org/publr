@@ -139,3 +139,39 @@ test "a connection's token sealed with the project's key moves into the system v
     );
     try std.testing.expectEqual(@as(i64, 2), row.updated_at);
 }
+
+test "a database whose sealed data the key here does not open says so" {
+    try std.testing.expectEqual(@as(c_int, 0), Environment.setenv(secret.key_variable, key_hex, 1));
+    defer _ = Environment.unsetenv(secret.key_variable);
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try std.testing.expect(try vault.key_fits(&system));
+    try std.testing.expect(!try vault.holds_sealed(&system));
+
+    _ = try SDK.dispatch(&system, secret.Set, .{
+        .name = "STOCKS_API_KEY",
+        .value = "sk-new",
+    });
+    try std.testing.expect(try vault.key_fits(&system));
+    try std.testing.expect((try SDK.dispatch(&system, secret.List, .{})).key_fits);
+
+    // Another key: the system vault's key no longer opens, and nothing reads as unset.
+    const other_hex = "88888888888888888888888888888888" ++ "88888888888888888888888888888888";
+
+    const other_set = Environment.setenv(secret.key_variable, other_hex, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), other_set);
+    try std.testing.expect(!try vault.key_fits(&system));
+    try std.testing.expect(!(try SDK.dispatch(&system, secret.List, .{})).key_fits);
+    try std.testing.expectError(error.Failed, secret.value_of(&system, "STOCKS_API_KEY"));
+
+    // No key at all, with sealed data kept.
+    try std.testing.expectEqual(@as(c_int, 0), Environment.unsetenv(secret.key_variable));
+    try std.testing.expect(!try vault.key_fits(&system));
+}

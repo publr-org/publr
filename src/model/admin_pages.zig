@@ -99,8 +99,8 @@ pub const all = [_]Page{
         .group = .general,
     },
     .{
-        .page = "settings/secrets",
-        .label = "Secrets",
+        .page = "settings/security",
+        .label = "Security",
         .icon = "lock",
         .who = .secrets,
         .group = .general,

@@ -99,6 +99,57 @@ pub fn open_in_system(ctx: *Ctx, bound: []const u8, sealed: []const u8) Error!?O
     };
 }
 
+/// Whether the database holds anything sealed with a project's key: a vault's key, or a
+/// secret kept from before secrets moved into the system vault.
+pub fn holds_sealed(ctx: *Ctx) Error!bool {
+    std.debug.assert(ctx.now_ms >= 0);
+    std.debug.assert(vault_model.name_len_max > 0);
+
+    if (try store.vaults.first(ctx.db, ctx.arena) != null) {
+        return true;
+    }
+
+    return try store.secrets.count(ctx.db) > 0;
+}
+
+/// Whether the project's key here opens what the database holds sealed: false when it holds
+/// sealed data and the key is missing or another one (a database restored without its
+/// `secret.key`). True when nothing is sealed yet, and while the key is encrypted and not
+/// revealed, which is said on its own.
+pub fn key_fits(ctx: *Ctx) Error!bool {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (std.mem.eql(u8, try secret.key_source(ctx), "sealed")) {
+        return true;
+    }
+
+    const project = try secret.key_of(ctx, .read) orelse return !try holds_sealed(ctx);
+
+    if (try store.vaults.first(ctx.db, ctx.arena)) |kept| {
+        const bound = try std.fmt.allocPrint(ctx.arena, "vault:{s}", .{kept.name});
+
+        return try opens(ctx, project, bound, kept.sealed.bytes);
+    }
+
+    const named = try store.secrets.names_page(ctx.db, ctx.arena, 0, 1);
+
+    if (named.len == 0) {
+        return true;
+    }
+
+    const row = try store.secrets.get(ctx.db, ctx.arena, named[0].name) orelse return true;
+
+    return try opens(ctx, project, row.name, row.sealed.bytes);
+}
+
+fn opens(ctx: *Ctx, key: secrets.Key, bound: []const u8, sealed: []const u8) Error!bool {
+    std.debug.assert(bound.len > 0);
+
+    const opened = secrets.open(ctx.arena, key, bound, sealed) catch return error.OutOfMemory;
+
+    return opened != null;
+}
+
 /// The holder a file sealed for `key` names, as hex: how a file says which key opens it.
 pub fn holder_hex(arena: std.mem.Allocator, key: sealed_file.Key) Error![]const u8 {
     std.debug.assert(sealed_file.holder_bytes == 16);
@@ -118,5 +169,6 @@ const no_project_key: sdk.operation.Failure = .{
 const unopened: sdk.operation.Failure = .{
     .name = "Sealed",
     .status = 500,
-    .message = "A vault's key does not open with the project's key: was PUBLR_SECRET_KEY changed?",
+    .message = "A vault's key does not open with the project's key: secret.key or " ++
+        "PUBLR_SECRET_KEY is not the one this database was sealed with",
 };

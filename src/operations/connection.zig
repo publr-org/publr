@@ -232,7 +232,7 @@ const not_ready: sdk.operation.Failure = .{
     .name = "NotReady",
     .status = 409,
     .message = "The OAuth app's client id isn't set, and the plugin names no relay: " ++
-        "set it under Settings › Secrets first",
+        "set it under Settings › Security › Secrets first",
 };
 
 const no_key: sdk.operation.Failure = .{

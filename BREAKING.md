@@ -14,6 +14,15 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `admin:/admin/settings/secrets`
+
+Secrets moved under Settings › Security. A plugin page linking to the Secrets page links to
+the new address; the old one answers 404.
+
+Before: `<Link href="/admin/settings/secrets">Set it under Settings › Secrets</Link>`
+
+After: `<Link href="/admin/settings/security">Set it under Settings › Security › Secrets</Link>`
+
 ### `call:record.list`
 
 `total` is `null` unless `count` is true. It was `0` when nothing was counted, which reads

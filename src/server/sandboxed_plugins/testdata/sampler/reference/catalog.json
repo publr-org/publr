@@ -1314,7 +1314,7 @@
     "options": [],
     "tour": [
       {
-        "go": "/admin/settings/secrets",
+        "go": "/admin/settings/security",
         "find": "SAMPLER_KEY",
         "say": "The key the sampler declares, used by sampler, Missing until it is set."
       }

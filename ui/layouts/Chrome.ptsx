@@ -146,7 +146,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                 {Publr.request.admin.sealing === "sealed" && (
                   <form
                     method="post"
-                    action={"/admin/settings/secrets/key/decrypt?return=" + Publr.request.admin.path}
+                    action={"/admin/settings/security/key/decrypt?return=" + Publr.request.admin.path}
                     data-site-key="open"
                     data-passkeys={Publr.request.admin.sealing_passkeys}
                   >
@@ -159,7 +159,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                   </form>
                 )}
                 {Publr.request.admin.sealing === "opened" && (
-                  <form method="post" action={"/admin/settings/secrets/key/encrypt?return=" + Publr.request.admin.path}>
+                  <form method="post" action={"/admin/settings/security/key/encrypt?return=" + Publr.request.admin.path}>
                     <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
                     <DropdownMenuItem type="submit">
                       <Icon name="lock" size="sm" />

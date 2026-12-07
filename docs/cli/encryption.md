@@ -1,6 +1,6 @@
 # CLI: `encryption`
 
-Sensitive data while `secret.key` is encrypted with passkeys (Settings › Secrets ›
+Sensitive data while `secret.key` is encrypted with passkeys (Settings › Security ›
 Encryption key). Then the server starts without the key: sensitive data stays encrypted
 and reads as encrypted until someone allowed to decrypt it opens the key with a passkey.
 From then on every record decrypts for whoever may read it, until the server stops or

@@ -52,7 +52,10 @@ pub const List = struct {
     pub const details =
         \\Each with where its value comes from (`environment`, `kept` or `missing`) and the
         \\plugins that declare it; never a value. `key` says where the project's key is:
-        \\`environment`, `file`, or `none` until a secret is first set.
+        \\`environment`, `file`, or `none` until a secret is first set. `key_fits` is false when
+        \\the database holds sealed data that key does not open (restored without its
+        \\`secret.key`, or with another one): nothing sealed can be read or sealed again
+        \\until the right key is back.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {
@@ -62,6 +65,7 @@ pub const List = struct {
     pub const Out = struct {
         secrets: []const Listed,
         key: []const u8,
+        key_fits: bool = true,
         total: u32 = 0,
     };
     pub const field_docs: operation.Docs(In) = .{

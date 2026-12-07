@@ -9,8 +9,8 @@ it or `PUBLR_SECRETS_FROM_ENVIRONMENT` lists it (names separated by spaces or co
 from what
 an administrator set here, sealed in the system vault, whose key is sealed with the
 project's key: `PUBLR_SECRET_KEY` (64 hex digits), else `secret.key` beside the database
-(mode 0600, made when the first secret is set). Back the key up with the database: without it, what was set cannot be read again.
-`secret.key` may be encrypted with passkeys instead (Settings › Secrets › Encryption key):
+(mode 0600, made when the first secret is set). Back the key up with the database: without it, what was set cannot be read again. A database that already holds sealed data never gets a new key made beside it: setting a value is refused (`KeyMissing`) until the right key is back, and `secret list` answers `key_fits: false` while the key here does not open what is sealed.
+`secret.key` may be encrypted with passkeys instead (Settings › Security › Encryption key):
 the file then holds the key only as each passkey wraps it, and after each start values
 read as encrypted until a passkey decrypts it ([`encryption`](encryption.md)). A
 value is never answered back. Administrators only; no plugin reaches these, but for

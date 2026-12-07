@@ -138,7 +138,7 @@ const row_actions = [_]publr.plugin.RowAction{.{
     .operation = ReadLogs.operation,
 }};
 
-/// Secrets sampler declares, listed with it under Settings › Secrets either way it runs.
+/// Secrets sampler declares, listed with it under Settings › Security › Secrets either way it runs.
 const Secrets = struct {
     /// Sampler key
     ///

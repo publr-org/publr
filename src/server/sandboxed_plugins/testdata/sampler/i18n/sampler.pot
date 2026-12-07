@@ -250,11 +250,11 @@ msgid "Every part of the plugin contract a sandboxed plugin can declare, once, s
 msgstr ""
 
 #: main.zig
-msgid "Secrets sampler declares, listed with it under Settings › Secrets either way it runs"
+msgid "Secrets sampler declares, listed with it under Settings › Security › Secrets either way it runs"
 msgstr ""
 
 #: main.zig
-msgid "Secrets sampler declares, listed with it under Settings › Secrets either way it runs."
+msgid "Secrets sampler declares, listed with it under Settings › Security › Secrets either way it runs."
 msgstr ""
 
 #: main.zig

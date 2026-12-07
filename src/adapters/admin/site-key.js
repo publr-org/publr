@@ -1,4 +1,4 @@
-// `secret.key` encrypted by passkeys: Settings › Secrets › Encryption key adds them (a new
+// `secret.key` encrypted by passkeys: Settings › Security › Encryption key adds them (a new
 // passkey with the PRF extension, then its PRF answer to a fresh salt), and Reveal, on a
 // record's bar or in the account menu, asks any of the site's passkeys for its answer to its
 // own salt (`encryption.decrypt`). The answer is posted to the server, which wraps or
