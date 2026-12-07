@@ -30,13 +30,16 @@ pub fn Of(comptime Domain: type) type {
         /// values out: they are asked for when it goes live (`refuse_incomplete`).
         pub fn parse_document(
             ctx: *Ctx,
-            def: Def,
+            given: Def,
             text: []const u8,
             fresh: bool,
             drafting: bool,
         ) Error!Value {
-            std.debug.assert(def.fields.len <= model.field.fields_max);
+            std.debug.assert(given.fields.len <= model.field.fields_max);
             std.debug.assert(ctx.now_ms >= 0);
+
+            // A record sealed end to end holds its title alone here.
+            const def = try @import("sealing.zig").stored_def(ctx.arena, given);
 
             if (text.len == 0 or text.len > documents.document_bytes_max) {
                 return error.Invalid;
@@ -71,9 +74,11 @@ pub fn Of(comptime Domain: type) type {
 
         /// A document going live checked whole, a required value or the title left out among
         /// the rest.
-        pub fn refuse_incomplete(ctx: *Ctx, def: Def, document: Value) Error!void {
+        pub fn refuse_incomplete(ctx: *Ctx, given: Def, document: Value) Error!void {
             std.debug.assert(document == .object);
-            std.debug.assert(def.fields.len <= model.field.fields_max);
+            std.debug.assert(given.fields.len <= model.field.fields_max);
+
+            const def = try @import("sealing.zig").stored_def(ctx.arena, given);
 
             try refuse_problems(ctx, def, document, false);
             _ = try titled(ctx, def, document, false);

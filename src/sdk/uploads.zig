@@ -50,7 +50,12 @@ pub fn check(ctx: *Ctx, rules: []const Rule, input: []const u8) Error!void {
         }
 
         if (!kept(ctx, given)) {
-            return ctx.refuse(try problem(ctx, rule.field, "Send the file with the form."));
+            const message = if (rule.sealed)
+                "Send it with the form, which seals it in your browser."
+            else
+                "Send the file with the form.";
+
+            return ctx.refuse(try problem(ctx, rule.field, message));
         }
     }
 }

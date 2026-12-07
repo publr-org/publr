@@ -50,6 +50,7 @@ pub const ai_markdown = @import("model/ai_markdown.zig");
 pub const removal = @import("model/removal.zig");
 pub const secrets = @import("model/secrets.zig");
 pub const recovery_code = @import("model/recovery_code.zig");
+pub const sealed_record = @import("model/sealed_record.zig");
 pub const connections = @import("model/connections.zig");
 pub const relay = @import("model/relay.zig");
 pub const internal_record = @import("model/internal_record.zig");

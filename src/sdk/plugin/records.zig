@@ -152,9 +152,9 @@ fn vault_of(
 
         const vault: vault_model.Vault = if (encrypted) vault_model.system else options.vault;
 
-        if (kind != .media and vault.encrypted == .end_to_end) {
-            @compileError("record " ++ name ++ ": records sealed end to end are not built " ++
-                "yet; `.encrypted = true` (or a vault `.encrypted = .at_rest`) seals them at rest");
+        if (kind == .settings and vault.encrypted == .end_to_end) {
+            @compileError("record " ++ name ++ ": settings are sealed at rest; a vault " ++
+                "that is end to end takes records its visitors send (`publr.Sealed`)");
         }
 
         if (!vault_model.valid_name(vault.name)) {

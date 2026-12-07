@@ -356,6 +356,10 @@ pub const Money = @import("money.zig").Money;
 /// operation's `.fields` (`.type`, `.accept`, `.max_size`). Publr keeps the file as a private
 /// file of the plugin's media type and hands over this reference to it.
 pub const Upload = @import("model/upload.zig").Upload;
+/// A record a visitor's browser sealed before sending it: `letter: publr.Sealed`, its rule in
+/// the operation's `.fields` (`.type`: the plugin's record type in a vault that is end to
+/// end). Publr keeps it, title in clear, and hands over this reference to it.
+pub const Sealed = @import("model/upload.zig").Sealed;
 
 /// A plugin's own type of files (a job board's CVs): `publr.media.define(Document, .{ .name })`.
 pub const media = struct {

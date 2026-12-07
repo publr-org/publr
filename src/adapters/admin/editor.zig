@@ -1228,6 +1228,20 @@ pub fn Editor(comptime domain: Domain) type {
                 },
             };
 
+            if (sealing_rules.end_to_end(def)) {
+                const sent = if (shape.loaded) |full|
+                    admin.time_text(arena, session.local_ms(full.row.created_at))
+                else
+                    "";
+
+                return admin.screen(session, .ok, views.SealedRecord, .{
+                    .title = title,
+                    .parents = try sealed_parents(arena, parents),
+                    .sent = sent,
+                    .fields = try sealed_fields_of(arena, def),
+                }, one_type);
+            }
+
             // A visual type's record, new or saved: the block editor fills the sheet over its
             // field. A saved one also gets its template, parts and patterns.
             const visual = model.editor.field_of(def.editor, def.editor_config, def.fields);
@@ -3760,6 +3774,48 @@ fn record_bars(session: *admin.Session, def: Def, record_id: []const u8) Error!?
         .csrf = session.csrf_token(),
         .items = items,
     });
+}
+
+const sealing_rules = @import("../../operations/document/sealing.zig");
+
+fn sealed_parents(
+    arena: std.mem.Allocator,
+    parents: []const views.RecordForm.ParentsItem,
+) Error![]const views.SealedRecord.ParentsItem {
+    std.debug.assert(parents.len > 0);
+
+    const out = try arena.alloc(views.SealedRecord.ParentsItem, parents.len);
+
+    for (parents, out) |parent, *item| {
+        item.* = .{
+            .label = parent.label,
+            .href = parent.href,
+        };
+    }
+
+    return out;
+}
+
+/// The labels of the fields a record sealed end to end keeps sealed: all but its title.
+fn sealed_fields_of(
+    arena: std.mem.Allocator,
+    def: Def,
+) Error![]const views.SealedRecord.FieldsItem {
+    std.debug.assert(sealing_rules.end_to_end(def));
+
+    var out: std.ArrayList(views.SealedRecord.FieldsItem) = .empty;
+
+    for (def.fields) |field| {
+        if (std.mem.eql(u8, field.name, def.title_field)) {
+            continue;
+        }
+
+        try out.append(arena, .{
+            .label = field.label,
+        });
+    }
+
+    return out.items;
 }
 
 /// Whether the whole record is kept sealed (its type in a vault, or its rule chose one).

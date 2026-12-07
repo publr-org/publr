@@ -6,13 +6,14 @@
 //!
 //! A visitor may also send a confidential document (`app.jobs.confide`): a file in a vault
 //! that is end to end. Their browser seals it before it is sent and gives them the key; the
-//! site keeps it sealed and nobody here ever opens it.
+//! site keeps it sealed and nobody here ever opens it. A letter (`app.jobs.write_letter`) is
+//! sealed the same way, a record this time: its sender's name in clear, the rest sealed.
 const std = @import("std");
 const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.9.0",
+    .version = "0.10.0",
 };
 
 /// CV
@@ -47,6 +48,25 @@ pub const Documents = publr.media.define(Document, .{
     .name = "jobs.document",
     .vault = Confidential,
     .title_field = .title,
+});
+
+/// Letter
+///
+/// A letter an applicant wrote: sealed by their browser before it was sent, all but their
+/// name; only they hold the key.
+pub const Letter = struct {
+    /// Name
+    name: []const u8,
+    /// Letter
+    body: []const u8 = "",
+    /// Expected salary
+    salary: []const u8 = "",
+};
+
+pub const Letters = publr.record.define(Letter, .{
+    .name = "jobs.letter",
+    .title_field = .name,
+    .vault = Confidential,
 });
 
 /// Confidential submission
@@ -428,6 +448,51 @@ fn confide(ctx: *publr.Ctx, in: ConfideIn) publr.Error!ConfideOut {
     };
 }
 
+pub const WriteLetterIn = struct {
+    /// The letter, sealed by its sender's browser
+    letter: publr.Sealed,
+};
+
+pub const WriteLetterOut = struct {
+    /// The letter kept
+    letter: []const u8,
+};
+
+/// Send a sealed letter
+///
+/// Anyone may send one from an app's page that includes Publr's sealing script
+/// (`/_app/vault.js`), its fields named `letter.name`, `letter.body`, `letter.salary`: the
+/// browser keeps the name in clear, seals the rest and gives the sender its key. Only that key
+/// opens it, at `/_app/vault`.
+///
+/// Example:
+///   in: { "letter": { "id": "0190a1b2c3d40001a1b2c3d4", "title": "Ann" } }
+///   out: { "letter": "0190a1b2c3d40001a1b2c3d4" }
+pub const WriteLetter = publr.operation.define(WriteLetterIn, WriteLetterOut, .{
+    .name = "write_letter",
+    .kind = .write,
+    .untrusted_callers = true,
+    .fields = .{
+        .letter = .{
+            .type = "jobs.letter",
+        },
+    },
+    .run = write_letter,
+});
+
+fn write_letter(ctx: *publr.Ctx, in: WriteLetterIn) publr.Error!WriteLetterOut {
+    std.debug.assert(in.letter.sealed.len == 0);
+    _ = ctx;
+
+    if (in.letter.id.len == 0) {
+        return error.Invalid;
+    }
+
+    return .{
+        .letter = in.letter.id,
+    };
+}
+
 const permissions = .{
     .{
         .key = "users.names",
@@ -449,8 +514,17 @@ pub const plugin = publr.plugin.define(manifest, .{
         CaseNotes,
         Interviews,
         Candidates,
+        Letters,
     },
-    .operations = &.{ Apply, Confide, SealedInterview, FindCandidate, HiringBar, ConsentBar },
+    .operations = &.{
+        Apply,
+        Confide,
+        WriteLetter,
+        SealedInterview,
+        FindCandidate,
+        HiringBar,
+        ConsentBar,
+    },
     .bars = &[_]publr.plugin.Bar{
         .{
             .place = .admin,

@@ -4,27 +4,30 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
-  <title>Your sealed files</title>
+  <title>What you sent sealed</title>
   <style>
     body { font: 16px/1.5 system-ui, sans-serif; color: #111; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
     h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
     .note { color: #555; margin: 0 0 1.5rem; }
     label { display: block; font-weight: 600; margin-bottom: .5rem; }
     ul { list-style: none; padding: 0; margin: 1.5rem 0 0; }
-    li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .75rem 0; border-top: 1px solid #ddd; }
+    li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; padding: .75rem 0; border-top: 1px solid #ddd; }
+    dl { flex-basis: 100%; margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+    dt { font-weight: 600; }
+    dd { margin: 0; white-space: pre-wrap; }
     button { padding: .4rem .9rem; }
     [role=alert] { color: #b00020; }
   </style>
   <script src="vault.js" defer></script>
 </head>
 <body>
-  <h1>Your sealed files</h1>
-  <p class="note">Files you sent sealed in your browser open only with your key. Choose the key you saved; it stays on this device and is never sent.</p>
+  <h1>What you sent sealed</h1>
+  <p class="note">What you sent sealed in your browser opens only with your key. Choose the key you saved; it stays on this device and is never sent.</p>
   <label for="key">Your key file</label>
   <input id="key" type="file" accept=".txt,text/plain" />
   <label for="pasted" style="margin-top:1rem">Or paste your key</label>
   <input id="pasted" autocomplete="off" spellcheck="false" style="width:100%;font:13px monospace;padding:.4rem;box-sizing:border-box" />
-  <button id="use" type="button" style="margin-top:.5rem">Show my files</button>
+  <button id="use" type="button" style="margin-top:.5rem">Show what I sent</button>
   <p id="said" role="alert"></p>
   <ul id="files"></ul>
   <script>
@@ -52,12 +55,17 @@
         return;
       }
       const holder = PublrVault.hex(await PublrVault.holderOf(key));
-      const answer = await fetch(`${base}vault/files?holder=${holder}`);
-      const files = answer.ok ? await answer.json() : [];
-      if (files.length === 0) {
-        said.textContent = "No files here are sealed with this key.";
+      const answers = await Promise.all([
+        fetch(`${base}vault/files?holder=${holder}`),
+        fetch(`${base}vault/records?holder=${holder}`),
+      ]);
+      const files = answers[0].ok ? await answers[0].json() : [];
+      const records = answers[1].ok ? await answers[1].json() : [];
+      if (files.length === 0 && records.length === 0) {
+        said.textContent = "Nothing here is sealed with this key.";
         return;
       }
+      for (const held of records) showRecord(key, held);
       for (const held of files) {
         const row = document.createElement("li");
         const what = document.createElement("span");
@@ -92,6 +100,38 @@
         row.append(what, open);
         list.append(row);
       }
+    }
+
+    function showRecord(key, held) {
+      const row = document.createElement("li");
+      const what = document.createElement("span");
+      what.textContent = `${held.title}, sent ${new Date(held.created_at).toLocaleString()}`;
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open";
+      open.addEventListener("click", async () => {
+        open.disabled = true;
+        try {
+          const bytes = Uint8Array.from(atob(held.sealed), (c) => c.charCodeAt(0));
+          const fields = await PublrVault.openRecord(key, held.described.type, bytes);
+          const shown = document.createElement("dl");
+          for (const field of held.described.fields) {
+            if (!(field.name in fields)) continue;
+            const term = document.createElement("dt");
+            const value = document.createElement("dd");
+            term.textContent = field.label;
+            value.textContent = fields[field.name] === null ? "" : String(fields[field.name]);
+            shown.append(term, value);
+          }
+          row.append(shown);
+          open.remove();
+        } catch (error) {
+          said.textContent = "It did not open: " + error.message;
+          open.disabled = false;
+        }
+      });
+      row.append(what, open);
+      list.append(row);
     }
   </script>
 </body>

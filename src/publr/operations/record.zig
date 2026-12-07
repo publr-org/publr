@@ -28,6 +28,7 @@ pub const PublishVersion = versions.PublishVersion;
 pub const SaveIntoScheduled = versions.SaveIntoScheduled;
 pub const TransitionMany = @import("record/many.zig").TransitionMany;
 pub const CreateMany = @import("record/create_many.zig").CreateMany;
+pub const TakeSealed = @import("record/taken.zig").TakeSealed;
 pub const DeclineRequest = @import("record/requests.zig").DeclineRequest;
 pub const HoldBack = @import("record/hold_back.zig").HoldBack;
 pub const Shown = @import("record/shown.zig").Shown;

@@ -195,6 +195,13 @@ fn check_content_type(
 }
 
 /// Every term a document assigns exists and belongs to the field's taxonomy.
+const read_only_sealed: sdk.operation.Failure = .{
+    .name = "SealedEndToEnd",
+    .status = 409,
+    .message = "A record sealed end to end is read only: its sender's browser sealed it, " ++
+        "and nobody here can open or change it.",
+};
+
 fn check_record_document(
     ctx: *Ctx,
     def: store.content_types.Def,
@@ -202,6 +209,14 @@ fn check_record_document(
 ) Error!void {
     std.debug.assert(parsed == .object);
     std.debug.assert(def.fields.len <= model.field.fields_max);
+
+    const sealing = @import("document/sealing.zig");
+
+    // Nobody here can read what its sender sealed, so nobody changes it either: only Publr
+    // keeps it and its plugin may name it.
+    if (sealing.end_to_end(def) and ctx.caller != .system and ctx.plugin.len == 0) {
+        return ctx.fail(read_only_sealed);
+    }
 
     var assigning = model.taxonomy.terms_fields(def.fields);
 
@@ -677,8 +692,10 @@ pub const operations = [_]type{
     Referrers,      Delete,            DiscardChanges, Purge,          Validate,     Shown,
     Query,          Reach,             TransitionMany, DeclineRequest, TransitionAt, Unschedule,
     Markers,        Helps,             HoldBack,       RunScheduled,   Reschedule,   SaveVersion,
-    PublishVersion, SaveIntoScheduled, CreateMany,
+    PublishVersion, SaveIntoScheduled, CreateMany,     TakeSealed,
 };
+
+pub const TakeSealed = @import("record/taken.zig").TakeSealed;
 
 const SDK = registry.SDK;
 

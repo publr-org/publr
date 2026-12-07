@@ -235,6 +235,21 @@ it is read.
 </form>
 ```
 
+**Sealed records.** An operation whose input takes a record sealed end to end
+(`publr.Sealed`) is called from a page that includes `/_app/vault.js`, its form naming the
+record's fields under the input's. The script seals them in the browser, keeps the title in
+clear, sends the rest as one sealed file and gives the visitor the key; they open what they
+sent at `/_app/vault`. Sent without the script, the call is refused.
+
+```html
+<script src="/_app/vault.js" defer></script>
+<form method="post" action="/_actions/app.jobs.write_letter">
+  <input name="letter.name" required>
+  <textarea name="letter.body"></textarea>
+  <button>Send sealed</button>
+</form>
+```
+
 **Other sites.** An operation for untrusted callers is the author's promise that anyone may
 call it, so a page on another site may too (no other operation answers it): it asks first (the browser's `OPTIONS`,
 answered with `Access-Control-Allow-Origin: *`) and posts JSON with `Publr-Request: 1`.

@@ -30,6 +30,43 @@ fn plain_of(arena: std.mem.Allocator, def: Def) error{OutOfMemory}![]const []con
     return kept;
 }
 
+/// Whether the type's records are sealed in their sender's browser: a record type (not a
+/// media type) in a vault that is end to end. Such a record keeps its title in clear and its
+/// other fields as one sealed value only the sender's key opens (`store.sealed_records`).
+pub fn end_to_end(def: Def) bool {
+    std.debug.assert(def.handle.len > 0);
+
+    const in = def.vault orelse return false;
+
+    return def.kind != .media and in.encrypted == .end_to_end;
+}
+
+/// The definition a record of the type is checked and written by: for a type sealed end to
+/// end, its title and slug alone (nothing else is ever here in clear); any other as it is.
+pub fn stored_def(arena: std.mem.Allocator, def: Def) error{OutOfMemory}!Def {
+    std.debug.assert(def.fields.len <= model.field.fields_max);
+
+    if (!end_to_end(def)) {
+        return def;
+    }
+
+    var kept: std.ArrayList(model.field.Def) = .empty;
+
+    for (def.fields) |field| {
+        const titled = std.mem.eql(u8, field.name, def.title_field);
+
+        if (titled or std.mem.eql(u8, field.name, "slug")) {
+            try kept.append(arena, field);
+        }
+    }
+
+    var narrowed = def;
+
+    narrowed.fields = kept.items;
+
+    return narrowed;
+}
+
 /// The vault a type's values are sealed in at rest; null for a type in clear, and for a media
 /// type, whose files are what its vault seals (`operations/media`), not its record's values.
 fn vault_of(def: Def) ?@import("../../publr/model/vault.zig").Vault {
@@ -235,6 +272,10 @@ pub fn write(
     const known = registry.kinds(ctx);
 
     if (comptime @hasDecl(values, "write_sealed")) {
+        if (end_to_end(def)) {
+            return write_end_to_end(values, ctx, def, record_id, slot, type_id, value);
+        }
+
         if (try of(ctx, def, value)) |sealing| {
             return values.write_sealed(
                 known,
@@ -251,6 +292,32 @@ pub fn write(
     }
 
     return values.write(known, ctx, ctx.db, record_id, slot, type_id, fields, value);
+}
+
+/// A record sealed end to end written again (its title changed, a version restored, its
+/// type's fields moved): its title as any record's, its sealed rows kept as they came.
+fn write_end_to_end(
+    comptime values: type,
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    slot: []const u8,
+    type_id: []const u8,
+    value: std.json.Value,
+) Error!void {
+    std.debug.assert(end_to_end(def));
+    std.debug.assert(record_id.len > 0);
+
+    const kept = try store.sealed_records.of(ctx.db, ctx.arena, record_id);
+    const stored = try stored_def(ctx.arena, def);
+
+    const known = registry.kinds(ctx);
+
+    try values.write(known, ctx, ctx.db, record_id, slot, type_id, stored.fields, value);
+
+    if (kept) |sealed| {
+        try store.sealed_records.put(ctx.db, record_id, slot, type_id, sealed);
+    }
 }
 
 /// The record's rows with every sealed value opened; as they are for a type in clear. A
@@ -420,6 +487,10 @@ fn rewritten(
 pub fn type_notice(arena: std.mem.Allocator, def: Def) Error![]const u8 {
     std.debug.assert(def.handle.len > 0);
 
+    if (end_to_end(def)) {
+        return end_to_end_notice;
+    }
+
     if (vault_of(def)) |in| {
         return std.fmt.allocPrint(arena, "Records of this type are kept sealed in {s}; " ++
             "their titles stay in clear.", .{try vault_words(arena, in)}) catch
@@ -455,6 +526,10 @@ pub fn notice_of(ctx: *Ctx, def: Def, record_id: []const u8) Error![]const u8 {
 
     const arena = ctx.arena;
 
+    if (end_to_end(def)) {
+        return end_to_end_notice;
+    }
+
     if (vault_of(def)) |in| {
         return std.fmt.allocPrint(arena, "This record's values are kept sealed in {s}; " ++
             "its title stays in clear.", .{try vault_words(arena, in)}) catch
@@ -483,6 +558,10 @@ pub fn notice_of(ctx: *Ctx, def: Def, record_id: []const u8) Error![]const u8 {
         try vault_words(arena, in),
     }) catch error.OutOfMemory;
 }
+
+const end_to_end_notice = "Sealed end to end: its sender's browser sealed it before " ++
+    "sending it, and only their key opens it. Nobody here can read or change it; its title " ++
+    "stays in clear.";
 
 fn vault_words(arena: std.mem.Allocator, in: Vault) Error![]const u8 {
     std.debug.assert(in.name.len > 0);

@@ -1580,6 +1580,20 @@ sent with says so on its field: `.fields = .{ .cv = .{ .options = .{ .media = .{
 itself, are then refused a change beside the field. Sandboxed plugins declare one the same
 way.
 
+A **record sealed end to end** is a record type with `.vault` naming such a vault
+(`publr.record.define(Letter, .{ .name = "jobs.letter", .title_field = .name, .vault =
+Confidential })`). Its sender's browser seals it before it is sent: the title stays in
+clear, every other field is sealed together, and only the sender's key opens it. An
+operation takes one in a `publr.Sealed` field, its rule naming the type (`.fields = .{
+.letter = .{ .type = "jobs.letter" } }`, `.max_size` up to 1 MiB, 64 KiB when left out);
+Publr checks only its layout and size, keeps it before the operation runs and hands over
+`.id` and `.title`. The page's form names the record's fields under the input's
+(`letter.name`, `letter.body`) and includes `/_app/vault.js`, which seals them and gives
+the sender the key; they open what they sent at `/_app/vault`. Nobody here reads it: staff
+see its title and which fields are sealed, and nobody but Publr and its plugin writes to it.
+The build refuses such a type with a reference, a `.lookup` or a field `.encrypted` of its
+own, and a settings type sealed so.
+
 A page shows its type's files with the admin's own library: `<MediaLibrary type="invoice_file" />`
 (`@publr/admin/MediaLibrary.ptsx`) is the whole of Media's screen for that type, the bar,
 the explorer, the tiles and a file opened in place, reading the files of the address it

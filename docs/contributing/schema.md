@@ -925,6 +925,12 @@ answers "who points at this id" (`record referrers`). Long text is stored in the
 out of both indexes. Uniqueness within a type (a slug) is checked by the
 write inside its transaction through the lookup index.
 
+A field path starting with `~` is no field's: `<field>~lookup` holds a sealed field's keyed
+fingerprint, and a record sealed in its sender's browser keeps `~sealed` (its sealed fields,
+base64, `long`) and `~holder` (the key it needs, hex, `text`, so the lookup index finds a
+key's records) beside its title (`store/sealed_records.zig`). Writing such a record again
+keeps both as they came.
+
 ## `record_search`
 
 FTS5 index over the values of fields marked `searchable`, one row per value,

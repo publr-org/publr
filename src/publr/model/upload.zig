@@ -36,6 +36,26 @@ pub const Upload = struct {
     size: u64,
 };
 
+/// A record a visitor's browser sealed before sending it (its type's vault is end to end):
+/// `letter: publr.Sealed`, its rule in the operation's `.fields` (`.type`, `.max_size`).
+/// The form names the record's fields under the input's (`letter.name`, `letter.body`); the
+/// browser keeps the title in clear and seals the rest. Publr checks only its layout and
+/// size, keeps it as a record of the plugin's type, and the operation gets this reference to
+/// it. Nobody here ever reads what was sealed.
+pub const Sealed = struct {
+    /// The record Publr kept, of the plugin's type
+    id: []const u8 = "",
+    /// Its title, in clear
+    title: []const u8 = "",
+    /// What the browser sealed; empty by the time the operation runs
+    sealed: []const u8 = "",
+};
+
+/// The most a sealed record may be, whatever a field asks.
+pub const sealed_bytes_max: u64 = 1 << 20;
+/// What a sealed record may be when its field does not say.
+pub const sealed_bytes_default: u64 = 64 << 10;
+
 /// The most a visitor's file may be, whatever a field asks: what the site keeps of a file.
 pub const bytes_max: u64 = 32 << 20;
 /// Most kinds one field may accept.
@@ -52,6 +72,9 @@ pub const Rule = struct {
     accept: []const []const u8 = &.{},
     /// The largest file taken, in bytes.
     max_size: u64 = bytes_max,
+    /// A record sealed in the sender's browser (`publr.Sealed`), not a file: `.type` is the
+    /// plugin's record type in a vault that is end to end.
+    sealed: bool = false,
 };
 
 /// Whether `rule` takes a file whose contents are `mime_type`.

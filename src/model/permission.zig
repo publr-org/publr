@@ -489,7 +489,7 @@ pub const never = [_][]const u8{
     "project.set_clock", "user.end_sessions",  "connection.list",    "connection.start",
     "connection.finish", "connection.remove",
 } ++ [_][]const u8{
-    "identity.ask", "identity.sign_in_link", "identity.use_link",
+    "identity.ask", "identity.sign_in_link", "identity.use_link", "record.take_sealed",
 };
 
 /// The core permission `key` stands for, or null when it names none.

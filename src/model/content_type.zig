@@ -859,8 +859,9 @@ fn validate_sealed(known: []const kinds.Kind, def: Def, problems: *field.Problem
     std.debug.assert(def.fields.len <= field.fields_max);
     std.debug.assert(problems.len <= field.problems_max);
 
-    const whole = def.kind != .media and def.vault != null and
-        def.vault.?.encrypted == .at_rest;
+    const vaulted = def.kind != .media and def.vault != null;
+    const end_to_end = vaulted and def.vault.?.encrypted == .end_to_end;
+    const whole = vaulted;
 
     for (def.fields) |one| {
         const plain = std.mem.eql(u8, one.name, def.title_field) or
@@ -876,6 +877,18 @@ fn validate_sealed(known: []const kinds.Kind, def: Def, problems: *field.Problem
         }
 
         const kind = kinds.find(known, one.kind) orelse continue;
+
+        if (end_to_end) {
+            if (one.encrypted or one.lookup) {
+                problems.add(one.name, "the sender seals all but the title of a record " ++
+                    "sealed end to end; nothing here can find it by a value");
+            }
+
+            if (kind.storage == .ref) {
+                problems.add(one.name, "a record sealed end to end holds no references: " ++
+                    "they would be sealed where nothing here can follow them");
+            }
+        }
 
         if (!whole or kind.storage == .ref) {
             continue;

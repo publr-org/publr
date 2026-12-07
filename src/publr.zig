@@ -65,6 +65,7 @@ pub const ProviderRef = public.ProviderRef;
 pub const json = public.json;
 pub const Money = public.Money;
 pub const Upload = public.Upload;
+pub const Sealed = public.Sealed;
 pub const vault = public.vault;
 pub const visibility = public.visibility;
 pub const media = public.media;
