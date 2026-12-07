@@ -23,6 +23,8 @@ pub const Operator = list_module.Operator;
 pub const Sort = list_module.Sort;
 pub const Author = list_module.Author;
 pub const Query = list_module.Query;
+pub const SearchLookup = list_module.SearchLookup;
+pub const search_lookups_max = list_module.search_lookups_max;
 pub const Record = list_module.Record;
 pub const Match = list_module.Match;
 

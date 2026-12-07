@@ -59,6 +59,15 @@ fn write_slotted(
     writer.writeAll(")") catch return error.OutOfMemory;
 }
 
+/// A fingerprint row a search compares: the row's field and the fingerprint of the words.
+pub const SearchLookup = struct {
+    field: []const u8,
+    fingerprint: []const u8,
+};
+
+/// Lookup fields a search compares at most: a type has few.
+pub const search_lookups_max: u32 = 8;
+
 /// Which app's documents a list keeps: one app's, or the project's own (no app).
 pub const App = union(enum) {
     none,
@@ -101,6 +110,9 @@ pub const Query = struct {
     /// Only records with access rows of their own (true), or following their type (false).
     own_access: ?bool = null,
     search: ?[]const u8 = null,
+    /// With `search`: records whose sealed field's fingerprint row (`<field>~lookup`) holds
+    /// the fingerprint of the words searched also match (`.lookup`: an exact value found).
+    search_lookups: []const SearchLookup = &.{},
     /// Conditions on the records' own fields, all of them kept.
     filters: []const Filter = &.{},
     created_by: ?Author = null,
@@ -204,6 +216,55 @@ pub fn List(comptime tables: tables_module.Tables) type {
         const list_search = " AND r.id IN (SELECT record FROM " ++ tables.search ++
             " WHERE " ++ tables.search ++ " MATCH ?{d} AND slot = {s})";
         const FieldFilters = list_filters.Writer(values, tables.assignments);
+
+        /// The search, or a lookup field's fingerprint matching, in the slot each record
+        /// is read in: `search` at `at`, then each lookup's field and fingerprint.
+        fn write_search_or_lookups(
+            writer: *std.Io.Writer,
+            query: Query,
+            at: u32,
+        ) error{OutOfMemory}!void {
+            std.debug.assert(query.search_lookups.len <= search_lookups_max);
+            std.debug.assert(query.search != null);
+
+            if (!query.latest) {
+                writer.writeAll(" AND ") catch return error.OutOfMemory;
+                try write_matches(writer, query, at, live_slot);
+
+                return;
+            }
+
+            writer.writeAll(" AND ((r.changed = 0 AND ") catch return error.OutOfMemory;
+            try write_matches(writer, query, at, live_slot);
+            writer.writeAll(") OR (r.changed = 1 AND ") catch return error.OutOfMemory;
+            try write_matches(writer, query, at, pending_slot);
+            writer.writeAll("))") catch return error.OutOfMemory;
+        }
+
+        fn write_matches(
+            writer: *std.Io.Writer,
+            query: Query,
+            at: u32,
+            comptime slot: []const u8,
+        ) error{OutOfMemory}!void {
+            std.debug.assert(at > 0);
+
+            writer.print("(r.id IN (SELECT record FROM " ++ tables.search ++ " WHERE " ++
+                tables.search ++ " MATCH ?{d} AND slot = " ++ slot ++ ")", .{at}) catch
+                return error.OutOfMemory;
+
+            for (0..query.search_lookups.len) |index| {
+                const field_at = at + 1 + 2 * @as(u32, @intCast(index));
+
+                writer.print(" OR r.id IN (SELECT record FROM " ++ values ++ " WHERE " ++
+                    "field = ?{d} AND value = ?{d} AND slot = " ++ slot ++ ")", .{
+                    field_at,
+                    field_at + 1,
+                }) catch return error.OutOfMemory;
+            }
+
+            writer.writeAll(")") catch return error.OutOfMemory;
+        }
 
         pub fn list(connection: *db.Db, arena: std.mem.Allocator, query: Query) Error![]Record {
             std.debug.assert(query.type_ids.len > 0 and query.type_ids.len <= type_ids_max);
@@ -476,7 +537,10 @@ pub fn List(comptime tables: tables_module.Tables) type {
                 bind_index += list_filters.binds_of(filter);
             }
 
-            if (query.search != null) {
+            if (query.search != null and query.search_lookups.len > 0) {
+                try write_search_or_lookups(writer, query, bind_index);
+                bind_index += 1 + 2 * @as(u32, @intCast(query.search_lookups.len));
+            } else if (query.search != null) {
                 try write_slotted(writer, query, list_search, .{bind_index});
                 bind_index += 1;
             }
@@ -643,6 +707,12 @@ fn bind_query(select: *db.Statement, query: Query) Error!u31 {
     if (query.search) |search| {
         try select.bind_text(bind_index, search);
         bind_index += 1;
+
+        for (query.search_lookups) |lookup| {
+            try select.bind_text(bind_index, lookup.field);
+            try select.bind_text(bind_index + 1, lookup.fingerprint);
+            bind_index += 2;
+        }
     }
 
     for ([_]?Author{ query.created_by, query.updated_by }) |author| {

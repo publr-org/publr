@@ -555,6 +555,7 @@ pub fn Of(comptime Domain: type) type {
                 .requested = constraints.requested,
                 .own_access = if (Domain.with_access) constraints.own_access else null,
                 .search = in.search,
+                .search_lookups = try search_lookups_of(ctx, span.single, in.search),
                 .filters = try field_conditions.filters_of(
                     ctx,
                     ctx.arena,
@@ -689,6 +690,38 @@ pub fn Of(comptime Domain: type) type {
 
         /// `slug` is a filter on the definition's slug field; it cannot be combined with
         /// another, and neither it nor a field filter has a meaning across definitions.
+        /// A search over one type with `.lookup` fields: each field's fingerprint of the words
+        /// searched, so the whole value (a PESEL) finds the record its sealed field holds.
+        fn search_lookups_of(
+            ctx: *Ctx,
+            single: ?store.definitions.Def,
+            search: ?[]const u8,
+        ) Error![]const store.documents.SearchLookup {
+            const def = single orelse return &.{};
+            const words = std.mem.trim(u8, search orelse return &.{}, " ");
+
+            if (words.len == 0) {
+                return &.{};
+            }
+
+            var found: std.ArrayList(store.documents.SearchLookup) = .empty;
+
+            for (def.fields) |field| {
+                if (!field.lookup or found.items.len == store.documents.search_lookups_max) {
+                    continue;
+                }
+
+                const lookup = try sealing.lookup_of(ctx, def, field.name, words) orelse continue;
+
+                found.append(ctx.arena, .{
+                    .field = lookup.field,
+                    .fingerprint = lookup.fingerprint,
+                }) catch return error.OutOfMemory;
+            }
+
+            return found.items;
+        }
+
         fn slug_or_filter(
             ctx: *Ctx,
             span: access_module.Span,

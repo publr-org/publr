@@ -239,6 +239,21 @@ test "a field sealed on its own, found only by its exact value" {
 
     try std.testing.expectEqual(@as(usize, 0), part.records.len);
 
+    // The admin's search box: the whole number typed finds it too; part of it does not.
+    const searched_whole = try SDK.dispatch(&system, record.List, .{
+        .type = "applicant",
+        .search = "90010112345",
+    });
+
+    try std.testing.expectEqual(@as(usize, 1), searched_whole.records.len);
+
+    const searched_part = try SDK.dispatch(&system, record.List, .{
+        .type = "applicant",
+        .search = "9001011234",
+    });
+
+    try std.testing.expectEqual(@as(usize, 0), searched_part.records.len);
+
     // Read back, opened.
     const got = try SDK.dispatch(&system, record.Get, .{
         .id = made.id,
