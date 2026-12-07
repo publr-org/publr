@@ -415,6 +415,39 @@ fn rewritten(
     return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
 }
 
+/// What a type's own pages (its list of records) say of its sealing; empty for a type in
+/// clear.
+pub fn type_notice(arena: std.mem.Allocator, def: Def) Error![]const u8 {
+    std.debug.assert(def.handle.len > 0);
+
+    if (vault_of(def)) |in| {
+        return std.fmt.allocPrint(arena, "Records of this type are kept sealed in {s}; " ++
+            "their titles stay in clear.", .{try vault_words(arena, in)}) catch
+            error.OutOfMemory;
+    }
+
+    if (ruled(def)) {
+        return "Its plugin decides, record by record, which records are kept sealed.";
+    }
+
+    const in = fields_vault(def) orelse return "";
+    var labels: std.ArrayList(u8) = .empty;
+
+    for (def.fields) |field| {
+        if (field.encrypted) {
+            const comma = if (labels.items.len > 0) ", " else "";
+
+            labels.print(arena, "{s}{s}", .{ comma, field.label }) catch
+                return error.OutOfMemory;
+        }
+    }
+
+    const where = try vault_words(arena, in);
+
+    return std.fmt.allocPrint(arena, "Some fields of this type are kept sealed in {s}: " ++
+        "{s}.", .{ where, labels.items }) catch error.OutOfMemory;
+}
+
 /// What the record's editor says of its sealing, in a sentence; empty when none of it is
 /// sealed. `record_id` empty for a record not saved yet.
 pub fn notice_of(ctx: *Ctx, def: Def, record_id: []const u8) Error![]const u8 {

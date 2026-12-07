@@ -236,6 +236,7 @@ fn base_props(page: *const Page, total: u32) Error!views.ContentList.Props {
 
     return .{
         .csrf = session.csrf_token(),
+        .sensitive = try sensitive_of(page),
         .title = try title_of(page),
         .address = try page.href(page.effective),
         .shown_text = try session.translated_count("{count} record", "{count} records", total),
@@ -569,4 +570,25 @@ fn print(arena: std.mem.Allocator, comptime format: []const u8, args: anytype) E
     std.debug.assert(format.len > 0);
 
     return std.fmt.allocPrint(arena, format, args) catch return error.OutOfMemory;
+}
+
+/// A list of one type that keeps data sealed: what of it, for the banner over the list.
+fn sensitive_of(page: *const Page) Error![]const u8 {
+    std.debug.assert(page.session.signed_in());
+
+    if (!page.effective.type_view or page.effective.types.len != 1) {
+        return "";
+    }
+
+    const session = page.session;
+    const definitions = @import("../../../operations/record.zig").domain.definition;
+    const sealing = @import("../../../operations/document/sealing.zig");
+    var reading = session.ctx;
+    const found = definitions.find(&reading, page.effective.types[0]) catch return "";
+    const row = found orelse return "";
+
+    return sealing.type_notice(session.arena, row.def) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => "",
+    };
 }
