@@ -8,7 +8,7 @@ pub const namespace: operation.Namespace = .{
     .name = "encryption",
     .label = "Encryption",
     .area = .system,
-    .summary = "Decrypt sensitive data with a passkey, or encrypt it again",
+    .summary = "Decrypt sensitive data with a passkey or recovery code, or encrypt it again",
     .details =
     \\While `secret.key` is encrypted with passkeys, the server starts without the key:
     \\sensitive data stays encrypted and reads as encrypted until someone allowed to decrypt
@@ -18,21 +18,25 @@ pub const namespace: operation.Namespace = .{
     ,
 };
 
-/// One passkey's answer opens the key: sensitive data decrypts until the server stops.
+/// One passkey's answer, or the recovery code, opens the key: sensitive data decrypts until
+/// the server stops.
 pub const Decrypt = struct {
     pub const name = "encryption.decrypt";
-    pub const description = "Decrypt sensitive data with a passkey";
+    pub const description = "Decrypt sensitive data with a passkey or the recovery code";
     pub const details =
         \\The passkey's PRF answer for its own salt unwraps the key kept encrypted in
-        \\`secret.key`; the server keeps it in memory only. Refused when no passkey of the
-        \\site gave that answer. Site-wide: every record then decrypts for whoever may read it.
+        \\`secret.key`; the server keeps it in memory only. When every passkey is lost, the
+        \\recovery code shown as `secret.key` was encrypted opens it instead. Refused when no
+        \\passkey of the site gave that answer, or the code is not the site's newest. Site-wide:
+        \\every record then decrypts for whoever may read it.
     ;
     pub const kind: operation.Kind = .write;
-    /// Never written to the activity log: the passkey's answer opens the key.
-    pub const secret = .{ "credential_id", "prf" };
+    /// Never written to the activity log: the passkey's answer and the code open the key.
+    pub const secret = .{ "credential_id", "prf", "recovery_code" };
     pub const In = struct {
-        credential_id: []const u8,
-        prf: []const u8,
+        credential_id: []const u8 = "",
+        prf: []const u8 = "",
+        recovery_code: []const u8 = "",
     };
     pub const Out = struct {
         decrypted: bool,
@@ -47,6 +51,8 @@ pub const Decrypt = struct {
     pub const field_docs: operation.Docs(In) = .{
         .credential_id = "The passkey's credential id, base64url",
         .prf = "The passkey's PRF answer for its salt, base64url",
+        .recovery_code = "Instead of a passkey: the recovery code, `7KQ2-M4XD-…`, case and " ++
+            "dashes as you like",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .decrypted = "True once the key is open: sensitive data decrypts until the server stops",

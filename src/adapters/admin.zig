@@ -31,6 +31,7 @@ const revision_pages = @import("admin/revisions.zig");
 const record_access = @import("admin/record_access.zig");
 const device_pages = @import("admin/devices.zig");
 const secret_pages = @import("admin/secrets.zig");
+const encryption_key_page = @import("admin/encryption_key.zig");
 const provider_pages = @import("admin/providers.zig");
 const user_type_pages = @import("admin/user_types.zig");
 const live_pages = @import("admin/live.zig");
@@ -202,7 +203,8 @@ pub const views = @import("views");
 
 pub const form_pairs_max = Form.pairs_max;
 pub const page_bytes_max: u32 = 4 << 20;
-pub const routes_count: u32 = 182 + assets.routes_count + @import("admin/ledger.zig").routes_count +
+pub const routes_count: u32 = 176 + encryption_key_page.routes_count + assets.routes_count +
+    @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
     media_type_pages.routes_count + approval_pages.routes_count +
@@ -354,6 +356,7 @@ fn register_settings_pages(router: *http.Router) void {
     @import("admin/merge.zig").register(router);
     design_pages.register(router);
     secret_pages.register(router);
+    encryption_key_page.register(router);
     provider_pages.register(router);
     user_type_pages.register(router);
     live_pages.register(router);

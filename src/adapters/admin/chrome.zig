@@ -575,7 +575,7 @@ fn sealing_apply(session: *Session, request: *Request) admin.Error!void {
 
     const secret = @import("../../operations/secret.zig");
     const encryption = @import("../../operations/encryption.zig");
-    const secrets_pages = @import("secrets.zig");
+    const secrets_pages = @import("encryption_key.zig");
 
     if (session.ctx.read_only) {
         return;

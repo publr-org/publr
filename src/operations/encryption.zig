@@ -44,6 +44,19 @@ pub const Decrypt = struct {
         }
 
         const dir = try secret_operations.key_dir(ctx) orelse return ctx.fail(not_encrypted);
+
+        if (in.recovery_code.len > 0) {
+            if (in.credential_id.len > 0 or in.prf.len > 0) {
+                return error.Invalid;
+            }
+
+            try site_key.keep(ctx, try site_key.recovery.open(ctx, dir, in.recovery_code));
+
+            return .{
+                .decrypted = true,
+            };
+        }
+
         const prf = site_key.decoded(ctx.arena, in.prf) orelse return error.Invalid;
 
         try site_key.open(ctx, dir, in.credential_id, prf);

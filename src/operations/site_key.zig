@@ -7,6 +7,7 @@
 const std = @import("std");
 const sdk = @import("../sdk.zig");
 const model = @import("../model.zig");
+pub const recovery = @import("site_key/recovery.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -82,7 +83,42 @@ pub fn forget(ctx: *Ctx) void {
     }
 }
 
-fn keep(ctx: *Ctx, key: secrets.Key) Error!void {
+/// `secret.key` as it is; null when there is none.
+pub fn file_text(ctx: *Ctx, database_dir: []const u8) Error!?[]const u8 {
+    std.debug.assert(database_dir.len > 0);
+
+    const path = try key_path(ctx, database_dir);
+    const limit: std.Io.Limit = .limited(file_bytes_max);
+    const cwd = std.Io.Dir.cwd();
+
+    return cwd.readFileAlloc(ctx.io, path, ctx.arena, limit) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => error.Unavailable,
+    };
+}
+
+/// The lines of an encrypted `secret.key` that are not `kind`, each with its newline: what
+/// rewriting one kind of holder keeps of the others.
+pub fn other_lines(ctx: *Ctx, database_dir: []const u8, kind: []const u8) Error![]const u8 {
+    std.debug.assert(kind.len > 0);
+
+    const text = try file_text(ctx, database_dir) orelse return "";
+    var kept: std.ArrayList(u8) = .empty;
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+
+    while (lines.next()) |line| {
+        const first = std.mem.sliceTo(line, ' ');
+
+        if (secrets.key_of(line) == null and !std.mem.eql(u8, first, kind)) {
+            try kept.print(ctx.arena, "{s}\n", .{line});
+        }
+    }
+
+    return kept.items;
+}
+
+/// The key opened, kept in this server's memory until it stops or is encrypted again.
+pub fn keep(ctx: *Ctx, key: secrets.Key) Error!void {
     std.debug.assert(key.len == secrets.key_bytes);
 
     const holder = ctx.opened_key orelse return ctx.fail(no_holder);
@@ -94,14 +130,7 @@ fn keep(ctx: *Ctx, key: secrets.Key) Error!void {
 pub fn slots(ctx: *Ctx, database_dir: []const u8) Error![]const Slot {
     std.debug.assert(database_dir.len > 0);
 
-    const path = try key_path(ctx, database_dir);
-    const limit: std.Io.Limit = .limited(file_bytes_max);
-    const cwd = std.Io.Dir.cwd();
-    const text = cwd.readFileAlloc(ctx.io, path, ctx.arena, limit) catch |err| switch (err) {
-        error.FileNotFound => return &.{},
-        else => return error.Unavailable,
-    };
-
+    const text = try file_text(ctx, database_dir) orelse return &.{};
     var list: std.ArrayList(Slot) = .empty;
     var lines = std.mem.tokenizeScalar(u8, text, '\n');
 
@@ -183,6 +212,7 @@ pub fn add(
         return error.Unavailable;
     }
 
+    try text.appendSlice(ctx.arena, try other_lines(ctx, database_dir, "passkey"));
     try keep(ctx, key);
     try write_file(ctx, database_dir, text.items);
 }
@@ -227,6 +257,7 @@ pub fn remove(ctx: *Ctx, database_dir: []const u8, credential_id: []const u8) Er
         return ctx.fail(last_passkey);
     }
 
+    try text.appendSlice(ctx.arena, try other_lines(ctx, database_dir, "passkey"));
     try write_file(ctx, database_dir, text.items);
 }
 
@@ -314,7 +345,8 @@ fn bound_of(ctx: *Ctx, credential_id: []const u8) Error![]const u8 {
     return std.mem.concat(ctx.arena, u8, &.{ label, " ", credential_id });
 }
 
-fn write_file(ctx: *Ctx, database_dir: []const u8, text: []const u8) Error!void {
+/// `secret.key` replaced whole by `text`, through a file beside it.
+pub fn write_file(ctx: *Ctx, database_dir: []const u8, text: []const u8) Error!void {
     std.debug.assert(text.len > 0);
 
     const path = try key_path(ctx, database_dir);

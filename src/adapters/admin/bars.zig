@@ -256,7 +256,7 @@ fn reveal_on(session: *Session, item: *Item, about: About) Error!void {
 
     const secret = @import("../../operations/secret.zig");
     const encryption = @import("../../operations/encryption.zig");
-    const secrets_pages = @import("secrets.zig");
+    const secrets_pages = @import("encryption_key.zig");
 
     // Never while viewing as someone; each button only for whoever may run its operation.
     if (session.ctx.read_only) {

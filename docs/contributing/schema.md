@@ -551,7 +551,9 @@ to its name; see `vaults`), whose key is sealed with the project's key, kept out
 database: `PUBLR_SECRET_KEY`, else `secret.key` beside the database
 file (mode 0600, made when the first secret is kept), in clear or encrypted in place by
 passkeys (`operations/site_key.zig`: one line per passkey, the key wrapped by what its PRF
-extension answers; decrypted into `publr serve`'s memory alone). The database alone reveals nothing;
+extension answers, and one `recovery` line, the key wrapped by a key derived from a
+160-bit recovery code shown once and never kept; decrypted into `publr serve`'s memory
+alone). The database alone reveals nothing;
 losing the key loses what was pasted. A value still sealed with the project's key itself,
 as secrets were before they moved into the system vault, opens with it and is sealed in
 the system vault the first time it is read (`operations/vault.zig` `open_in_system`). An environment variable of the same name wins over

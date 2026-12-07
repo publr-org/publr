@@ -14,6 +14,7 @@ plugin's hook is ever on either. Back to the [CLI reference](../cli.md).
 | Command | What |
 |---|---|
 | `encryption decrypt --credential_id <id> --prf <answer>` | A passkey's PRF answer for its own salt (both base64url) unwraps the key kept in `secret.key`; the server keeps it in memory only. Refused when no passkey of the site gave that answer, and outside `publr serve`, which alone holds the key. Both fields are masked in the activity log |
+| `encryption decrypt --recovery_code <code>` | Instead of a passkey, when every passkey is lost: the recovery code shown once as `secret.key` was encrypted (or made again since), case and dashes as you like. Refused when it is not the site's newest code |
 | `encryption encrypt` | The server forgets the key, as at a start: sensitive data reads as encrypted until it is decrypted again. Nothing kept changes |
 
 Only the running server keeps a decrypted key: the command line and the queue worker
