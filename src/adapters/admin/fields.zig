@@ -317,7 +317,7 @@ fn locked_row(context: Context, def: Def) Error!Row {
     row.locked = if (def.visibility.message.len > 0)
         try worded(context, def.visibility.message)
     else
-        try context.session.translated("Only some people may see this field.", .{});
+        try context.session.translated("You are not allowed to see this content.", .{});
 
     return row;
 }
