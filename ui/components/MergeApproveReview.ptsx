@@ -99,6 +99,7 @@ export const state = Publr.reactive({
   /** The stage's size, measured, and what it makes of each preview: the box and the frame. */
   stage_width: 0,
   stage_height: 0,
+  stage_style: "",
   box_style: "",
   frame_style: "",
   fresh: false,
@@ -224,18 +225,21 @@ const restore_place = () => {
 /** The preview's viewport widths, as the editor's: a phone, a tablet, a laptop's. */
 const device_widths: Record<string, number> = { mobile: 390, tablet: 768, desktop: 1280 };
 /** Room kept around each preview on the stage. */
-const stage_gutter = 24;
+const stage_gutter = 16;
 
 /** Each preview sized for the viewport picked: as wide as that device, scaled down to the
  * stage when fitted, two side by side when comparing. */
 export const layout = () => {
   const width = device_widths[state.device] ?? 1280;
   const columns = state.compare ? 2 : 1;
-  const room = Math.max(1, (state.stage_width - stage_gutter * (columns + 1)) / columns);
-  // Comparing, each preview is labelled above it.
-  const height = Math.max(1, state.stage_height - stage_gutter - (state.compare ? 40 : 0));
+  // Side by side: a gutter around and between, each labelled above. Alone: the whole stage.
+  const gutter = state.compare ? stage_gutter : 0;
+  const label = state.compare ? 40 : 0;
+  const room = Math.max(1, (state.stage_width - gutter * (columns + 1) - 2 * columns) / columns);
+  const height = Math.max(1, state.stage_height - gutter * 2 - label - 2);
   const scale = state.fit ? Math.min(1, room / width) : 1;
-  state.box_style = `width:${Math.round(width * scale)}px;height:${Math.round(height)}px`;
+  state.stage_style = `padding:${gutter}px`;
+  state.box_style = `width:${Math.round(width * scale) + 2}px;height:${Math.round(height) + 2}px;border-radius:${state.compare ? 8 : 0}px`;
   state.frame_style = `width:${width}px;height:${Math.round(height / scale)}px;transform:scale(${scale});transform-origin:0 0`;
 };
 

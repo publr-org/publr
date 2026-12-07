@@ -209,13 +209,14 @@ export function MergeApprovePreview({
             <Text as="p" variant="body-md" tone="muted">{Publr.t("Nothing visitors see changed. The changes are listed under Content, Structure and Apps & plugins.")}</Text>
           </div>
         ) : entries[state.at]?.page ? (
-          <div ref={stage_ref} class="flex min-h-0 flex-1 justify-center gap-6 overflow-auto p-3" data-part="merge-stage">
+          <div ref={stage_ref} class="flex min-h-0 flex-1 overflow-auto" style={state.stage_style} data-part="merge-stage">
+            <div class="mx-auto flex shrink-0 gap-6">
             {state.compare && (
               <div class="flex shrink-0 flex-col gap-2">
                 <span class="flex">
                   <StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>
                 </span>
-                <div class="overflow-hidden rounded-lg border border-border bg-background" style={state.box_style}>
+                <div class="overflow-hidden border border-border bg-background" style={state.box_style}>
                   {(entries[state.at]?.before_href ?? "") !== "" ? (
                     <iframe title={into_label} src={entries[state.at]?.before_href ?? ""} data-side="before" class="block border-0 scheme-light-dark" style={state.frame_style}></iframe>
                   ) : (
@@ -230,13 +231,14 @@ export function MergeApprovePreview({
                   <StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>
                 </span>
               )}
-              <div class="overflow-hidden rounded-lg border border-border bg-background shadow-sm" style={state.box_style}>
+              <div class="overflow-hidden border border-border bg-background" style={state.box_style}>
                 {(entries[state.at]?.after_href ?? "") !== "" ? (
                   <iframe title={from_label} src={entries[state.at]?.after_href ?? ""} data-side="after" class="block border-0 scheme-light-dark" style={state.frame_style}></iframe>
                 ) : (
                   <Hatched icon="trash" label={Publr.t("Removed when you approve")} />
                 )}
               </div>
+            </div>
             </div>
           </div>
         ) : (
