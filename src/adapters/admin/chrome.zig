@@ -268,6 +268,7 @@ fn session_bar(session: *const Session) ?Node {
 
     return admin.render.view(session.arena, admin.views.Bars, .{
         .place = "admin",
+        .text_align = "center",
         .csrf = session.csrf_token(),
         .items = items,
     }) catch |err| {

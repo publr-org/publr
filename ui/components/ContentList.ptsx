@@ -325,7 +325,7 @@ export function ContentList({
       onDatatableload={onDatatableload}
       onDatatableselectionchange={onDatatableselectionchange}
     >
-      {sensitive !== "" && <SensitiveBanner text={sensitive} title={sensitive_title} />}
+      {sensitive !== "" && <SensitiveBanner text={sensitive} title={sensitive_title} text_align="start" />}
       <DataTable
         address={address}
         columns={columns}

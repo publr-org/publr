@@ -3771,6 +3771,7 @@ fn record_bars(session: *admin.Session, def: Def, record_id: []const u8) Error!?
 
     return try admin.render.view(session.arena, views.Bars, .{
         .place = "record",
+        .text_align = "start",
         .csrf = session.csrf_token(),
         .items = items,
     });

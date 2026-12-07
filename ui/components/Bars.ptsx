@@ -7,6 +7,8 @@ import { Text } from "@publr/ui/Text.ptsx";
 export type BarsProps = {
   /** `admin`: over the whole admin. `record`: over a record's form. Both look the same. */
   place: string;
+  /** `center` or `start`: where the text sits in the bar. */
+  text_align: string;
   csrf: string;
   /** Core's bars first, then plugins'. */
   items: Array<{
@@ -33,10 +35,10 @@ export type BarsProps = {
 const turn_ms = 6000;
 
 /** The bars of one place, in the sealed banner's yellow and its size: at least one slim line,
- * centred, growing when the text wraps. Several take turns: the next slides
+ * growing when the text wraps. Several take turns: the next slides
  * in from below as the shown one leaves upwards, in a loop, every few seconds; the arrows
  * turn them by hand. */
-export function Bars({ place, csrf, items }: BarsProps) {
+export function Bars({ place, text_align, csrf, items }: BarsProps) {
   const state = Publr.reactive({ at: 0, left: -1 });
   const count = items.length;
   const admin = place === "admin";
@@ -81,12 +83,14 @@ export function Bars({ place, csrf, items }: BarsProps) {
           <div
             key={index}
             data-part="bar"
-            class="flex min-w-0 items-center justify-center gap-3"
+            class={text_align === "center"
+              ? "flex min-w-0 items-center justify-center gap-3"
+              : "flex min-w-0 items-center gap-3"}
             style={placed(index)}
             aria-hidden={index === state.at ? "false" : "true"}
           >
             {item.icon !== "" && <Icon name={item.icon} size="sm" classes="shrink-0" />}
-            <Text as="span" variant="body-sm" classes="text-center">
+            <Text as="span" variant="body-sm" classes={text_align === "center" ? "text-center" : ""}>
               {item.title !== "" && <strong>{item.title} </strong>}
               {item.text}
               {item.strong !== "" && (

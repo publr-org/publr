@@ -184,7 +184,7 @@ export function TypeForm({
         (system || sensitive !== "" || unseal !== "") && (
           <>
             {unseal !== "" && <UnsealNotice text={unseal} form="type" />}
-            {sensitive !== "" && <SensitiveBanner text={sensitive} title={sensitive_title} />}
+            {sensitive !== "" && <SensitiveBanner text={sensitive} title={sensitive_title} text_align="start" />}
             {system && (
               <Callout title={Publr.t("Declared by the {owner} plugin", { owner })}>
                 {Publr.t("Handle {handle}, {visibility}. Its settings are fixed in code; its declared fields are locked, and you can add fields of your own.", { handle, visibility })}
