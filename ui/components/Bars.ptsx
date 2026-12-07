@@ -5,7 +5,7 @@ import { Link } from "@publr/ui/Link.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type BarsProps = {
-  /** `admin`: over the whole admin, one slim line, centred. `record`: over a record's form. */
+  /** `admin`: over the whole admin. `record`: over a record's form. Both look the same. */
   place: string;
   csrf: string;
   /** Core's bars first, then plugins'. */
@@ -32,7 +32,8 @@ export type BarsProps = {
 /** How long a bar shows before the next takes its place, in milliseconds. */
 const turn_ms = 6000;
 
-/** The bars of one place, in the sealed banner's yellow. Several take turns: the next slides
+/** The bars of one place, in the sealed banner's yellow and its size: at least one slim line,
+ * centred, growing when the text wraps. Several take turns: the next slides
  * in from below as the shown one leaves upwards, in a loop, every few seconds; the arrows
  * turn them by hand. */
 export function Bars({ place, csrf, items }: BarsProps) {
@@ -63,9 +64,7 @@ export function Bars({ place, csrf, items }: BarsProps) {
     <div
       role="status"
       data-part={admin ? "admin-bars" : "record-bars"}
-      class={admin
-        ? "flex h-9 shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/15 px-3 text-foreground"
-        : "flex items-center gap-2 border-b border-warning/30 bg-warning/15 px-3 py-3 text-foreground"}
+      class="flex min-h-9 shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/15 px-3 py-1.5 text-foreground"
     >
       {count > 1 && (
         <button
@@ -82,14 +81,12 @@ export function Bars({ place, csrf, items }: BarsProps) {
           <div
             key={index}
             data-part="bar"
-            class={admin
-              ? "flex min-w-0 items-center justify-center gap-3"
-              : "flex min-w-0 items-center gap-3 px-2"}
+            class="flex min-w-0 items-center justify-center gap-3"
             style={placed(index)}
             aria-hidden={index === state.at ? "false" : "true"}
           >
             {item.icon !== "" && <Icon name={item.icon} size="sm" classes="shrink-0" />}
-            <Text as="span" variant="body-sm" classes={admin ? "truncate" : ""}>
+            <Text as="span" variant="body-sm" classes="text-center">
               {item.title !== "" && <strong>{item.title} </strong>}
               {item.text}
               {item.strong !== "" && (
@@ -109,13 +106,13 @@ export function Bars({ place, csrf, items }: BarsProps) {
               <form
                 method="post"
                 action={item.post_href}
-                class={admin ? "flex shrink-0 items-center gap-2" : "ml-auto flex shrink-0 items-center gap-2"}
+                class="flex shrink-0 items-center gap-2"
                 data-site-key={item.post_script !== "" ? "open" : undefined}
                 data-passkeys={item.post_script !== "" ? item.post_passkeys : undefined}
               >
                 <input type="hidden" name="csrf" value={csrf} />
                 {item.post_script !== "" && <span class="whitespace-nowrap text-sm text-red-600" data-site-key-says=""></span>}
-                <Button type="submit" hierarchy="secondary" size={admin ? "sm" : "xs"}>{item.post_label}</Button>
+                <Button type="submit" hierarchy="secondary" size="sm">{item.post_label}</Button>
                 {item.post_script !== "" && <script type="module" src={item.post_script}></script>}
               </form>
             )}

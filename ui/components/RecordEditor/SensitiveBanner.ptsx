@@ -9,16 +9,17 @@ export type SensitiveBannerProps = {
   title: string;
 };
 
-/** Across the record, under its status: what of it is kept sealed in a vault. */
+/** Across the record, under its status: what of it is kept sealed in a vault. Drawn like the
+ * admin bars: at least one slim line, centred, growing when the text wraps. */
 export function SensitiveBanner({ text, title }: SensitiveBannerProps) {
   return (
     <div
-      class="flex items-center gap-3 border-b border-warning/30 bg-warning/15 px-5 py-3 text-foreground"
+      class="flex min-h-9 shrink-0 items-center justify-center gap-3 border-b border-warning/30 bg-warning/15 px-3 py-1.5 text-foreground"
       data-part="sensitive"
       role="note"
     >
-      <Icon name="lock" size="sm" />
-      <Text as="p" variant="body-sm">
+      <Icon name="lock" size="sm" classes="shrink-0" />
+      <Text as="p" variant="body-sm" classes="text-center">
         <strong>{title}</strong> {text}
       </Text>
     </div>
