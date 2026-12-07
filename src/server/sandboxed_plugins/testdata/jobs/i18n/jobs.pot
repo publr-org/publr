@@ -157,6 +157,10 @@ msgid "City"
 msgstr ""
 
 #: main.zig
+msgid "Expected salary"
+msgstr ""
+
+#: main.zig
 msgid "The vault to seal it in, or empty to keep it in clear"
 msgstr ""
 
