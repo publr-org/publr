@@ -37,7 +37,7 @@ msgid "Confidential document"
 msgstr ""
 
 #: main.zig
-msgid "A document an applicant sent sealed in their browser: only their key opens it."
+msgid "A document an applicant sealed before sending it: only they hold the key."
 msgstr ""
 
 #: main.zig
@@ -133,7 +133,7 @@ msgid "Name"
 msgstr ""
 
 #: main.zig
-msgid "The document, sealed in their browser"
+msgid "The document, sealed by the applicant"
 msgstr ""
 
 #: main.zig

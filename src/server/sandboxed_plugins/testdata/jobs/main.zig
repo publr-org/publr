@@ -37,7 +37,7 @@ pub const Confidential = publr.vault.define(.{
 
 /// Confidential document
 ///
-/// A document an applicant sent sealed in their browser: only their key opens it.
+/// A document an applicant sealed before sending it: only they hold the key.
 pub const Document = struct {
     /// Title
     title: []const u8,
@@ -376,7 +376,7 @@ fn apply(ctx: *publr.Ctx, in: ApplyIn) publr.Error!ApplyOut {
 pub const ConfideIn = struct {
     /// The sender's name
     name: []const u8,
-    /// The document, sealed in their browser
+    /// The document, sealed by the applicant
     document: publr.Upload,
 };
 

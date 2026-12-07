@@ -73,7 +73,7 @@ fn file_page(request: *admin.Request, response: *admin.Response, ctx: *admin.Con
     } orelse return admin.fail(&session, error.NotFound, back);
     const kept = if (def.vault) |into| switch (into.encrypted) {
         .at_rest => "Encrypted at rest: sealed on the server's disk and in its backups",
-        .end_to_end => "End to end: sealed in the sender's browser; only their key opens it",
+        .end_to_end => "End to end: sealed by the sender before it is sent; only they hold the key",
     } else "In clear";
     const facts: []const views.MediaTypeFile.Facts_listItem = &.{
         .{

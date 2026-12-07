@@ -35,7 +35,7 @@ export function RecordFile({ title, thumb, image, kind, facts, sealed, url }: Re
           {Publr.t("Sealed file")}
         </Text>
         <Text as="span" variant="body-xs" tone="muted">
-          {Publr.t("Sealed in the sender's browser before it was sent. Only their key opens it; nobody at this site can, staff included.")}
+          {Publr.t("Sealed by its sender before it was sent. Only the sender holds the key; nobody at this site can open it, staff included.")}
         </Text>
         <SealedViewAsNote />
         <Text as="span" variant="body-xs" tone="muted">

@@ -1796,10 +1796,10 @@ fn card_file_of(context: *const Context, instance: anytype) Error!void {
 
         const viewing = context.session.viewing_as;
         const why = if (viewing.len == 0)
-            try context.session.declared("Sealed in the sender's browser: only their key opens it")
+            try context.session.declared("Sealed by its sender: only they hold the key")
         else
-            try context.session.translated("Sealed end to end, so viewing as {name} doesn't " ++
-                "open it: only the browsers it was sealed for hold its key, never this site. " ++
+            try context.session.translated("Sealed by its sender, so viewing as {name} " ++
+                "doesn't open it: only the sender holds the key, never this site. " ++
                 "This is expected.", .{
                 .values = &.{.{
                     .name = "name",
