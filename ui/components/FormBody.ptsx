@@ -21,6 +21,10 @@ export type FormBodyProps = {
   problems_title?: string;
   /** A notice above the form: why part of it cannot change. */
   notice?: JSX.Element;
+  /** Across the page under the status strip: what holds for the whole record. */
+  banner?: JSX.Element;
+  /** The whole record is kept sealed: the form sits on grey stripes, as a sealed file does. */
+  sealed?: boolean;
   /** The aside's sections (EditorAsideSection): the save first, then what is known. */
   aside?: JSX.Element;
   /** What cannot be undone, last in the aside; each opens a confirm. */
@@ -58,6 +62,8 @@ export function FormBody({
   problems = [],
   problems_title = "",
   notice,
+  banner,
+  sealed,
   aside,
   danger,
   side,
@@ -71,7 +77,7 @@ export function FormBody({
 }: FormBodyProps) {
   return (
     <div class={["flex min-w-0 grow", stacked ? "flex-col" : "items-stretch max-md:flex-col"]} data-part="form-body">
-      <div class={["min-w-0 flex-1", bare ? "py-7" : "pb-10", stacked ? "[&_[data-part=page-header]]:px-4" : ""]}>
+      <div class={["min-w-0 flex-1", sealed ? "flex flex-col" : bare ? "py-7" : "pb-10", stacked ? "[&_[data-part=page-header]]:px-4" : ""]}>
         {!bare && header}
         {!bare && !header && (
           <IndexHeader title={title} description={description} actions={actions} />
@@ -81,11 +87,17 @@ export function FormBody({
             {meta}
           </div>
         )}
+        {!bare && banner}
         {!bare && tabs && (
           <div class={["flex items-center gap-4 border-y border-border py-2", stacked ? "px-4" : "px-5"]}>
             {tabs}
           </div>
         )}
+        <div
+          class={sealed ? "flex-1 bg-muted/40 pb-10" : ""}
+          style={sealed ? "background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(0,0,0,.035) 5px 6px)" : ""}
+          data-part={sealed ? "sealed-form" : ""}
+        >
         <div class={["flex w-full flex-col gap-6", wide ? "" : "max-w-4xl", stacked ? "px-4" : "px-5", focus ? "mx-auto" : "", meta || tabs ? "pt-6" : ""]}>
           {problems.length > 0 && (
             <Callout
@@ -96,6 +108,7 @@ export function FormBody({
           )}
           {notice}
           {children}
+        </div>
         </div>
         {band && <div class="pt-6">{band}</div>}
       </div>

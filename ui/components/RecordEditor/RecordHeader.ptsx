@@ -3,7 +3,6 @@ import { onBack, onClose } from "../ReferenceDrawer.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { PageHeader } from "@publr/ui/PageHeader.ptsx";
-import { Status } from "@publr/ui/Status.ptsx";
 
 export type RecordHeaderProps = {
   in_drawer: boolean;
@@ -11,11 +10,9 @@ export type RecordHeaderProps = {
   type_name: string;
   /** The type's schema page; empty when the person may not change types. */
   type_href: string;
-  /** Its type is in a vault: a "Sensitive data" badge says its values are kept sealed. */
-  sensitive: boolean;
 };
 
-export function RecordHeader({ in_drawer, title, type_name, type_href, sensitive }: RecordHeaderProps) {
+export function RecordHeader({ in_drawer, title, type_name, type_href }: RecordHeaderProps) {
   return (
     <div class="flex items-center gap-4 px-5 pt-6 pb-5" data-part="page-header">
       {in_drawer && (
@@ -32,11 +29,6 @@ export function RecordHeader({ in_drawer, title, type_name, type_href, sensitive
         </Button>
       )}
       <PageHeader title={title} description={type_name} description_href={type_href} classes="min-w-0 flex-1">
-        {sensitive && (
-          <span title={Publr.t("Its values are kept sealed in a vault.")}>
-            <Status tone="neutral">{Publr.t("Sensitive data")}</Status>
-          </span>
-        )}
         {in_drawer && (
           <Button
             type="button"

@@ -413,3 +413,71 @@ pub fn refuse_scheduled(ctx: *Ctx, record_id: []const u8) Error!void {
         return ctx.fail(scheduled_sealed);
     }
 }
+
+/// What the record's editor says of its sealing, in a sentence; empty when none of it is
+/// sealed. `record_id` empty for a record not saved yet.
+pub fn notice_of(ctx: *Ctx, def: Def, record_id: []const u8) Error![]const u8 {
+    std.debug.assert(def.handle.len > 0);
+
+    const arena = ctx.arena;
+
+    if (vault_of(def)) |in| {
+        return std.fmt.allocPrint(arena, "This record's values are kept sealed in {s}; " ++
+            "its title stays in clear.", .{try vault_words(arena, in)}) catch
+            error.OutOfMemory;
+    }
+
+    if (ruled(def)) {
+        if (record_id.len == 0) {
+            return "Its plugin decides, as it is saved, whether this record is kept sealed.";
+        }
+
+        for (try store.values.read(ctx.db, arena, record_id, store.values.live)) |row| {
+            if (row.value == .text and sealed_value.is_sealed(row.value.text)) {
+                return "This record is kept sealed in a vault, as its plugin decided; its " ++
+                    "title stays in clear.";
+            }
+        }
+
+        return "";
+    }
+
+    const in = fields_vault(def) orelse return "";
+
+    // Which fields is said beside each of them: here only that some are.
+    return std.fmt.allocPrint(arena, "Some of this record's data is kept sealed in {s}.", .{
+        try vault_words(arena, in),
+    }) catch error.OutOfMemory;
+}
+
+fn vault_words(arena: std.mem.Allocator, in: Vault) Error![]const u8 {
+    std.debug.assert(in.name.len > 0);
+
+    if (std.mem.eql(u8, in.name, "system")) {
+        return "the system vault";
+    }
+
+    return std.fmt.allocPrint(arena, "the {s} vault", .{in.name}) catch error.OutOfMemory;
+}
+
+/// Whether the whole record is kept sealed: its type is in a vault, or its rule put this one
+/// in one (a record not saved yet: not known, so not).
+pub fn whole_of(ctx: *Ctx, def: Def, record_id: []const u8) Error!bool {
+    std.debug.assert(def.handle.len > 0);
+
+    if (vault_of(def) != null) {
+        return true;
+    }
+
+    if (!ruled(def) or record_id.len == 0) {
+        return false;
+    }
+
+    for (try store.values.read(ctx.db, ctx.arena, record_id, store.values.live)) |row| {
+        if (row.value == .text and sealed_value.is_sealed(row.value.text)) {
+            return true;
+        }
+    }
+
+    return false;
+}

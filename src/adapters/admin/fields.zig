@@ -312,6 +312,11 @@ fn row_shell(context: Context, def: Def) Error!Row {
         .help = try worded(context, def.help),
         .panels = &.{},
         .hint = try @import("fields/hint.zig").line(context.session, context.arena, def),
+        .sealed = if (def.encrypted)
+            try context.session.translated("Sensitive data, kept sealed: encrypted in the " ++
+                "database, opened here for you.", .{})
+        else
+            "",
         .collapsed = def.options.container.collapsed,
         .closed = false,
         .opened = false,

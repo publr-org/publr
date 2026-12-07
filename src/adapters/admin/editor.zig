@@ -1632,7 +1632,8 @@ pub fn Editor(comptime domain: Domain) type {
                     else
                         try nouns.label_of(session, def),
                     .type_href = try type_href_of(session, def, taxonomy),
-                    .sensitive = def.vault != null,
+                    .sensitive = try sealing_notice(session, def, row.id),
+                    .sealed_whole = try sealed_whole(session, def, row.id),
                     .title = if (def.kind == .settings)
                         try session.translated(system_title, .{})
                     else
@@ -1733,7 +1734,8 @@ pub fn Editor(comptime domain: Domain) type {
                 else
                     try nouns.label_of(session, def),
                 .type_href = try type_href_of(session, def, taxonomy),
-                .sensitive = def.vault != null,
+                .sensitive = try sealing_notice(session, def, ""),
+                .sealed_whole = try sealed_whole(session, def, ""),
                 .title = if (def.kind == .settings)
                     try session.translated(system_title, .{})
                 else
@@ -3732,4 +3734,28 @@ fn status_label_of(
     std.debug.assert(id.len > 0);
 
     return if (status) |known| session.declared(known.label) else id;
+}
+
+/// The editor's banner: what of the record is kept sealed in a vault; empty for none.
+fn sealing_notice(session: *admin.Session, def: Def, record_id: []const u8) Error![]const u8 {
+    std.debug.assert(def.handle.len > 0);
+
+    const sealing = @import("../../operations/document/sealing.zig");
+
+    return sealing.notice_of(&session.ctx, def, record_id) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => "",
+    };
+}
+
+/// Whether the whole record is kept sealed (its type in a vault, or its rule chose one).
+fn sealed_whole(session: *admin.Session, def: Def, record_id: []const u8) Error!bool {
+    std.debug.assert(def.handle.len > 0);
+
+    const sealing = @import("../../operations/document/sealing.zig");
+
+    return sealing.whole_of(&session.ctx, def, record_id) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => false,
+    };
 }

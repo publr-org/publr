@@ -6,6 +6,7 @@ import { ChoiceButton } from "@publr/ui/ChoiceButton.ptsx";
 import { RecordSingle } from "./RecordEditor/RecordSingle.ptsx";
 import { RecordActions } from "./RecordEditor/RecordActions.ptsx";
 import { RecordHeader } from "./RecordEditor/RecordHeader.ptsx";
+import { SensitiveBanner } from "./RecordEditor/SensitiveBanner.ptsx";
 import { RecordRepeater } from "./RecordEditor/RecordRepeater.ptsx";
 import { RecordGroup } from "./RecordEditor/RecordGroup.ptsx";
 import type { ItemLine, OpenedCell } from "./RecordEditor/RecordCell.ptsx";
@@ -841,8 +842,10 @@ export type RecordEditorProps = {
   type_name: string;
   /** The type's schema page; empty when the person may not change types. */
   type_href: string;
-  /** Its type is in a vault: its values are kept sealed. */
-  sensitive: boolean;
+  /** What of the record is kept sealed in a vault, in a sentence; empty for none. */
+  sensitive: string;
+  /** The whole record is kept sealed (not only some fields): the form sits on stripes. */
+  sealed_whole: boolean;
   title: string;
   expected_version: string;
   status: string;
@@ -958,6 +961,7 @@ export function RecordEditor({
   type,
   type_name,
   sensitive,
+  sealed_whole,
   type_href,
   title,
   expected_version,
@@ -1058,7 +1062,7 @@ export function RecordEditor({
         focus={focus}
         in_drawer={in_drawer}
         header={
-          !settings && <RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} sensitive={sensitive} />
+          !settings && <RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} />
         }
         tabs={
           tabs.length > 0 && (
@@ -1071,6 +1075,8 @@ export function RecordEditor({
             </TabNav>
           )
         }
+        banner={sensitive !== "" && <SensitiveBanner text={sensitive} />}
+        sealed={sealed_whole}
         meta={
           !settings && (
           <div class="contents">
