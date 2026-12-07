@@ -330,6 +330,7 @@ pub const List = struct {
         const trashed: records.List.Out = if (in.conversation.len > 0)
             .{
                 .records = &.{},
+                .total = 0,
             }
         else
             try trashed_page(ctx, in.offset, in.limit);

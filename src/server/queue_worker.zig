@@ -45,6 +45,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         .context = &project,
         .dir = apps_folder.resolve_dir(init.io, apps_state.apps_dir_default),
         .reload = loaded_by_serve,
+        .warnings = no_warnings,
     };
     project.on_copy = @import("project.zig").copy_of_environment();
 
@@ -73,6 +74,11 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
 /// Apps are loaded by `serve`, never by the worker.
 fn loaded_by_serve(_: *anyopaque) ?[]const u8 {
     return "Apps load where `serve` runs";
+}
+
+/// The worker checks no apps: `serve` reports what they do.
+fn no_warnings(_: *anyopaque, _: std.mem.Allocator) anyerror![]const []const u8 {
+    return &.{};
 }
 
 /// Where its plugins' outside calls may go: the rule `serve` follows, from the origins

@@ -872,8 +872,9 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   (`<mount>/_actions/app.orders.add`, from a form or an island); what differs per visitor,
   such as the cart's item count, is a dynamic island (`<CartCount dynamic />`) on the built
   page, never a page drawn per visitor.
-  Find: show products, list products, prices, photos, images, display records, catalog,
-  listing, template, getCollection, add to cart, cart count, build a page
+  Find: show products, list products, show posts, latest posts, list posts, prices, photos,
+  images, display records, catalog, listing, template, getCollection, add to cart, cart
+  count, build a page
 - **Pages, the home page included.** A site's pages are records of `pages.page` (the
   `pages` plugin, which the Website preset installs: `publr plugin install --name pages`
   otherwise): `publr record create --type pages.page --document '{"title":"About"}'`, then

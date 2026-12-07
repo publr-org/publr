@@ -33,7 +33,10 @@ pub fn take(arena: std.mem.Allocator, args: []const []const u8) !?Taken {
             return error.Invalid;
         }
 
-        const rest = try std.mem.concat(arena, []const u8, &.{ args[0..index], args[index + 2 ..] });
+        const rest = try std.mem.concat(arena, []const u8, &.{
+            args[0..index],
+            args[index + 2 ..],
+        });
 
         std.debug.assert(rest.len + 2 == args.len);
 
