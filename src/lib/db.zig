@@ -38,6 +38,10 @@ pub fn open(runtime: *Runtime, path: [*:0]const u8) Error!Db {
     try connection.exec("PRAGMA journal_mode = WAL");
     try connection.exec("PRAGMA synchronous = NORMAL");
     try connection.exec("PRAGMA foreign_keys = ON");
+    // What a write frees is overwritten with zeros, not left in the file: a value sealed or
+    // removed leaves no readable copy behind (a vault's records rewritten sealed, a record
+    // erased with a person's data).
+    try connection.exec("PRAGMA secure_delete = ON");
     // What a savepoint keeps of the pages it changed goes to a file: in memory it would grow
     // with the write (a big order placed in one transaction) until the fixed heap ran out.
     // The browser build has no temporary files; its writes stay small.
