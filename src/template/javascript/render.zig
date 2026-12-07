@@ -264,6 +264,8 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
 
             if (std.mem.eql(u8, name, "head")) {
                 try frame.ctx.head_assets(&buffer.writer);
+            } else if (std.mem.eql(u8, name, "body")) {
+                try frame.ctx.body_end(&buffer.writer);
             }
 
             try buffer.writer.print("</{s}>", .{name});

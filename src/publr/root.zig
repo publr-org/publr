@@ -487,6 +487,9 @@ pub const ledger = struct {
 /// Messages Publr hands to providers: `ctx.emit(publr.messaging.Email, .{ .to, .subject,
 /// .text })`, and the `messaging` contract providers register into.
 pub const messaging = @import("messaging.zig");
+/// What plugins add to every page: the `site.output` contract (`publr.site.output`), the
+/// page it is handed (`publr.site.Page`) and the pieces it answers (`publr.site.Pieces`).
+pub const site = @import("site.zig");
 /// Model providers: the contract, and the two operations a provider plugin registers with.
 pub const ai = @import("ai.zig");
 /// What an app's `middleware.zig` is given, and what it answers with.

@@ -337,6 +337,18 @@ pub const Choice = struct {
     off: []const []const u8 = &.{},
 };
 
+/// The key a built page that asked a contract's providers depends on: raised when the
+/// administrator changes which are on or their order.
+pub fn choice_dependency_key(
+    arena: std.mem.Allocator,
+    contract: []const u8,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(contract.len > 0);
+    std.debug.assert(contract.len <= name_len_max);
+
+    return std.mem.concat(arena, u8, &.{ "providers:", contract });
+}
+
 pub fn setting_key(arena: std.mem.Allocator, contract: []const u8) error{OutOfMemory}![]const u8 {
     std.debug.assert(contract.len > 0);
 

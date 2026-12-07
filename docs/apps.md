@@ -788,6 +788,12 @@ place (nested ones included), and links the island loader and, when it will
 hold an interactive component, the app's client stores, each as its own
 low-priority module script.
 
+Plugins that provide `site.output` add to every page with a `<head>` and a `<body>`,
+without the app naming them: their meta tags, links and structured data where the app
+closes `</head>`, their markup where it closes `</body>` (an SEO plugin's Open Graph tags,
+say). Turning the plugin off takes them away when the pages build again. See [What a plugin
+adds to every page](plugins.md#what-a-plugin-adds-to-every-page).
+
 Templates are written with Tailwind classes; the page carries short names, one per
 declaration. When the app loads, every declaration of the classes its templates and
 interactive components name gets one, a class is written as its declarations' names, and

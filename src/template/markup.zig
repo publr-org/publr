@@ -451,6 +451,10 @@ fn tag(compiler: *Compiler) Error!void {
         try compiler.push(.head_assets);
     }
 
+    if (set_content == null and std.mem.eql(u8, name, "body")) {
+        try compiler.push(.body_end);
+    }
+
     try compiler.static("</");
     try compiler.static(name);
     try compiler.static(">");

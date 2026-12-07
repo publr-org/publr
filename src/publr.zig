@@ -95,6 +95,7 @@ pub const PluginsLoaded = public.PluginsLoaded;
 pub const access = public.access;
 pub const ledger = public.ledger;
 pub const messaging = public.messaging;
+pub const site = public.site;
 pub const ai = public.ai;
 pub const Request = public.Request;
 pub const Response = public.Response;

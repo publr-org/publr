@@ -1190,7 +1190,7 @@ rounds. A modifier is pure: no writes, no outside calls. `publr mod list` shows 
 modifier, whose it is and why. A `pre` hook is built-in only, registered with
 `host.middleware` (see [The server](#the-server)).
 
-Core applies two values of its own. `money.currencies` (`{ currencies }`) names the site's
+Core applies three values of its own. `money.currencies` (`{ currencies }`) names the site's
 currencies. `media.base` (`{ base }`, empty: the site's own address) is where every media
 address Publr writes starts: a modifier that sets `base` to an origin, a path under it at
 most (`https://media.example.com`), sends browsers there for every file of the media
@@ -1198,6 +1198,10 @@ library and its resized copies, in pages, API answers and the admin; an answer t
 an `http(s)` address without a query is left out. Nothing else uses it. It is asked once a
 page or a call, and a built page depends on it: call `publr.mod_changed` with
 `media.base` when the address the modifier answers from changes.
+`site.pieces` (`publr.site.Applied`: `{ page, pieces }`) is everything the `site.output`
+providers give one page, before core writes it into the page ([What a plugin adds to every
+page](plugins.md#what-a-plugin-adds-to-every-page)): a modifier may drop, add or change
+pieces; core still checks and escapes what it writes.
 
 ```zig
 /// The value core applies as `media.base`.

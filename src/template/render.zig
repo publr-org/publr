@@ -296,6 +296,7 @@ pub fn Renderer(comptime Ctx: type) type {
                     try writer.writeAll(text);
                 },
                 .head_assets => try frame.ctx.head_assets(writer),
+                .body_end => try frame.ctx.body_end(writer),
                 .slot => try writer.writeAll(frame.props.children),
                 .embed => |embed| try renderer.write_embed(writer, frame, embed),
                 .island => |use| try renderer.island(writer, frame, use),

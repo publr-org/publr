@@ -38,6 +38,7 @@ const Tally = @import("operations/tally.zig");
 const Hoard = @import("operations/hoard.zig");
 const Leaves = @import("operations/leaves.zig");
 const Basket = @import("operations/basket.zig");
+const SitePieces = @import("operations/site_pieces.zig");
 const Encode = @import("operations/encode.zig");
 const Note = @import("operations/note.zig");
 const ReadLogs = @import("operations/logs.zig");
@@ -240,6 +241,7 @@ const operations = [_]type{
     Hoard.operation,
     Leaves.operation,
     Basket.operation,
+    SitePieces.operation,
 };
 /// Compiled in, Settings › Sampler drawn by its read.
 const native_operations = operations ++ [_]type{Settings.operation};
@@ -303,6 +305,15 @@ const field_groups = .{
     },
 };
 
+/// What the sampler adds to every page of every app.
+const providers = .{.{
+    .contract = publr.site.output,
+    .name = "sampler",
+    .operations = .{
+        .pieces = SitePieces.operation,
+    },
+}};
+
 const icons = .{
     .{
         .name = "note",
@@ -339,6 +350,7 @@ pub const plugin = if (publr.compiled_in)
         .panels = panels,
         .row_actions = row_actions,
         .user_types = &user_types,
+        .register_providers = providers,
         .extend = Native.extend,
     })
 else
@@ -367,4 +379,5 @@ else
         .panels = panels,
         .row_actions = row_actions,
         .user_types = &user_types,
+        .register_providers = providers,
     });

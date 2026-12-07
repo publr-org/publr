@@ -74,6 +74,8 @@ pub const Node = union(enum) {
     classes: []const u8,
     /// `</head>` is about to be written: the stylesheet, the preloads, the loader.
     head_assets,
+    /// `</body>` is about to be written: what plugins add to the end of every page.
+    body_end,
     /// `<slot />`: the caller's children, written raw.
     slot,
     /// `<X ... />`: a template embedded here, at this template's time.

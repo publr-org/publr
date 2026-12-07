@@ -928,6 +928,8 @@ pub const TestContext = struct {
     templates: ?*std.ArrayList([]const u8) = null,
     /// `gone` stands as a reference the reader may not read, not as one left out.
     restricted_gone: bool = false,
+    /// What plugins add before `</body>`, as the host writes it.
+    end: []const u8 = "",
     /// `Publr.build.managed()`: someone else runs the site (Publr Cloud).
     is_managed: bool = false,
     /// `Publr.build.base()`: the app's mount path.
@@ -1127,6 +1129,10 @@ pub const TestContext = struct {
         _ = ctx;
 
         try writer.writeAll("<style>/* css */</style>");
+    }
+
+    pub fn body_end(ctx: *const TestContext, writer: *std.Io.Writer) !void {
+        try writer.writeAll(ctx.end);
     }
 
     pub fn media_base(ctx: *const TestContext) ![]const u8 {
@@ -1567,6 +1573,15 @@ test "an app loads: queries, a loop, set:html, a layout with slot and props, rou
     const head = "<!DOCTYPE html>\n<html><head><title>Second &lt;post&gt;</title>" ++
         "<style>/* css */</style></head>";
     try testing.expect(std.mem.startsWith(u8, single, head));
+
+    // What plugins add to the end of every page goes where the layout closes the body.
+    const ended_ctx: TestContext = .{
+        .arena = arena,
+        .slug = "second",
+        .end = "<p>from a plugin</p>",
+    };
+    const ended = try render_test(arena, program, single_index, &ended_ctx);
+    try testing.expect(std.mem.indexOf(u8, ended, "<p>from a plugin</p></body>") != null);
     try testing.expect(contains(single, "<h1>Second &lt;post&gt;</h1>"));
     try testing.expect(contains(single, "<p data-id=\"p2\">2026-02-03T09:00:00.000Z</p>"));
     try testing.expect(contains(single, "<div class=\"body prose\"><p>Two</p></div>"));

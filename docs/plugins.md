@@ -476,6 +476,55 @@ Settings › Providers lists every contract's providers, compiled in or installe
 order they are tried: an administrator switches each on or off, moves it up or down, and
 opens its plugin's settings from there (`provider.list`, `provider.set`).
 
+### What a plugin adds to every page
+
+A plugin puts tags on every page of every app (Open Graph tags, structured data, a line at
+the end of the body) by providing core's `site.output` contract (`publr.site.output`). Its
+one part, `pieces`, is handed the page Publr is building (`publr.site.Page`: the app, the
+path, the language, the type and record a page under `content/` shows with its title,
+whether it is the not-found page) and answers `publr.site.Pieces`:
+
+```zig
+fn pieces(ctx: *publr.Ctx, page: publr.site.Page) publr.Error!publr.site.Pieces {
+    if (page.not_found) {
+        return .{ .meta = try meta_of(ctx, .{ .name = "robots", .content = "noindex" }) };
+    }
+
+    return .{
+        .meta = try meta_of(ctx, .{ .property = "og:title", .content = page.title }),
+        .json_ld = &.{try publr.value.of(ctx.arena(), Product{ .name = page.title })},
+    };
+}
+
+.register_providers = .{.{
+    .contract = publr.site.output,
+    .name = "seo",
+    .operations = .{ .pieces = publr.operation.define(publr.site.Page, publr.site.Pieces, .{
+        .name = "pieces",
+        .kind = .read,
+        .run = pieces,
+    }) },
+}},
+```
+
+The app's templates never name it: core writes every enabled provider's pieces, in the
+order Settings › Providers gives, where the app closes `</head>` (meta tags, links, each
+JSON-LD value as its own `application/ld+json` script) and `</body>` (`end`, markup). Core
+writes each piece itself: attributes escaped; a link only to an http(s) address or a path on
+the site, of a kind that loads nothing (`canonical`, `alternate`, `icon`, `preconnect`,
+`manifest` and the like, never a stylesheet); JSON-LD written as JSON from its value, so
+nothing in it ends the script; `end` through the sanitizer, so no script reaches a page this
+way. A piece that breaks a rule fails the page's build, naming it. A meta tag a provider
+earlier in the order already gave (the same `name` or `property`) is left out. The mod
+`site.pieces` (`publr.site.Applied`: the page and every piece) may change the list before
+it is written.
+
+A provider decides which pages from the facts and answers nothing for the rest. It is asked
+as core, not as the visitor, so its pieces are the same for everyone who reads the page; it
+must not answer anything a visitor of that page may not see. Built pages carry the pieces:
+enabling or disabling the plugin, switching the provider on or off or moving it in Settings
+› Providers, or a change to what its run read, builds the pages again.
+
 ### Visitors' requests
 
 A plugin reads what a visitor brings to the site (a referral code, campaign tags, a consent

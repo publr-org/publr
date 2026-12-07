@@ -284,6 +284,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_sealed_records.zig");
     _ = @import("sandboxed_plugins/scenarios_approvals.zig");
     _ = @import("sandboxed_plugins/scenarios_test_clock.zig");
+    _ = @import("sandboxed_plugins/scenarios_site_output.zig");
     _ = @import("sandboxed_plugins/scenarios_ledger.zig");
     _ = @import("sandboxed_plugins/scenarios_connections.zig");
     _ = @import("sandboxed_plugins/scenarios_relayed.zig");

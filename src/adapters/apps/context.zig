@@ -235,6 +235,8 @@ pub const Memo = struct {
     media_base: ?[]const u8 = null,
     /// The keys plugins said the reader holds, asked once a render.
     held: sdk.HeldKeys = .{},
+    /// What plugins add to the page (`site_output.zig`), asked once a render.
+    site_pieces: ?@import("../../sdk/site_output.zig").Pieces = null,
 };
 
 const model_field = @import("../../model/field.zig");
@@ -551,6 +553,7 @@ pub const Context = struct {
 
         try ctx.write_fonts(writer);
         try @import("alternates.zig").write_links(ctx, writer);
+        try @import("site_output.zig").write_head(ctx, writer);
         try writer.writeAll("<style>");
         try writer.writeAll(ctx.app.css);
         try writer.writeAll("</style>");
@@ -594,6 +597,14 @@ pub const Context = struct {
 
         try writer.print(island_conditions, .{ctx.project.hint_cookie});
         try ctx.write_module(writer, "islands.js");
+    }
+
+    /// What plugins add to the end of every page, written where the app closes the body.
+    pub fn body_end(ctx: *const Context, writer: *std.Io.Writer) !void {
+        std.debug.assert(ctx.app.spec.name.len > 0);
+        std.debug.assert(ctx.app.version.len == 16);
+
+        try @import("site_output.zig").write_end(ctx, writer);
     }
 
     /// Each of the app's fonts as the stylesheet that serves it, before the app's own.
