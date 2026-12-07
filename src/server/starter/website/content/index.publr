@@ -16,7 +16,7 @@ const home = chosen ? Publr.build.get('pages.page', chosen) : null;
   {home ? (
     <main class="page">
       <h1>{home.title}</h1>
-      <div class="body" set:html={home.data.body ?? ''} />
+      <div class="body" set:html={home.body ?? ''} />
     </main>
   ) : (
     <main class="starter">

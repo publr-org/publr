@@ -221,6 +221,13 @@ pub fn handle(
         });
     };
 
+    // Loaded but not built: its pages answer 503, so the load is no success.
+    if (host.unbuilt()) |why| {
+        return response.json(.ok, Answer{
+            .@"error" = why,
+        });
+    }
+
     try response.json(.ok, Answer{
         .loaded = @intCast(host.apps.len),
         .dir = host.dir,

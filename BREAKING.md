@@ -126,6 +126,31 @@ A field the reader may not see is still left out of the document, and is now nam
 `restricted` (`record.list`: one list per record, with `documents`). A field whose rule is
 `unlisted` is left out and not named.
 
+### `call:content_type.create`, `call:content_type.update`
+
+A type of the `settings` kind is refused (`SettingsAreNotContent`): settings are made with
+`settings define` and written with `settings save`, live at once, with no record to create
+or publish. A plugin declares its set with `.kind = .settings` as before, or defines it from
+its code with `settings.Define`.
+
+Before: `publr content_type create --definition '{"handle":"site","name":"Site","kind":
+"settings","fields":[...]}'`, then `record create --type site` and `record publish`.
+
+After: `publr settings define --definition '{"name":"site","label":"Site","fields":[...]}'`,
+then `publr settings save --name site --values '{"phone":"..."}'`.
+
+### `template:Publr.build.settings`
+
+A settings set is read with `Publr.build.settings('<name>')` (`Publr.request.settings` on a
+dynamic page): an object of its fields, a field never saved left out, `{}` before anything
+is saved. `getEntry` and `getCollection` naming a settings set fail
+(`SettingsAreReadWithPublrBuildSettings`), and the app does not build.
+`getReference(set, 'field')` follows a reference field on it as on a record.
+
+Before: `const site = Publr.build.getCollection({ type: 'site', limit: 1 })[0];`.
+
+After: `const site = Publr.build.settings('site');`.
+
 ### `template:link /style.css`
 
 A template that links `/style.css` (`<link rel="stylesheet" href="/style.css" />`) is refused

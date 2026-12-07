@@ -214,7 +214,7 @@ the same authorization, validation, transaction and logs as any other.
 
 ```html
 <form method="post" action="/_actions/app.cart.add">
-  <input type="hidden" name="variant" value="{variant.id}">
+  <input type="hidden" name="variant" value={variant._id}>
   <input type="hidden" name="redirect" value="/cart">
   <button>Add to cart</button>
 </form>
@@ -392,23 +392,27 @@ components. JSX-bearing helper modules are not supported; put JSX in `.publr` fi
 
 ## Settings an app reads
 
-An app's own settings are a settings type (`kind: settings`, one record) that the app's
-plugin declares or an administrator creates under Structure. A template reads it like
-any type's one record, off a route without a slug:
+An app's own settings (its name, phone, footer text, its home page's headline and cards) are
+a settings set: one set of values, edited in the admin under Settings, live once saved.
+`publr settings define --definition '{"name":"home","label":"Home","fields":[...]}'` makes
+one (fields as a content type's), or the app's plugin defines it from its code;
+`publr settings save --name home --values '{"headline":"..."}'` writes its values. A
+template reads it with `Publr.build.settings('home')` (`Publr.request.settings` on a
+dynamic page):
 
 ```astro
 ---
-const home = Publr.build.getEntry({ type: 'homepage' });
+const home = Publr.build.settings('home');
 const cards = home.products ?? [];
 ---
 <h1>{home.hero_title}</h1>
 <ul>{cards.map((card) => (<li>{card.title}</li>))}</ul>
 ```
 
-A repeater field (`home.products`) is its rows, each a plain object of the row's fields
-(`card.heading`), as `query` answers them. Until the record is published the page
-is not found and the build stops, naming the template and the type; publishing it
-rebuilds what read it through the usual `type:<handle>` dependency.
+It is an object of the set's fields, a field never saved left out. A repeater field
+(`home.products`) is its rows, each a plain object of the row's fields (`card.title`), as
+`query` answers them. Saving the set builds the pages that read it again. `getEntry` and
+`getCollection` refuse a settings set.
 
 ## The Publr API
 
@@ -420,7 +424,7 @@ rebuilds what read it through the usual `type:<handle>` dependency.
 | `getReferences(entry, 'field')`: the live records a reference field points at, in the order stored; `getReference(entry, 'field')` the first, blank when none | |
 | `locale()`: the language the page is in (`pl`, the main one's own code), empty on a site without languages: `<html lang={locale}>`; `languages()`: the page in every language, `{ code, label, href, current, main }`, for a switch | |
 | `get('order', id)`: the live record by id, null when there is none or it is of another type; `findOne('product', 'sku', 'EG-50')` the one whose field holds the value; `find('variant', { product: id }, { limit, offset })` live records, newest first, filtered on at most one field by equality | `param('error')`: a value from the address's query string, null when absent |
-| `query('*[_type == "variant" && product == $id] \| order(price.GBP) { _id, title, price }', { id: product.id })`: a [GROQ query](queries.md) over what the visitor may read, its answer plain JSON in the same shape every read gives a record; a static page that queries rebuilds when any record changes | `query(...)`: the same, per request |
+| `query('*[_type == "variant" && product == $id] \| order(price.GBP) { _id, title, price }', { id: product._id })`: a [GROQ query](queries.md) over what the visitor may read, its answer plain JSON in the same shape every read gives a record; a static page that queries rebuilds when any record changes | `query(...)`: the same, per request |
 | | `call('inventory.levels', { product: id })` (or `app.inventory.levels`): a read a plugin made with `publr.operation.define`, with its input, as the visitor; the answer is `.data`, plain JSON |
 | `media(entry.photo)`: the file a media field holds, `{ url, alt, title, width, height, key, mime_type }`, null when there is none the visitor may see (a private one, to a visitor); `mediaUrl(entry.photo, { w, h, fit: 'cover', q })` its address, resized, empty when none; both start where the site's media is served (`/media/…`, or the address a plugin gives through the mod `media.base`) | `media(...)`, `mediaUrl(...)`: the same, per request |
 | `money(entry.price)`: a money field in the site's default currency as the site writes it (`£9.25`), else in the field's first; `money(entry.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |

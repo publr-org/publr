@@ -254,7 +254,13 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 return vm.check(api.JS_NewObject(vm.context));
             };
 
-            return data_value(vm, frame, found.data, 1);
+            const object = try data_value(vm, frame, found.data, 1);
+            errdefer vm.free(object);
+
+            // Kept like a record's, so `getReference(site, 'logo')` follows its references.
+            try kept(vm, frame, object, found);
+
+            return object;
         }
 
         /// `get(type, id)`: the live record by id when it is of that type; `findOne(type, field,
@@ -409,6 +415,19 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 try vm.set(object, "parent", try vm.string(parent));
             }
 
+            try kept(vm, frame, object, value);
+            return object;
+        }
+
+        /// The handle no one sees (not enumerable, not in its JSON) that leads `object` back to
+        /// the record it was read from, for `getReferences` and a component's props.
+        fn kept(vm: *VM, frame: *Frame, object: Value, value: Ctx.Entry) !void {
+            std.debug.assert(api.JS_IsObject(object));
+
+            if (frame.execution.entries.items.len == 65536) {
+                return error.TooManyEntries;
+            }
+
             const handle = api.publr_js_number(
                 vm.context,
                 @floatFromInt(frame.execution.entries.items.len),
@@ -425,7 +444,6 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             try frame.execution.entries.append(vm.arena, value);
-            return object;
         }
 
         fn data_value(vm: *VM, frame: *Frame, data: Ctx.Data, depth: u32) anyerror!Value {

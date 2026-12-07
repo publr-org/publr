@@ -410,7 +410,7 @@ pub const AppsHost = struct {
 
     /// An app that loaded but did not build, and why: its pages answer 503 until a build
     /// succeeds, so a load that leaves one so is no success. Null when every app built.
-    fn unbuilt(host: *AppsHost) ?[]const u8 {
+    pub fn unbuilt(host: *AppsHost) ?[]const u8 {
         std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
         std.debug.assert(host.reason.len <= report.message_len_max);
 

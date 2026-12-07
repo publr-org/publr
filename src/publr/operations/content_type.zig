@@ -120,12 +120,13 @@ pub const Create = struct {
         \\the values; `options.labels`, what each reads as, a list in the same order),
         \\`media` (a picture or file), `reference` (`options.to`, the type it links to),
         \\`money`, `link`, `color`, `group` (fields kept together) and `repeater` (rows of
-        \\fields; a page reads each row's values from its `data`). Leave out what keeps its
-        \\default. A settings type with a repeater:
+        \\fields; a page reads each row as a plain object of its fields). Leave out what keeps
+        \\its default. Settings (one set of values, no records) are `settings define`, not a
+        \\type. A type with a repeater:
         \\
-        \\  {"handle":"home","name":"Home","kind":"settings","public":true,"fields":[
-        \\    {"name":"headline","label":"Headline","kind":"string"},
-        \\    {"name":"features","label":"Features","kind":"repeater","fields":[
+        \\  {"handle":"recipe","name":"Recipe","public":true,"fields":[
+        \\    {"name":"title","label":"Title","kind":"string"},
+        \\    {"name":"steps","label":"Steps","kind":"repeater","fields":[
         \\      {"name":"title","label":"Title","kind":"string"},
         \\      {"name":"body","label":"Body","kind":"text"}]}]}
     ;

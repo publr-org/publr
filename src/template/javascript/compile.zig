@@ -578,7 +578,12 @@ const Emitter = struct {
             const callee = compiler.context.templates[import.index];
 
             if (callee.kind != .layout or callee.dynamic) {
-                return compiler.fail("computed JSX embeds static components", .{});
+                return compiler.fail(
+                    "<{s}> is drawn per request (an island, or it reads Publr.request), so it " ++
+                        "sits in the outer markup, not inside a `{{…}}` expression: move the " ++
+                        "markup around it into a component",
+                    .{name},
+                );
             }
 
             try compiler.js_embeds.append(compiler.arena, import.index);

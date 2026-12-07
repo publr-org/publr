@@ -894,7 +894,7 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   once saved: `publr settings define --definition '{"name":"site","label":"Site","fields":
   [...]}'` (fields as a content type's, no plugin needed), `publr settings save --name site
   --values '{"phone":"..."}'`. A page reads it with `Publr.build.settings('site')`: an
-  object of its fields (`site.phone`, a repeater as rows, each with `data`), empty until
+  object of its fields (`site.phone`, a repeater as its rows, each the row's fields), empty until
   something is saved; saving builds the pages that read it again. `getEntry` and
   `getCollection` refuse a settings set, and `content_type create` refuses `kind:
   settings`.

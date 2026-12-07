@@ -1215,12 +1215,13 @@ pub const TestContext = struct {
         return found.items;
     }
 
+    /// `site` is kept as the newest post is, its `related` field included; no other set is.
     pub fn settings(ctx: *const TestContext, name: []const u8) !?Entry {
         _ = ctx;
 
         std.debug.assert(name.len > 0);
 
-        return null;
+        return if (std.mem.eql(u8, name, "site")) posts[0] else null;
     }
 
     pub fn first(ctx: *const TestContext, type_id: []const u8) !Entry {
@@ -1686,6 +1687,32 @@ test "references: getReferences follows a field, a component takes a record, its
     // A component with no route reads the type's one record.
     const latest = try render_test(arena, program, program.find("components/latest.publr").?, &ctx);
     try testing.expectEqualStrings("<b>Second &lt;post&gt;</b>", latest);
+}
+
+test "references: a settings set follows its reference fields as a record does" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const program = try load_test(&.{
+        source("content/index.publr",
+            \\---
+            \\const site = Publr.build.settings('site');
+            \\const first = Publr.build.getReference(site, 'related');
+            \\const all = Publr.build.getReferences(site, 'related');
+            \\const hidden = Object.keys(site).includes('__publr_entry') ? 'shown' : 'kept';
+            \\---
+            \\<p>{hidden}:{first._id}:{all.length}</p>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+    };
+    const page = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
+
+    try testing.expectEqualStrings("<p>kept:p1:2</p>", page);
 }
 
 test "references: one the reader may not read stands in place, saying its type and why" {
