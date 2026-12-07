@@ -32,6 +32,7 @@ pub const Decrypt = struct {
     pub const example = shape.example;
     pub const example_out = shape.example_out;
     pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
@@ -64,6 +65,7 @@ pub const Encrypt = struct {
     pub const example = shape.example;
     pub const example_out = shape.example_out;
     pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());

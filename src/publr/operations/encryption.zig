@@ -48,6 +48,9 @@ pub const Decrypt = struct {
         .credential_id = "The passkey's credential id, base64url",
         .prf = "The passkey's PRF answer for its salt, base64url",
     };
+    pub const output_docs: operation.Docs(Out) = .{
+        .decrypted = "True once the key is open: sensitive data decrypts until the server stops",
+    };
 };
 
 /// The server forgets the key: sensitive data reads as encrypted until it is decrypted again.
@@ -68,4 +71,7 @@ pub const Encrypt = struct {
         .encrypted = true,
     };
     pub const field_docs: operation.Docs(In) = .{};
+    pub const output_docs: operation.Docs(Out) = .{
+        .encrypted = "True once the server forgot the key",
+    };
 };

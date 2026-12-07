@@ -548,7 +548,9 @@ Primary key `(target, app)`.
 Values plugins name but never hold (API keys and the like), pasted under Settings ›
 Secrets. Each is sealed with the project's key (XChaCha20-Poly1305, bound to its name), a
 key kept outside the database: `PUBLR_SECRET_KEY`, else `secret.key` beside the database
-file (mode 0600, made when the first secret is kept). The database alone reveals nothing;
+file (mode 0600, made when the first secret is kept), in clear or encrypted in place by
+passkeys (`operations/site_key.zig`: one line per passkey, the key wrapped by what its PRF
+extension answers; decrypted into `publr serve`'s memory alone). The database alone reveals nothing;
 losing the key loses what was pasted. An environment variable of the same name wins over
 what is kept here. A value is never read back out, only filled into a plugin's request as
 it leaves.
