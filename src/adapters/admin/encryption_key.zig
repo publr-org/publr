@@ -1,4 +1,4 @@
-//! Settings › Security › Encryption key: whether `secret.key` is in clear or encrypted, the
+//! Settings › Security › Encryption: whether `secret.key` is in clear or encrypted, the
 //! passkeys and the recovery code that open it, and Reveal and Encrypt.
 const std = @import("std");
 const admin = @import("../admin.zig");
@@ -32,7 +32,7 @@ pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len >= routes_count);
 }
 
-/// Settings › Security › Encryption key: whether `secret.key` is encrypted, and the passkeys
+/// Settings › Security › Encryption: whether `secret.key` is encrypted, and the passkeys
 /// that open it.
 pub fn key_page(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
