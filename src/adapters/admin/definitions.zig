@@ -435,11 +435,11 @@ pub fn Pages(comptime domain: Domain) type {
                 .href = back,
             }, own_name, back_href);
 
+            const sealing = @import("../../operations/document/sealing.zig");
             const sensitive = if (is_new)
                 ""
             else
-                @import("../../operations/document/sealing.zig").type_notice(session.arena, def) catch
-                    "";
+                sealing.type_notice(session.arena, def) catch "";
 
             try admin.screen(session, .ok, views.TypeForm, .{
                 .sensitive = sensitive,
