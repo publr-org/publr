@@ -5,13 +5,10 @@ import { Heading } from "@publr/ui/Heading.ptsx";
 import { IsoField } from "@publr/ui/IsoField.ptsx";
 
 export type BuildProps = {
-  /** The kinds to start from (`preset.list`), each with its first message for an agent
-   * (`{ask}` where the person's words go) and what it asks first. */
+  /** The kinds to start from (`preset.list`), each with what it asks first. */
   presets: Array<{
     name: string;
     label: string;
-    message: string;
-    message_unasked: string;
     questions: Array<{
       name: string;
       /** What people read above it. */

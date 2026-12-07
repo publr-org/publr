@@ -64,6 +64,8 @@ export type MergeApproveProps = {
       /** `added`, `changed`, `published`, `unpublished` or `removed`. */
       verb: string;
       what: string;
+      /** The name of what it changed, as an entry's `source`: opens that entry. */
+      source: string;
     }>;
     /** Work: how many more it changed than listed. */
     more: number;
@@ -104,6 +106,9 @@ export type MergeApproveProps = {
     resolve_href: string;
     /** The first of its group in the list: its group's name goes above it. */
     group_start: boolean;
+    /** The changed thing's name (`post · Hello`), as the conversation's lines name it; empty
+     * for a page no one change stands for. */
+    source: string;
   }>;
 };
 

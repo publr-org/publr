@@ -313,6 +313,7 @@ pub const core = [_]Permission{
         .operations = &.{
             "content_type.create",
             "content_type.update",
+            "content_type.add_field",
             "content_type.delete",
             "taxonomy.create",
             "taxonomy.update",

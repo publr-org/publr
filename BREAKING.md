@@ -14,6 +14,28 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:record.list`
+
+`total` is `null` unless `count` is true. It was `0` when nothing was counted, which reads
+as "no records". In Zig, `List.Out.total` is `?u32`.
+
+Before: `publr record list --type post` answers `"total": 0` beside the records.
+
+After: it answers `"total": null`; `--count true` answers `"total": 12`. A plugin reading
+`out.total` after asking with `.count = true` reads `out.total.?`.
+
+### `call:apps.load`
+
+A load after which an app did not build (a template threw while its pages were built) now
+fails with `NotLoaded`, saying which app and why, and is kept in `publr errors list`. It
+answered `{"loaded": true}` while the app's pages answered 503. A script that loads apps and
+goes on should check the exit code and stop on a failure.
+
+Before: `publr apps load` answers `{"loaded": true}`, exit 0, and the pages answer 503.
+
+After: `publr apps load` prints `app www did not build, so its pages answer 503: …` and
+exits 2.
+
 ### `template:link /style.css`
 
 A template that links `/style.css` (`<link rel="stylesheet" href="/style.css" />`) is refused

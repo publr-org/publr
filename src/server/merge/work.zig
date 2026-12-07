@@ -24,6 +24,8 @@ pub const Done = struct {
     source: []const u8,
     /// What it changed, by name: its first unit's (`post · Hello`), and how many more
     title: []const u8,
+    /// Its first unit's name alone (`post · Hello`): the change a review lists for it.
+    first: []const u8 = "",
 };
 
 /// Entries one read of the log takes.
@@ -114,5 +116,6 @@ fn done_of(arena: std.mem.Allocator, ctx: *Ctx, entry: anytype) Error!?Done {
         .by = entry.actor,
         .source = entry.operation,
         .title = title,
+        .first = named.label,
     };
 }

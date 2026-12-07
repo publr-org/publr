@@ -1,4 +1,5 @@
 import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
 import { GlyphTile } from "@publr/ui/GlyphTile.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
@@ -17,7 +18,7 @@ export type MergeApproveConversationProps = {
     who: string;
     when: string;
     count: number;
-    lines: Array<{ verb: string; what: string }>;
+    lines: Array<{ verb: string; what: string; source: string }>;
     more: number;
     status: string;
     body: string;
@@ -25,6 +26,8 @@ export type MergeApproveConversationProps = {
     withdrawn: boolean;
     withdrew: string;
   }>;
+  /** A line clicked: it carries what it changed as `data-source`. */
+  on_line?: (event: MouseEvent) => void;
 };
 
 /** What was done to something, as a sentence's start: `Published Recipe “Soup”`. */
@@ -44,6 +47,7 @@ export function MergeApproveConversation({
   title,
   reviewed,
   timeline,
+  on_line,
 }: MergeApproveConversationProps) {
   return (
     <div class="flex flex-col" data-part="merge-conversation">
@@ -88,15 +92,19 @@ export function MergeApproveConversation({
                             : item.who === "you" ? Publr.t("You withdrew your request for changes") : Publr.t("A reviewer withdrew their request for changes")
                           : item.who === "you" ? Publr.t("You asked for changes") : Publr.t("A reviewer asked for changes")}
                 </Text>
-                {item.withdrawn && <Status tone="neutral">{Publr.t("Withdrawn")}</Status>}
-                {item.kind === "review" && !item.withdrawn && item.status !== "withdrawn" && (
-                  <Status tone={item.status === "approved" ? "success" : item.status === "needs_changes" ? "warning" : "neutral"}>
-                    {item.status === "approved" ? Publr.t("Approved") : item.status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Comment")}
-                  </Status>
-                )}
-                {item.outdated && <Status tone="neutral">{Publr.t("Outdated")}</Status>}
                 <TimelineTime>{item.when}</TimelineTime>
               </TimelineHeader>
+              {(item.withdrawn || item.outdated || (item.kind === "review" && item.status !== "withdrawn")) && (
+                <span class="flex flex-wrap items-center gap-3">
+                  {item.withdrawn && <Status tone="neutral">{Publr.t("Withdrawn")}</Status>}
+                  {item.kind === "review" && !item.withdrawn && item.status !== "withdrawn" && (
+                    <Status tone={item.status === "approved" ? "success" : item.status === "needs_changes" ? "warning" : "neutral"}>
+                      {item.status === "approved" ? Publr.t("Approved") : item.status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Comment")}
+                    </Status>
+                  )}
+                  {item.outdated && <Status tone="neutral">{Publr.t("Outdated")}</Status>}
+                </span>
+              )}
               {item.body !== "" && (
                 <div class="rounded-lg border border-border bg-card px-4 py-3">
                   <Text as="p" variant="body-sm" classes="whitespace-pre-wrap">{item.body}</Text>
@@ -106,7 +114,13 @@ export function MergeApproveConversation({
                 <ul class="flex flex-col gap-1">
                   {item.lines.map((line) => (
                     <li>
-                      <Text as="span" variant="body-sm" tone="muted">{did(line.verb, line.what)}</Text>
+                      {line.source !== "" && on_line ? (
+                        <span class="contents" data-source={line.source} onClick={on_line}>
+                          <Button type="button" hierarchy="link" size="sm" classes="h-auto px-0 py-0 text-left">{did(line.verb, line.what)}</Button>
+                        </span>
+                      ) : (
+                        <Text as="span" variant="body-sm" tone="muted">{did(line.verb, line.what)}</Text>
+                      )}
                     </li>
                   ))}
                   {item.more > 0 && (

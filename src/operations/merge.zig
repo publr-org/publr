@@ -102,6 +102,7 @@ pub const Pull = struct {
 pub const Status = struct {
     pub const shape = public.Status;
     pub const name = shape.name;
+    pub const waited = shape.waited;
     pub const description = shape.description;
     pub const details = shape.details;
     pub const kind = shape.kind;

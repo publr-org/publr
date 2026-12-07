@@ -20,6 +20,7 @@ of public types. Back to the
 |---|---|
 | `content_type create --definition <json>` | Create a type; admins only |
 | `content_type update --type <handle\|id> --definition <json> [--drop_content true]` | Change a type; existing records follow (see below) |
+| `content_type add_field --type <handle\|id> --field <json> [--after_field <field>]` | Add one field, last or after the one named; the rest kept |
 | `content_type get --type <handle\|id>` | Read the full definition |
 | `content_type list [--limit <n>] [--offset <n>]` | List types by name, 50 a page (`--limit` up to 200); `total` counts every type the caller sees |
 | `content_type delete --type <handle\|id> [--force true]` | Delete; refuses while records exist unless forced |

@@ -225,7 +225,7 @@ test "create_many: a batch made at once, published on asking, refused whole" {
         .count = true,
     });
 
-    try std.testing.expectEqual(@as(u32, 2), listed.total);
+    try std.testing.expectEqual(@as(?u32, 2), listed.total);
     try std.testing.expectError(error.Invalid, SDK.dispatch(&editor, CreateMany, .{
         .type = "post",
         .documents = &.{},

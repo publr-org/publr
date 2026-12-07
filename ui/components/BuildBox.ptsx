@@ -22,8 +22,8 @@ import { BuildSessions } from "./BuildSessions.ptsx";
 
 /** A question a kind asks first (`preset.list`'s `questions`). */
 export type Question = { name: string; label: string; kind: string; required: boolean; placeholder: string; said: string };
-/** A kind to start from, with the first message it hands an agent. */
-export type Preset = { name: string; label: string; message: string; message_unasked: string; questions: Question[] };
+/** A kind to start from, and what it asks first. */
+export type Preset = { name: string; label: string; questions: Question[] };
 /** An agent connected to this site: a device, and how it opens from here. */
 export type Agent = { id: string; tool: string; label: string; computer: string; opens: string; how: string };
 /** One of the person's sessions. */
@@ -103,9 +103,11 @@ export const compose = (here: boolean) => {
   if (!asked_words && words !== "") said.push(words);
   const ask = said.join(", ").replace(/[\s.]+$/, "");
   state.note = "";
-  // The person's words lead, so the session is named after them; the kind's message follows.
-  const lead = `${ask.charAt(0).toUpperCase()}${ask.slice(1)}.`;
-  const message = ask === "" ? preset.message_unasked : `${lead}\n\n${preset.message.replace("{ask}", ask)}`;
+  // The person's words lead, so the session is named after them. The project is set up by
+  // the agent in its branch: `preset apply` answers the message saying what was set up.
+  const lead = ask === "" ? "" : `${ask.charAt(0).toUpperCase()}${ask.slice(1)}.\n\n`;
+  const given = ask === "" ? "" : ` --ask "<what I asked, above>"`;
+  const message = `${lead}Set the project up first: in your branch, run \`publr --env <branch> --as-admin preset apply --preset ${preset.name}${given}\`, then follow the \`message\` it answers.`;
   return with_context(message, here);
 };
 

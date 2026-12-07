@@ -402,7 +402,7 @@ test "transition_many: named, every match in one call, refusals" {
         .limit = 1,
         .count = true,
     });
-    try std.testing.expectEqual(@as(u32, many_module.part_max + 3), listed.total);
+    try std.testing.expectEqual(@as(?u32, many_module.part_max + 3), listed.total);
 
     // Archived records may not be published straight away: reported, not moved.
     const refused = try SDK.dispatch(&editor, TransitionMany, .{

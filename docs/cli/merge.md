@@ -46,12 +46,14 @@ and `accept` take `--branch pulled` too). Once all of it is in, the copy's base 
 was pulled and `.publr/pulled/` goes. It answers `taken`, `settling` (with how many conflicts
 wait and where) or `held`.
 
-## `mark --branch <slug> --status <status> [--body <text>]` and `status --branch <slug>`
+## `mark --branch <slug> --status <status> [--body <text>]` and `status --branch <slug> [--wait <seconds>]`
 
 Run in the branch itself. `mark` keeps what a reviewer said: `approved`, `needs_changes`,
 `commented` (which needs a body) or `withdrawn` (the verdict standing taken back), with the
 branch's newest write. `status` answers the verdict standing, whether the branch is still as
-it was then (`current`), its newest write (`newest`), and every review said.
+it was then (`current`), its newest write (`newest`), and every review said. With `--wait`
+(1 to 3600 seconds) it answers once another review is said, asking again every 3 seconds in
+its own process, or after the time given ("nothing new").
 
 ## The admin
 

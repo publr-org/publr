@@ -1432,6 +1432,9 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     const offline = try flow.call("GET / HTTP/1.1\r\nHost: h\r\n\r\n", "");
     try std.testing.expectEqual(.service_unavailable, offline.status);
     try std.testing.expectEqualStrings("no-store", offline.header("Cache-Control").?);
+    // A visitor learns nothing of the cause; whoever owns the site learns where it is said.
+    try std.testing.expect(std.mem.indexOf(u8, offline.body, "publr apps load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, offline.body, "homepage") == null);
     const fragment = try flow.call("GET /_islands/test HTTP/1.1\r\nHost: h\r\n\r\n", "");
     try std.testing.expectEqual(.service_unavailable, fragment.status);
     const cms = try flow.call("GET /admin/settings HTTP/1.1\r\nHost: h\r\n\r\n", "");

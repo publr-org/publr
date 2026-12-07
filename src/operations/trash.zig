@@ -353,7 +353,7 @@ pub const List = struct {
             .keep_days = days,
             .total = try entries.count(ctx.db, in.conversation),
             .records = shown,
-            .records_total = trashed.total,
+            .records_total = trashed.total.?,
         };
     }
 };

@@ -79,7 +79,8 @@ pub fn tab(request: *admin.Request, response: *Response, ctx: *admin.Context) ad
     out.writer.print(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" ++
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" ++
-            "<title>Preview</title><style>html,body{{margin:0;height:100%}}" ++
+            "<title>Preview</title><style>:root{{color-scheme:light dark}}" ++
+            "html,body{{margin:0;height:100%}}" ++
             "iframe{{display:block;border:0;width:100%;height:100%}}</style></head><body>" ++
             "<iframe name=\"publr-preview\" title=\"Preview\" sandbox=\"{s}\" " ++
             "data-page=\"{s}{s}{s}{s}{s}\"></iframe><script>{s}</script></body></html>",

@@ -554,6 +554,7 @@ fn add_items(
             .detail_href = detail,
             .resolve_href = if (unresolved) try review.there(resolver) else "",
             .group_start = false,
+            .source = change.label,
         });
     }
 }

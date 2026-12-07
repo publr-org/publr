@@ -41,6 +41,10 @@ pub const Summary = struct {
 /// A content type or a taxonomy as its definition holds it: what `content_type.get` and
 /// `taxonomy.get` answer and `content_type.create` takes.
 pub const Def = struct {
+    /// How `--help` names it: its every field would fill a screen.
+    pub const json_label = "a type definition: an object, as `publr content_type create " ++
+        "--help` describes it";
+
     handle: []const u8,
     name: []const u8,
     /// The name for more than one: `Products`; empty reads the name.

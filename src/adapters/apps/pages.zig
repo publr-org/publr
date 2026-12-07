@@ -270,7 +270,7 @@ fn serve(
     }
 
     if (!app.build_ready) {
-        return unavailable(response, "");
+        return unavailable(response, not_built);
     }
 
     if (request.method() != .get and request.method() != .head) {
@@ -337,6 +337,11 @@ fn view_allowed(
 
     return true;
 }
+
+/// What a page of an app that did not build answers: visitors learn nothing of the cause, and
+/// whoever owns the site learns where it is said.
+const not_built = "This page did not build. If the site is yours, run `publr apps load` to " ++
+    "see why.";
 
 pub fn unavailable(response: *Response, reason: []const u8) !void {
     std.debug.assert(response.body.len == 0);
@@ -596,7 +601,7 @@ pub fn not_found(
     const app = target.app;
 
     if (!app.build_ready) {
-        return unavailable(response, "");
+        return unavailable(response, not_built);
     }
 
     const path = target.path;

@@ -41,7 +41,7 @@ pub fn main(init: std.process.Init) !u8 {
     std.debug.assert(std.fs.path.isAbsolute(out));
     std.debug.assert(name.len > 0);
 
-    const work = try std.fmt.allocPrint(arena, "{s}.work", .{out});
+    const work = try work_folder(init, out);
     const cwd = std.Io.Dir.cwd();
 
     try cwd.deleteTree(init.io, work);
@@ -89,6 +89,22 @@ pub fn main(init: std.process.Init) !u8 {
     try cwd.deleteTree(init.io, work);
 
     return 0;
+}
+
+/// A folder of its own beside `out`: two builds of one checkout can run this step for the same
+/// output at once, and one emptying a shared folder broke the other's compile.
+fn work_folder(init: std.process.Init, out: []const u8) ![]const u8 {
+    std.debug.assert(std.fs.path.isAbsolute(out));
+
+    var suffix: [8]u8 = undefined;
+
+    init.io.random(&suffix);
+
+    const work = try std.fmt.allocPrint(init.arena.allocator(), "{s}.work-{x}", .{ out, &suffix });
+
+    std.debug.assert(work.len > out.len);
+
+    return work;
 }
 
 /// The compiler's arguments with each module optimised for speed instead of size, stripped of

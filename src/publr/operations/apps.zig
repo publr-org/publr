@@ -173,7 +173,9 @@ pub const Load = struct {
         \\Administrators only. The apps are read again and swapped in, live at once; with
         \\no server running, they are only checked, as `serve` would load them. When they
         \\do not load, the failure says why, and a running server's apps are unavailable
-        \\(the admin stays up) until a load succeeds.
+        \\(the admin stays up) until a load succeeds. An app that loads but does not build
+        \\(a template that throws while its pages are built) fails the load too, saying which
+        \\app and why; its pages answer 503 until a build succeeds.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {};

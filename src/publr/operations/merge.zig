@@ -483,9 +483,14 @@ pub const Status = struct {
         \\Administrators only, in the branch itself. The last `approved` or `needs_changes` (a
         \\comment is no verdict), and whether it is about the branch as it is now (`current`)
         \\or an older version of it; empty when nothing was said yet. With every review said,
-        \\comments and what each wrote, oldest first.
+        \\comments and what each wrote, oldest first. On the command line, `--wait <seconds>`
+        \\(up to 3600) answers once a review is said, or when the time is up.
     ;
     pub const kind: operation.Kind = .read;
+    /// `--wait`: new once a review was said since.
+    pub fn waited(before: Out, now: Out) bool {
+        return now.reviews.len > before.reviews.len;
+    }
     pub const failures = [_]operation.Failure{
         in_the_branch,
         unavailable_here,

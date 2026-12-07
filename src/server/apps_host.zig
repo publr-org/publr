@@ -30,6 +30,8 @@ pub const AppsHost = struct {
     source: ?apps_adapter.folder.Apps = null,
     apps: []apps_adapter.App = &.{},
     reason: report.Reason = .{},
+    /// What a load answers when an app did not build: which one, then `reason`.
+    failure: report.Reason = .{},
     /// The folder the apps were last read from.
     dir: []const u8 = "",
     /// That folder as it was when they were read (`apps_watch`): 0 for none.
@@ -358,6 +360,28 @@ pub const AppsHost = struct {
         host.reload() catch |err| {
             return if (host.reason.len > 0) host.reason.text() else @errorName(err);
         };
+
+        return host.unbuilt();
+    }
+
+    /// An app that loaded but did not build, and why: its pages answer 503 until a build
+    /// succeeds, so a load that leaves one so is no success. Null when every app built.
+    fn unbuilt(host: *AppsHost) ?[]const u8 {
+        std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
+        std.debug.assert(host.reason.len <= report.message_len_max);
+
+        for (host.apps) |*app| {
+            if (app.build_ready) {
+                continue;
+            }
+
+            host.failure.set("app {s} did not build, so its pages answer 503: {s}", .{
+                app.spec.name,
+                host.reason.text(),
+            });
+
+            return host.failure.text();
+        }
 
         return null;
     }

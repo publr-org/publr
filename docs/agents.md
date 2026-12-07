@@ -24,8 +24,9 @@ product with its own sign-in, dashboards and forms for its users, separate from 
 admin. An app that needs logic of its own brings a plugin for it.
 
 - **A site's own content types.** `publr content_type create --definition '<json>'` makes
-  one, with its fields (`publr content_type create --help` shows the definition); people
-  edit its records in the admin and pages read them. No plugin and no code for that: a
+  one, with its fields (`publr content_type create --help` shows the definition);
+  `content_type add_field --type <handle> --field '<json>' [--after_field <field>]` adds one later,
+  the rest kept. People edit its records in the admin and pages read them. No plugin and no code for that: a
   plugin declares a type (`publr.record.define`) only when code comes with it (operations
   on it, hooks, rules beyond its fields' validation). Pick each field's kind: a price is
   `money`, a picture `media`, a link to another record `reference`, a date and time
@@ -77,10 +78,25 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   branch's.
 - **Commands** run in the branch with `--env <name>` first: `publr --env <name> <command>`.
   In it you may do anything, publishing included.
+- **Look at what you built** before you hand it over: `publr --env <name> screenshot
+  /<path>` draws the page in Chrome, Chromium, Edge or Brave on this computer and prints the
+  PNG's path; open the file. `--width 390` is a phone's, `--full` the whole page, `--dark` its
+  dark look. On a site on this computer only.
+  Find: screenshot, see the page, look at the design, check how it looks, picture of the page
 - **Done:** end with the `review` link, as it is, in your last message, and say what you
   changed. `publr open <review>` opens it in your person's browser, signed in; anyone signed
   in to the site's admin opens it too. Merged, the branch's work is live and the branch is
   gone; for the next task, make a new one.
+- **What they said:** on the review page your person approves, asks for changes or
+  comments, with words. `publr --env <name> --as-admin merge status --branch <name>` answers
+  the verdict standing (`status`: `approved`, `needs_changes` or empty) and every review,
+  oldest first, with what they wrote (`body`). Read it when they say they reviewed, and
+  before you start again on a branch: work on what they asked, then end with the `review`
+  link again. A verdict marked not `current` was about the branch before your newest change.
+  To wait for their review instead of ending, add `--wait 600`: it answers once they say
+  something, or after the seconds given ("nothing new").
+  Find: review comments, what the reviewer said, changes requested, feedback on the branch,
+  merge status
 - **A copy of a site elsewhere** (a folder with `.publr/clone.json`, below) is already a
   branch and makes none: work in it, and `publr push` sends it up and answers its review
   link, which you end with.
@@ -789,10 +805,11 @@ The site people visit is made of apps: folders of templates, never compiled. An 
 answers at a mount and works with what its plugins store and do. A project may have
 several apps, or none (then its address opens the admin).
 
-**A new app starts from a preset.** `publr preset list` names the kinds (a website, a
-move from another site); `publr preset apply --preset <name>` writes its app into
-`apps/<app>/` and installs its plugins. A second one takes `--app <name>` and answers at
-`/<name>`. Its `message` says what was set up; build on top of it, never next to it.
+**A new app starts from a preset.** `publr --as-admin preset list` names the kinds (a
+website, a move from another site); in your branch, `publr --env <branch> --as-admin preset
+apply --preset <name>` writes its app into `apps/<app>/` and installs its plugins. A second
+one takes `--app <name>` and answers at `/<name>`. Its `message` says what was set up;
+build on top of it, never next to it.
 
 **Words in records, layout in templates.** Everything a person would change on the site
 lives in content types and records the templates read: each page's title and body (a
@@ -854,7 +871,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   such as the cart's item count, is a dynamic island (`<CartCount dynamic />`) on the built
   page, never a page drawn per visitor.
   Find: homepage, home page, front page, show products, list products, prices, photos,
-  images, display records, catalog, listing, template, getCollection, add to cart, cart count
+  images, display records, catalog, listing, template, getCollection, add to cart, cart count,
+  landing page, one-page site, marketing site, page sections, hero, build a page
 - **Site settings.** The site's name, phone, address, opening hours, footer text: a settings
   type, one record, edited in the admin: `publr content_type create --definition
   '{"handle":"site","name":"Site","kind":"settings","public":true,"fields":[...]}'` (no
@@ -862,7 +880,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   'site' })`, a repeater field as rows (`site.data.hours`, each with `data`). Until its
   record is published the build stops, naming it.
   Find: site settings, editable in the admin, site name, phone, address, opening hours,
-  footer, header, global settings, settings page
+  footer, header, global settings, settings page, FAQ, questions and answers, Q&A section,
+  list on a page, repeater
 - **Reads go in the frontmatter.** `Publr.build.*` and `Publr.request.*` are called in the
   frontmatter, named, and the body uses the names; only `Publr.t('...')` works in the body
   too. `??` is for a value that may be missing and takes a text fallback (`?? ""`); compare
@@ -992,14 +1011,17 @@ it exactly as production does, outlines every island (static in green, dynamic i
 and marks a page drawn for each visitor, so you see where islands are and what each page
 costs. Check the result without `--dev` before you call it done.
 
-A running `publr serve` watches the apps folder: save a file and the change is live within
-half a second, a stylesheet included. A change that does not compile is refused, the
-version before it keeps serving, and the server prints why. To see that reason yourself,
-or to wait for the change before you check a page, run:
-
-```sh
-publr apps load
-```
+- **When a page fails.** A running `publr serve` watches the apps folder: save a file and
+  the change is live within half a second, a stylesheet included. A change that does not
+  compile is refused, the version before it keeps serving, and the server prints why. A
+  template that throws while its pages are built leaves its app's pages answering 503. To
+  see the reason yourself, or to wait for a change before you check a page, run `publr
+  --env <branch> apps load`: it fails and says why when an app did not load or did not
+  build, and `publr errors list` keeps it. `publr logs --env <branch>` shows the end of the
+  branch's server log, everything its server printed.
+  Find: page fails, page does not build, build error, build failed, 503, temporarily
+  unavailable, preview down, why a page fails, see the error, server log, logs, debug a
+  template
 
 A `<script>` in a template is written out exactly as it is, with no `{expressions}` filled
 in. An `{expression}` in the opening tag of a `<script>` or `<style>` fails the build
@@ -1871,6 +1893,8 @@ not work and how you got around it; what you looked for and did not find (`publr
 searches included); what was surprisingly good. Then `publr report "<their words>" --notes
 <file>` packs it here and says what is in it, sending nothing; show them, and only once they
 say yes, `publr report --send <the file it named>`.
+  Find: retro, session retro, send feedback to the Publr team, report a bug, report a
+  problem, tell Publr, publr report
 
 It carries your transcript, what the site's Publr logged, the site's structure, its newest
 records with their shape only (what people wrote becomes x's), and its apps and plugins as

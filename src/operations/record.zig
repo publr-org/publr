@@ -429,6 +429,7 @@ pub const Save = struct {
     pub const shape = public.Save;
     pub const name = shape.name;
     pub const description = shape.description;
+    pub const find_words = shape.find_words;
     pub const details = shape.details;
     pub const kind = shape.kind;
     pub const In = shape.In;
@@ -527,7 +528,7 @@ pub const List = struct {
                 "",
         };
         const listed = try crud.list(ctx, granted, input);
-        const total = if (in.count) try crud.count(ctx, granted, input) else 0;
+        const total: ?u32 = if (in.count) try crud.count(ctx, granted, input) else null;
         const resolving = wanted != null and wanted.?.len > 0;
 
         if (!in.documents and !resolving) {

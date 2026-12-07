@@ -1099,7 +1099,7 @@ export function Workspace({
               title={Publr.t("What the agent is working on")}
               onLoad={landed}
               inert={state.live}
-              class="absolute inset-0 size-full border-0 bg-background"
+              class="absolute inset-0 size-full border-0 bg-background scheme-light-dark"
             ></iframe>
           ) : (
             <div class="absolute inset-0 flex bg-background">

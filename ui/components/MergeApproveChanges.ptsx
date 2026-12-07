@@ -1,0 +1,111 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import type { IconName } from "@publr/ui/Icon.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { MergeApprovePager } from "./MergeApprovePager.ptsx";
+import { state, open_entry } from "./MergeApproveReview.ptsx";
+
+export type MergeApproveChangesProps = {
+  into_label: string;
+  change_count: number;
+  shown_from: number;
+  shown_to: number;
+  first_href: string;
+  next_href: string;
+  entries: Array<{
+    group: string;
+    tab: string;
+    label: string;
+    kind: string;
+    icon: IconName;
+    change: string;
+    tone: "success" | "info" | "error" | "neutral" | "warning";
+    detail_href: string;
+    resolve_href: string;
+    group_start: boolean;
+  }>;
+};
+
+/** One kind of the branch's changes, one at a time: the list, and the change opened read
+ * only, the copy merged into beside it. For whoever wants to go through them; the review
+ * itself is the Preview tab. */
+export function MergeApproveChanges({
+  into_label,
+  change_count,
+  shown_from,
+  shown_to,
+  first_href,
+  next_href,
+  entries,
+}: MergeApproveChangesProps) {
+  return (
+    <div class="flex min-h-0 flex-1" data-part="merge-changes">
+      {entries.filter((entry) => entry.tab === state.tab).length === 0 ? (
+    <div class="flex flex-1 items-center justify-center">
+      <div class="flex flex-col items-center gap-3">
+        <Text as="p" variant="body-md" tone="muted">
+          {first_href !== "" || next_href !== ""
+            ? Publr.t("None of this kind among these changes.")
+            : Publr.t("Nothing of this kind changed.")}
+        </Text>
+        {(first_href !== "" || next_href !== "") && (
+          <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
+        )}
+      </div>
+    </div>
+  ) : (
+    <div class="flex min-h-0 min-w-0 flex-1">
+      <nav aria-label={Publr.t("Changes")} class="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-border p-2">
+        {entries.map((entry, index) => entry.tab === state.tab && (
+          <div class="flex flex-col">
+            {entry.tab === "code" && entry.group_start && (
+              <Text as="p" variant="body-xs" tone="muted" classes="px-3 pb-1 pt-4 uppercase tracking-wide">{entry.group}</Text>
+            )}
+            <button
+              type="button"
+              class={[
+                "flex items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-muted/50",
+                state.at === index ? "bg-ui-accent" : "",
+              ]}
+              data-at={index}
+              onClick={open_entry}
+            >
+              <Icon name={entry.icon} size="sm" classes="mt-0.5 text-muted-foreground" />
+              <span class="flex min-w-0 flex-col gap-0.5">
+                <Text as="span" variant="body-sm" classes="truncate">{entry.label}</Text>
+                <span class="flex items-center gap-2">
+                  <Status tone={entry.tone}>
+                    {entry.change === "conflict"
+                      ? Publr.t("Needs your choice")
+                      : entry.change === "added"
+                        ? Publr.t("New")
+                        : entry.change === "removed"
+                          ? Publr.t("Removed")
+                          : Publr.t("Changed")}
+                  </Status>
+                  <Text as="span" variant="body-xs" tone="muted" classes="truncate">{entry.kind}</Text>
+                </span>
+              </span>
+            </button>
+          </div>
+        ))}
+        {(first_href !== "" || next_href !== "") && (
+          <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
+        )}
+      </nav>
+      <div class="flex min-w-0 flex-1 flex-col">
+        {(entries[state.at]?.resolve_href ?? "") !== "" && (
+          <div class="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-5 py-3">
+            <Text as="p" variant="body-sm">{Publr.t("Changed on {environment} too, differently. Choose what it keeps.", { environment: into_label })}</Text>
+            <Button href={entries[state.at]?.resolve_href ?? ""}>{Publr.t("Resolve")}</Button>
+          </div>
+        )}
+        <iframe title={Publr.t("The change")} src={`${entries[state.at]?.detail_href ?? ""}${state.marks ? "" : "&marks=0"}${state.only_changed ? "" : "&all=1"}`} class="min-h-0 w-full flex-1"></iframe>
+      </div>
+    </div>
+      )}
+    </div>
+  );
+}

@@ -29,6 +29,7 @@ pub const Create = struct {
     pub const shape = public.Create;
     pub const name = shape.name;
     pub const description = shape.description;
+    pub const find_words = shape.find_words;
     pub const details = shape.details;
     pub const kind = shape.kind;
     pub const In = shape.In;
@@ -84,6 +85,85 @@ pub const Update = struct {
             .values_dropped = updated.dropped,
             .hints = try hints.for_fields(ctx, added),
         };
+    }
+};
+
+pub const AddField = struct {
+    pub const shape = public.AddField;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const find_words = shape.find_words;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        if (in.type.len > 64 << 10 or in.after_field.len > 64 << 10) {
+            return error.Invalid;
+        }
+
+        const row = try definition.find_raw(ctx, in.type) orelse return error.NotFound;
+        const held = row.def.fields;
+        const at = try place_of(ctx, held, in.field.name, in.after_field);
+        const fields = try ctx.arena.alloc(model.field.Def, held.len + 1);
+
+        @memcpy(fields[0..at], held[0..at]);
+        fields[at] = in.field;
+        @memcpy(fields[at + 1 ..], held[at..]);
+
+        var changed = row.def;
+
+        changed.fields = fields;
+
+        const updated = try definition.update(ctx, in.type, changed, false);
+        const added = try hints.added_names(ctx.arena, fields, held);
+
+        std.debug.assert(updated.dropped == 0);
+
+        return .{
+            .id = updated.id,
+            .handle = updated.handle,
+            .hints = try hints.for_fields(ctx, added),
+        };
+    }
+
+    /// Where the new field goes: after the field `after` names, or last. A name taken, or an
+    /// `after` the type lacks, is refused beside its field.
+    fn place_of(
+        ctx: *Ctx,
+        held: []const model.field.Def,
+        new_name: []const u8,
+        after: []const u8,
+    ) Error!u32 {
+        std.debug.assert(held.len < 1 << 16);
+
+        var at: ?u32 = if (after.len == 0) @intCast(held.len) else null;
+
+        for (held, 0..) |field, index| {
+            if (std.mem.eql(u8, field.name, new_name)) {
+                return ctx.refuse(&.{.{
+                    .field = "field",
+                    .message = "The type has a field of that name already: change it with " ++
+                        "`content_type update`",
+                }});
+            }
+
+            if (after.len > 0 and std.mem.eql(u8, field.name, after)) {
+                at = @intCast(index + 1);
+            }
+        }
+
+        return at orelse ctx.refuse(&.{.{
+            .field = "after_field",
+            .message = "The type has no field of that name",
+        }});
     }
 };
 
@@ -199,7 +279,7 @@ pub const Validate = struct {
     }
 };
 
-pub const operations = [_]type{ Create, Update, Get, List, Delete, Validate };
+pub const operations = [_]type{ Create, Update, AddField, Get, List, Delete, Validate };
 
 test "definition input limits are checked before preparation and domain checks" {
     const registry = @import("../server/registry.zig");

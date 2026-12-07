@@ -29,6 +29,8 @@ pub const Problem = @import("../model/field.zig").Problem;
 
 /// A definition, as these operations take and answer it.
 pub const Def = model.Def;
+/// One field of a definition.
+pub const Field = @import("../model/field.zig").Def;
 
 const new_definition: Def = .{
     .handle = "note",
@@ -91,6 +93,8 @@ const hints_doc = "Fields just added that another API probably fits better: the 
 pub const Create = struct {
     pub const name = "content_type.create";
     pub const description = "Create a content type from its definition";
+    pub const find_words = "field kinds, field types, select choices, select labels, repeater, " ++
+        "group, definition, fields of a type";
     pub const details =
         \\Admins only. The definition is an object: `handle` (`[a-z][a-z0-9_]*`,
         \\unique), `name`, `kind` (`record`, `settings` or `component`,
@@ -108,6 +112,20 @@ pub const Create = struct {
         \\filled in every value going live, each in `empty_in` shows nothing when empty,
         \\the rest show the main value) and `fields` for group/repeater.
         \\Use `content_type validate` to see problems.
+        \\
+        \\Field kinds: `string` (a line), `text`, `richtext`, `slug`, `email`, `url`,
+        \\`boolean`, `integer`, `number`, `decimal`, `datetime`, `select` (`options.choices`,
+        \\the values; `options.labels`, what each reads as, a list in the same order),
+        \\`media` (a picture or file), `reference` (`options.to`, the type it links to),
+        \\`money`, `link`, `color`, `group` (fields kept together) and `repeater` (rows of
+        \\fields; a page reads each row's values from its `data`). Leave out what keeps its
+        \\default. A settings type with a repeater:
+        \\
+        \\  {"handle":"home","name":"Home","kind":"settings","public":true,"fields":[
+        \\    {"name":"headline","label":"Headline","kind":"string"},
+        \\    {"name":"features","label":"Features","kind":"repeater","fields":[
+        \\      {"name":"title","label":"Title","kind":"string"},
+        \\      {"name":"body","label":"Body","kind":"text"}]}]}
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
@@ -182,6 +200,54 @@ pub const Update = struct {
         .handle = "Its handle",
         .records_rewritten = "Records whose values were converted or re-indexed",
         .values_dropped = "Values deleted for removed fields",
+        .hints = hints_doc,
+    };
+};
+
+pub const AddField = struct {
+    pub const name = "content_type.add_field";
+    pub const description = "Add one field to a content type, keeping the rest as it is";
+    pub const find_words = "add a field, new field, one more field, extend a content type, " ++
+        "field to a type";
+    pub const details =
+        \\Admins only. Takes the type by handle or id and one field, as `content_type create`
+        \\describes a field, and adds it last, or right after the field `after_field` names. The
+        \\rest of the definition stays as it is and records need nothing. A name the type has
+        \\already is refused: change that field with `content_type update`, which takes the
+        \\whole definition.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const In = struct {
+        type: []const u8,
+        field: Field,
+        after_field: []const u8 = "",
+    };
+    pub const Out = struct {
+        id: []const u8,
+        handle: []const u8,
+        hints: []const hint_words.Hinted = &.{},
+    };
+    pub const example: In = .{
+        .type = "post",
+        .field = .{
+            .name = "subtitle",
+            .label = "Subtitle",
+            .kind = "string",
+        },
+        .after_field = "title",
+    };
+    pub const example_out: Out = .{
+        .id = "7c2d9e4f1a8b3c5d6e7f8a9b",
+        .handle = "post",
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .type = "Handle or id",
+        .field = "The field: `name`, `label`, `kind`, and what else a field may say",
+        .after_field = "The field it goes after, by name; last when empty",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .id = "The type's id",
+        .handle = "Its handle",
         .hints = hints_doc,
     };
 };

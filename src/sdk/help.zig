@@ -1,6 +1,8 @@
 const std = @import("std");
 const operation = @import("operation.zig");
 const authorize = @import("authorize.zig");
+const example_json = @import("help/example_json.zig");
+const wrap = @import("help/wrap.zig");
 
 pub const Error = error{WriteFailed};
 
@@ -106,22 +108,21 @@ fn print_field_docs(
     ) |field_name, FieldType, field_attrs| {
         const doc = comptime operation.field_doc(Operation, docs_name, field_name);
         const prefix = if (is_input) "--" else "";
-        const presence = if (!is_input)
+        const presence = comptime if (!is_input)
             ""
         else if (field_attrs.defaultValue(FieldType) == null)
             "  (required)"
         else
             "  (optional)";
 
-        out.print("\n  {s}{s}  {s}{s}\n", .{
-            prefix,
-            field_name,
-            type_label(FieldType),
-            presence,
-        }) catch return error.WriteFailed;
+        const lead = "  " ++ prefix ++ field_name ++ "  ";
+
+        out.writeAll("\n" ++ lead) catch return error.WriteFailed;
+        try wrap.print_wrapped(lead.len, comptime type_label(FieldType) ++ presence, out);
 
         if (doc.len > 0) {
-            out.print("      {s}\n", .{doc}) catch return error.WriteFailed;
+            out.writeAll(wrap.wrap_indent) catch return error.WriteFailed;
+            try wrap.print_wrapped(wrap.wrap_indent.len, doc, out);
         }
     }
 }
@@ -217,11 +218,11 @@ fn print_example_text(text: []const u8, out: *std.Io.Writer) Error!void {
 }
 
 /// A list as you would type it: its items with commas between, no spaces.
-fn print_example_list(items: anytype, out: *std.Io.Writer) Error!void {
-    std.debug.assert(items.len <= 64);
-    std.debug.assert(items.len > 0);
+fn print_example_list(comptime items: anytype, out: *std.Io.Writer) Error!void {
+    comptime std.debug.assert(items.len <= 64);
+    comptime std.debug.assert(items.len > 0);
 
-    for (items, 0..) |item, index| {
+    inline for (items, 0..) |item, index| {
         if (index > 0) {
             out.writeAll(",") catch return error.WriteFailed;
         }
@@ -230,7 +231,7 @@ fn print_example_list(items: anytype, out: *std.Io.Writer) Error!void {
     }
 }
 
-fn print_example_value(value: anytype, out: *std.Io.Writer) Error!void {
+fn print_example_value(comptime value: anytype, out: *std.Io.Writer) Error!void {
     const Value = @TypeOf(value);
 
     comptime std.debug.assert(@typeInfo(Value) != .void);
@@ -253,13 +254,16 @@ fn print_example_value(value: anytype, out: *std.Io.Writer) Error!void {
 
 /// JSON on one line inside single quotes: a value whose text holds line breaks (a JSON field
 /// handed over as written) is printed without them, so the line can be pasted.
-fn print_example_json(value: anytype, out: *std.Io.Writer) Error!void {
+fn print_example_json(comptime value: anytype, out: *std.Io.Writer) Error!void {
     std.debug.assert(out.buffer.len > 0 or out.end == 0);
 
     var buffer: [text_len_max]u8 = undefined;
     var json: std.Io.Writer = .fixed(&buffer);
+    var stringify: std.json.Stringify = .{
+        .writer = &json,
+    };
 
-    std.json.Stringify.value(value, .{}, &json) catch return error.WriteFailed;
+    try example_json.write_set(value, &stringify);
 
     var lines = std.mem.splitScalar(u8, json.buffered(), '\n');
 
@@ -368,4 +372,9 @@ test "an example value prints the way a shell reads it, apostrophes inside doubl
     try out.writeByte(' ');
     try print_example_text("Ada's App", &out);
     try std.testing.expectEqualStrings("plain 'two words' \"Ada's App\"", out.buffered());
+}
+
+test {
+    _ = example_json;
+    _ = wrap;
 }

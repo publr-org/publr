@@ -16,6 +16,7 @@ pub const Error = sdk.Error || error{ UnknownOp, UnknownFlag, MissingValue, Writ
 
 const runtime_cli = @import("cli/sandboxed_plugins.zig");
 const command_words = @import("cli/words.zig");
+const waiting = @import("cli/wait.zig");
 /// The block an agent reads first when it asks for help (`main.zig` prints it).
 pub const agent_help = @import("cli/agent_help.zig");
 pub const find = @import("cli/find.zig");
@@ -518,6 +519,16 @@ pub fn CLI(comptime SDK: type) type {
             out: *std.Io.Writer,
             invocation: Invocation,
         ) Error!u8 {
+            if (comptime @hasDecl(Operation, "waited")) {
+                const taken = waiting.take(ctx.arena, args) catch {
+                    return fail(invocation, "--wait takes seconds, from 1 to 3600");
+                };
+
+                if (taken) |wait| {
+                    return invoke_waiting(ctx, Operation, wait, out, invocation);
+                }
+            }
+
             var problem: Problem = .{};
             const parse_options: ParseOptions = .{
                 .password_env = invocation.options.password_env,
@@ -567,6 +578,48 @@ pub fn CLI(comptime SDK: type) type {
                     next = page.next;
                 }
             }
+
+            return 0;
+        }
+
+        /// `cli/wait.zig`: asked again until the answer is new, or the time is up.
+        fn invoke_waiting(
+            ctx: *sdk.Ctx,
+            comptime Operation: type,
+            wait: waiting.Taken,
+            out: *std.Io.Writer,
+            invocation: Invocation,
+        ) Error!u8 {
+            std.debug.assert(wait.seconds > 0 and wait.seconds <= waiting.seconds_max);
+
+            var problem: Problem = .{};
+            const in = parse_in(Operation.In, ctx.arena, wait.rest, &problem, .{}) catch {
+                return failf(invocation, "{s}; run \"publr {s} {s} --help\"", .{
+                    problem.text(),
+                    comptime sdk.operation.namespace(Operation.name),
+                    comptime sdk.operation.verb(Operation.name),
+                });
+            };
+            const before = SDK.dispatch(ctx, Operation, in) catch |err| {
+                return refused(invocation, ctx, Operation.name, err);
+            };
+            var waited_ms: u64 = 0;
+
+            while (waited_ms < @as(u64, wait.seconds) * 1000) : (waited_ms += waiting.poll_ms) {
+                invocation.io.sleep(.fromMilliseconds(waiting.poll_ms), .awake) catch break;
+
+                const now = SDK.dispatch(ctx, Operation, in) catch |err| {
+                    return refused(invocation, ctx, Operation.name, err);
+                };
+
+                if (Operation.waited(before, now)) {
+                    try print_out(Operation.Out, now, out);
+                    return 0;
+                }
+            }
+
+            std.debug.print("publr: nothing new in {d} seconds\n", .{wait.seconds});
+            try print_out(Operation.Out, before, out);
 
             return 0;
         }
@@ -1689,6 +1742,7 @@ test "without a site: docs answer, a write makes one, anything else is refused" 
 }
 
 test {
+    _ = waiting;
     _ = agent_help;
     _ = find;
     _ = command_words;

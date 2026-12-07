@@ -142,15 +142,17 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     const shown = listed_page(&session, &list_in) catch |err| {
         return admin.fail(&session, err, back);
     };
-    var props = try base_props(&page, shown.listed.total);
+    // Counted above: `list_in.count`.
+    const total = shown.listed.total.?;
+    var props = try base_props(&page, total);
 
     page.extended = shown.listed.extended;
 
     try fill_header(&props, &page);
     try pills.fill(&props, &page);
     try table.fill(&props, &page, shown.listed.records);
-    try table.fill_selection(&props, &page, list_in, shown.listed.total);
-    try table.fill_pages(&props, &page, shown.number, shown.listed.total);
+    try table.fill_selection(&props, &page, list_in, total);
+    try table.fill_pages(&props, &page, shown.number, total);
     try @import("view_options.zig").fill(&props, &page);
     try session.response.set_header("Vary", "Accept");
     try session.response.set_header("Cache-Control", "private, no-cache");
@@ -201,7 +203,7 @@ fn listed_page(session: *Session, list_in: *record_operations.List.In) !Shown {
     list_in.offset = (number - 1) * per_page;
 
     var listed = try registry.SDK.dispatch(&session.ctx, record_operations.List, list_in.*);
-    const last = table.page_count(listed.total, per_page);
+    const last = table.page_count(listed.total.?, per_page);
 
     if (number > last) {
         number = last;

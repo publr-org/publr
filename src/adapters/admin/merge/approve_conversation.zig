@@ -206,6 +206,7 @@ fn line_of(arena: std.mem.Allocator, written: Done) Error!Line {
     return .{
         .verb = verb_of(action),
         .what = try what_of(arena, namespace, title),
+        .source = written.first,
     };
 }
 

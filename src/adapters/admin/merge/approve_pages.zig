@@ -126,12 +126,12 @@ fn add_templates(
             continue;
         };
 
-        try add_page(review, entries, url, side_change(part.values));
+        try add_page(review, entries, url, side_change(part.values), "");
     }
 
     if (shared and !has_address(entries.items, "/")) {
         // A stylesheet or a layout changes every page: the home page stands for them.
-        try add_page(review, entries, "/", "changed");
+        try add_page(review, entries, "/", "changed", "");
     }
 }
 
@@ -154,7 +154,7 @@ fn add_record_page(
         return;
     }
 
-    try add_page(review, entries, path, if (gone) "removed" else change.change);
+    try add_page(review, entries, path, if (gone) "removed" else change.change, change.label);
 }
 
 /// Every page either copy's index says reads what changed: there in the base, changed; only
@@ -197,7 +197,7 @@ fn add_rebuilt(review: Review, entries: *std.ArrayList(Entry), keys: []const []c
     }
 
     for (folds.items) |fold| {
-        try add_page(review, entries, fold.url, fold.change);
+        try add_page(review, entries, fold.url, fold.change, "");
 
         if (fold.more > 0) {
             const last = &entries.items[entries.items.len - 1];
@@ -278,6 +278,7 @@ fn add_page(
     entries: *std.ArrayList(Entry),
     url: []const u8,
     change: []const u8,
+    source: []const u8,
 ) Error!void {
     std.debug.assert(url.len > 0 and url[0] == '/');
 
@@ -303,6 +304,7 @@ fn add_page(
         .detail_href = "",
         .resolve_href = "",
         .group_start = false,
+        .source = source,
     });
 }
 

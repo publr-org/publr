@@ -150,7 +150,7 @@ pub fn here_label(session: *const Session, connected: bool) Error![]const u8 {
 }
 
 /// The presets, as `Shown` items with their questions as `Question` items: what Start from
-/// offers, and the first message each hands an agent.
+/// offers.
 pub fn presets_as(comptime Shown: type, comptime Question: type, session: *Session) Error![]Shown {
     std.debug.assert(presets.all.len > 0);
     std.debug.assert(session.signed_in());
@@ -175,8 +175,6 @@ pub fn presets_as(comptime Shown: type, comptime Question: type, session: *Sessi
         one.* = .{
             .name = preset.name,
             .label = preset.label,
-            .message = preset.message,
-            .message_unasked = preset.message_unasked,
             .questions = questions,
         };
     }

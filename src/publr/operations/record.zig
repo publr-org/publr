@@ -172,6 +172,8 @@ pub const Get = struct {
 pub const Save = struct {
     pub const name = "record.save";
     pub const description = "Write a record's fields: straight in for drafts, parked when live";
+    pub const find_words = "edit a record, update a record, change a record, change its fields, " ++
+        "set a value, record update";
     pub const details =
         \\Writes the fields the document gives over the copy it changes; a field left out
         \\keeps its value. Validates the whole, keeps the slug unless the document sets one,
@@ -220,6 +222,8 @@ pub const List = struct {
     pub const description = "List records, of one type or across the content, with status, " ++
         "author, time, filter, search, order and paging";
     pub const details =
+        \\Field values come only with `--documents true`, and `total` only with `--count true`
+        \\(without it `total` is null).
         \\With no `type` (nor `types`) the list spans regular content types the caller may read.
         \\Settings require an explicit `type` or `types` selection, except in the trash:
         \\`status:is:trashed` with no type spans every type whose records it holds.
@@ -266,8 +270,9 @@ pub const List = struct {
         records: []const Record,
         /// With `documents`: each record's live document, in the records' order.
         documents: []const operation.Json = &.{},
-        /// With `count`: how many records the conditions keep, every page together.
-        total: u32 = 0,
+        /// With `count`: how many records the conditions keep, every page together; null
+        /// without it.
+        total: ?u32 = null,
         extended: Extended = .{},
 
         /// A field of the hooking plugin's own on a record: `out.extend(record,
