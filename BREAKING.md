@@ -108,6 +108,23 @@ Some mistakes are found later than before. When an app loads, Publr still refuse
 for a visitor nobody knows, refusing the load when one throws. A name never declared, or a
 component called without what it reads, fails when the page renders: a static page in the
 build, a dynamic one when a signed-in visitor or a given record reaches it.
+### `sdk:field.visibility`
+
+A field's `.visibility` takes a rule; `.restricted` and `.special` are gone and no longer
+build. Administrators see a field only when its rule names their role. Definitions already
+stored, and installed plugins built before, keep their meaning: `restricted` reads as its roles
+plus `admin`, `special` with no roles as `plugin_only`.
+
+Before: `.code = .{ .visibility = .{ .restricted = true } }`
+
+After: `.code = .{ .visibility = publr.visibility.role("admin") }`, or `.roles(&.{...})`,
+`.plugin_only`, `.rule("operation")`, each wrappable in `publr.visibility.unlisted(...)`.
+
+### `call:record.get`, `call:record.list`
+
+A field the reader may not see is still left out of the document, and is now named in
+`restricted` (`record.list`: one list per record, with `documents`). A field whose rule is
+`unlisted` is left out and not named.
 
 ### `template:link /style.css`
 
