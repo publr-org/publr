@@ -105,6 +105,18 @@ msgid "Check whether a PESEL is registered"
 msgstr ""
 
 #: main.zig
+msgid "What a bar of the plugin's says"
+msgstr ""
+
+#: main.zig
+msgid "Say that hiring is open"
+msgstr ""
+
+#: main.zig
+msgid "Remind about a candidate's consent"
+msgstr ""
+
+#: main.zig
 msgid "Apply for a job with a CV"
 msgstr ""
 
@@ -138,6 +150,34 @@ msgstr ""
 
 #: main.zig
 msgid "Cv"
+msgstr ""
+
+#: main.zig
+msgid "The record"
+msgstr ""
+
+#: main.zig
+msgid "Record"
+msgstr ""
+
+#: main.zig
+msgid "Its type"
+msgstr ""
+
+#: main.zig
+msgid "Type"
+msgstr ""
+
+#: main.zig
+msgid "In bold before the text"
+msgstr ""
+
+#: main.zig
+msgid "The bar's words; empty for no bar"
+msgstr ""
+
+#: main.zig
+msgid "An icon of the set"
 msgstr ""
 
 #: main.zig

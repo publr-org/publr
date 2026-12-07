@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.8.1",
+    .version = "0.9.0",
 };
 
 /// CV
@@ -107,6 +107,8 @@ pub const CaseNotes = publr.record.define(CaseNote, .{
     .name = "jobs.case_note",
     .title_field = .case,
     .encrypted = true,
+    // The hiring team's alone: contributors do not reach the type at all.
+    .roles = &.{"editor"},
 });
 
 /// Interview
@@ -239,6 +241,77 @@ fn find_candidate(ctx: *publr.Ctx, in: FindIn) publr.Error!FindOut {
 
     return .{
         .found = held != null,
+    };
+}
+
+pub const HiringIn = struct {};
+
+/// What a bar of the plugin's says
+pub const BarSaid = struct {
+    /// In bold before the text
+    title: []const u8 = "",
+    /// The bar's words; empty for no bar
+    text: []const u8 = "",
+    /// An icon of the set
+    icon: []const u8 = "",
+};
+
+/// Say that hiring is open
+///
+/// The bar over the admin while applications are taken.
+///
+/// Example:
+///   in: {}
+///   out: { "title": "Hiring is open.", "text": "Applications close on 31 December." }
+pub const HiringBar = publr.operation.define(HiringIn, BarSaid, .{
+    .name = "hiring_bar",
+    .kind = .read,
+    .run = hiring_bar,
+});
+
+fn hiring_bar(ctx: *publr.Ctx, in: HiringIn) publr.Error!BarSaid {
+    _ = ctx;
+    _ = in;
+
+    return .{
+        .title = "Hiring is open.",
+        .text = "Applications close on 31 December.",
+        .icon = "info-circle",
+    };
+}
+
+pub const RecordBarIn = struct {
+    /// The record
+    record: []const u8,
+    /// Its type
+    type: []const u8,
+};
+
+/// Remind about a candidate's consent
+///
+/// The bar over a candidate: how long their data may be kept.
+///
+/// Example:
+///   in: { "record": "01…", "type": "jobs.candidate" }
+///   out: { "text": "Consent to keep this candidate's data lasts a year from when it was given." }
+pub const ConsentBar = publr.operation.define(RecordBarIn, BarSaid, .{
+    .name = "consent_bar",
+    .kind = .read,
+    .run = consent_bar,
+});
+
+fn consent_bar(ctx: *publr.Ctx, in: RecordBarIn) publr.Error!BarSaid {
+    std.debug.assert(in.type.len <= 1 << 16);
+    _ = ctx;
+
+    if (!std.mem.eql(u8, in.type, "jobs.candidate")) {
+        return .{};
+    }
+
+    return .{
+        .title = "Consent.",
+        .text = "Keeping this candidate's data is agreed for a year from when they gave it.",
+        .icon = "calendar-check",
     };
 }
 
@@ -377,5 +450,15 @@ pub const plugin = publr.plugin.define(manifest, .{
         Interviews,
         Candidates,
     },
-    .operations = &.{ Apply, Confide, SealedInterview, FindCandidate },
+    .operations = &.{ Apply, Confide, SealedInterview, FindCandidate, HiringBar, ConsentBar },
+    .bars = &[_]publr.plugin.Bar{
+        .{
+            .place = .admin,
+            .operation = HiringBar,
+        },
+        .{
+            .place = .record,
+            .operation = ConsentBar,
+        },
+    },
 });
