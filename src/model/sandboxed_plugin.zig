@@ -142,6 +142,7 @@ pub const Manifest = struct {
     menu: []const MenuEntry = &.{},
     icons: []const PluginIcon = &.{},
     panels: []const Panel = &.{},
+    bars: []const Bar = &.{},
     columns: []const Column = &.{},
     row_actions: []const RowAction = &.{},
     /// What the plugin says about itself on its page in the admin: its `main.zig`'s `//!`
@@ -375,6 +376,13 @@ pub const TopBar = struct {
 
 /// A box on a content type's edit form, drawn in the plugin frame by `operation`, one of
 /// the plugin's reads, told the record's id.
+/// A bar of an installed plugin's (`publr.plugin.Bar`): its place, `admin` or `record`, and
+/// the read of its own that draws it.
+pub const Bar = struct {
+    place: []const u8,
+    operation: []const u8,
+};
+
 pub const Panel = struct {
     type: []const u8,
     label: []const u8,

@@ -860,6 +860,7 @@ pub const pages = native_plugins.merged_pages;
 pub const menu = native_plugins.merged_menu;
 pub const icons = native_plugins.merged_icons;
 pub const panels = native_plugins.merged_panels;
+pub const bars = native_plugins.merged_bars;
 pub const registered_statuses = native_plugins.merged_registered_statuses;
 
 /// The access statuses and moves compiled-in plugins add, in plugin order.

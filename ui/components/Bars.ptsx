@@ -1,0 +1,124 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type BarsProps = {
+  /** `admin`: over the whole admin, one slim line, centred. `record`: over a record's form. */
+  place: string;
+  csrf: string;
+  /** Core's bars first, then plugins'. */
+  items: Array<{
+    /** In bold before the text. */
+    title: string;
+    text: string;
+    /** In bold after the text: "Read only". */
+    strong: string;
+    /** An icon of the set; empty for none. */
+    icon: string;
+    links: Array<{ label: string; href: string }>;
+    /** A button posting to `post_href`: Stop. Empty for none. */
+    post_label: string;
+    post_href: string;
+  }>;
+};
+
+/** How long a bar shows before the next takes its place, in milliseconds. */
+const turn_ms = 6000;
+
+/** The bars of one place, in the sealed banner's yellow. Several take turns: the next slides
+ * in from below as the shown one leaves upwards, in a loop, every few seconds; the arrows
+ * turn them by hand. */
+export function Bars({ place, csrf, items }: BarsProps) {
+  const state = Publr.reactive({ at: 0, left: -1 });
+  const count = items.length;
+  const admin = place === "admin";
+
+  const turn = (by: number) => {
+    state.left = state.at;
+    state.at = (state.at + by + count) % count;
+  };
+
+  Publr.effect(() => {
+    if (count < 2) return;
+    void state.at;
+    const timer = window.setTimeout(() => turn(1), turn_ms);
+    return () => window.clearTimeout(timer);
+  });
+
+  const placed = (index: number) => {
+    const shift = index === state.at ? "0" : index === state.left ? "-100%" : "100%";
+    const moving = index === state.at || index === state.left;
+    return "grid-area: 1 / 1; transform: translateY(" + shift + ")" +
+      (moving ? "; transition: transform .35s ease" : "");
+  };
+
+  return (
+    <div
+      role="status"
+      data-part={admin ? "admin-bars" : "record-bars"}
+      class={admin
+        ? "flex h-9 shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/15 px-3 text-foreground"
+        : "flex items-center gap-2 border-b border-warning/30 bg-warning/15 px-3 py-3 text-foreground"}
+    >
+      {count > 1 && (
+        <button
+          type="button"
+          class="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
+          aria-label={Publr.t("Previous")}
+          onClick={() => turn(-1)}
+        >
+          <Icon name="chevron-left" size="sm" />
+        </button>
+      )}
+      <div class="grid min-w-0 flex-1 overflow-hidden">
+        {items.map((item, index) => (
+          <div
+            key={index}
+            data-part="bar"
+            class={admin
+              ? "flex min-w-0 items-center justify-center gap-3"
+              : "flex min-w-0 items-center gap-3 px-2"}
+            style={placed(index)}
+            aria-hidden={index === state.at ? "false" : "true"}
+          >
+            {item.icon !== "" && <Icon name={item.icon} size="sm" classes="shrink-0" />}
+            <Text as="span" variant="body-sm" classes={admin ? "truncate" : ""}>
+              {item.title !== "" && <strong>{item.title} </strong>}
+              {item.text}
+              {item.strong !== "" && (
+                <>
+                  {" · "}
+                  <strong>{item.strong}</strong>
+                </>
+              )}
+            </Text>
+            {item.links.map((link) => (
+              <>
+                <Text as="span" variant="body-sm" tone="muted" classes="shrink-0">·</Text>
+                <Link href={link.href} variant="body-sm" tone="accent" classes="shrink-0">{link.label}</Link>
+              </>
+            ))}
+            {item.post_label !== "" && (
+              <form method="post" action={item.post_href} class="shrink-0">
+                <input type="hidden" name="csrf" value={csrf} />
+                <Button type="submit" hierarchy="secondary" size="sm">{item.post_label}</Button>
+              </form>
+            )}
+          </div>
+        ))}
+      </div>
+      {count > 1 && (
+        <button
+          type="button"
+          class="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
+          aria-label={Publr.t("Next")}
+          onClick={() => turn(1)}
+        >
+          <Icon name="chevron-right" size="sm" />
+        </button>
+      )}
+    </div>
+  );
+}

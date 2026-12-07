@@ -98,6 +98,7 @@ pub fn of(comptime Plugin: type) Manifest {
             .menu = @import("menus.zig").entries_of(Plugin),
             .icons = @import("menus.zig").icons_of(Plugin),
             .panels = panels_of(Plugin),
+            .bars = bars_of(Plugin),
             .columns = columns_of(Plugin),
             .row_actions = row_actions_of(Plugin),
             // The rest of `main.zig`'s `//!`, past its first line: shown on its page.
@@ -383,6 +384,23 @@ fn top_bar_of(comptime page: admin_slots.Page) ?sandboxed_plugin.TopBar {
         return if (takes(Count.run)) .{
             .count = Count.name,
         } else null;
+    }
+}
+
+fn bars_of(comptime Plugin: type) []const sandboxed_plugin.Bar {
+    comptime {
+        var bars: []const sandboxed_plugin.Bar = &.{};
+
+        std.debug.assert(Plugin.manifest.name.len > 0);
+
+        for (admin_slots.bars_of(Plugin)) |bar| {
+            bars = bars ++ &[_]sandboxed_plugin.Bar{.{
+                .place = @tagName(bar.place),
+                .operation = bar.operation.name,
+            }};
+        }
+
+        return bars;
     }
 }
 

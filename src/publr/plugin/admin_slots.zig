@@ -137,6 +137,67 @@ pub fn panels_of(comptime Plugin: type) []const Panel {
     }
 }
 
+/// A bar of the plugin's: one line over the whole admin (`.admin`, on every signed-in page)
+/// or over a record's form (`.record`). Core's own bars (View as, a session's, a record's
+/// sealing) take the same places; several in one place take turns. `operation` draws it: a
+/// read of the plugin's own answering `Shown`, with no input of its own for `.admin` and
+/// `record` and `type` for `.record`. It shows to whoever may call it, when `text` is not
+/// empty.
+pub const Bar = struct {
+    place: BarPlace,
+    operation: type,
+};
+
+pub const BarPlace = enum { admin, record };
+pub const bars_max: u32 = 4;
+
+/// What a bar says: `.{ .title = "Sensitive data.", .text = "Some of this record's data is
+/// kept sealed." }`. Empty `text`: no bar.
+pub const Shown = struct {
+    /// In bold before the text.
+    title: []const u8 = "",
+    text: []const u8 = "",
+    /// In bold after the text: "Read only".
+    strong: []const u8 = "",
+    /// An icon of the set before the words; empty for none.
+    icon: []const u8 = "",
+    /// Links after the words, each an address in the admin.
+    links: []const Action = &.{},
+    /// A button posting to an address in the admin (with the person's form token): Stop.
+    post: ?Action = null,
+};
+
+/// The plugin's bars, each drawn by a read of its own answering `Shown`.
+pub fn bars_of(comptime Plugin: type) []const Bar {
+    comptime {
+        const name = Plugin.manifest.name;
+
+        if (!plugin_define.has(Plugin, "bars")) {
+            return &.{};
+        }
+
+        const bars: []const Bar = plugin_define.get(Plugin, "bars");
+
+        if (bars.len == 0 or bars.len > bars_max) {
+            @compileError("plugin " ++ name ++ ": `bars` holds 1 to 4");
+        }
+
+        for (bars) |bar| {
+            const Operation = bar.operation;
+            const answers = Operation.kind == .read and @hasField(Operation.Out, "text");
+            const takes = bar.place == .admin or
+                (@hasField(Operation.In, "record") and @hasField(Operation.In, "type"));
+
+            if (!answers or !takes) {
+                @compileError("plugin " ++ name ++ ": a bar is drawn by a read answering " ++
+                    "`publr.plugin.Shown`; a `.record` bar's read takes `record` and `type`");
+            }
+        }
+
+        return bars;
+    }
+}
+
 pub const Form = struct {
     /// A read of the plugin's own, no input, answering the values.
     read: type,

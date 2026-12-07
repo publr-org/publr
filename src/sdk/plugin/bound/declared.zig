@@ -4,6 +4,7 @@ const std = @import("std");
 const Namespace = @import("../../../publr/operation.zig").Namespace;
 const Page = @import("../../../publr/plugin/admin_slots.zig").Page;
 const Panel = @import("../../../publr/plugin/admin_slots.zig").Panel;
+const Bar = @import("../../../publr/plugin/admin_slots.zig").Bar;
 const RowAction = @import("../../../publr/plugin/admin_slots.zig").RowAction;
 const admin_described = @import("../admin_described.zig");
 const host_define = @import("../../../publr/extend/host.zig");
@@ -22,6 +23,7 @@ pub const resolvers = .{
     .{ "namespaces", Namespace, declared_namespaces },
     .{ "pages", Page, declared_pages },
     .{ "panels", Panel, described_panels },
+    .{ "bars", Bar, described_bars },
     .{ "row_actions", RowAction, described_row_actions },
     .{ "field_kinds", Kind, declared_kinds },
     .{ "custom_fields", ContentTypeDef, declared_field_groups },
@@ -52,6 +54,12 @@ fn described_panels(comptime Plugin: type) []const Panel {
     std.debug.assert(Plugin.manifest.name.len > 0);
 
     return admin_described.each(Plugin, Panel, as_slice(Panel, Plugin.options.panels));
+}
+
+fn described_bars(comptime Plugin: type) []const Bar {
+    std.debug.assert(Plugin.manifest.name.len > 0);
+
+    return admin_described.each(Plugin, Bar, as_slice(Bar, Plugin.options.bars));
 }
 
 fn described_row_actions(comptime Plugin: type) []const RowAction {

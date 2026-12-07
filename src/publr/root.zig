@@ -19,6 +19,9 @@ pub const plugin = struct {
     pub const Panel = @import("plugin/admin_slots.zig").Panel;
     pub const RowAction = @import("plugin/admin_slots.zig").RowAction;
     pub const Blank = @import("plugin/admin_slots.zig").Blank;
+    /// A bar over the admin or over a record's form, in `.bars`, and what its read answers.
+    pub const Bar = @import("plugin/admin_slots.zig").Bar;
+    pub const Shown = @import("plugin/admin_slots.zig").Shown;
     /// A language's words a plugin brings, in `.translations`, with its grammar.
     pub const Translation = @import("plugin/translation.zig").Translation;
     pub const Grammar = @import("plugin/translation.zig").Grammar;

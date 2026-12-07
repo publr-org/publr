@@ -229,9 +229,8 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
     return request;
 }
 
-/// Inside a copy that is not live: the slim bar plugins leave (`branch.bar`), by default in a
-/// branch: whose session it is, its review, and the live site's admin to go back to. Null
-/// where it is not shown, in a frame, and when it fails to render (logged).
+/// The bars over the whole admin (`bars.zig`): View as, a session's, plugins'. Null where
+/// there are none, in a frame, and when they fail to render (logged).
 fn session_bar(session: *const Session) ?Node {
     std.debug.assert(session.signed_in());
 
@@ -239,34 +238,22 @@ fn session_bar(session: *const Session) ?Node {
         return null;
     }
 
-    if (@import("view_as.zig").of(session)) |viewed| {
-        return admin.render.view(session.arena, admin.views.ViewAsBar, .{
-            .label = viewed.label,
-            .csrf = session.csrf_token(),
-            .stop = "/admin/view-as/stop",
-        }) catch |err| {
-            std.log.warn("view as: bar: {t}", .{err});
-            return null;
-        };
+    var reading = session.*;
+    const items = @import("bars.zig").of_admin(&reading) catch |err| {
+        std.log.warn("admin bars: {t}", .{err});
+        return null;
+    };
+
+    if (items.len == 0) {
+        return null;
     }
 
-    var asking = session.ctx;
-    const arena = session.arena;
-    const bar = @import("../../operations/branch.zig").bar_of(&asking) catch |err| {
-        std.log.warn("branches: session bar: {t}", .{err});
-        return null;
-    } orelse return null;
-    const who = @import("build/tools.zig").named(bar.made_by);
-
-    std.debug.assert(bar.copy.len > 0);
-
-    return admin.render.view(arena, admin.views.SessionBar, .{
-        .who = if (bar.made_by.len > 0) who.label else "",
-        .says = bar.says,
-        .review = bar.review,
-        .back = bar.back_admin,
+    return admin.render.view(session.arena, admin.views.Bars, .{
+        .place = "admin",
+        .csrf = session.csrf_token(),
+        .items = items,
     }) catch |err| {
-        std.log.warn("branches: session bar: {t}", .{err});
+        std.log.warn("admin bars: {t}", .{err});
         return null;
     };
 }

@@ -80,6 +80,12 @@ pub const OwnedPanel = struct {
     panel: Panel,
 };
 
+/// A bar and the plugin it is of.
+pub const OwnedBar = struct {
+    plugin: []const u8,
+    bar: @import("../publr/plugin/admin_slots.zig").Bar,
+};
+
 /// A page and the plugin it is of.
 pub const OwnedPage = struct {
     plugin: []const u8,
@@ -700,6 +706,7 @@ pub fn Merged(comptime plugins: anytype) type {
         var menu: []const @import("../model/sandboxed_plugin.zig").MenuEntry = &.{};
         var icons: []const @import("../model/sandboxed_plugin.zig").PluginIcon = &.{};
         var panels: []const OwnedPanel = &.{};
+        var bars: []const OwnedBar = &.{};
         var registered_statuses: []const @import("../model/flow.zig").Added = &.{};
         var sign_in_at: []const type = &.{};
         var admin_brand: []const type = &.{};
@@ -788,6 +795,18 @@ pub fn Merged(comptime plugins: anytype) type {
                 panels = panels ++ &[_]OwnedPanel{.{
                     .plugin = Plugin.manifest.name,
                     .panel = panel,
+                }};
+            }
+
+            for (admin_slots.bars_of(Plugin)) |bar| {
+                if (!owns_operation(Plugin, bar.operation)) {
+                    @compileError("plugin " ++ Plugin.manifest.name ++ ": a bar is drawn " ++
+                        "by an operation not its own");
+                }
+
+                bars = bars ++ &[_]OwnedBar{.{
+                    .plugin = Plugin.manifest.name,
+                    .bar = bar,
                 }};
             }
 
@@ -1076,6 +1095,8 @@ pub fn Merged(comptime plugins: anytype) type {
             pub const merged_icons = icons;
             /// Every plugin's edit-form panels, in name order.
             pub const merged_panels = panels;
+            /// Every plugin's bars over the admin and over records' forms, in name order.
+            pub const merged_bars = bars;
             /// Statuses plugins add to other plugins' flows, in name order.
             pub const merged_registered_statuses = registered_statuses;
             /// The plugins that may send someone who must sign in elsewhere, in name order.

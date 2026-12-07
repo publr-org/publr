@@ -6,7 +6,6 @@ import { ChoiceButton } from "@publr/ui/ChoiceButton.ptsx";
 import { RecordSingle } from "./RecordEditor/RecordSingle.ptsx";
 import { RecordActions } from "./RecordEditor/RecordActions.ptsx";
 import { RecordHeader } from "./RecordEditor/RecordHeader.ptsx";
-import { SensitiveBanner } from "./RecordEditor/SensitiveBanner.ptsx";
 import { RecordRepeater } from "./RecordEditor/RecordRepeater.ptsx";
 import { RecordGroup } from "./RecordEditor/RecordGroup.ptsx";
 import type { ItemLine, OpenedCell } from "./RecordEditor/RecordCell.ptsx";
@@ -842,8 +841,8 @@ export type RecordEditorProps = {
   type_name: string;
   /** The type's schema page; empty when the person may not change types. */
   type_href: string;
-  /** What of the record is kept sealed in a vault, in a sentence; empty for none. */
-  sensitive: string;
+  /** The bars over the form (`Bars`): its sealing, plugins'; none for no bars. */
+  bars?: JSX.Element;
   /** The whole record is kept sealed (not only some fields): the form sits on stripes. */
   sealed_whole: boolean;
   title: string;
@@ -960,7 +959,7 @@ export function RecordEditor({
   action_route,
   type,
   type_name,
-  sensitive,
+  bars,
   sealed_whole,
   type_href,
   title,
@@ -1075,7 +1074,7 @@ export function RecordEditor({
             </TabNav>
           )
         }
-        banner={sensitive !== "" && <SensitiveBanner text={sensitive} />}
+        banner={bars}
         sealed={sealed_whole}
         meta={
           !settings && (
