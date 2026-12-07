@@ -21,6 +21,11 @@ export type BarsProps = {
     /** A button posting to `post_href`: Stop. Empty for none. */
     post_label: string;
     post_href: string;
+    /** The passkey script the button needs (sensitive data while secret.key is encrypted
+     * and not opened yet); empty for a plain post. */
+    post_script: string;
+    /** The passkeys that may answer, JSON for that script; empty for none. */
+    post_passkeys: string;
   }>;
 };
 
@@ -101,9 +106,17 @@ export function Bars({ place, csrf, items }: BarsProps) {
               </>
             ))}
             {item.post_label !== "" && (
-              <form method="post" action={item.post_href} class="shrink-0">
+              <form
+                method="post"
+                action={item.post_href}
+                class={admin ? "flex shrink-0 items-center gap-2" : "ml-auto flex shrink-0 items-center gap-2"}
+                data-site-key={item.post_script !== "" ? "open" : undefined}
+                data-passkeys={item.post_script !== "" ? item.post_passkeys : undefined}
+              >
                 <input type="hidden" name="csrf" value={csrf} />
-                <Button type="submit" hierarchy="secondary" size="sm">{item.post_label}</Button>
+                {item.post_script !== "" && <span class="whitespace-nowrap text-sm text-red-600" data-site-key-says=""></span>}
+                <Button type="submit" hierarchy="secondary" size={admin ? "sm" : "xs"}>{item.post_label}</Button>
+                {item.post_script !== "" && <script type="module" src={item.post_script}></script>}
               </form>
             )}
           </div>

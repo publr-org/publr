@@ -16,6 +16,7 @@ const statuses = @import("../../operations/status.zig");
 const record_operations = @import("../../operations/record.zig");
 const time = @import("../../lib/time.zig");
 const zone_lib = @import("../../lib/zone.zig");
+const sealed_value = @import("../../model/sealed_value.zig");
 
 pub const decode = @import("fields/decode.zig");
 pub const reshape = @import("fields/reshape.zig");
@@ -124,6 +125,11 @@ pub const Context = struct {
     /// The site's time zone (`Session.zone`): moments are shown on its clock, named.
     zone_name: []const u8,
     zone_rule: []const u8,
+    /// The record is sealed whole (its type, or its plugin's rule, puts it in a vault): every
+    /// field but the title and the slug is marked sealed, opened or not.
+    sealed_whole: bool = false,
+    /// The type's title field, which stays in clear in a record sealed whole.
+    title_field: []const u8 = "",
 };
 
 /// `https://site/pl/posts/`: where a page in one language lives.
@@ -237,6 +243,17 @@ pub fn rows_of(context: Context, fields: []const Def, document: ?Value) Error![]
             continue;
         }
 
+        // A value still sealed (the site is sealed: no key opened it) is locked the same
+        // way: never its sealed text in an input, and a save keeps what it holds.
+        if (current) |value| {
+            if (still_sealed(value)) {
+                rows.append(context.arena, try sealed_row(context, def)) catch
+                    return error.OutOfMemory;
+
+                continue;
+            }
+        }
+
         const row = try row_of(context, def, current);
 
         // A repeater counts its items' cells as it draws them (`entries_of`).
@@ -334,7 +351,9 @@ fn row_shell(context: Context, def: Def) Error!Row {
         .help = try worded(context, def.help),
         .panels = &.{},
         .hint = try @import("fields/hint.zig").line(context.session, context.arena, def),
-        .sealed = if (def.encrypted)
+        .sealed = if (def.encrypted or (context.sealed_whole and
+            !std.mem.eql(u8, def.name, context.title_field) and
+            !std.mem.eql(u8, def.name, "slug")))
             try context.session.translated("Sensitive data, kept sealed: encrypted in the " ++
                 "database, opened here for you.", .{})
         else
@@ -2189,4 +2208,56 @@ fn slug_prefix_in(context: Context, name: []const u8) []const u8 {
     }
 
     return context.slug_prefix;
+}
+
+/// Whether a value, or any value inside it, is still sealed text.
+fn still_sealed(value: Value) bool {
+    std.debug.assert(!sealed_value.is_sealed(""));
+
+    switch (value) {
+        .string => |text| return sealed_value.is_sealed(text),
+        .array => |items| {
+            for (items.items) |item| {
+                if (still_sealed(item)) {
+                    return true;
+                }
+            }
+
+            return false;
+        },
+        .object => |object| {
+            for (object.values()) |item| {
+                if (still_sealed(item)) {
+                    return true;
+                }
+            }
+
+            return false;
+        },
+        else => return false,
+    }
+}
+
+/// A field whose value no key here opened: locked, saying the site is sealed.
+fn sealed_row(context: Context, def: Def) Error!Row {
+    std.debug.assert(def.name.len > 0);
+
+    var row = try row_shell(context, def);
+
+    row.shape = "locked";
+    // Pointing at Reveal only for whoever may use it (as the bar shows it).
+    var asking = context.session.ctx;
+    const may_reveal = !asking.read_only and
+        registry.SDK.may(&asking, @import("../../operations/encryption.zig").Decrypt);
+
+    const said = if (may_reveal)
+        "Encrypted. Use Reveal sensitive data above to read it."
+    else
+        "Encrypted. It can be read once someone allowed to reveal sensitive data does.";
+
+    row.locked = try context.session.translated(said, .{});
+    // The lock says it is encrypted: no second frame around it.
+    row.sealed = "";
+
+    return row;
 }

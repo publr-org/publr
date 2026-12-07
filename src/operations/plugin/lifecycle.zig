@@ -305,6 +305,7 @@ pub fn before_unrefusable(manifest: *const sandboxed_plugin.Manifest) bool {
 /// through the `auth.*` events, which carry no credential.
 const credential_namespaces = [_][]const u8{
     "secret.",
+    "encryption.",
     "device.",
     "sign_on.",
     "oauth.",

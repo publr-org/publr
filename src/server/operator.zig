@@ -335,6 +335,7 @@ pub fn handle(
             .agents = project.agents,
             .live = project.live,
             .updater = project.updater,
+            .opened_key = project.opened_key,
             .translations = if (project.languages) |languages| languages.view() else null,
         },
     ) catch |failure| blk: {

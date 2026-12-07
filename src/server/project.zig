@@ -91,6 +91,8 @@ pub const Project = struct {
     questions: ?*@import("mcp_approve.zig").Questions = null,
     /// Updating Publr in place, where `serve` can.
     updater: ?sdk.context.Updater = null,
+    /// Where `serve` keeps the key a passkey decrypted (`Ctx.opened_key`).
+    opened_key: ?*?[32]u8 = null,
     /// The session cookie's name; a plugin's `serving` may name another, so several servers
     /// on one host keep their sign-ins apart.
     session_cookie: []const u8 = @import("../adapters/rest/identity.zig").cookie_name,

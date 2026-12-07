@@ -289,15 +289,7 @@ export function RecordFields({
         data-group-active={group_visible ? "true" : "false"}
         hidden={!group_visible || field.shape === "fixed" || field.name.includes("@")}
         data-labels={group_labels} data-instructions={group_instructions}
-        class={field.sealed ? "rounded-lg border border-border bg-muted/40 p-4" : ""}
-        style={field.sealed ? "background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(0,0,0,.035) 5px 6px)" : ""}
         data-sealed={field.sealed ? "true" : "false"}>
-        {field.sealed && (
-          <div class="mb-3 flex items-center gap-2 text-muted-foreground" data-part="sealed-note">
-            <Icon name="lock" size="sm" />
-            <Text as="span" variant="body-xs">{field.sealed}</Text>
-          </div>
-        )}
         <FieldRow
           label={field.shape !== "group" && field.shape !== "repeater" && field.shape !== "tab" && field.shape !== "accordion" && field.shape !== "message" && field.shape !== "fixed" ? field.label : ""}
           htmlFor={`field-${field.name}`}
@@ -306,7 +298,17 @@ export function RecordFields({
           hint={field.hint}
           error={field.shape === "group" && (!field.closed || !!editor.opened[field.name]) &&
             !!editor.groups_refused[field.name] ? "" : editor.problems[field.name] ?? ""}
-          aside={<FieldMarkers name={field.name} />}
+          aside={
+            <>
+              {field.sealed && (
+                <span class="flex items-center gap-1.5 text-muted-foreground" data-part="sealed-note">
+                  <Icon name="lock" size="sm" />
+                  <Text as="span" variant="body-xs">{field.sealed}</Text>
+                </span>
+              )}
+              <FieldMarkers name={field.name} />
+            </>
+          }
         >
         {field.shape === "tab" && <PanelTab id={`layout-tab-${field.name}`}
           panel={`layout-panel-${field.name}`} selected={false} label={field.label} onClick={onLayoutTab} />}

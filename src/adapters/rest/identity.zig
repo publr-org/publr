@@ -668,6 +668,7 @@ pub fn context(project: *const Project, arena: std.mem.Allocator, caller: Caller
     ctx.agents = project.agents;
     ctx.live = project.live;
     ctx.updater = project.updater;
+    ctx.opened_key = project.opened_key;
     ctx.limits = project.limits;
     ctx.outside = project.outside;
     ctx.on_copy = project.on_copy;

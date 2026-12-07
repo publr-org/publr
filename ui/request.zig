@@ -37,6 +37,12 @@ pub fn Shape(comptime Node: type) type {
             view_as: []const u8 = "",
             /// Whom the admin is viewed as; empty when it is not.
             viewing_as: []const u8 = "",
+            /// Sensitive data in the account menu, for whoever may manage `secret.key` while
+            /// it is encrypted: `sealed` (Reveal) or `opened` (Seal); empty otherwise.
+            sealing: []const u8 = "",
+            /// While `sealed`: the passkeys that may open it (JSON) and their script.
+            sealing_passkeys: []const u8 = "",
+            sealing_script: []const u8 = "",
             /// What plugins put in the top bar for this viewer.
             top_bar: ?Node,
             /// Inside a session (a branch): the bar over the whole admin saying whose it is,

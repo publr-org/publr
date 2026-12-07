@@ -118,6 +118,7 @@ pub fn run_words(
             .agents = project.agents,
             .live = project.live,
             .updater = project.updater,
+            .opened_key = project.opened_key,
             .translations = if (project.languages) |languages| languages.view() else null,
             .device = device,
             .failed = &failed,

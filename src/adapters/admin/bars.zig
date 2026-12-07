@@ -50,6 +50,7 @@ pub fn of_record(session: *Session, about: About) Error![]const Item {
 
     if (try sealing_shown(session, about)) |shown| {
         try add(session, &items, shown);
+        try reveal_on(session, &items.items[items.items.len - 1], about);
     }
 
     const input = std.json.Stringify.valueAlloc(session.arena, .{
@@ -86,6 +87,8 @@ fn add(session: *Session, items: *std.ArrayList(Item), shown: Shown) Error!void 
         .links = links,
         .post_label = if (shown.post) |post| post.label else "",
         .post_href = if (shown.post) |post| post.href else "",
+        .post_script = "",
+        .post_passkeys = "",
     }) catch return error.OutOfMemory;
 }
 
@@ -243,4 +246,57 @@ fn sealing_shown(session: *Session, about: About) Error!?Shown {
         .title = try session.translated("Sensitive data.", .{}),
         .text = notice,
     };
+}
+
+/// While `secret.key` is encrypted and no passkey has opened it since the server started,
+/// the sealing bar's button: Reveal sensitive data, asking a passkey, then back to the
+/// record. Site-wide: once open, every record reads until the server stops.
+fn reveal_on(session: *Session, item: *Item, about: About) Error!void {
+    std.debug.assert(about.def.handle.len > 0);
+
+    const secret = @import("../../operations/secret.zig");
+    const encryption = @import("../../operations/encryption.zig");
+    const secrets_pages = @import("secrets.zig");
+
+    // Never while viewing as someone; each button only for whoever may run its operation.
+    if (session.ctx.read_only) {
+        return;
+    }
+
+    const state = secret.key_source(&session.ctx) catch return;
+    const back = if (about.record_id.len > 0)
+        try std.fmt.allocPrint(session.arena, "/admin/content/{s}", .{about.record_id})
+    else
+        "/admin/content";
+    const base = secrets_pages.key_back;
+
+    // Decrypted: Encrypt, back to the state before Reveal.
+    if (std.mem.eql(u8, state, "opened")) {
+        if (registry.SDK.may(&session.ctx, encryption.Encrypt)) {
+            item.post_label = try session.translated("Encrypt", .{});
+            item.post_href = try std.fmt.allocPrint(session.arena, "{s}/encrypt?return={s}", .{
+                base,
+                back,
+            });
+        }
+
+        return;
+    }
+
+    const encrypted = std.mem.eql(u8, state, "sealed");
+
+    if (!encrypted or !registry.SDK.may(&session.ctx, encryption.Decrypt)) {
+        return;
+    }
+
+    const dir = (secret.key_dir(&session.ctx) catch null) orelse return;
+    const slots = secret.site_key.slots(&session.ctx, dir) catch return;
+
+    item.post_label = try session.translated("Reveal sensitive data", .{});
+    item.post_href = try std.fmt.allocPrint(session.arena, "{s}/decrypt?return={s}", .{
+        base,
+        back,
+    });
+    item.post_script = try secrets_pages.script_url(session.arena);
+    item.post_passkeys = try secrets_pages.slots_json(session.arena, slots);
 }

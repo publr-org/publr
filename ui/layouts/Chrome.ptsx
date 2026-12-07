@@ -143,6 +143,30 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                     {Publr.t("View as…")}
                   </DropdownMenuItem>
                 )}
+                {Publr.request.admin.sealing === "sealed" && (
+                  <form
+                    method="post"
+                    action={"/admin/settings/secrets/key/decrypt?return=" + Publr.request.admin.path}
+                    data-site-key="open"
+                    data-passkeys={Publr.request.admin.sealing_passkeys}
+                  >
+                    <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                    <DropdownMenuItem type="submit">
+                      <Icon name="eye" size="sm" />
+                      {Publr.t("Reveal sensitive data")}
+                    </DropdownMenuItem>
+                    <script type="module" src={Publr.request.admin.sealing_script}></script>
+                  </form>
+                )}
+                {Publr.request.admin.sealing === "opened" && (
+                  <form method="post" action={"/admin/settings/secrets/key/encrypt?return=" + Publr.request.admin.path}>
+                    <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                    <DropdownMenuItem type="submit">
+                      <Icon name="lock" size="sm" />
+                      {Publr.t("Encrypt sensitive data")}
+                    </DropdownMenuItem>
+                  </form>
+                )}
                 <DropdownMenuSeparator />
                 <GetPublr />
                 <DropdownMenuSeparator />

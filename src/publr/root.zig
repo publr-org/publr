@@ -521,6 +521,7 @@ pub const operations = struct {
     pub const rail = @import("operations/rail.zig");
     pub const ai = @import("operations/ai.zig");
     pub const secret = @import("operations/secret.zig");
+    pub const encryption = @import("operations/encryption.zig");
     pub const http = @import("operations/http.zig");
     pub const mail = @import("operations/mail.zig");
     pub const internal = @import("operations/internal.zig");

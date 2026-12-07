@@ -459,6 +459,9 @@ pub const Ctx = struct {
     streams: ?*anyopaque = null,
     /// Updating Publr, where `serve` runs it.
     updater: ?Updater = null,
+    /// The project's key a passkey decrypted (`operations/site_key.zig`), where `serve`
+    /// keeps it for as long as it runs; null elsewhere, so sensitive data stays encrypted.
+    opened_key: ?*?[32]u8 = null,
     /// This process is a copy of the site, an environment or a branch, not the site itself:
     /// said by the plugin that keeps copies. A `write` device publishes freely here.
     on_copy: bool = false,

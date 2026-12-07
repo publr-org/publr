@@ -693,6 +693,9 @@ export const onInput = (event: Event) => {
 export const onSubmit = async (event: Event) => {
   const form = event.target as HTMLFormElement | null;
   if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+  // A bar's button over the record (Reveal, Encrypt, Stop) leaves the editor: posted as
+  // the page, never by the editor.
+  if (form.closest('[data-part="record-bars"]')) return;
   event.preventDefault();
   if (state.submitting) return;
   // Destroying is for good: the menu only arms it; the confirm under the actions does it.

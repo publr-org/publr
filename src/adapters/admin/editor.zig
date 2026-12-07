@@ -1310,6 +1310,11 @@ pub fn Editor(comptime domain: Domain) type {
                 .cut = shape.cut,
                 .zone_name = clock.name,
                 .zone_rule = clock.rule,
+                .sealed_whole = if (shape.loaded) |full|
+                    try sealed_whole(session, def, full.row.id)
+                else
+                    false,
+                .title_field = def.title_field,
             };
         }
 

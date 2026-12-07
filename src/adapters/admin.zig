@@ -202,7 +202,7 @@ pub const views = @import("views");
 
 pub const form_pairs_max = Form.pairs_max;
 pub const page_bytes_max: u32 = 4 << 20;
-pub const routes_count: u32 = 176 + assets.routes_count + @import("admin/ledger.zig").routes_count +
+pub const routes_count: u32 = 182 + assets.routes_count + @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
     media_type_pages.routes_count + approval_pages.routes_count +

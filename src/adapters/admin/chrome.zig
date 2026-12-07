@@ -222,6 +222,10 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
         },
     };
 
+    var sealing_session = session.*;
+
+    try sealing_apply(&sealing_session, request);
+
     @import("language.zig").apply(session, request);
 
     var choosing = session.*;
@@ -560,4 +564,41 @@ test "layouts: before sign-in there is no rail" {
 
     try std.testing.expect(std.mem.indexOf(u8, html, "aria-label=\"Sections\"") == null);
     try std.testing.expect(std.mem.indexOf(u8, html, "Refused") != null);
+}
+
+/// Reveal or Encrypt sensitive data in the account menu, while `secret.key` is encrypted:
+/// Reveal for whoever may run `encryption.decrypt`, Encrypt for whoever may run
+/// `encryption.encrypt`; never while viewing as someone. Site-wide: one Reveal decrypts
+/// every record until the server stops or someone encrypts it again.
+fn sealing_apply(session: *Session, request: *Request) admin.Error!void {
+    std.debug.assert(session.signed_in());
+
+    const secret = @import("../../operations/secret.zig");
+    const encryption = @import("../../operations/encryption.zig");
+    const secrets_pages = @import("secrets.zig");
+
+    if (session.ctx.read_only) {
+        return;
+    }
+
+    const state = secret.key_source(&session.ctx) catch return;
+
+    if (std.mem.eql(u8, state, "opened")) {
+        if (registry.SDK.may(&session.ctx, encryption.Encrypt)) {
+            request.admin.sealing = "opened";
+        }
+
+        return;
+    }
+
+    if (!std.mem.eql(u8, state, "sealed") or !registry.SDK.may(&session.ctx, encryption.Decrypt)) {
+        return;
+    }
+
+    const dir = (secret.key_dir(&session.ctx) catch null) orelse return;
+    const slots = secret.site_key.slots(&session.ctx, dir) catch return;
+
+    request.admin.sealing = "sealed";
+    request.admin.sealing_passkeys = try secrets_pages.slots_json(session.arena, slots);
+    request.admin.sealing_script = try secrets_pages.script_url(session.arena);
 }

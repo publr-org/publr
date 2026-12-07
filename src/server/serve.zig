@@ -630,6 +630,8 @@ const Helpers = struct {
     /// What Publr asked agents' people in their terminals (`mcp_approve.zig`).
     questions: @import("mcp_approve.zig").Questions = .{},
     updater: update.Updater,
+    /// The project's key a passkey decrypted, kept for as long as the server runs.
+    opened_key: ?[32]u8 = null,
 
     fn attach(
         helpers: *Helpers,
@@ -662,6 +664,7 @@ const Helpers = struct {
         project.agents = try helpers.starter.hook(arena);
         project.live = helpers.hub.live();
         project.updater = try helpers.updater.hook(arena);
+        project.opened_key = &helpers.opened_key;
         project.auto_update = if (helpers.updater.auto) &helpers.updater else null;
     }
 };

@@ -6,6 +6,7 @@ const model = @import("../model.zig");
 const store = @import("../store.zig");
 const environment = @import("../lib/environment.zig");
 const registry = @import("../server/registry.zig");
+pub const site_key = @import("site_key.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -256,8 +257,11 @@ test "the environment answers only the secrets it lists" {
 
 pub const Want = enum { read, make };
 
-/// The project's key: `PUBLR_SECRET_KEY`, else `secret.key` beside the database, made
-/// (0600) when `want` is `make` and it is not there yet. Null when there is none.
+/// The project's key: `PUBLR_SECRET_KEY`, else `secret.key` beside the database. The file
+/// holds the key in clear, or encrypted by passkeys: then the key is the one a passkey
+/// opened since the server started (kept in memory), and until then a read finds none
+/// (sealed values stay sealed) and a write is refused. Made (0600, in clear) when `want` is
+/// `make` and there is no file yet. Null when there is none.
 pub fn key_of(ctx: *Ctx, want: Want) Error!?secrets.Key {
     std.debug.assert(key_variable.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
@@ -267,14 +271,57 @@ pub fn key_of(ctx: *Ctx, want: Want) Error!?secrets.Key {
     }
 
     const path = try key_path(ctx) orelse return null;
-    const cwd = std.Io.Dir.cwd();
-    const limit: std.Io.Limit = .limited(256);
-    const text = cwd.readFileAlloc(ctx.io, path, ctx.arena, limit) catch |err| switch (err) {
-        error.FileNotFound => return if (want == .make) try make_key(ctx, path) else null,
-        else => return error.Unavailable,
+    const text = try key_text(ctx, path) orelse {
+        return if (want == .make) try make_key(ctx, path) else null;
     };
 
-    return secrets.key_of(text) orelse ctx.fail(bad_key);
+    if (secrets.key_of(text)) |key| {
+        return key;
+    }
+
+    if (!encrypted(text)) {
+        return ctx.fail(bad_key);
+    }
+
+    if (site_key.opened_key(ctx)) |key| {
+        return key;
+    }
+
+    return if (want == .make) ctx.fail(site_key.sealed) else null;
+}
+
+/// The folder beside the database, where `secret.key` is; null for a database in memory.
+pub fn key_dir(ctx: *Ctx) Error!?[]const u8 {
+    const path = try key_path(ctx) orelse return null;
+
+    return std.fs.path.dirname(path) orelse ".";
+}
+
+/// Back to the key in clear in `secret.key`, from the key in memory: the site opens on its
+/// own again at every start.
+pub fn keep_key_on_disk(ctx: *Ctx) Error!void {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const dir = try key_dir(ctx) orelse return error.Invalid;
+
+    try site_key.decrypt_in_place(ctx, dir);
+}
+
+fn key_text(ctx: *Ctx, path: []const u8) Error!?[]const u8 {
+    std.debug.assert(path.len > 0);
+
+    const limit: std.Io.Limit = .limited(64 << 10);
+
+    return std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.arena, limit) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => error.Unavailable,
+    };
+}
+
+fn encrypted(text: []const u8) bool {
+    std.debug.assert(text.len <= 64 << 10);
+
+    return std.mem.startsWith(u8, text, "passkey ");
 }
 
 fn make_key(ctx: *Ctx, path: []const u8) Error!secrets.Key {
@@ -311,7 +358,7 @@ fn key_path(ctx: *Ctx) Error!?[]const u8 {
     return std.fs.path.join(ctx.arena, &.{ dir, key_file }) catch error.OutOfMemory;
 }
 
-fn key_source(ctx: *Ctx) Error![]const u8 {
+pub fn key_source(ctx: *Ctx) Error![]const u8 {
     std.debug.assert(key_variable.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
@@ -320,10 +367,13 @@ fn key_source(ctx: *Ctx) Error![]const u8 {
     }
 
     const path = try key_path(ctx) orelse return "none";
+    const text = try key_text(ctx, path) orelse return "none";
 
-    std.Io.Dir.cwd().access(ctx.io, path, .{}) catch return "none";
+    if (!encrypted(text)) {
+        return "file";
+    }
 
-    return "file";
+    return if (site_key.opened_key(ctx) != null) "opened" else "sealed";
 }
 
 const bad_key: sdk.operation.Failure = .{

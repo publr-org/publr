@@ -167,6 +167,18 @@ const private_flag = [_]Flag{.private};
 /// it takes.
 pub const core = [_]Permission{
     .{
+        .key = "encryption.decrypt",
+        .sentence = "Decrypt sensitive data with a passkey",
+        .tier = .high,
+        .operations = &.{"encryption.decrypt"},
+    },
+    .{
+        .key = "encryption.encrypt",
+        .sentence = "Encrypt sensitive data again",
+        .tier = .low,
+        .operations = &.{"encryption.encrypt"},
+    },
+    .{
         .key = "access.read",
         .sentence = "See who your content is open to",
         .tier = .low,

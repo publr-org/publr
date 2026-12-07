@@ -49,6 +49,8 @@ pub const Options = struct {
     live: ?sdk.context.Live = null,
     /// Updating Publr, where a server runs it.
     updater: ?sdk.context.Updater = null,
+    /// The key a passkey decrypted, when the running server carries the command out.
+    opened_key: ?*?[32]u8 = null,
     /// The installed translations, where a server read them: `ctx.t` speaks the person's
     /// language.
     translations: ?sdk.context.Translations = null,
@@ -282,6 +284,7 @@ pub fn CLI(comptime SDK: type) type {
             ctx.agents = invocation.options.agents;
             ctx.live = invocation.options.live;
             ctx.updater = invocation.options.updater;
+            ctx.opened_key = invocation.options.opened_key;
             ctx.translations = invocation.options.translations;
             ctx.test_clock = invocation.options.test_clock;
             ctx.api = invocation.api;
