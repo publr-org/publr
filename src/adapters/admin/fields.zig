@@ -222,11 +222,18 @@ pub fn rows_of(context: Context, fields: []const Def, document: ?Value) Error![]
             continue;
         }
 
-        // A field the person may not read is not on their form: special-category data is
-        // shown only on its declaring plugin's own pages, never to administrators.
-        const ctx = &context.session.ctx;
+        // A field the person may not see is locked on their form: its label, a lock and why,
+        // no value and no input, so a save keeps what it holds. Unlisted, it is not drawn.
+        var reading = context.session.ctx;
 
-        if (model.field.hidden(def.visibility) and !visibility.sees(ctx, def.visibility)) {
+        if (model.field.hidden(def.visibility) and
+            !visibility.sees_record(&reading, def.visibility, context.record_id))
+        {
+            if (!def.visibility.unlisted) {
+                rows.append(context.arena, try locked_row(context, def)) catch
+                    return error.OutOfMemory;
+            }
+
             continue;
         }
 
@@ -298,6 +305,21 @@ fn worded(context: Context, text: []const u8) Error![]const u8 {
     std.debug.assert(text.len <= 1 << 16);
 
     return if (context.declared) context.session.declared(text) else text;
+}
+
+/// A field the person may not see: shown locked, with the rule's message or Publr's own.
+fn locked_row(context: Context, def: Def) Error!Row {
+    std.debug.assert(def.name.len > 0);
+
+    var row = try row_shell(context, def);
+
+    row.shape = "locked";
+    row.locked = if (def.visibility.message.len > 0)
+        try worded(context, def.visibility.message)
+    else
+        try context.session.translated("Only some people may see this field.", .{});
+
+    return row;
 }
 
 fn row_shell(context: Context, def: Def) Error!Row {

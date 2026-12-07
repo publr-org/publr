@@ -1,3 +1,4 @@
+import { LockedValue } from "./LockedValue.ptsx";
 import { Publr } from "publr-jsx";
 import { ChoiceButton } from "@publr/ui/ChoiceButton.ptsx";
 import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
@@ -43,6 +44,8 @@ export type RecordFieldsProps = {
     hint: string;
     /** Sealed on its own in a vault: the note under its stripes; empty for a field in clear. */
     sealed?: string;
+    /** Not for this person to see (`locked` shape): why, in place of its value. */
+    locked?: string;
     /** A group or repeater folded away until opened. */
     collapsed: boolean;
     /** A group past the fold, drawn without its parts: its value rides in `json_value`
@@ -357,6 +360,7 @@ export function RecordFields({
         )}
         {field.shape === "json" && <FieldDescription>{Publr.t("Edited as JSON.")}</FieldDescription>}
         {field.shape === "fixed" && <input type="hidden" name={field.name} value={field.json_value} />}
+        {field.shape === "locked" && <LockedValue text={field.locked ?? ""} />}
         {field.shape === "single" && (
           <RecordSingle
             name={field.name}

@@ -1,0 +1,20 @@
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type LockedValueProps = {
+  /** Why it is locked: "Only some people may see this field." */
+  text: string;
+};
+
+/** A field's value this person may not see: a lock and why, in place of the control. */
+export function LockedValue({ text }: LockedValueProps) {
+  return (
+    <div
+      class="flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-border bg-muted/40 px-3 text-muted-foreground"
+      data-part="locked-value"
+    >
+      <Icon name="lock" size="sm" />
+      <Text as="span" variant="body-sm">{text}</Text>
+    </div>
+  );
+}

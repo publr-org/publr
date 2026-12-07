@@ -229,7 +229,8 @@ pub fn Of(comptime Domain: type) type {
             // out keeps what it holds.
             for (def.fields) |field| {
                 const shown_to_some = model.field.hidden(field.visibility);
-                const hidden = shown_to_some and !visibility.sees(ctx, field.visibility);
+                const hidden = shown_to_some and
+                    !visibility.sees_record(ctx, field.visibility, row.id);
 
                 if (hidden and given.object.get(field.name) != null) {
                     return error.Denied;
