@@ -1,3 +1,4 @@
+import { SealedViewAsNote } from "../SealedViewAsNote.ptsx";
 import { Publr } from "publr-jsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
@@ -36,6 +37,7 @@ export function RecordFile({ title, thumb, image, kind, facts, sealed, url }: Re
         <Text as="span" variant="body-xs" tone="muted">
           {Publr.t("Sealed in the sender's browser before it was sent. Only their key opens it; nobody at this site can, staff included.")}
         </Text>
+        <SealedViewAsNote />
         <Text as="span" variant="body-xs" tone="muted">
           {facts}
         </Text>

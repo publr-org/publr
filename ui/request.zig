@@ -32,6 +32,11 @@ pub fn Shape(comptime Node: type) type {
             can_structure: bool,
             /// Settings, for whoever may manage the accounts.
             can_settings: bool,
+            /// View as in the account menu: `on` for an administrator, `off` (shown, not
+            /// chosen) while viewing as another administrator, empty for anyone else.
+            view_as: []const u8 = "",
+            /// Whom the admin is viewed as; empty when it is not.
+            viewing_as: []const u8 = "",
             /// What plugins put in the top bar for this viewer.
             top_bar: ?Node,
             /// Inside a session (a branch): the bar over the whole admin saying whose it is,

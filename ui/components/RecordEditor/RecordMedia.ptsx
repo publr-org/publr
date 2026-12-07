@@ -1,3 +1,4 @@
+import { SealedViewAsNote } from "../SealedViewAsNote.ptsx";
 import { Publr } from "publr-jsx";
 import type { NavigationStore, PickedMedia } from "../Navigation.ptsx";
 import { MediaTile, media_takes, send_media, shown_media } from "../MediaTile.ptsx";
@@ -350,6 +351,7 @@ export function RecordMedia({ name, many, types, accept, can_upload, media_type 
       {state.over && <DropOverlay label={many ? Publr.t("Drop to upload and add") : Publr.t("Drop to upload")} bleed />}
       {state.progress !== "" && <Text as="p" variant="body-sm" tone="muted">{state.progress}</Text>}
       {state.note !== "" && <Text as="p" variant="body-sm" tone="error">{state.note}</Text>}
+      {state.files.some((file) => file.sealed) && <SealedViewAsNote />}
     </div>
   );
 }

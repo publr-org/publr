@@ -96,22 +96,13 @@ fn viewed_of(session: *const Session, value: []const u8) ?Viewed {
     return viewed;
 }
 
-/// Whether the caller may view the admin as someone holding `roles`: never seeing more than
-/// they do. An administrator sees everything; anyone else only roles they hold.
+/// Whether the caller may view the admin as someone holding `roles`: administrators alone,
+/// as anyone. Viewing as another administrator keeps them one, so `of` still finds whom.
 fn may_view_as(caller: @import("../../sdk/caller.zig").Caller, roles: []const []const u8) bool {
     std.debug.assert(caller == .user);
+    std.debug.assert(roles.len <= model.role.user_roles_max);
 
-    if (caller.holds(model.role.admin)) {
-        return true;
-    }
-
-    for (roles) |name| {
-        if (!caller.holds(name)) {
-            return false;
-        }
-    }
-
-    return true;
+    return caller.holds(model.role.admin);
 }
 
 /// Narrows the session to the one viewed as: their account and roles, nothing written. The
@@ -121,6 +112,7 @@ pub fn apply(session: *Session) void {
 
     const viewed = of(session) orelse return;
 
+    session.viewing_as = viewed.label;
     session.ctx.read_only = true;
 
     switch (session.ctx.caller) {
@@ -142,6 +134,12 @@ pub fn page(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     var session = try admin.require(request, response, ctx) orelse return;
     const arena = session.arena;
+
+    // Administrators alone, and not while viewing as someone.
+    if (!session.ctx.caller.holds(model.role.admin) or session.ctx.read_only) {
+        return admin.fail(&session, error.Denied, "/admin");
+    }
+
     const roles = store.roles.list(session.ctx.db, arena) catch |err| {
         return admin.fail(&session, err, "/admin");
     };

@@ -1,0 +1,20 @@
+import { Publr } from "publr-jsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+/** Under a file sealed end to end while an administrator views the admin as someone: why it
+ * stays sealed even when the one viewed as may open it. Nothing otherwise. */
+export function SealedViewAsNote() {
+  return (
+    <div class="contents">
+      {Publr.request.admin.viewing_as !== "" && (
+        <div class="flex items-start gap-2 text-muted-foreground" data-part="sealed-view-as">
+          <Icon name="info-circle" size="sm" classes="mt-0.5 shrink-0" />
+          <Text as="p" variant="body-xs" tone="muted">
+            {Publr.t("Viewing as {name} doesn't open sealed files, and that is expected: they are sealed in the browser before they are sent, and the keys that open them stay in the browsers of the people they were sealed for. This site never has those keys, so it can't open them for you, whoever you view as.", { name: Publr.request.admin.viewing_as })}
+          </Text>
+        </div>
+      )}
+    </div>
+  );
+}

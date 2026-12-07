@@ -433,6 +433,9 @@ pub const Session = struct {
     csrf: [auth.csrf.token_len]u8 = undefined,
     /// The language the admin speaks to the person (`language.zig`).
     language: language_module.Language = .{},
+    /// Whom an administrator views the admin as (`view_as.zig`), as they chose it on opening:
+    /// a role's or a person's name; empty when they are themselves.
+    viewing_as: []const u8 = "",
     /// Whose page this is: the plugin a plugin's page belongs to, whose declared words
     /// (`declared`) it shows first; empty for the core's pages.
     domain: []const u8 = "",

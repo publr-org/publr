@@ -1,3 +1,4 @@
+import { SealedViewAsNote } from "../components/SealedViewAsNote.ptsx";
 import { ListDetailPage } from "@publr/admin/ListDetailPage.ptsx";
 import { Publr } from "publr-jsx";
 import { ListDetailBand } from "../components/ListDetailBand.ptsx";
@@ -92,8 +93,11 @@ export function MediaTypeFile({ id, title, line, type, files_at, url, sealed, pr
               </ListDetailBand>
               <div class="grid gap-8 p-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 {sealed ? (
-                  <div class="aspect-square overflow-hidden rounded-xl border border-border">
-                    <SealedFace />
+                  <div class="flex flex-col gap-3">
+                    <div class="aspect-square overflow-hidden rounded-xl border border-border">
+                      <SealedFace />
+                    </div>
+                    <SealedViewAsNote />
                   </div>
                 ) : (
                   <MediaFocal src={preview} focal_x={50} focal_y={50} image={image} shown={shown} file={url} kind={kind} />

@@ -154,14 +154,16 @@ fn asked(session: *Session, operation: []const u8, input: []const u8) Error!?Sho
 fn view_as_shown(session: *Session) Error!?Shown {
     std.debug.assert(session.signed_in());
 
-    const viewed = @import("view_as.zig").of(session) orelse return null;
+    if (session.viewing_as.len == 0) {
+        return null;
+    }
 
     return .{
         .icon = "eye",
         .text = try session.translated("Viewing as {label}", .{
             .values = &.{.{
                 .name = "label",
-                .value = viewed.label,
+                .value = session.viewing_as,
             }},
         }),
         .strong = try session.translated("Read only", .{}),

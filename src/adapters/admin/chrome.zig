@@ -197,6 +197,8 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
             .area = @tagName(area),
             .can_structure = registry.SDK.may(&session.ctx, types.Create),
             .can_settings = registry.SDK.may(&session.ctx, users.List),
+            .view_as = view_as_state(session),
+            .viewing_as = session.viewing_as,
             .top_bar = top_bar.of(session),
             .session_bar = session_bar(session),
             .rail = rail.node,
@@ -227,6 +229,18 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
     request.admin.language_menu = try @import("language.zig").menu_of(&choosing);
 
     return request;
+}
+
+/// View as in the account menu: administrators alone; shown but not chosen while viewing as
+/// another administrator, absent while viewing as anyone else.
+fn view_as_state(session: *const Session) []const u8 {
+    std.debug.assert(session.signed_in());
+
+    if (!session.ctx.caller.holds(@import("../../model/role.zig").admin)) {
+        return "";
+    }
+
+    return if (session.ctx.read_only) "off" else "on";
 }
 
 /// The bars over the whole admin (`bars.zig`): View as, a session's, plugins'. Null where
