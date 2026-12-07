@@ -445,7 +445,10 @@ pub fn Pages(comptime domain: Domain) type {
 
             try admin.screen(session, .ok, views.TypeForm, .{
                 .sensitive = sensitive,
-                .sensitive_title = try session.translated(sealing.notice_title(def), .{}),
+                .sensitive_title = if (is_new)
+                    ""
+                else
+                    try session.translated(sealing.notice_title(def), .{}),
                 .can_seal = !domain.is_taxonomy and unseal.offered(def),
                 .sealed = unseal.sealed(def),
                 .unseal = unseal_text,
