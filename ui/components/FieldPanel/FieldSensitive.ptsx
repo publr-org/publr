@@ -1,6 +1,8 @@
 import { Publr } from "publr-jsx";
 import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
-import { Heading } from "@publr/ui/Heading.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Switch } from "@publr/ui/Switch.ptsx";
 
 export type FieldSensitiveProps = {
   /** Its values are sealed in the database. */
@@ -9,21 +11,21 @@ export type FieldSensitiveProps = {
   lookup: boolean;
 };
 
-/** A field of your own: whether its values are kept as sensitive data, and whether the
- * search box finds a record by the whole value. */
+/** A field of your own: whether its values are kept as sensitive data, first, since it
+ * decides which settings below it has (`data-when="sealed"` and `"not-sealed"`); and,
+ * while on, whether the search box finds a record by the whole value. */
 export function FieldSensitive({ sealed, lookup }: FieldSensitiveProps) {
   return (
-    <section class="border-t border-border pt-6" data-part="field-sensitive">
-      <Heading level={2} size="md">{Publr.t("Sensitive data")}</Heading>
+    <section class="flex flex-col gap-4" data-part="field-sensitive">
       <input type="hidden" name="sensitive_offered" value="1" />
-      <div class="mt-5 flex flex-col gap-4">
-        <CheckboxField
-          id="sensitive"
-          name="sensitive"
-          checked={sealed}
-          label={Publr.t("Keep its values sealed")}
-          description={Publr.t("Encrypted in the database and its backups, and opened only for whoever may read the record. A sealed value can't be searched, sorted by or kept unique.")}
-        />
+      <div class="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1">
+        <Switch id="sensitive" name="sensitive" value="1" checked={sealed} classes="mt-0.5" />
+        <FieldLabel htmlFor="sensitive">{Publr.t("Sensitive data")}</FieldLabel>
+        <FieldDescription classes="col-start-2">
+          {Publr.t("Its values are encrypted in the database and its backups, and opened only for whoever may read the record. A sensitive field can't be the title, searched, filtered, sorted by or kept unique.")}
+        </FieldDescription>
+      </div>
+      <div data-when="sealed" class="pl-12">
         <CheckboxField
           id="lookup"
           name="lookup"

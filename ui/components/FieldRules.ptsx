@@ -196,6 +196,7 @@ export function FieldRules({
           />
         )}
         {can_unique && (
+          <div data-when="not-sealed">
           <div data-when={many_choice ? "single" : undefined}>
             <CheckboxField
               id="unique"
@@ -204,6 +205,7 @@ export function FieldRules({
               label={Publr.t("Unique field")}
               description={Publr.t("You won't be able to publish a record when another record already holds the same value")}
             />
+          </div>
           </div>
         )}
         {has_items && (

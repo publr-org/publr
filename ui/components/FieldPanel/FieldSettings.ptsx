@@ -81,6 +81,7 @@ export function FieldSettings({
       </Heading>
       <div class="mt-5 flex flex-col gap-6">
         {can_title && (
+          <div data-when="not-sealed">
           <div data-when={can_be_many ? "single" : undefined}>
             <CheckboxField
               id="title"
@@ -89,6 +90,7 @@ export function FieldSettings({
               label={Publr.t("This field represents the record's title")}
               description={Publr.t("The name a record goes by in lists and references. One field of the type; ticking it here moves it.")}
             />
+          </div>
           </div>
         )}
         {dimensions.map((dimension) => (
@@ -123,16 +125,18 @@ export function FieldSettings({
           </fieldset>
         ))}
         {can_search && (
-          <CheckboxField
-            id="searchable"
-            name="searchable"
-            checked={searchable}
-            label={Publr.t("Searchable")}
-            description={Publr.t("Indexed for full-text search in the content list and the API.")}
-          />
+          <div data-when="not-sealed">
+            <CheckboxField
+              id="searchable"
+              name="searchable"
+              checked={searchable}
+              label={Publr.t("Searchable")}
+              description={Publr.t("Indexed for full-text search in the content list and the API.")}
+            />
+          </div>
         )}
         {can_filter && (
-          <div>
+          <div data-when="not-sealed">
             <input type="hidden" name="filterable_offered" value="1" />
             <CheckboxField
               id="filterable"
@@ -144,7 +148,7 @@ export function FieldSettings({
           </div>
         )}
         {can_sort && (
-          <div>
+          <div data-when="not-sealed">
             <input type="hidden" name="sortable_offered" value="1" />
             <CheckboxField
               id="sortable"

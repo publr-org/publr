@@ -231,6 +231,7 @@ export function FieldPanel({
             is_new={is_new}
           />
           {can_be_many && <FieldMultiplicity many={many} is_new={is_new} />}
+          {can_seal && <FieldSensitive sealed={sealed} lookup={lookup} />}
           {(can_title || can_search || can_filter || can_sort || dimensions.length > 0 || has_target || has_taxonomy || has_source || has_choices) && (
             <FieldSettings
               dimensions={dimensions}
@@ -254,7 +255,6 @@ export function FieldPanel({
               choices={choices}
             />
           )}
-          {can_seal && <FieldSensitive sealed={sealed} lookup={lookup} />}
           {!is_layout && <div>{defaults}</div>}
           </div>
           <div id={`${form_id}-validation`} role="tabpanel" aria-labelledby={`${form_id}-tab-validation`}

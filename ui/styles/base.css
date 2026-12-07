@@ -63,13 +63,18 @@ body {
 /* Parts of the field form that only make sense with another choice made on the same
    form: shown or hidden by the form's own state, so the page needs no script for it.
    `many` and `single` follow the Values cards, `unique` and `not-unique` the Unique
-   rule, `not-now` the "moment of creation" default. A part without a choice to follow is
-   rendered without the attribute. */
+   rule, `not-now` the "moment of creation" default, `sealed` and `not-sealed` the Sensitive
+   data switch. A part without a choice to follow is rendered without the attribute. */
 [data-when="many"],
 [data-when="single"],
 [data-when="unique"],
 [data-when="not-unique"],
-[data-when="not-now"] {
+[data-when="not-now"],
+[data-when="sealed"] {
+  display: none;
+}
+
+form:has(#sensitive:checked) [data-when="not-sealed"] {
   display: none;
 }
 
@@ -77,7 +82,8 @@ form:has(input[name="many"][value="1"]:checked) [data-when="many"],
 form:has(input[name="many"][value="0"]:checked) [data-when="single"],
 form:has(#unique:checked) [data-when="unique"],
 form:not(:has(#unique:checked)) [data-when="not-unique"],
-form:not(:has(#default_now:checked)) [data-when="not-now"] {
+form:not(:has(#default_now:checked)) [data-when="not-now"],
+form:has(#sensitive:checked) [data-when="sealed"] {
   display: block;
 }
 
