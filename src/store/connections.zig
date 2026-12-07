@@ -134,6 +134,31 @@ pub fn failed(
     try statement.exec();
 }
 
+/// A token of the connection sealed again under another key, the rest as it is.
+pub const Part = enum { access, refresh };
+
+pub fn resealed(
+    connection: *db.Db,
+    plugin: []const u8,
+    name: []const u8,
+    comptime part: Part,
+    sealed: []const u8,
+) db.Error!void {
+    std.debug.assert(connections.valid_name(name));
+    std.debug.assert(sealed.len > 0);
+
+    var statement = try connection.prepare(switch (part) {
+        .access => "UPDATE connections SET access = ?3 WHERE plugin = ?1 AND name = ?2",
+        .refresh => "UPDATE connections SET refresh = ?3 WHERE plugin = ?1 AND name = ?2",
+    });
+    defer statement.finalize();
+
+    try statement.bind_text(1, plugin);
+    try statement.bind_text(2, name);
+    try statement.bind_blob(3, sealed);
+    try statement.exec();
+}
+
 /// Disconnects: the row and its tokens go. False when there was none.
 pub fn delete(connection: *db.Db, plugin: []const u8, name: []const u8) db.Error!bool {
     std.debug.assert(plugin.len > 0);

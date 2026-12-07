@@ -4,6 +4,7 @@ const public = @import("../publr/operations/connection.zig");
 const model = @import("../model.zig");
 const store = @import("../store.zig");
 const secret_operations = @import("secret.zig");
+const vault = @import("vault.zig");
 const http = @import("http.zig");
 const job = @import("job.zig");
 const changes = @import("project/changes.zig");
@@ -174,20 +175,15 @@ pub const Finish = struct {
         const found = try find(ctx, in.plugin, in.name) orelse return error.NotFound;
         const connection = found.declared.connection.?;
         const way = try way_now(ctx, connection) orelse return ctx.fail(not_ready);
-        const key = try secret_operations.key_of(ctx, .make) orelse return ctx.fail(no_key);
+        _ = try secret_operations.key_of(ctx, .make) orelse return ctx.fail(no_key);
+
         const pending = std.json.Stringify.valueAlloc(ctx.arena, Pending{
             .code = in.code,
             .verifier = in.verifier,
             .return_url = in.return_url,
             .relay = if (way == .relay) connection.relay else "",
         }, .{}) catch return error.OutOfMemory;
-        const sealed = secrets.seal_bound(
-            ctx.arena,
-            ctx.io,
-            key,
-            try bound(ctx, found, "pending"),
-            pending,
-        ) catch return error.OutOfMemory;
+        const sealed = try vault.seal_in_system(ctx, try bound(ctx, found, "pending"), pending);
 
         try kept.begin(ctx.db, found.plugin, in.name, sealed, person_of(ctx), ctx.now_ms);
         try changed(ctx, found.plugin, in.name);
@@ -393,12 +389,13 @@ pub fn swap_job(ctx: *Ctx, in: Queued) Error!void {
         return;
     }
 
-    const key = try secret_operations.key_of(ctx, .read) orelse return ctx.fail(no_key);
+    _ = try secret_operations.key_of(ctx, .read) orelse return ctx.fail(no_key);
+
     const pending_bound = try bound(ctx, found, "pending");
-    const opened = secrets.open(ctx.arena, key, pending_bound, row.pending.bytes) catch {
-        return error.OutOfMemory;
+    const opened = try vault.open_in_system(ctx, pending_bound, row.pending.bytes) orelse {
+        return refuse(ctx, found, "The code was kept under another key");
     };
-    const text = opened orelse return refuse(ctx, found, "The code was kept under another key");
+    const text = opened.value;
     const pending = std.json.parseFromSliceLeaky(Pending, ctx.arena, text, .{
         .allocate = .alloc_always,
     }) catch return refuse(ctx, found, "The code no longer reads");
@@ -496,22 +493,16 @@ fn keep(ctx: *Ctx, found: Found, token: connections.Token, relay_url: []const u8
     std.debug.assert(token.access_token.len > 0);
     std.debug.assert(found.plugin.len > 0);
 
-    const key = try secret_operations.key_of(ctx, .make) orelse return ctx.fail(no_key);
+    _ = try secret_operations.key_of(ctx, .make) orelse return ctx.fail(no_key);
+
     const name = found.declared.connection.?.name;
-    const access = secrets.seal_bound(
-        ctx.arena,
-        ctx.io,
-        key,
-        try bound(ctx, found, "access"),
-        token.access_token,
-    ) catch return error.OutOfMemory;
-    const refresh = if (token.refresh_token.len == 0) "" else secrets.seal_bound(
-        ctx.arena,
-        ctx.io,
-        key,
+    const access_bound = try bound(ctx, found, "access");
+    const access = try vault.seal_in_system(ctx, access_bound, token.access_token);
+    const refresh = if (token.refresh_token.len == 0) "" else try vault.seal_in_system(
+        ctx,
         try bound(ctx, found, "refresh"),
         token.refresh_token,
-    ) catch return error.OutOfMemory;
+    );
 
     try kept.connected(ctx.db, found.plugin, name, .{
         .access = access,
@@ -574,15 +565,20 @@ pub fn token_of(
         return null;
     }
 
-    const key = try secret_operations.key_of(ctx, .read) orelse return null;
     const found: Found = .{
         .plugin = plugin,
         .declared = declared,
     };
-
-    return secrets.open(ctx.arena, key, try bound(ctx, found, "access"), row.access.bytes) catch {
-        return error.OutOfMemory;
+    const access_bound = try bound(ctx, found, "access");
+    const opened = try vault.open_in_system(ctx, access_bound, row.access.bytes) orelse {
+        return null;
     };
+
+    if (opened.resealed) |sealed| {
+        try kept.resealed(ctx.db, plugin, connection.name, .access, sealed);
+    }
+
+    return opened.value;
 }
 
 /// Before a request naming the connection's token goes out: a token that has run out (or
@@ -615,14 +611,18 @@ pub fn refresh_if_due(
         return refuse(ctx, found, "The token ran out and the provider gave no way to renew it");
     }
 
-    const key = try secret_operations.key_of(ctx, .read) orelse return;
+    _ = try secret_operations.key_of(ctx, .read) orelse return;
+
     const refresh_bound = try bound(ctx, found, "refresh");
-    const opened = secrets.open(ctx.arena, key, refresh_bound, row.refresh.bytes) catch {
-        return error.OutOfMemory;
-    };
-    const refresh_token = opened orelse {
+    const opened = try vault.open_in_system(ctx, refresh_bound, row.refresh.bytes) orelse {
         return refuse(ctx, found, "The token was kept under another key");
     };
+    const refresh_token = opened.value;
+
+    if (opened.resealed) |sealed| {
+        try kept.resealed(ctx.db, plugin, connection.name, .refresh, sealed);
+    }
+
     try ask_token(ctx, found, try refresh_asked(ctx, found, row.relay, refresh_token) orelse {
         return refuse(ctx, found, "The plugin changed how it connects: connect again");
     });

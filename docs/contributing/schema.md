@@ -546,12 +546,15 @@ Primary key `(target, app)`.
 ## `secrets`
 
 Values plugins name but never hold (API keys and the like), pasted under Settings ›
-Secrets. Each is sealed with the project's key (XChaCha20-Poly1305, bound to its name), a
-key kept outside the database: `PUBLR_SECRET_KEY`, else `secret.key` beside the database
+Secrets. Each is sealed in the system vault (XChaCha20-Poly1305 with the vault's key, bound
+to its name; see `vaults`), whose key is sealed with the project's key, kept outside the
+database: `PUBLR_SECRET_KEY`, else `secret.key` beside the database
 file (mode 0600, made when the first secret is kept), in clear or encrypted in place by
 passkeys (`operations/site_key.zig`: one line per passkey, the key wrapped by what its PRF
 extension answers; decrypted into `publr serve`'s memory alone). The database alone reveals nothing;
-losing the key loses what was pasted. An environment variable of the same name wins over
+losing the key loses what was pasted. A value still sealed with the project's key itself,
+as secrets were before they moved into the system vault, opens with it and is sealed in
+the system vault the first time it is read (`operations/vault.zig` `open_in_system`). An environment variable of the same name wins over
 what is kept here. A value is never read back out, only filled into a plugin's request as
 it leaves.
 
@@ -564,8 +567,10 @@ it leaves.
 ## `vaults`
 
 The vaults Publr holds a key for (`.encrypted = .at_rest`), each key random and sealed with
-the project's key as `secrets` are (bound to `vault:<name>`), made the first time a file is
-sealed in it. A file in such a vault is sealed on disk (`model/sealed_file.zig`) and opened
+the project's key (XChaCha20-Poly1305, bound to `vault:<name>`), made the first time
+something is sealed in it. The project's key seals nothing else: secrets and connection
+tokens are in the `system` vault, as are the records and fields `.encrypted = true` puts
+there. A file in such a vault is sealed on disk (`model/sealed_file.zig`) and opened
 only as it is served to someone who may read it. A vault that is end to end has no row:
 only its holders' devices have its keys.
 
@@ -578,8 +583,9 @@ only its holders' devices have its keys.
 ## `connections`
 
 A plugin's connection to an account elsewhere (OAuth 2), one row per plugin and connection
-once an administrator started it. The tokens are the plugin's own secret: sealed like
-`secrets` (bound to the plugin and the secret's name), filled only into that plugin's
+once an administrator started it. The tokens are the plugin's own secret: sealed in the
+system vault like `secrets` (bound to the plugin and the secret's name; one still sealed
+with the project's key moves in when it is read), filled only into that plugin's
 requests, never read back. The code the provider sent back waits sealed in `pending` until
 the queued swap takes it. With a relay, the relay's address waits with it.
 

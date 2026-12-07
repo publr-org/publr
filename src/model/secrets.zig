@@ -1,5 +1,5 @@
 //! Secrets a plugin names but never holds: API keys and the like. What a name may be, how a
-//! stored value is sealed with the project's key (and opened again), and how a request a
+//! stored value is sealed with a key (and opened again), and how a request a
 //! plugin wrote with `{secret:NAME}` in it is filled in at the last moment.
 
 const std = @import("std");
@@ -60,21 +60,6 @@ pub fn key_of(hex: []const u8) ?Key {
     _ = std.fmt.hexToBytes(&key, trimmed) catch return null;
 
     return key;
-}
-
-/// `value` sealed under `key`, bound to `name`: a sealed value moved to another name does
-/// not open.
-pub fn seal(
-    arena: std.mem.Allocator,
-    io: std.Io,
-    key: Key,
-    name: []const u8,
-    value: []const u8,
-) ![]const u8 {
-    std.debug.assert(valid_name(name));
-    std.debug.assert(value.len <= value_len_max);
-
-    return seal_bound(arena, io, key, name, value);
 }
 
 /// `value` sealed under `key`, bound to `bound` (a name, or a plugin and a name): opened only
@@ -292,7 +277,7 @@ test "a sealed value opens under its key and name only" {
 
     const key = key_of(&@as([64]u8, @splat('0'))).?;
     const other = key_of(&@as([64]u8, @splat('1'))).?;
-    const sealed = try seal(arena, std.testing.io, key, "API_KEY", "sk-123");
+    const sealed = try seal_bound(arena, std.testing.io, key, "API_KEY", "sk-123");
 
     try std.testing.expect(std.mem.indexOf(u8, sealed, "sk-123") == null);
     try std.testing.expectEqualStrings("sk-123", (try open(arena, key, "API_KEY", sealed)).?);

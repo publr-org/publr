@@ -37,8 +37,8 @@ pub const namespace: operation.Namespace = .{
     \\naming the same one share its value. A value comes from the environment variable of
     \\the same name when a built-in plugin declares it or `PUBLR_SECRETS_FROM_ENVIRONMENT`
     \\lists it (names separated by spaces or commas), else from what an administrator set
-    \\here, kept sealed
-    \\with the project's key: `PUBLR_SECRET_KEY`, else `secret.key` beside the database.
+    \\here, kept sealed in the system vault, whose key the project's key opens:
+    \\`PUBLR_SECRET_KEY`, else `secret.key` beside the database.
     \\A value is never answered back. `PUBLR_SECRET_KEY` and
     \\`PUBLR_SECRETS_FROM_ENVIRONMENT` are never a secret's name. Administrators only,
     \\but for `secret.digest`: a plugin's code hashing text that holds its own secrets
@@ -80,8 +80,9 @@ pub const Set = struct {
     pub const description = "Set a secret's value, replacing any";
     pub const find_words = "api key, token, credentials, password, keep a key";
     pub const details =
-        \\Kept sealed with the project's key, made beside the database the first time when
-        \\`PUBLR_SECRET_KEY` is not set. An environment variable of the same name still wins.
+        \\Kept sealed in the system vault, whose key the project's key opens (made beside the
+        \\database the first time when `PUBLR_SECRET_KEY` is not set). An environment variable
+        \\of the same name still wins.
         \\The value is up to 8 KiB and never shown again.
     ;
     pub const kind: operation.Kind = .write;

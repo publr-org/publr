@@ -1,5 +1,5 @@
 //! The vaults Publr opens on the server: each one's key, made the first time it is needed,
-//! kept sealed with the project's key, and the files sealed with it.
+//! kept sealed with the project's key, and the files, secrets and tokens sealed with it.
 const std = @import("std");
 const sdk = @import("../sdk.zig");
 const store = @import("../store.zig");
@@ -48,6 +48,55 @@ pub fn key_of(ctx: *Ctx, vault: Vault, want: secret.Want) Error!?sealed_file.Key
     try store.vaults.put(ctx.db, vault.name, sealed, ctx.now_ms);
 
     return key;
+}
+
+/// `value` sealed in the system vault, bound to `bound` (a secret's name, a connection's
+/// part): how secrets and connection tokens are kept.
+pub fn seal_in_system(ctx: *Ctx, bound: []const u8, value: []const u8) Error![]const u8 {
+    std.debug.assert(bound.len > 0);
+    std.debug.assert(value.len <= secrets.value_len_max);
+
+    const key = try key_of(ctx, vault_model.system, .make) orelse return ctx.fail(no_project_key);
+
+    return secrets.seal_bound(ctx.arena, ctx.io, key, bound, value) catch error.OutOfMemory;
+}
+
+/// A value opened from the system vault. `resealed` is set when it was still sealed with
+/// the project's key, as secrets were before they moved into the system vault: the same
+/// value sealed in the system vault, for the caller to keep in its place.
+pub const Opened = struct {
+    value: []const u8,
+    resealed: ?[]const u8 = null,
+};
+
+/// The value `sealed` holds, bound to `bound`; null when no key Publr holds opens it (the
+/// project's key encrypted and not revealed, another key, or changed bytes).
+pub fn open_in_system(ctx: *Ctx, bound: []const u8, sealed: []const u8) Error!?Opened {
+    std.debug.assert(bound.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (try key_of(ctx, vault_model.system, .read)) |key| {
+        const opened = secrets.open(ctx.arena, key, bound, sealed) catch {
+            return error.OutOfMemory;
+        };
+
+        if (opened) |value| {
+            return .{
+                .value = value,
+            };
+        }
+    }
+
+    const project = try secret.key_of(ctx, .read) orelse return null;
+    const opened = secrets.open(ctx.arena, project, bound, sealed) catch {
+        return error.OutOfMemory;
+    };
+    const value = opened orelse return null;
+
+    return .{
+        .value = value,
+        .resealed = try seal_in_system(ctx, bound, value),
+    };
 }
 
 /// The holder a file sealed for `key` names, as hex: how a file says which key opens it.

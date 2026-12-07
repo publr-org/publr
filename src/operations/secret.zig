@@ -6,6 +6,7 @@ const model = @import("../model.zig");
 const store = @import("../store.zig");
 const environment = @import("../lib/environment.zig");
 const registry = @import("../server/registry.zig");
+const vault = @import("vault.zig");
 pub const site_key = @import("site_key.zig");
 
 const Ctx = sdk.Ctx;
@@ -101,10 +102,9 @@ pub const Set = struct {
             return error.Invalid;
         }
 
-        const key = try key_of(ctx, .make) orelse return ctx.fail(no_key);
-        const sealed = secrets.seal(ctx.arena, ctx.io, key, in.name, value) catch {
-            return error.OutOfMemory;
-        };
+        _ = try key_of(ctx, .make) orelse return ctx.fail(no_key);
+
+        const sealed = try vault.seal_in_system(ctx, in.name, value);
 
         try kept.put(ctx.db, in.name, sealed, ctx.now_ms);
 
@@ -192,9 +192,16 @@ pub fn value_of(ctx: *Ctx, secret_name: []const u8) Error!?[]const u8 {
     }
 
     const row = try kept.get(ctx.db, ctx.arena, secret_name) orelse return null;
-    const key = try key_of(ctx, .read) orelse return null;
+    const opened = try vault.open_in_system(ctx, secret_name, row.sealed.bytes) orelse {
+        return null;
+    };
 
-    return secrets.open(ctx.arena, key, secret_name, row.sealed.bytes) catch error.OutOfMemory;
+    // Kept with its time: moving into the system vault is not a change people made.
+    if (opened.resealed) |sealed| {
+        try kept.put(ctx.db, secret_name, sealed, row.updated_at);
+    }
+
+    return opened.value;
 }
 
 /// The secrets the environment may answer besides those a built-in plugin declares, their
@@ -494,4 +501,8 @@ fn find_name(names: []const []const u8, wanted: []const u8) bool {
     }
 
     return false;
+}
+
+test {
+    _ = @import("secret_tests.zig");
 }
