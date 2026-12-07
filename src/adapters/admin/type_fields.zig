@@ -163,7 +163,7 @@ pub fn new_field(request: *Request, response: *Response, ctx: *Context) Error!vo
             .kind = kind.id,
         };
 
-        return render_form(&session, handle, got.definition, blank, parent, null, &.{});
+        return render_form(&session, handle, got.definition, blank, parent, null, &.{}, "");
     }
 
     try render_picker(&session, handle, got.definition, parent);
@@ -257,12 +257,13 @@ pub fn render_form(
     parent: []const u8,
     path: ?[]const u8,
     problems: []const model.field.Problem,
+    unseal_text: []const u8,
 ) Error!void {
     std.debug.assert(handle.len > 0);
     std.debug.assert(session.signed_in());
 
     const arena = session.arena;
-    const panel = try panel_node(session, handle, def, field, parent, path, problems);
+    const panel = try panel_node(session, handle, def, field, parent, path, problems, unseal_text);
     const hub = try spaces.hub(session, handle);
     const url = if (path) |existing|
         try print(arena, "{s}/fields/{s}", .{ hub, existing })
@@ -280,6 +281,29 @@ pub fn render_form(
     });
 }
 
+/// Whether Structure offers Sensitive data on the field: a top-level field holding values of
+/// its own (not a reference, a layout element, the title or the slug), on a type in clear
+/// whose plugin does not choose its records' vault.
+pub fn sealable(known: []const Kind, def: Def, field: FieldDef, parent: []const u8) bool {
+    std.debug.assert(def.fields.len <= model.field.fields_max);
+
+    if (parent.len > 0 or field.locked or model.field.is_layout(field.kind)) {
+        return false;
+    }
+
+    if (def.vault != null or def.vault_rule.len > 0 or def.kind == .media) {
+        return false;
+    }
+
+    if (std.mem.eql(u8, field.name, def.title_field) or std.mem.eql(u8, field.name, "slug")) {
+        return false;
+    }
+
+    const kind = model.kinds.find(known, field.kind) orelse return false;
+
+    return kind.storage != .ref and !model.field.is_virtual(field.kind);
+}
+
 /// The field form's panel.
 pub fn panel_node(
     session: *Session,
@@ -289,6 +313,7 @@ pub fn panel_node(
     parent: []const u8,
     path: ?[]const u8,
     problems: []const model.field.Problem,
+    unseal_text: []const u8,
 ) Error!admin.render.Node {
     std.debug.assert(handle.len > 0);
     std.debug.assert(session.signed_in());
@@ -310,6 +335,10 @@ pub fn panel_node(
         .is_new = path == null,
         .is_layout = model.field.is_layout(field.kind),
         .problems = try problem_items(arena, problems),
+        .can_seal = sealable(known, def, field, parent),
+        .sealed = field.encrypted,
+        .lookup = field.lookup,
+        .unseal = unseal_text,
         .kind = field.kind,
         .kind_label = try session.declared_named(text.id, text.label),
         .parent = parent,
@@ -672,7 +701,7 @@ pub fn edit(request: *Request, response: *Response, ctx: *Context) Error!void {
         return admin.fail(&session, error.NotFound, back);
     };
 
-    try render_form(&session, handle, got.definition, place.field, place.parent, path, &.{});
+    try render_form(&session, handle, got.definition, place.field, place.parent, path, &.{}, "");
 }
 
 test {

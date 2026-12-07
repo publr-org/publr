@@ -87,6 +87,15 @@ pub fn field_of(
 
     try settings.read(arena, form, kind, &field);
 
+    // Sensitive data, where the panel offered it: sealed, and found by its whole value.
+    if (form.get("sensitive_offered") != null) {
+        const unseal = @import("../unseal.zig");
+
+        const wanted = form.get("sensitive") != null;
+
+        field = unseal.field_chosen(field, wanted, form.get("lookup") != null);
+    }
+
     return field;
 }
 

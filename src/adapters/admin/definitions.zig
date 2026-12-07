@@ -12,6 +12,7 @@ const admin = @import("../admin.zig");
 const settings_nav = @import("settings_nav.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
+const unseal = @import("unseal.zig");
 const slugs = @import("../../lib/text.zig");
 
 const Request = admin.Request;
@@ -346,7 +347,7 @@ pub fn Pages(comptime domain: Domain) type {
                 wanted,
             ) orelse .record);
 
-            try render_form(&session, type_placement.new_def(&session, def), null, &.{});
+            try render_form(&session, type_placement.new_def(&session, def), null, &.{}, "");
         }
 
         pub fn settings_page(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -357,7 +358,7 @@ pub fn Pages(comptime domain: Domain) type {
             const handle = try admin.param(&session, "handle", back) orelse return;
             const got = try load(&session, handle) orelse return;
 
-            try render_form(&session, got.definition, got.definition.handle, &.{});
+            try render_form(&session, got.definition, got.definition.handle, &.{}, "");
         }
 
         /// The definition, or a not-found page.
@@ -392,6 +393,7 @@ pub fn Pages(comptime domain: Domain) type {
             def: Def,
             existing_handle: ?[]const u8,
             problems: []const model.field.Problem,
+            unseal_text: []const u8,
         ) Error!void {
             std.debug.assert(session.signed_in());
             std.debug.assert(session.response.body.len == 0);
@@ -443,6 +445,9 @@ pub fn Pages(comptime domain: Domain) type {
 
             try admin.screen(session, .ok, views.TypeForm, .{
                 .sensitive = sensitive,
+                .can_seal = !domain.is_taxonomy and unseal.offered(def),
+                .sealed = unseal.sealed(def),
+                .unseal = unseal_text,
                 .title = if (is_new) words.new_label else try session.translated("Settings", .{}),
                 .parents = parents,
                 .cancel_href = back_href orelse back,
@@ -538,7 +543,7 @@ pub fn Pages(comptime domain: Domain) type {
             const created = registry.SDK.dispatch(&session.ctx, operations.Create, .{
                 .definition = def,
             }) catch |err| {
-                return render_form(session, def, null, try problems_of(session, err, def));
+                return render_form(session, def, null, try problems_of(session, err, def), "");
             };
             // A taxonomy goes on to its terms, a type to its fields.
             const location = try print(session.arena, "{s}/{s}{s}", .{
@@ -565,11 +570,21 @@ pub fn Pages(comptime domain: Domain) type {
             }
 
             const def = try head_of(session, form, got.definition);
+
+            // Sensitive data turned off: say first what will be kept in clear.
+            const opening = got.definition.vault != null and def.vault == null;
+
+            if (opening and form.get("unseal_confirmed") == null) {
+                const asked = try unseal.type_text(session, handle);
+
+                return render_form(session, def, handle, &.{}, asked);
+            }
+
             const in = keyed(operations.Update.In, domain.key, handle, .{
                 .definition = def,
             });
             const updated = registry.SDK.dispatch(&session.ctx, operations.Update, in) catch |err| {
-                return render_form(session, def, handle, try problems_of(session, err, def));
+                return render_form(session, def, handle, try problems_of(session, err, def), "");
             };
             const moved = try print(session.arena, "{s}/{s}", .{ back, updated.handle });
 
@@ -672,6 +687,12 @@ pub fn Pages(comptime domain: Domain) type {
 
             if (def.kind == .component) {
                 def.public = false;
+            }
+
+            if (form.get("sensitive_offered") != null and unseal.offered(def)) {
+                const known = registry.kinds(&session.ctx);
+
+                def = try unseal.chosen(arena, known, def, form.get("sensitive") != null);
             }
 
             return type_editor.chosen(arena, form, def);

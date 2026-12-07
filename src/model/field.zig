@@ -40,6 +40,24 @@ pub const Def = public.Def;
 pub const Visibility = public.Visibility;
 pub const Wrapped = public.Wrapped;
 
+/// A field as it is kept when its values are sealed (its own `encrypted`, or its type's
+/// vault): never searched, unique or sorted by; filtered only by its whole value, through
+/// its fingerprint, when it has `lookup`. A reference stays as it is: ids are never sealed.
+pub fn sealed(def: Def) Def {
+    std.debug.assert(def.name.len > 0);
+
+    var kept = def;
+
+    kept.searchable = false;
+    kept.validation.unique = false;
+    kept.sortable = false;
+    kept.filterable = def.lookup;
+
+    std.debug.assert(!kept.searchable and !kept.validation.unique);
+
+    return kept;
+}
+
 /// Whether only some may read the field's value: a visibility rule narrows it.
 pub fn hidden(visibility: Visibility) bool {
     std.debug.assert(visibility.roles.len <= 64);
@@ -364,6 +382,16 @@ fn validate_kind_rules(
 
     if (hidden(def.visibility) and (def.searchable or def.validation.unique)) {
         problems.add(def.name, "a field only some may read is never searched or unique");
+    }
+
+    if (def.lookup and !def.encrypted) {
+        problems.add(def.name, "only sensitive data is found by its whole value");
+    }
+
+    const ordered = def.searchable or def.validation.unique or (def.sortable orelse false);
+
+    if (def.encrypted and ordered) {
+        problems.add(def.name, "sensitive data is never searched, unique or sorted by");
     }
 
     if (def.validation.unique and (!kind.unique_allowed or def.many)) {
@@ -1125,4 +1153,30 @@ test "a definition stored with the old levels reads as the rules that mean the s
     try std.testing.expectEqualStrings("pharmacist", restricted.roles[0]);
     try std.testing.expect(special.plugin_only);
     try std.testing.expect(hidden(special));
+}
+
+test "sensitive data is never searched, unique or sorted by; only it is found by its whole value" {
+    var problems: Problems = .{};
+    const sealed_searched: Def = .{
+        .name = "diagnosis",
+        .label = "Diagnosis",
+        .kind = "text",
+        .encrypted = true,
+        .searchable = true,
+    };
+    const lookup_in_clear: Def = .{
+        .name = "pesel",
+        .label = "PESEL",
+        .kind = "string",
+        .lookup = true,
+    };
+
+    validate_defs(&kinds.core, &.{ sealed_searched, lookup_in_clear }, 0, &problems);
+
+    try std.testing.expectEqual(@as(usize, 2), problems.slice().len);
+
+    const kept = sealed(sealed_searched);
+
+    try std.testing.expect(!kept.searchable and !kept.validation.unique);
+    try std.testing.expect(!kept.filterable and kept.sortable.? == false);
 }

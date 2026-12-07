@@ -16,6 +16,7 @@ const columns = @import("columns.zig");
 const levels = @import("levels.zig");
 const type_editor = @import("../type_editor.zig");
 const site_dimensions = @import("../../../operations/dimensions.zig");
+const unseal = @import("../unseal.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -91,7 +92,7 @@ pub fn create(request: *Request, response: *Response, ctx: *Context) Error!void 
         hub;
     const refused = try save(session, handle, def) orelse return moved(session, next);
 
-    try field_pages.render_form(session, handle, got.definition, field, parent, null, refused);
+    try field_pages.render_form(session, handle, got.definition, field, parent, null, refused, "");
 }
 
 pub fn update(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -128,6 +129,20 @@ pub fn update(request: *Request, response: *Response, ctx: *Context) Error!void 
         return columns.answer_preview(session, def);
     }
 
+    // Sensitive data turned off: say first how many values will be kept in clear.
+    if (place.field.encrypted and !field.encrypted and form.get("unseal_confirmed") == null) {
+        return field_pages.render_form(
+            session,
+            handle,
+            got.definition,
+            field,
+            place.parent,
+            path,
+            &.{},
+            try unseal.field_text(session, handle, place.field.name),
+        );
+    }
+
     const next = try parent_or_hub(session, hub, place.parent);
     const refused = try save(session, handle, def) orelse return moved(session, next);
 
@@ -139,6 +154,7 @@ pub fn update(request: *Request, response: *Response, ctx: *Context) Error!void 
         place.parent,
         path,
         refused,
+        "",
     );
 }
 

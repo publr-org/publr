@@ -195,6 +195,7 @@ pub fn validate_def(known: []const kinds.Kind, def: Def, problems: *field.Proble
     }
 
     validate_families(def, problems);
+    validate_sealed(known, def, problems);
 
     if (def.url.len > 0 and !has_slug(def.fields)) {
         problems.add("url", "a type accessible via URL needs a slug field: each record's " ++
@@ -849,5 +850,39 @@ test "malformed definitions are rejected before internal field assumptions" {
         var problems: field.Problems = .{};
         validate_def(&kinds.core, def, &problems);
         try std.testing.expect(!problems.is_empty());
+    }
+}
+
+/// Sensitive data the type keeps: its title and slug stay readable (lists and addresses show
+/// them), and no sealed value is searched, unique or sorted by. A reference is never sealed.
+fn validate_sealed(known: []const kinds.Kind, def: Def, problems: *field.Problems) void {
+    std.debug.assert(def.fields.len <= field.fields_max);
+    std.debug.assert(problems.len <= field.problems_max);
+
+    const whole = def.kind != .media and def.vault != null and
+        def.vault.?.encrypted == .at_rest;
+
+    for (def.fields) |one| {
+        const plain = std.mem.eql(u8, one.name, def.title_field) or
+            std.mem.eql(u8, one.name, "slug");
+
+        if (plain) {
+            if (one.encrypted) {
+                problems.add(one.name, "the title and the slug stay readable; keep the " ++
+                    "sensitive value in another field");
+            }
+
+            continue;
+        }
+
+        const kind = kinds.find(known, one.kind) orelse continue;
+
+        if (!whole or kind.storage == .ref) {
+            continue;
+        }
+
+        if (one.searchable or one.validation.unique or (one.sortable orelse false)) {
+            problems.add(one.name, "sensitive data is never searched, unique or sorted by");
+        }
     }
 }

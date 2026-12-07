@@ -1,0 +1,26 @@
+import { Publr } from "publr-jsx";
+import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+
+export type TypeSensitiveProps = {
+  /** Its records are sealed in the system vault. */
+  sealed: boolean;
+};
+
+/** A type of your own: whether its records are kept as sensitive data, sealed in the
+ * database. A plugin's type says so in its banner; its plugin decides. */
+export function TypeSensitive({ sealed }: TypeSensitiveProps) {
+  return (
+    <section class="flex flex-col gap-3" data-part="type-sensitive">
+      <Heading level={2} size="md">{Publr.t("Sensitive data")}</Heading>
+      <input type="hidden" name="sensitive_offered" value="1" />
+      <CheckboxField
+        id="sensitive"
+        name="sensitive"
+        checked={sealed}
+        label={Publr.t("Keep its records sealed")}
+        description={Publr.t("Every value is encrypted in the database and its backups, and opened only for whoever may read the record. The title and the address stay readable, so lists and links work. Sealed values can't be searched, sorted by or kept unique.")}
+      />
+    </section>
+  );
+}

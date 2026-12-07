@@ -1,6 +1,8 @@
 import { Text } from "@publr/ui/Text.ptsx";
 import { PanelTab } from "@publr/ui/PanelTab.ptsx";
 import { onBack, submitted } from "./TypeColumns.ptsx";
+import { FieldSensitive } from "./FieldPanel/FieldSensitive.ptsx";
+import { UnsealNotice } from "./UnsealNotice.ptsx";
 import type { IconName } from "@publr/ui/Icon.ptsx";
 import { Publr } from "publr-jsx";
 import { FieldPanelFooter } from "./FieldPanel/FieldPanelFooter.ptsx";
@@ -51,6 +53,12 @@ export type FieldPanelProps = {
   is_layout: boolean;
   /** What was refused, by path, when the last post did not go through. */
   problems: Array<{ path: string; message: string }>;
+  /** A field of your own type at its top level: the Sensitive data switch, its state. */
+  can_seal?: boolean;
+  sealed?: boolean;
+  lookup?: boolean;
+  /** Turning it off, asked first: what will be kept in clear; empty when not asking. */
+  unseal?: string;
   /** The kind, fixed by the picker (or by the field): what it is called. */
   kind: string;
   kind_label: string;
@@ -173,6 +181,10 @@ export function FieldPanel({
   add_child_href,
   children,
   delete_action,
+  can_seal = false,
+  sealed = false,
+  lookup = false,
+  unseal = "",
 }: FieldPanelProps) {
   return (
     <div class="contents" data-part="type-panel-content" data-title={title}>
@@ -184,6 +196,7 @@ export function FieldPanel({
           back_href={back_href}
         />
         {problems.length > 0 && <FieldProblems problems={problems} />}
+        {unseal !== "" && <div class="mt-6"><UnsealNotice text={unseal} form={form_id} /></div>}
         <form
           id={form_id}
           method="post"
@@ -241,6 +254,7 @@ export function FieldPanel({
               choices={choices}
             />
           )}
+          {can_seal && <FieldSensitive sealed={sealed} lookup={lookup} />}
           {!is_layout && <div>{defaults}</div>}
           </div>
           <div id={`${form_id}-validation`} role="tabpanel" aria-labelledby={`${form_id}-tab-validation`}

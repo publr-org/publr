@@ -14,11 +14,18 @@ import { TypeNames } from "../components/TypeNames.ptsx";
 import { TypeEditor } from "../components/TypeEditor.ptsx";
 import { TypePlacement } from "../components/TypePlacement.ptsx";
 import { TypeWorkflow } from "../components/TypeWorkflow.ptsx";
+import { TypeSensitive } from "../components/TypeSensitive.ptsx";
+import { UnsealNotice } from "../components/UnsealNotice.ptsx";
 
 export type TypeFormProps = {
   title: string;
   /** What of the type is kept sealed in a vault, in a sentence; empty for a type in clear. */
   sensitive?: string;
+  /** A record or settings type of your own: the Sensitive data switch, and whether it is on. */
+  can_seal?: boolean;
+  sealed?: boolean;
+  /** Turning it off, asked first: what will be kept in clear; empty when not asking. */
+  unseal?: string;
   /** Structure, the list the type belongs to, and the type's own page once it exists. */
   parents: Array<{ label: string; href: string }>;
   /** Where Cancel goes: the type's page, or the list for a new one. */
@@ -160,6 +167,9 @@ export function TypeForm({
   delete_action,
   workflow_type,
   sensitive = "",
+  can_seal = false,
+  sealed = false,
+  unseal = "",
 }: TypeFormProps) {
   return (
     <FormPage
@@ -168,8 +178,9 @@ export function TypeForm({
       problems={problems}
       problems_title={Publr.t("The {noun} was not saved.", { noun })}
       notice={
-        (system || sensitive !== "") && (
+        (system || sensitive !== "" || unseal !== "") && (
           <>
+            {unseal !== "" && <UnsealNotice text={unseal} form="type" />}
             {sensitive !== "" && <SensitiveBanner text={sensitive} />}
             {system && (
               <Callout title={Publr.t("Declared by the {owner} plugin", { owner })}>
@@ -261,6 +272,7 @@ export function TypeForm({
           {!is_taxonomy && is_record && (
             <TypeEditor visual={visual} is_new={is_new} rich_fields={rich_fields} />
           )}
+          {can_seal && <TypeSensitive sealed={sealed} />}
         </form>
       )}
       {taxonomies_action !== "" && (

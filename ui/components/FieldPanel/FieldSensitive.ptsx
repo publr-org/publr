@@ -1,0 +1,37 @@
+import { Publr } from "publr-jsx";
+import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+
+export type FieldSensitiveProps = {
+  /** Its values are sealed in the database. */
+  sealed: boolean;
+  /** Found by its whole value through a fingerprint (an ID number typed whole). */
+  lookup: boolean;
+};
+
+/** A field of your own: whether its values are kept as sensitive data, and whether the
+ * search box finds a record by the whole value. */
+export function FieldSensitive({ sealed, lookup }: FieldSensitiveProps) {
+  return (
+    <section class="border-t border-border pt-6" data-part="field-sensitive">
+      <Heading level={2} size="md">{Publr.t("Sensitive data")}</Heading>
+      <input type="hidden" name="sensitive_offered" value="1" />
+      <div class="mt-5 flex flex-col gap-4">
+        <CheckboxField
+          id="sensitive"
+          name="sensitive"
+          checked={sealed}
+          label={Publr.t("Keep its values sealed")}
+          description={Publr.t("Encrypted in the database and its backups, and opened only for whoever may read the record. A sealed value can't be searched, sorted by or kept unique.")}
+        />
+        <CheckboxField
+          id="lookup"
+          name="lookup"
+          checked={lookup}
+          label={Publr.t("Find a record by its whole value")}
+          description={Publr.t("The search box finds the record when the whole value is typed, never part of it. For a value each record has its own, such as an ID number.")}
+        />
+      </div>
+    </section>
+  );
+}

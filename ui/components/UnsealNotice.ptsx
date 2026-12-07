@@ -1,0 +1,29 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+
+export type UnsealNoticeProps = {
+  /** What stops being sealed, in a sentence: "The values of 12 records will be kept in clear
+   * in the database." */
+  text: string;
+  /** The form whose save it confirms. */
+  form: string;
+};
+
+/** Before sensitive data is turned off: what will be kept in clear, and the button that
+ * saves anyway. Leaving it, nothing changed. */
+export function UnsealNotice({ text, form }: UnsealNoticeProps) {
+  return (
+    <Callout
+      tone="warning"
+      title={Publr.t("Stop keeping this sealed?")}
+      actions={
+        <Button type="submit" form={form} name="unseal_confirmed" value="1" size="sm">
+          {Publr.t("Keep it in clear")}
+        </Button>
+      }
+    >
+      {text} {Publr.t("Anyone with a copy of the database or a backup can read them from then on. Nothing has changed yet.")}
+    </Callout>
+  );
+}
