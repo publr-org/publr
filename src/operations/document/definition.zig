@@ -417,10 +417,18 @@ pub fn Of(comptime Domain: type) type {
                 dropped += held;
             }
 
-            const rewritten = if (plan.needs_rewrite)
+            // Sealing switched on, off or moved: every record is written again as the new
+            // definition seals it, and so is every version kept of it.
+            const resealed = sealing.changed(row.def, def);
+            const rewritten = if (plan.needs_rewrite or resealed)
                 try rewrite_all(ctx, row.id, row.def, def)
             else
                 0;
+
+            if (resealed) {
+                try reseal_versions(ctx, row.id, row.def, def);
+            }
+
             const filled = try backfill_slugs(ctx, row.id, row.def, def);
             const updated = try definitions.update(ctx.db, ctx.arena, row.id, def, ctx.now_ms);
 
@@ -769,6 +777,41 @@ pub fn Of(comptime Domain: type) type {
             }
         }
 
+        /// Every version and snapshot kept of the type's records opened as `old` sealed it
+        /// and sealed again as `new` says.
+        fn reseal_versions(ctx: *Ctx, type_id: []const u8, old: Def, new: Def) Error!void {
+            std.debug.assert(ctx.db.transaction_depth >= 1);
+            std.debug.assert(type_id.len > 0);
+
+            var offset: u32 = 0;
+
+            while (true) {
+                const rows = try documents.list(ctx.db, ctx.arena, .{
+                    .type_ids = &.{type_id},
+                    .order = .created_desc,
+                    .limit = documents.list_max,
+                    .offset = offset,
+                });
+
+                for (rows) |row| {
+                    for (try store.snapshots.all_of(ctx.db, ctx.arena, row.id)) |kept| {
+                        const opened = try sealing.opened_text(ctx, old, row.id, kept.document);
+                        const again = try sealing.sealed_text(ctx, new, row.id, opened);
+
+                        if (!std.mem.eql(u8, again, kept.document)) {
+                            try store.snapshots.replace(ctx.db, row.id, kept.seq, again);
+                        }
+                    }
+                }
+
+                if (rows.len < documents.list_max) {
+                    return;
+                }
+
+                offset += documents.list_max;
+            }
+        }
+
         fn rewrite_slot(
             ctx: *Ctx,
             type_id: []const u8,
@@ -781,7 +824,9 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(slot.len > 0);
 
             const known = registry.kinds(ctx);
-            const rows = try values.read(ctx.db, ctx.arena, record_id, slot);
+            const stored = try values.read(ctx.db, ctx.arena, record_id, slot);
+            // Opened as the old definition sealed them, sealed again as the new one says.
+            const rows = try sealing.opened(ctx, old, record_id, stored);
             const parsed = try model.document.assemble(known, ctx.arena, old.fields, rows);
             const converted = evolution.convert_document(
                 known,

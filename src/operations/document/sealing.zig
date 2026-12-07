@@ -481,3 +481,61 @@ pub fn whole_of(ctx: *Ctx, def: Def, record_id: []const u8) Error!bool {
 
     return false;
 }
+
+/// Whether two definitions of a type seal its records differently: a vault given, taken or
+/// changed, a rule or its vaults changed, a field sealed or opened, a lookup added or
+/// dropped. Then its records and their versions are written again.
+pub fn changed(old: Def, new: Def) bool {
+    std.debug.assert(old.handle.len > 0);
+    std.debug.assert(new.handle.len > 0);
+
+    if (!same_vault(vault_for(old), vault_for(new))) {
+        return true;
+    }
+
+    const rule_moved = !std.mem.eql(u8, old.vault_rule, new.vault_rule) or
+        old.vault_choices.len != new.vault_choices.len;
+
+    if (rule_moved) {
+        return true;
+    }
+
+    for (old.vault_choices, new.vault_choices) |before, after| {
+        if (!std.mem.eql(u8, before.name, after.name)) {
+            return true;
+        }
+    }
+
+    for (new.fields) |field| {
+        const before = for (old.fields) |was| {
+            if (std.mem.eql(u8, was.name, field.name)) break was;
+        } else {
+            if (field.encrypted) return true;
+            continue;
+        };
+
+        if (before.encrypted != field.encrypted or before.lookup != field.lookup) {
+            return true;
+        }
+    }
+
+    for (old.fields) |was| {
+        const kept = for (new.fields) |field| {
+            if (std.mem.eql(u8, was.name, field.name)) break true;
+        } else false;
+
+        if (!kept and was.encrypted) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+fn same_vault(before: ?Vault, after: ?Vault) bool {
+    if (before == null or after == null) {
+        return before == null and after == null;
+    }
+
+    return std.mem.eql(u8, before.?.name, after.?.name);
+}

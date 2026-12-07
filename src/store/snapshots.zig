@@ -228,3 +228,44 @@ test "take numbers per record, list by kind oldest first, prune keeps the newest
     try std.testing.expectEqual(@as(i64, 2), remaining[0].seq);
     try std.testing.expectEqual(@as(u32, 2), try delete_all(connection, "e1"));
 }
+
+/// Every snapshot of the record, oldest first, with its document: what resealing a type's
+/// records rewrites. A record keeps a bounded number (`prune`).
+pub fn all_of(connection: *db.Db, arena: std.mem.Allocator, record: []const u8) db.Error![]Row {
+    std.debug.assert(record.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT record, seq, kind, at, by, document FROM " ++
+        "snapshots WHERE record = ?1 ORDER BY seq");
+    defer select.finalize();
+
+    try select.bind_text(1, record);
+
+    var rows: std.ArrayList(Row) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(Row, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}
+
+/// The snapshot's document replaced: the same values sealed as its type now says.
+pub fn replace(
+    connection: *db.Db,
+    record: []const u8,
+    seq: i64,
+    document: []const u8,
+) db.Error!void {
+    std.debug.assert(record.len > 0);
+    std.debug.assert(seq >= 1);
+
+    var update = try connection.prepare("UPDATE snapshots SET document = ?3 WHERE record = ?1 " ++
+        "AND seq = ?2");
+    defer update.finalize();
+
+    try update.bind_text(1, record);
+    try update.bind_int(2, seq);
+    try update.bind_text(3, document);
+    try update.exec();
+}

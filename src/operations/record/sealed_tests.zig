@@ -246,3 +246,68 @@ test "a field sealed on its own, found only by its exact value" {
 
     try std.testing.expect(std.mem.indexOf(u8, got.document.text, "90010112345") != null);
 }
+
+test "a type moved into a vault seals the records it has, and moved out opens them again" {
+    const key_hex = "88888888888888888888888888888888" ++ "88888888888888888888888888888888";
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", key_hex, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    var in_clear = patient;
+
+    in_clear.vault = null;
+
+    try SDK.bootstrap(&system);
+    _ = try SDK.dispatch(&system, types.Create, .{
+        .definition = in_clear,
+    });
+
+    const made = try SDK.dispatch(&system, record.Create, .{
+        .type = "patient",
+        .document = .{
+            .text = "{\"title\":\"Case 3\",\"diagnosis\":\"Asthma\",\"visits\":2}",
+        },
+    });
+    const taken = try SDK.dispatch(&system, snapshots.Take, .{
+        .id = made.id,
+        .kind = "named",
+    });
+
+    try std.testing.expectEqualStrings("Asthma", try stored(&system, made.id, "diagnosis"));
+
+    // Into the vault: the record and its snapshot are written again, sealed.
+    _ = try SDK.dispatch(&system, types.Update, .{
+        .type = "patient",
+        .definition = patient,
+    });
+
+    try std.testing.expect(sealed_value.is_sealed(try stored(&system, made.id, "diagnosis")));
+
+    const kept = (try store.snapshots.get(system.db, system.arena, made.id, taken.seq)).?;
+
+    try std.testing.expect(std.mem.indexOf(u8, kept.document, "Asthma") == null);
+
+    const got = try SDK.dispatch(&system, record.Get, .{
+        .id = made.id,
+    });
+
+    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Asthma") != null);
+
+    // Out of it again: opened, never sealed twice.
+    _ = try SDK.dispatch(&system, types.Update, .{
+        .type = "patient",
+        .definition = in_clear,
+    });
+
+    try std.testing.expectEqualStrings("Asthma", try stored(&system, made.id, "diagnosis"));
+
+    const back = (try store.snapshots.get(system.db, system.arena, made.id, taken.seq)).?;
+
+    try std.testing.expect(std.mem.indexOf(u8, back.document, "Asthma") != null);
+}
