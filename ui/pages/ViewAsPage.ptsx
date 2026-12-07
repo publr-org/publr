@@ -1,0 +1,74 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type ViewAsPageProps = {
+  csrf: string;
+  /** Where a choice posts. */
+  action: string;
+  /** The roles, then the people, the admin can be viewed as: never anyone who sees more. */
+  choices: Array<{
+    /** `role:<name>` or `person:<id>`. */
+    who: string;
+    label: string;
+    /** "Role" or "Person". */
+    kind: string;
+  }>;
+};
+
+/** Whom to view the admin as: a role or a person, read only, until Stop on the bar. */
+export function ViewAsPage({ csrf, action, choices }: ViewAsPageProps) {
+  return (
+    <IndexPage
+      title={Publr.t("View as")}
+      description={Publr.t("See the admin as a role or a person sees it: what they can open, and the fields they may see. Nothing can be changed while you view as someone.")}
+      empty={
+        choices.length === 0 && (
+          <Empty>
+            <EmptyTitle>{Publr.t("No one to view as")}</EmptyTitle>
+            <EmptyDescription>{Publr.t("You can view as roles you hold, and as people holding only those.")}</EmptyDescription>
+          </Empty>
+        )
+      }
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Name")}</TableHead>
+            <TableHead>{Publr.t("Kind")}</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {choices.map((choice) => (
+            <TableRow key={choice.who}>
+              <TableCell>
+                <Text as="span" variant="body-sm">{choice.label}</Text>
+              </TableCell>
+              <TableCell>
+                <Text as="span" variant="body-sm" tone="muted">{choice.kind}</Text>
+              </TableCell>
+              <TableCell classes="text-right">
+                <form method="post" action={action}>
+                  <input type="hidden" name="csrf" value={csrf} />
+                  <input type="hidden" name="who" value={choice.who} />
+                  <Button type="submit" hierarchy="secondary" size="sm">{Publr.t("View as")}</Button>
+                </form>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </IndexPage>
+  );
+}

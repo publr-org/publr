@@ -277,6 +277,9 @@ pub const Ctx = struct {
     /// person): records are narrowed to what access opens to them, on top of the caller's
     /// own grants. Only ever narrows.
     view_as: ?@import("../model/access.zig").Reader = null,
+    /// The admin viewed as a role or a person: the caller holds their roles, and nothing is
+    /// written while it lasts.
+    read_only: bool = false,
     /// The keys plugins said this reader holds (`<plugin>:<key>`), once asked: each plugin's
     /// keys operation runs once per context.
     access_held: HeldKeys = .{},

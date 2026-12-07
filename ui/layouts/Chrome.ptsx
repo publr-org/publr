@@ -131,6 +131,10 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                   </Text>
                 </div>
                 {Publr.request.admin.language_menu}
+                <DropdownMenuItem href="/admin/view-as">
+                  <Icon name="eye" size="sm" />
+                  {Publr.t("View as…")}
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <GetPublr />
                 <DropdownMenuSeparator />

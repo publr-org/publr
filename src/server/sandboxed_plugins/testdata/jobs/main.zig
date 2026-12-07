@@ -12,7 +12,7 @@ const publr = @import("publr");
 
 const manifest: publr.Manifest = .{
     .name = "jobs",
-    .version = "0.7.0",
+    .version = "0.8.1",
 };
 
 /// CV
@@ -182,6 +182,8 @@ pub const Candidate = struct {
     pesel: []const u8 = "",
     /// City
     city: []const u8 = "",
+    /// Expected salary
+    salary: []const u8 = "",
 };
 
 pub const Candidates = publr.record.define(Candidate, .{
@@ -191,6 +193,10 @@ pub const Candidates = publr.record.define(Candidate, .{
         .pesel = .{
             .encrypted = true,
             .lookup = true,
+        },
+        // Seen by editors (the hiring team) alone, locked for anyone else.
+        .salary = .{
+            .visibility = publr.visibility.role("editor"),
         },
     },
 });

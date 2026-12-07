@@ -206,6 +206,7 @@ pub const routes_count: u32 = 176 + assets.routes_count + @import("admin/ledger.
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
     media_type_pages.routes_count + approval_pages.routes_count +
+    @import("admin/view_as.zig").routes_count +
     @import("admin/queue.zig").routes_count +
     rail_pages.routes_count + @import("admin/updates.zig").routes_count +
     provider_pages.routes_count + user_type_pages.routes_count + live_pages.routes_count +
@@ -360,6 +361,7 @@ fn register_settings_pages(router: *http.Router) void {
     trash_pages.register(router);
     media_type_pages.register(router);
     approval_pages.register(router);
+    @import("admin/view_as.zig").register(router);
     @import("admin/queue.zig").register(router);
     health_pages.register(router);
     rail_pages.register(router);
@@ -462,6 +464,9 @@ pub const Session = struct {
             },
             .all => {},
         }
+
+        // Viewed as a role or a person: their roles and reads, nothing written.
+        @import("admin/view_as.zig").apply(&session);
 
         std.debug.assert(session.ctx.now_ms > 0);
 

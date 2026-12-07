@@ -45,7 +45,7 @@ pub fn definition(comptime Def: type, def: Def, writer: anytype) !void {
     inline for (info.field_names, info.field_types) |name, Member| {
         const value = @field(def, name);
         const kept = if (comptime std.mem.eql(u8, name, "visibility"))
-            def.visibility.restricted or def.visibility.special
+            @import("../field.zig").hidden(def.visibility)
         else if (comptime @typeInfo(Member) == .optional)
             value != null or writer.options.emit_null_optional_fields
         else

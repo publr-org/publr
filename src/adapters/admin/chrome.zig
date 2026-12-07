@@ -239,6 +239,17 @@ fn session_bar(session: *const Session) ?Node {
         return null;
     }
 
+    if (@import("view_as.zig").of(session)) |viewed| {
+        return admin.render.view(session.arena, admin.views.ViewAsBar, .{
+            .label = viewed.label,
+            .csrf = session.csrf_token(),
+            .stop = "/admin/view-as/stop",
+        }) catch |err| {
+            std.log.warn("view as: bar: {t}", .{err});
+            return null;
+        };
+    }
+
     var asking = session.ctx;
     const arena = session.arena;
     const bar = @import("../../operations/branch.zig").bar_of(&asking) catch |err| {

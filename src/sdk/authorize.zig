@@ -382,6 +382,13 @@ pub fn authorize(
         }
     }
 
+    // The admin viewed as someone: nothing written while it lasts.
+    if (ctx.read_only and result.allows()) {
+        result = try Grant.intersect(result, .{
+            .read_only = true,
+        }, ctx.arena);
+    }
+
     // An app reaches the plugins it lists, and the providers of the contracts they own; a
     // plugin's code calling on its way is held to its own grants instead.
     if (ctx.app_plugins) |plugins| {
@@ -663,6 +670,34 @@ test "delivery narrows any caller to live, read-only records and keeps the calle
     anon.delivery = true;
     const anonymous = try authorize(&anon, read, &.{}, &role.core);
     try std.testing.expect(anonymous.record_filter.flags.public_types_only);
+}
+
+test "the admin viewed as someone reads as them and writes nothing" {
+    var harness: Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const read: Request = .{
+        .operation_name = "record.list",
+        .kind = .read,
+    };
+    const write: Request = .{
+        .operation_name = "record.save",
+        .kind = .write,
+    };
+
+    var viewing = harness.ctx(.{
+        .user = .{
+            .id = "u_1",
+            .roles = &.{"editor"},
+        },
+    });
+    viewing.read_only = true;
+
+    const granted = try authorize(&viewing, read, &.{}, &role.core);
+
+    try std.testing.expect(granted.read_only);
+    try std.testing.expectError(error.Denied, authorize(&viewing, write, &.{}, &role.core));
 }
 
 test "roles: editors are denied the users and settings namespaces, admins are not" {
