@@ -49,8 +49,14 @@ pub fn of_record(session: *Session, about: About) Error![]const Item {
     var items: std.ArrayList(Item) = .empty;
 
     if (try sealing_shown(session, about)) |shown| {
+        const sealing = @import("../../operations/document/sealing.zig");
+
         try add(session, &items, shown);
-        try reveal_on(session, &items.items[items.items.len - 1], about);
+
+        // The site's key never opens what its sender encrypted: there is nothing to reveal.
+        if (!sealing.end_to_end(about.def)) {
+            try reveal_on(session, &items.items[items.items.len - 1], about);
+        }
     }
 
     const input = std.json.Stringify.valueAlloc(session.arena, .{
@@ -243,7 +249,7 @@ fn sealing_shown(session: *Session, about: About) Error!?Shown {
 
     return .{
         .icon = "lock",
-        .title = try session.translated("Sensitive data.", .{}),
+        .title = try session.translated(sealing.notice_title(about.def), .{}),
         .text = notice,
     };
 }

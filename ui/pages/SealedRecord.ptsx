@@ -13,15 +13,15 @@ export type SealedRecordProps = {
   fields: Array<{ label: string }>;
 };
 
-/** A record sealed in its sender's browser (its type's vault is end to end): its title in
- * clear and which fields are sealed, nothing more. Nobody here opens or changes it. */
+/** A record encrypted end to end in its sender's browser: its title in clear and which
+ * fields are encrypted, nothing more. Only its sender and its vault's holders read it. */
 export function SealedRecord({ title, parents, sent, fields }: SealedRecordProps) {
   return (
     <FormPage title={title} parents={parents} focus={true}>
       <div class="flex flex-col gap-6" data-part="sealed-record">
-        <Callout tone="info" title={Publr.t("Sealed end to end")}>
+        <Callout tone="info" title={Publr.t("End-to-end encrypted")}>
           <span>
-            {Publr.t("Its sender's browser sealed it before sending it, and only their key opens it. Nobody here can read or change it; its title stays in clear.")}
+            {Publr.t("Only its sender and the people who hold its vault can read it, each on their own device. Nobody else can: not this site, not Publr, not anyone with a copy of the database. Nobody can change it; its title stays in clear.")}
           </span>
         </Callout>
         <div class="grid gap-6 sm:grid-cols-[10rem_minmax(0,1fr)]">
@@ -45,7 +45,7 @@ export function SealedRecord({ title, parents, sent, fields }: SealedRecordProps
                   <Text as="span" variant="body-sm" classes="font-medium">{field.label}</Text>
                 </dt>
                 <dd>
-                  <Text as="span" variant="body-sm" tone="muted">{Publr.t("Sealed")}</Text>
+                  <Text as="span" variant="body-sm" tone="muted">{Publr.t("Encrypted")}</Text>
                 </dd>
               </div>
             ))}

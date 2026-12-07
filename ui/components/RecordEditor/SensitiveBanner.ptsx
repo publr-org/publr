@@ -5,10 +5,12 @@ import { Text } from "@publr/ui/Text.ptsx";
 export type SensitiveBannerProps = {
   /** "This record's values are kept sealed in the system vault; its title stays in clear." */
   text: string;
+  /** In bold before it: "Sensitive data.", or "End-to-end encrypted." */
+  title: string;
 };
 
 /** Across the record, under its status: what of it is kept sealed in a vault. */
-export function SensitiveBanner({ text }: SensitiveBannerProps) {
+export function SensitiveBanner({ text, title }: SensitiveBannerProps) {
   return (
     <div
       class="flex items-center gap-3 border-b border-warning/30 bg-warning/15 px-5 py-3 text-foreground"
@@ -17,7 +19,7 @@ export function SensitiveBanner({ text }: SensitiveBannerProps) {
     >
       <Icon name="lock" size="sm" />
       <Text as="p" variant="body-sm">
-        <strong>{Publr.t("Sensitive data.")}</strong> {text}
+        <strong>{title}</strong> {text}
       </Text>
     </div>
   );

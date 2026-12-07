@@ -488,7 +488,7 @@ pub fn type_notice(arena: std.mem.Allocator, def: Def) Error![]const u8 {
     std.debug.assert(def.handle.len > 0);
 
     if (end_to_end(def)) {
-        return end_to_end_notice;
+        return end_to_end_type_notice;
     }
 
     if (vault_of(def)) |in| {
@@ -559,9 +559,21 @@ pub fn notice_of(ctx: *Ctx, def: Def, record_id: []const u8) Error![]const u8 {
     }) catch error.OutOfMemory;
 }
 
-const end_to_end_notice = "Sealed end to end: its sender's browser sealed it before " ++
-    "sending it, and only their key opens it. Nobody here can read or change it; its title " ++
-    "stays in clear.";
+const end_to_end_notice = "Only its sender and the people who hold its vault can read " ++
+    "it, each on their own device. Nobody else can: not this site, not Publr, not anyone " ++
+    "with a copy of the database. Its title stays in clear.";
+
+const end_to_end_type_notice = "Only each record's sender and the people who hold its " ++
+    "vault can read it, each on their own device. Nobody else can: not this site, not " ++
+    "Publr, not anyone with a copy of the database. Titles stay in clear.";
+
+/// What a banner over the type's records or one of them is called: end-to-end encryption is
+/// not sensitive data kept by the site, but data the site never reads.
+pub fn notice_title(def: Def) []const u8 {
+    std.debug.assert(def.handle.len > 0);
+
+    return if (end_to_end(def)) "End-to-end encrypted." else "Sensitive data.";
+}
 
 fn vault_words(arena: std.mem.Allocator, in: Vault) Error![]const u8 {
     std.debug.assert(in.name.len > 0);

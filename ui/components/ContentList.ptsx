@@ -34,6 +34,8 @@ export type ContentListProps = {
   /** A list of one type that keeps data sealed in a vault: what of it, in a sentence; empty
    * otherwise. */
   sensitive?: string;
+  /** In bold before it: "Sensitive data.", or "End-to-end encrypted." */
+  sensitive_title?: string;
   /** The view's name: a saved view's, a type's, a built-in view's, or the whole content. */
   title: string;
   /** The list's own address, the filters in force written one way, for the history. */
@@ -246,6 +248,7 @@ Publr.effect(() => {
 export function ContentList({
   csrf,
   sensitive = "",
+  sensitive_title = "",
   title,
   address,
   shown_text,
@@ -322,7 +325,7 @@ export function ContentList({
       onDatatableload={onDatatableload}
       onDatatableselectionchange={onDatatableselectionchange}
     >
-      {sensitive !== "" && <SensitiveBanner text={sensitive} />}
+      {sensitive !== "" && <SensitiveBanner text={sensitive} title={sensitive_title} />}
       <DataTable
         address={address}
         columns={columns}

@@ -21,6 +21,8 @@ export type TypeFormProps = {
   title: string;
   /** What of the type is kept sealed in a vault, in a sentence; empty for a type in clear. */
   sensitive?: string;
+  /** In bold before it: "Sensitive data.", or "End-to-end encrypted." */
+  sensitive_title?: string;
   /** A record or settings type of your own: the Sensitive data switch, and whether it is on. */
   can_seal?: boolean;
   sealed?: boolean;
@@ -167,6 +169,7 @@ export function TypeForm({
   delete_action,
   workflow_type,
   sensitive = "",
+  sensitive_title = "",
   can_seal = false,
   sealed = false,
   unseal = "",
@@ -181,7 +184,7 @@ export function TypeForm({
         (system || sensitive !== "" || unseal !== "") && (
           <>
             {unseal !== "" && <UnsealNotice text={unseal} form="type" />}
-            {sensitive !== "" && <SensitiveBanner text={sensitive} />}
+            {sensitive !== "" && <SensitiveBanner text={sensitive} title={sensitive_title} />}
             {system && (
               <Callout title={Publr.t("Declared by the {owner} plugin", { owner })}>
                 {Publr.t("Handle {handle}, {visibility}. Its settings are fixed in code; its declared fields are locked, and you can add fields of your own.", { handle, visibility })}
