@@ -329,6 +329,7 @@ runnable example.
 | [`ai`](cli/ai.md) | Conversations with a model: a person asks, an agent builds as their device |
 | [`secret`](cli/secret.md) | Secrets plugins name but never hold: API keys, set by an administrator |
 | [`encryption`](cli/encryption.md) | Decrypt sensitive data with a passkey, or encrypt it again, while `secret.key` is encrypted |
+| [`vault`](cli/vault.md) | Your key for end-to-end vaults, and who holds each one |
 | [`connection`](cli/connection.md) | A plugin's connections to accounts elsewhere (OAuth): approved once, kept as its secret |
 | [`removal`](cli/removal.md) | Removal lists: what an agent asked to remove for good, for its person to confirm |
 | [`trash`](cli/trash.md) | The trash: what was removed, restorable until it goes for good |

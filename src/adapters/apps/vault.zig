@@ -33,7 +33,9 @@ pub fn serve(
     std.debug.assert(path.len > 0);
 
     if (std.mem.eql(u8, path, "vault.js")) {
-        try response.set_header("Cache-Control", "public, max-age=3600");
+        // Checked again on every page: what seals and opens must be the site's current code,
+        // never a copy older than the keys it reads.
+        try response.set_header("Cache-Control", "no-cache");
         try response.set_body(.ok, "text/javascript; charset=utf-8", script);
         return true;
     }

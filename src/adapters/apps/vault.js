@@ -151,6 +151,160 @@
     return { title, fields };
   }
 
+  // ---- People's keys, and vaults a plugin opens for something (a chat's conversation) ----
+  // Each person has a key pair made here: the public half kept by the site in clear, the
+  // private half kept in this browser alone, never sent. A vault
+  // opened for something has a random key, wrapped for each member's public key (ECDH P-256
+  // with a key made for the wrap, HKDF-SHA-256, AES-256-GCM): eph public (65) | nonce | sealed.
+  const b64 = (bytes) => {
+    let text = "";
+    for (const byte of new Uint8Array(bytes)) text += String.fromCharCode(byte);
+    return btoa(text);
+  };
+  const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const ecdh = { name: "ECDH", namedCurve: "P-256" };
+  let session = null;
+  let myPrivate = null;
+  const opened = new Map();
+
+  async function api(name, input, write) {
+    if (!session) {
+      session = await (await fetch("/api/auth/session", { credentials: "same-origin" })).json();
+    }
+    const answer = write
+      ? await fetch(`/api/${name}`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-Csrf-Token": session.csrf || "" },
+          body: JSON.stringify(input),
+        })
+      : await fetch(`/api/${name}?${new URLSearchParams(input)}`, { credentials: "same-origin" });
+    const body = await answer.json().catch(() => ({}));
+    if (!answer.ok) throw new Error(body.message || body.error || `${name} was refused`);
+    return body.result;
+  }
+
+  async function hkdfKey(secret, salt, info) {
+    const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(info) },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+
+  // This browser's own keys, kept in its database: the private key cannot be taken out of it.
+  function store(mode, work) {
+    return new Promise((resolve, reject) => {
+      const opening = indexedDB.open("publr-vault", 1);
+      opening.onupgradeneeded = () => opening.result.createObjectStore("keys");
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const asked = work(opening.result.transaction("keys", mode).objectStore("keys"));
+        asked.onsuccess = () => resolve(asked.result);
+        asked.onerror = () => reject(asked.error);
+      };
+    });
+  }
+  const keptHere = (user) => store("readonly", (keys) => keys.get(location.host + "/" + user));
+  const keepHere = (user, key) => store("readwrite", (keys) => keys.put(key, location.host + "/" + user));
+
+  // Makes this person's key pair in this browser and keeps its public half on the site. The
+  // private half never leaves this browser.
+  async function makeMyKey() {
+    const pair = await crypto.subtle.generateKey(ecdh, false, ["deriveBits"]);
+    const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
+    await keepHere(session.user_id, { privateKey: pair.privateKey, publicKey });
+    await api("vault.set_my_key", {
+      public_key: publicKey,
+      locked: "this-browser",
+      credential: "this-browser",
+      salt: "this-browser",
+    }, true);
+    myPrivate = pair.privateKey;
+    return myPrivate;
+  }
+
+  // This person's private key, from this browser; made the first time. A key kept on the site
+  // that this browser does not hold (another browser's) is replaced: the other members let
+  // them in again.
+  async function myKey() {
+    if (myPrivate) return myPrivate;
+    const kept = await api("vault.my_key", {});
+    if (!session.user_id) throw new Error("Sign in first.");
+    const here = await keptHere(session.user_id);
+    if (here && kept.public_key === here.publicKey) {
+      myPrivate = here.privateKey;
+      return myPrivate;
+    }
+    return makeMyKey();
+  }
+
+  async function wrapFor(publicKey, rawKey) {
+    const theirs = await crypto.subtle.importKey("raw", unb64(publicKey), ecdh, false, []);
+    const once = await crypto.subtle.generateKey(ecdh, true, ["deriveBits"]);
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, once.privateKey, 256);
+    const sent = new Uint8Array(await crypto.subtle.exportKey("raw", once.publicKey));
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce },
+      await hkdfKey(shared, sent, "publr vault key"), rawKey);
+    return b64(new Uint8Array([...sent, ...nonce, ...new Uint8Array(sealed)]));
+  }
+
+  async function unwrap(wrapped) {
+    const bytes = unb64(wrapped);
+    const sent = bytes.subarray(0, 65);
+    const theirs = await crypto.subtle.importKey("raw", sent, ecdh, false, []);
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, await myKey(), 256);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(65, 77) },
+      await hkdfKey(shared, sent, "publr vault key"), bytes.subarray(77)));
+  }
+
+  // Lets `users` into a vault: the key wrapped for each one's public key. A vault with no
+  // members yet gets a new key, this person among those let in.
+  async function letIn(vault, instance, users) {
+    await myKey();
+    let rawKey = opened.get(`${vault}/${instance}`);
+    let everyone = users;
+    if (!rawKey) {
+      try {
+        rawKey = await openVault(vault, instance);
+      } catch {
+        rawKey = crypto.getRandomValues(new Uint8Array(32));
+        everyone = [session.user_id, ...users.filter((user) => user !== session.user_id)];
+      }
+    }
+    const keys = (await api("vault.public_keys", { users: JSON.stringify(everyone) })).keys;
+    const missing = everyone.filter((user) => !keys.some((key) => key.user === user));
+    if (missing.length > 0) throw new Error("Someone here has not made their key yet; they make it the first time they open this page.");
+    const wraps = [];
+    for (const key of keys) wraps.push({ user: key.user, wrapped: await wrapFor(key.public_key, rawKey) });
+    await api("vault.let_in", { vault, instance, wraps }, true);
+    opened.set(`${vault}/${instance}`, rawKey);
+    return rawKey;
+  }
+
+  // The vault's key, unwrapped with this person's key.
+  async function openVault(vault, instance) {
+    const known = opened.get(`${vault}/${instance}`);
+    if (known) return known;
+    const held = await api("vault.members", { vault, instance });
+    const rawKey = await unwrap(held.wrapped);
+    opened.set(`${vault}/${instance}`, rawKey);
+    return rawKey;
+  }
+
+  // Everything sealed with a vault's key, opened: records, newest first.
+  async function openAll(base, rawKey) {
+    const holder = hex(await holderOf(rawKey));
+    const answer = await fetch(`${base}_app/vault/records?holder=${holder}`, { credentials: "same-origin" });
+    const records = answer.ok ? await answer.json() : [];
+    const out = [];
+    for (const held of records) {
+      const fields = await openRecord(rawKey, held.described.type, unb64(held.sealed));
+      out.push({ id: held.id, title: held.title, created_at: held.created_at, fields });
+    }
+    return out;
+  }
+
   const keyText = (rawKey) =>
     "Publr key\n" + hex(rawKey) + "\n\nWhoever has this key opens what was sealed with it. " +
     "Keep it safe: without it, nobody can open them, not even the site.\n";
@@ -251,7 +405,11 @@
       }
 
       const data = new FormData(form);
-      const rawKey = crypto.getRandomValues(new Uint8Array(32));
+      // A form for a vault a plugin opened (a chat's conversation) seals with its key.
+      const intoVault = form.dataset.publrVault && form.dataset.publrInstance;
+      const rawKey = intoVault
+        ? await openVault(form.dataset.publrVault, form.dataset.publrInstance)
+        : crypto.getRandomValues(new Uint8Array(32));
       for (const field of sealed) {
         if (field.record) {
           const { title, fields } = recordOf(data, field);
@@ -287,6 +445,12 @@
         return;
       }
 
+      if (intoVault) {
+        form.reset();
+        form.dispatchEvent(new CustomEvent("publr:sent", { bubbles: true }));
+        return;
+      }
+
       offerKey(form, rawKey, typeof next === "string" ? next : null);
     } catch (error) {
       showProblem(form, { message: "It was not sent: " + error.message });
@@ -295,5 +459,8 @@
     }
   });
 
-  window.PublrVault = { seal, open, sealRecord, openRecord, keyFrom, holderOf, hex };
+  window.PublrVault = {
+    seal, open, sealRecord, openRecord, keyFrom, holderOf, hex,
+    myKey, letIn, openVault, openAll,
+  };
 })();

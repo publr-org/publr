@@ -1,0 +1,146 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "A chat between two people, end-to-end encrypted, for the tests of vaults with members"
+msgstr ""
+
+#: main.zig
+msgid "A chat between two people, end-to-end encrypted, for the tests of vaults with members."
+msgstr ""
+
+#: main.zig
+msgid "Each conversation has a vault of its own (`chat.conversations`, opened for the\nconversation's id): its key is made in the first member's browser and wrapped for both\nmembers' public keys (`vault.let_in`). A message is a record sealed in its sender's\nbrowser with that key (`app.chat.send`); only the two of them read it, never the site,\nits staff or this plugin. The site knows who talks to whom and when, nothing more."
+msgstr ""
+
+#: main.zig
+msgid "A conversation's own vault: only its members' devices open it"
+msgstr ""
+
+#: main.zig
+msgid "A conversation's own vault: only its members' devices open it."
+msgstr ""
+
+#: main.zig
+msgid "Message"
+msgstr ""
+
+#: main.zig
+msgid "What someone wrote: encrypted in their browser with the conversation's key."
+msgstr ""
+
+#: main.zig
+msgid "Who talks with whom: its id is what the conversation's vault is opened for"
+msgstr ""
+
+#: main.zig
+msgid "Who talks with whom: its id is what the conversation's vault is opened for."
+msgstr ""
+
+#: main.zig
+msgid "Someone to talk with"
+msgstr ""
+
+#: main.zig
+msgid "Someone to talk with."
+msgstr ""
+
+#: main.zig
+msgid "List the people to talk with"
+msgstr ""
+
+#: main.zig
+msgid "One conversation, as its member sees it"
+msgstr ""
+
+#: main.zig
+msgid "One conversation, as its member sees it."
+msgstr ""
+
+#: main.zig
+msgid "List your conversations"
+msgstr ""
+
+#: main.zig
+msgid "Start a conversation"
+msgstr ""
+
+#: main.zig
+msgid "Send a message"
+msgstr ""
+
+#: main.zig
+msgid "Say you are typing"
+msgstr ""
+
+#: main.zig
+msgid "Whether the other one is typing"
+msgstr ""
+
+#: main.zig
+msgid "The conversation"
+msgstr ""
+
+#: main.zig
+msgid "Conversation"
+msgstr ""
+
+#: main.zig
+msgid "The message, sealed in the sender's browser with the conversation's key"
+msgstr ""
+
+#: main.zig
+msgid "Who to talk with"
+msgstr ""
+
+#: main.zig
+msgid "With"
+msgstr ""
+
+#: main.zig
+msgid "The conversation: what its vault is opened for"
+msgstr ""
+
+#: main.zig
+msgid "Who it is with"
+msgstr ""
+
+#: main.zig
+msgid "Their name"
+msgstr ""
+
+#: main.zig
+msgid "Their account"
+msgstr ""
+
+#: main.zig
+msgid "Who started it"
+msgstr ""
+
+#: main.zig
+msgid "Their name, as it was then"
+msgstr ""
+
+#: main.zig
+msgid "Who they talk with"
+msgstr ""
+
+#: main.zig
+msgid "When the first last typed; none when they are not typing"
+msgstr ""
+
+#: main.zig
+msgid "When the second last typed; none when they are not typing"
+msgstr ""
+
+#: main.zig
+msgid "From"
+msgstr ""
+
+#: main.zig
+msgid "Text"
+msgstr ""
+

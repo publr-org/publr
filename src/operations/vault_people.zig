@@ -1,0 +1,360 @@
+//! End-to-end vaults' people (`vault.*`): each person's key pair and who holds each vault a
+//! plugin opened. Publr keeps what browsers send, checked for size only: a public key, a
+//! locked private key, a key wrapped for someone. It never opens any of them.
+const std = @import("std");
+const sdk = @import("../sdk.zig");
+const store = @import("../store.zig");
+const public = @import("../publr/operations/vault.zig");
+
+const Ctx = sdk.Ctx;
+const Grant = sdk.Grant;
+const Error = sdk.Error;
+
+pub const namespace = public.namespace;
+
+/// The longest public key, locked key, passkey id, salt or wrapped key taken, base64.
+const text_len_max: u32 = 2048;
+const people_max: u32 = store.vault_members.members_max;
+
+pub const operations = [_]type{ MyKey, SetMyKey, PublicKeys, Members, LetIn, RemoveMember };
+
+pub const MyKey = struct {
+    pub const shape = public.MyKey;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(@sizeOf(In) == 0);
+        _ = in;
+
+        const kept = try store.person_keys.of(ctx.db, ctx.arena, try person(ctx)) orelse {
+            return .{};
+        };
+
+        return .{
+            .public_key = kept.public_key,
+            .locked = kept.locked,
+            .credential = kept.credential,
+            .salt = kept.salt,
+        };
+    }
+};
+
+pub const SetMyKey = struct {
+    pub const shape = public.SetMyKey;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const secret = shape.secret;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const user = try person(ctx);
+        const given = [_][]const u8{ in.public_key, in.locked, in.credential, in.salt };
+
+        for (given) |text| {
+            if (!sized(text)) {
+                return error.Invalid;
+            }
+        }
+
+        const before = try store.person_keys.of(ctx.db, ctx.arena, user);
+        const same = before != null and std.mem.eql(u8, before.?.public_key, in.public_key);
+        const dropped = if (before == null or same)
+            0
+        else
+            try store.vault_members.drop_person(ctx.db, user);
+
+        try store.person_keys.put(ctx.db, .{
+            .user_id = user,
+            .public_key = in.public_key,
+            .locked = in.locked,
+            .credential = in.credential,
+            .salt = in.salt,
+            .created_at = ctx.now_ms,
+        });
+
+        return .{
+            .dropped = dropped,
+        };
+    }
+};
+
+pub const PublicKeys = struct {
+    pub const shape = public.PublicKeys;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(people_max > 0);
+
+        _ = try person(ctx);
+
+        if (in.users.len > people_max) {
+            return error.Invalid;
+        }
+
+        var keys: std.ArrayList(public.PublicKey) = .empty;
+
+        for (in.users) |user| {
+            if (!sized(user)) {
+                return error.Invalid;
+            }
+
+            const kept = try store.person_keys.of(ctx.db, ctx.arena, user) orelse continue;
+
+            try keys.append(ctx.arena, .{
+                .user = kept.user_id,
+                .public_key = kept.public_key,
+            });
+        }
+
+        return .{
+            .keys = keys.items,
+        };
+    }
+};
+
+pub const Members = struct {
+    pub const shape = public.Members;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+
+        const user = try person(ctx);
+
+        try check_vault(ctx, in.vault, in.instance);
+
+        const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
+        const own = mine(members, user) orelse return error.NotFound;
+        const listed = try ctx.arena.alloc(public.Member, members.len);
+
+        for (members, listed) |member, *item| {
+            item.* = .{
+                .user = member.user_id,
+                .added_at = member.added_at,
+            };
+        }
+
+        std.debug.assert(listed.len > 0);
+
+        return .{
+            .members = listed,
+            .wrapped = own.wrapped,
+        };
+    }
+};
+
+pub const LetIn = struct {
+    pub const shape = public.LetIn;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const user = try person(ctx);
+
+        try check_vault(ctx, in.vault, in.instance);
+
+        if (in.wraps.len == 0 or in.wraps.len > people_max) {
+            return error.Invalid;
+        }
+
+        const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
+        const opening = members.len == 0;
+
+        // Only a member lets anyone in; the first one in opens it, themselves included.
+        if (opening and !wraps_include(in.wraps, user)) {
+            return error.Invalid;
+        }
+
+        if (!opening and mine(members, user) == null) {
+            return error.Denied;
+        }
+
+        for (in.wraps) |wrap| {
+            if (!sized(wrap.user) or !sized(wrap.wrapped)) {
+                return error.Invalid;
+            }
+
+            // A key is wrapped for a public key: someone with none cannot be let in.
+            _ = try store.person_keys.of(ctx.db, ctx.arena, wrap.user) orelse {
+                return error.Invalid;
+            };
+
+            try store.vault_members.put(ctx.db, in.vault, in.instance, .{
+                .user_id = wrap.user,
+                .wrapped = wrap.wrapped,
+                .added_by = user,
+                .added_at = ctx.now_ms,
+            });
+        }
+
+        const now = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
+
+        return .{
+            .members = @intCast(now.len),
+        };
+    }
+};
+
+pub const RemoveMember = struct {
+    pub const shape = public.RemoveMember;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const user = try person(ctx);
+
+        try check_vault(ctx, in.vault, in.instance);
+
+        if (!sized(in.user)) {
+            return error.Invalid;
+        }
+
+        const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
+
+        if (mine(members, user) == null) {
+            return error.NotFound;
+        }
+
+        return .{
+            .removed = try store.vault_members.remove(ctx.db, in.vault, in.instance, in.user),
+        };
+    }
+};
+
+/// The caller's account: these are each person's own.
+fn person(ctx: *const Ctx) Error![]const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const user = ctx.caller.user_id() orelse return error.Denied;
+
+    std.debug.assert(user.len > 0);
+
+    return user;
+}
+
+fn sized(text: []const u8) bool {
+    std.debug.assert(text_len_max > 0);
+
+    return text.len > 0 and text.len <= text_len_max;
+}
+
+fn mine(
+    members: []const store.vault_members.Member,
+    user: []const u8,
+) ?store.vault_members.Member {
+    std.debug.assert(user.len > 0);
+    std.debug.assert(members.len <= people_max);
+
+    for (members) |member| {
+        if (std.mem.eql(u8, member.user_id, user)) {
+            return member;
+        }
+    }
+
+    return null;
+}
+
+fn wraps_include(wraps: []const public.Wrap, user: []const u8) bool {
+    std.debug.assert(user.len > 0);
+    std.debug.assert(wraps.len <= people_max);
+
+    for (wraps) |wrap| {
+        if (std.mem.eql(u8, wrap.user, user)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// A vault some type's records are sealed in end to end, and an instance named sanely.
+fn check_vault(ctx: *Ctx, vault: []const u8, instance: []const u8) Error!void {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (!sized(vault) or !sized(instance) or instance.len > 128) {
+        return error.Invalid;
+    }
+
+    for (try store.content_types.list(ctx.db, ctx.arena)) |row| {
+        const in = row.def.vault orelse continue;
+
+        if (in.encrypted == .end_to_end and std.mem.eql(u8, in.name, vault)) {
+            return;
+        }
+    }
+
+    return error.NotFound;
+}

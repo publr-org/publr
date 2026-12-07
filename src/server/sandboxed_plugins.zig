@@ -282,6 +282,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_made_files.zig");
     _ = @import("sandboxed_plugins/scenarios_visitor_uploads.zig");
     _ = @import("sandboxed_plugins/scenarios_sealed_records.zig");
+    _ = @import("sandboxed_plugins/scenarios_chat.zig");
     _ = @import("sandboxed_plugins/scenarios_approvals.zig");
     _ = @import("sandboxed_plugins/scenarios_test_clock.zig");
     _ = @import("sandboxed_plugins/scenarios_site_output.zig");

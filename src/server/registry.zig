@@ -52,6 +52,7 @@ const errors = @import("../operations/errors.zig");
 const ai = @import("../operations/ai.zig");
 const secret = @import("../operations/secret.zig");
 const encryption = @import("../operations/encryption.zig");
+const vault_people = @import("../operations/vault_people.zig");
 const connection_operations = @import("../operations/connection.zig");
 const http_operations = @import("../operations/http.zig");
 const mail_operations = @import("../operations/mail.zig");
@@ -237,7 +238,8 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     view.operations ++ rail.operations ++ plugin_operations.operations ++ internal.operations ++
     activity.operations ++ errors.operations ++ apps.operations ++ preset_operations.operations ++
     ai.operations ++
-    secret.operations ++ encryption.operations ++ connection_operations.operations ++
+    secret.operations ++ encryption.operations ++ vault_people.operations ++
+    connection_operations.operations ++
     http_operations.operations ++
     mail_operations.operations ++
     update.operations ++
@@ -287,6 +289,7 @@ const core_namespaces = [_]sdk.operation.Namespace{
     ai.namespace,
     secret.namespace,
     encryption.namespace,
+    vault_people.namespace,
     connection_operations.namespace,
     http_operations.namespace,
     mail_operations.namespace,

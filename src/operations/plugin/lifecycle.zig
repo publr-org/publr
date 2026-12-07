@@ -306,6 +306,7 @@ pub fn before_unrefusable(manifest: *const sandboxed_plugin.Manifest) bool {
 const credential_namespaces = [_][]const u8{
     "secret.",
     "encryption.",
+    "vault.",
     "device.",
     "sign_on.",
     "oauth.",

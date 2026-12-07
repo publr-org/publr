@@ -582,6 +582,39 @@ only its holders' devices have its keys.
 | `sealed` | blob | The vault's key: the nonce, the encrypted key and its tag |
 | `created_at` | integer | When it was made |
 
+## `person_keys`
+
+Each person's key pair for end-to-end vaults, made in their browser: the public half in
+clear, so others can wrap a vault's key for them. The private half stays in that browser
+(`locked`, `credential` and `salt` say `this-browser`); the columns also hold one locked
+with a passkey's PRF answer, for a browser that offers it. Publr never holds it open.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `user_id` | text, primary key, references `users` | The person; cascades on delete |
+| `public_key` | text | Their public key, base64 (an uncompressed P-256 point) |
+| `locked` | text | Their private key locked with the passkey, base64 (nonce and sealed PKCS #8) |
+| `credential` | text | The passkey that unlocks it, its id in base64 |
+| `salt` | text | What the passkey is asked with, base64 |
+| `created_at` | integer | When it was kept |
+
+## `vault_members`
+
+Who holds each end-to-end vault a plugin opened for something (`instance`, a chat's
+conversation): the vault's key wrapped for each member's public key, so only their device
+unwraps it. A person's new key drops their rows: another member lets them in again.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `vault` | text | The vault, `<plugin>.<name>` |
+| `instance` | text | What it was opened for |
+| `user_id` | text, references `users` | The member; cascades on delete |
+| `wrapped` | text | The vault's key wrapped for them, base64 |
+| `added_by` | text | The member who let them in |
+| `added_at` | integer | When |
+
+Primary key `(vault, instance, user_id)`. Index `vault_members_user (user_id, vault)`.
+
 ## `connections`
 
 A plugin's connection to an account elsewhere (OAuth 2), one row per plugin and connection

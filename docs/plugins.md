@@ -1671,6 +1671,19 @@ see its title and which fields are sealed, and nobody but Publr and its plugin w
 The build refuses such a type with a reference, a `.lookup` or a field `.encrypted` of its
 own, and a settings type sealed so.
 
+A vault may also be **held by members**, such as a chat's two people. Each person makes a
+key pair in their browser the first time (`PublrVault.myKey()`), the private half kept in that
+browser alone. The
+plugin opens a vault for something, by an id of its own (a conversation's), and the first
+member's browser makes its key and lets the others in (`PublrVault.letIn(vault, id,
+users)`, the key wrapped for each one's public key; [`vault`](cli/vault.md)). A form marked
+`data-publr-vault="<vault>" data-publr-instance="<id>"` seals its record with that key
+instead of a new one and offers no key to keep; `PublrVault.openAll(base, key)` opens
+everything sealed with it. Only members read it: never the site, its staff or the plugin,
+which may name it (its title) and publish it. Who talks with whom, and when, is the
+plugin's to keep, in clear. The test plugin `chat` (`src/server/sandboxed_plugins/testdata/chat`) is
+a whole example.
+
 A page shows its type's files with the admin's own library: `<MediaLibrary type="invoice_file" />`
 (`@publr/admin/MediaLibrary.ptsx`) is the whole of Media's screen for that type, the bar,
 the explorer, the tiles and a file opened in place, reading the files of the address it

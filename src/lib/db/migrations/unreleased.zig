@@ -59,11 +59,45 @@ pub fn up(connection: *db.Db) db.Error!void {
     try sign_in_codes(connection);
     try merge_tables(connection);
     try vaults(connection);
+    try vault_holders(connection);
     try approvals(connection);
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
+    std.debug.assert(try db.schema.has_column(connection, "vault_members", "wrapped"));
+}
+
+/// End-to-end vaults' people: each person's key pair (its private half locked by their
+/// passkey, opened only on their device) and, for each vault a plugin opened (a chat's
+/// conversation), its key wrapped for each member's public key.
+fn vault_holders(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS person_keys (
+        \\    user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        \\    public_key TEXT NOT NULL,
+        \\    locked     TEXT NOT NULL,
+        \\    credential TEXT NOT NULL,
+        \\    salt       TEXT NOT NULL,
+        \\    created_at INTEGER NOT NULL
+        \\) STRICT
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS vault_members (
+        \\    vault      TEXT NOT NULL,
+        \\    instance   TEXT NOT NULL,
+        \\    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    wrapped    TEXT NOT NULL,
+        \\    added_by   TEXT NOT NULL,
+        \\    added_at   INTEGER NOT NULL,
+        \\    PRIMARY KEY (vault, instance, user_id)
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS vault_members_user ON vault_members(user_id, vault)",
+    );
 }
 
 /// What a device asked a plugin to be granted that only its person may grant.

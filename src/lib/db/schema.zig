@@ -48,6 +48,8 @@ pub const tables = [_][]const u8{
     "health_kept",
     "secrets",
     "vaults",
+    "person_keys",
+    "vault_members",
     "approvals",
     "approval_items",
     "connections",
