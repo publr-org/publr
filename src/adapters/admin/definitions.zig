@@ -435,7 +435,14 @@ pub fn Pages(comptime domain: Domain) type {
                 .href = back,
             }, own_name, back_href);
 
+            const sensitive = if (is_new)
+                ""
+            else
+                @import("../../operations/document/sealing.zig").type_notice(session.arena, def) catch
+                    "";
+
             try admin.screen(session, .ok, views.TypeForm, .{
+                .sensitive = sensitive,
                 .title = if (is_new) words.new_label else try session.translated("Settings", .{}),
                 .parents = parents,
                 .cancel_href = back_href orelse back,

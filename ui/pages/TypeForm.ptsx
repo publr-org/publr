@@ -1,3 +1,4 @@
+import { SensitiveBanner } from "../components/RecordEditor/SensitiveBanner.ptsx";
 import { Publr } from "publr-jsx";
 import { FormPage } from "../layouts/FormPage.ptsx";
 import { ConfirmAction } from "../components/ConfirmAction.ptsx";
@@ -16,6 +17,8 @@ import { TypeWorkflow } from "../components/TypeWorkflow.ptsx";
 
 export type TypeFormProps = {
   title: string;
+  /** What of the type is kept sealed in a vault, in a sentence; empty for a type in clear. */
+  sensitive?: string;
   /** Structure, the list the type belongs to, and the type's own page once it exists. */
   parents: Array<{ label: string; href: string }>;
   /** Where Cancel goes: the type's page, or the list for a new one. */
@@ -156,6 +159,7 @@ export function TypeForm({
   rich_fields,
   delete_action,
   workflow_type,
+  sensitive = "",
 }: TypeFormProps) {
   return (
     <FormPage
@@ -164,10 +168,15 @@ export function TypeForm({
       problems={problems}
       problems_title={Publr.t("The {noun} was not saved.", { noun })}
       notice={
-        system && (
-          <Callout title={Publr.t("Declared by the {owner} plugin", { owner })}>
-            {Publr.t("Handle {handle}, {visibility}. Its settings are fixed in code; its declared fields are locked, and you can add fields of your own.", { handle, visibility })}
-          </Callout>
+        (system || sensitive !== "") && (
+          <>
+            {sensitive !== "" && <SensitiveBanner text={sensitive} />}
+            {system && (
+              <Callout title={Publr.t("Declared by the {owner} plugin", { owner })}>
+                {Publr.t("Handle {handle}, {visibility}. Its settings are fixed in code; its declared fields are locked, and you can add fields of your own.", { handle, visibility })}
+              </Callout>
+            )}
+          </>
         )
       }
       aside={
