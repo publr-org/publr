@@ -240,6 +240,115 @@ fn next_of(ctx: *Ctx, decoded: state.Decoded) Error!?Detail.Next {
         .version = next.version,
         .stops = effects.stops,
         .switches_off = effects.switches_off,
+        .unseals = try unseals_of(ctx.arena, decoded.manifest.content_types, next.content_types),
         .requests = requests,
     };
+}
+
+/// What the next version stops keeping sealed: a type of the running one in a vault (or
+/// sealed record by record) that the next keeps in clear, and a sealed field it keeps in
+/// clear. A type the next version drops is not here: its records stay as they are.
+fn unseals_of(
+    arena: std.mem.Allocator,
+    now: []const model.content_type.Def,
+    next: []const model.content_type.Def,
+) error{OutOfMemory}![]const []const u8 {
+    std.debug.assert(now.len <= std.math.maxInt(u16));
+    std.debug.assert(next.len <= std.math.maxInt(u16));
+
+    var said: std.ArrayList([]const u8) = .empty;
+
+    for (now) |was| {
+        const will = for (next) |each| {
+            if (std.mem.eql(u8, each.handle, was.handle)) break each;
+        } else continue;
+        const whole_was = was.vault != null or was.vault_rule.len > 0;
+        const whole_will = will.vault != null or will.vault_rule.len > 0;
+
+        if (whole_was and !whole_will) {
+            try said.append(arena, try std.fmt.allocPrint(
+                arena,
+                "{s}: its records will be kept in clear",
+                .{was.name},
+            ));
+
+            continue;
+        }
+
+        for (was.fields) |field| {
+            if (!field.encrypted) continue;
+
+            const kept = for (will.fields) |each| {
+                if (std.mem.eql(u8, each.name, field.name)) break each;
+            } else continue;
+
+            if (!kept.encrypted and !whole_will) {
+                try said.append(arena, try std.fmt.allocPrint(
+                    arena,
+                    "{s}, {s}: its values will be kept in clear",
+                    .{ was.name, field.label },
+                ));
+            }
+        }
+    }
+
+    // The review lists up to 64 lines.
+    return said.items[0..@min(said.items.len, 64)];
+}
+
+test "an update that stops sealing a type or a field says so" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const vault = @import("../../publr/model/vault.zig");
+    const pesel: model.field.Def = .{
+        .name = "pesel",
+        .label = "PESEL",
+        .kind = "string",
+        .encrypted = true,
+    };
+    const pesel_clear: model.field.Def = .{
+        .name = "pesel",
+        .label = "PESEL",
+        .kind = "string",
+    };
+    const now = [_]model.content_type.Def{
+        .{
+            .handle = "jobs.note",
+            .name = "Case note",
+            .vault = vault.system,
+            .fields = &.{},
+        },
+        .{
+            .handle = "jobs.candidate",
+            .name = "Candidate",
+            .fields = &.{pesel},
+        },
+        .{
+            .handle = "jobs.gone",
+            .name = "Gone",
+            .vault = vault.system,
+            .fields = &.{},
+        },
+    };
+    const next = [_]model.content_type.Def{
+        .{
+            .handle = "jobs.note",
+            .name = "Case note",
+            .fields = &.{},
+        },
+        .{
+            .handle = "jobs.candidate",
+            .name = "Candidate",
+            .fields = &.{pesel_clear},
+        },
+    };
+    const said = try unseals_of(arena, &now, &next);
+
+    try std.testing.expectEqual(@as(usize, 2), said.len);
+    try std.testing.expectEqualStrings("Case note: its records will be kept in clear", said[0]);
+    const field_said = "Candidate, PESEL: its values will be kept in clear";
+
+    try std.testing.expectEqualStrings(field_said, said[1]);
+    try std.testing.expectEqual(@as(usize, 0), (try unseals_of(arena, &next, &now)).len);
 }

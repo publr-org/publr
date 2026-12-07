@@ -101,6 +101,9 @@ pub const Detail = struct {
         stops: []const []const u8 = &.{},
         /// The remotes of other plugins it would switch off, each with why.
         switches_off: []const []const u8 = &.{},
+        /// The sensitive data it would stop keeping sealed: each type or field whose values
+        /// go back to clear in the database once it is applied.
+        unseals: []const []const u8 = &.{},
     };
 };
 

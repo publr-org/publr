@@ -696,6 +696,7 @@ pub fn review_enable(request: *Request, response: *Response, ctx: *Context) Erro
         .stops_title = try session.translated("Can't be enabled", .{}),
         .stops = try lines_of(views.PluginReview.StopsItem, arena, detail.blocked),
         .switches_off = &.{},
+        .unseals = &.{},
     });
 }
 
@@ -751,6 +752,7 @@ pub fn review_update(request: *Request, response: *Response, ctx: *Context) Erro
             arena,
             next.switches_off,
         ),
+        .unseals = try lines_of(views.PluginReview.UnsealsItem, arena, next.unseals),
     });
 }
 
@@ -783,6 +785,7 @@ const Review = struct {
     stops_title: []const u8,
     stops: []const views.PluginReview.StopsItem,
     switches_off: []const views.PluginReview.Switches_offItem,
+    unseals: []const views.PluginReview.UnsealsItem,
 };
 
 fn render_review(session: *Session, review: Review) Error!void {
@@ -803,6 +806,7 @@ fn render_review(session: *Session, review: Review) Error!void {
         .stops_title = review.stops_title,
         .stops = review.stops,
         .switches_off = review.switches_off,
+        .unseals = review.unseals,
     }, .{});
 }
 

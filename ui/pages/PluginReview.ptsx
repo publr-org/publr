@@ -58,6 +58,8 @@ export type PluginReviewProps = {
   stops: Array<{ code: string; text: string }>;
   /** On an update, the remotes of other plugins it would switch off. */
   switches_off: Array<{ code: string; text: string }>;
+  /** On an update, the sensitive data it stops keeping sealed. */
+  unseals?: Array<{ code: string; text: string }>;
 };
 
 /** What enabling or updating a plugin grants, before it is done: every request with the
@@ -77,6 +79,7 @@ export function PluginReview({
   stops_title,
   stops,
   switches_off,
+  unseals = [],
 }: PluginReviewProps) {
   return (
     <IndexPage
@@ -106,6 +109,11 @@ export function PluginReview({
           {switches_off.length > 0 && (
             <Callout tone="warning" title={Publr.t("This switches off parts of other plugins")} items={switches_off}>
               {Publr.t("Their calls to these answer as unavailable and their hooks don't run. The rest of each plugin works.")}
+            </Callout>
+          )}
+          {unseals.length > 0 && (
+            <Callout tone="warning" title={Publr.t("This stops keeping some data sealed")} items={unseals}>
+              {Publr.t("Once updated, these values are kept in clear in the database: anyone with a copy of it or of a backup can read them.")}
             </Callout>
           )}
           <Callout title={Publr.t("Nothing changes until you allow it")}>{note_text}</Callout>
