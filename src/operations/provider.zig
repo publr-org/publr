@@ -8,13 +8,13 @@ const model = @import("../model.zig");
 const contract = @import("../sdk/contract.zig");
 const operation_define = @import("../publr/plugin/operation_define.zig");
 const public = @import("../publr/operations/provider.zig");
-const deps = @import("../lib/deps.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
 const Error = sdk.Error;
 
 pub const namespace = public.namespace;
+const site_contract = @import("../publr/site.zig").output.contract_name;
 
 pub const operations = [_]type{ List, Set } ++ @import("provider/answers.zig").operations;
 
@@ -136,6 +136,15 @@ pub const Set = struct {
             }});
         }
 
+        // Every plugin adds its own pieces to pages and none replaces another, so there is
+        // nothing to choose: a plugin's own switch turns its output off.
+        if (std.mem.eql(u8, in.contract, site_contract)) {
+            return ctx.refuse(&.{.{
+                .field = "contract",
+                .message = "Site output has no choice of providers: turn the plugin off instead",
+            }});
+        }
+
         // An installed plugin sets only the contracts it owns; compiled-in code is as built.
         if (ctx.caller == .plugin) {
             if (ctx.caller.plugin.access) |access| {
@@ -153,19 +162,6 @@ pub const Set = struct {
         const key = try contract.setting_key(ctx.arena, in.contract);
 
         try store.settings.set(ctx.db, key, text, ctx.now_ms);
-
-        // Pages that carry what the providers give follow which are on and in what order.
-        var index: deps.Index = .{
-            .db = ctx.db,
-            .options = .{
-                .quiet_ms = deps.quiet_ms,
-            },
-        };
-        const changed = try contract.choice_dependency_key(ctx.arena, in.contract);
-
-        index.invalidate(&.{changed}, ctx.now_ms) catch {
-            ctx.dependency_failure = true;
-        };
 
         return .{
             .contract = in.contract,

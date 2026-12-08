@@ -19,9 +19,8 @@ pub fn output_of(ctx: *const Context) !site_output.Output {
         }
     }
 
-    // Built, the page follows which providers are on and their order.
+    // Built, the page follows which scripts are approved.
     if (ctx.deps) |deps| {
-        deps.record_key(site_output.choice_key);
         deps.record_key(@import("../../sdk/site_scripts.zig").dependency_key);
     }
 

@@ -537,8 +537,8 @@ attributes for what the script reads:
 
 `.src` is an `https://` address (`<script src defer>`); `.file` is the script's text, written
 into the page, at most 64 KiB and never holding `</script`. At most 8 per plugin, checked at
-build. Settings › Plugins › the plugin lists them under Scripts on your pages, each Approved
-or Not approved with Approve and Revoke (`site_script.*`, administrators only; no plugin may
+build. Settings › Plugins › the plugin lists them under Adds to every page, each with Remove,
+or Add to pages for one not on them (`site_script.*`, administrators only; no plugin may
 approve one). Until approved, a script is left out and the provider's other pieces still go
 on the page. The approval holds the script as it was: a new version that changes its address
 or its file shows it as not approved again. Approving or revoking builds the pages again. A
@@ -547,9 +547,11 @@ never places a script.
 
 A provider decides which pages from the facts and answers nothing for the rest. It is asked
 as core, not as the visitor, so its pieces are the same for everyone who reads the page; it
-must not answer anything a visitor of that page may not see. Built pages carry the pieces:
-enabling or disabling the plugin, switching the provider on or off or moving it in Settings
-› Providers, or a change to what its run read, builds the pages again.
+must not answer anything a visitor of that page may not see. Every enabled plugin's
+provider is asked, in the order the plugins were installed; none replaces another, so site
+output is not in Settings › Providers and `provider.set` refuses it. The plugin's own switch
+turns its output off. Built pages carry the pieces: enabling or disabling the plugin, or a
+change to what its run read, builds the pages again.
 
 ### Visitors' requests
 

@@ -1,7 +1,7 @@
-//! Core's half of the `site.output` contract (`publr/site.zig`): every enabled provider's
-//! pieces for a page, in the administrator's order, through the mod `site.pieces`, then
-//! written by core itself: meta and links escaped and checked, JSON-LD written from its
-//! value, markup through the sanitizer.
+//! Core's half of the `site.output` contract (`publr/site.zig`): every enabled plugin's
+//! pieces for a page, in the order the plugins were installed, through the mod
+//! `site.pieces`, then written by core itself: meta and links escaped and checked, JSON-LD
+//! written from its value, markup through the sanitizer.
 const std = @import("std");
 const sdk = @import("../sdk.zig");
 const public = @import("../publr/site.zig");
@@ -15,9 +15,6 @@ pub const Pieces = public.Pieces;
 pub const Meta = public.Meta;
 pub const Link = public.Link;
 pub const contract = public.output;
-/// What a built page carrying the pieces depends on for the providers' choice
-/// (`contract.choice_dependency_key`).
-pub const choice_key = "providers:" ++ public.output.contract_name;
 
 pub const meta_max: u32 = 64;
 pub const links_max: u32 = 32;
@@ -59,11 +56,16 @@ pub fn collect(page_ctx: *sdk.Ctx, page: Page) sdk.Error!Output {
     asking.caller = .system;
 
     const ctx = &asking;
-    const found = try contract_module.providers(ctx, contract, .{});
+    // Every provider of an enabled plugin, in the order they were installed: none replaces
+    // another, so there is no switch or order to choose (the plugin's own switch is it).
+    const found = try contract_module.listed(ctx, contract.contract_name);
     var all: Pieces = .{};
     var placed: std.ArrayList(Placed) = .empty;
 
-    for (found) |provider| {
+    for (found) |one| {
+        const provider: contract_module.Provider(contract) = .{
+            .registered = one.provider,
+        };
         var given = try provider.call(ctx, .pieces, page);
 
         try place(ctx, &placed, provider.registered.plugin, given.scripts);

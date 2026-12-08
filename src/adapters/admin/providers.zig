@@ -14,6 +14,7 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/settings/providers";
+const site_contract = @import("../../publr/site.zig").output.contract_name;
 const Row = std.meta.Child(@FieldType(views.Providers.ContractsItem, "providers"));
 pub const routes_count: u32 = 2;
 
@@ -147,6 +148,12 @@ fn add_new(
     name: []const u8,
 ) Error!void {
     std.debug.assert(name.len > 0);
+
+    // Site output is every plugin's at once, none replacing another: nothing to choose here.
+    // Its plugin's page says what it adds, and the plugin's own switch turns it off.
+    if (std.mem.eql(u8, name, site_contract)) {
+        return;
+    }
 
     for (names.items) |each| {
         if (std.mem.eql(u8, each, name)) {

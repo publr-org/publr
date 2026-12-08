@@ -1,5 +1,5 @@
-//! A plugin's page, Scripts on your pages: the scripts it may put on the site's pages, each
-//! approved or not, and the Approve and Revoke behind each (`site_script.*`).
+//! A plugin's page, Adds to every page: the scripts it may put on the site's pages, each
+//! approved or not, and the Remove and Add to pages behind each (`site_script.*`).
 const std = @import("std");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
@@ -20,7 +20,7 @@ pub fn register(router: anytype) void {
     router.post(back ++ "/:name/scripts", &decide);
 }
 
-/// Where Approve and Revoke post for `plugin`.
+/// Where Remove and Add to pages post for `plugin`.
 pub fn action_of(session: *Session, plugin: []const u8) Error![]const u8 {
     std.debug.assert(plugin.len > 0);
 
@@ -54,7 +54,7 @@ pub fn rows(session: *Session, plugin: []const u8) Error!?[]const Item {
     return items;
 }
 
-/// Approve (`approve=yes`) or Revoke the script the form names, then back to the plugin.
+/// Add to pages (`approve=yes`) or Remove the script the form names, then back to the plugin.
 pub fn decide(request: *Request, response: *Response, ctx: *Context) Error!void {
     var post = try admin.accept(request, response, ctx, back) orelse return;
     const session = &post.session;

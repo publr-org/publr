@@ -7,6 +7,7 @@ const scenarios_remotes = @import("scenarios_remotes.zig");
 const registry = @import("../registry.zig");
 const store = @import("../../store.zig");
 const site_script = @import("../../operations/site_script.zig");
+const provider = @import("../../operations/provider.zig");
 
 const Scenario = scenarios.Scenario;
 const module = @embedFile("sandboxed_plugin_sampler");
@@ -153,4 +154,37 @@ test "site output: a script reaches pages once approved as it is, and leaves whe
         "https://cdn.sampler.example/pixel.js",
         listed.scripts[1].src,
     );
+}
+
+test "site output: no provider choice, the plugin's own switch is the only one" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenarios_remotes.put(&scenario, "sampler.wasm", module);
+    try scenarios_remotes.enable(&scenario, "sampler");
+
+    const page: site_output.Page = .{
+        .app = "www",
+        .path = "/",
+    };
+
+    // A choice kept from before is not read: the pieces still come.
+    const system = scenario.ctx(.system);
+
+    try store.settings.set(
+        system.db,
+        "providers.site.output",
+        "{\"order\":[],\"off\":[\"sampler\"]}",
+        0,
+    );
+    try std.testing.expect(has((try written(&scenario, page)).end, "Sampled <b>here</b>"));
+
+    var admin = scenario.ctx(scenarios.admin);
+    const refused = registry.SDK.dispatch(&admin, provider.Set, .{
+        .contract = "site.output",
+        .off = &.{"sampler"},
+    });
+
+    try std.testing.expectError(error.Invalid, refused);
 }

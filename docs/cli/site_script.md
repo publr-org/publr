@@ -7,8 +7,8 @@ name ([What a plugin adds to every page](../plugins.md#what-a-plugin-adds-to-eve
 Publr writes it before `</body>` only once it is approved as it is now: a new version of the
 plugin that changes its address or its file shows it as not approved again. Approving or
 revoking builds the pages again. Administrators only; no plugin may call these. The same is
-under Settings › Plugins › the plugin, Scripts on your pages. Back to the
-[CLI reference](../cli.md).
+under Settings › Plugins › the plugin, Adds to every page (Remove and Add to pages). Back
+to the [CLI reference](../cli.md).
 
 | Command | What |
 |---|---|

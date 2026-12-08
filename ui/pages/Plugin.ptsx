@@ -104,7 +104,7 @@ export type PluginProps = {
     file_bytes: number;
     approved: boolean;
   }>;
-  /** Where Approve and Revoke post. */
+  /** Where Remove and Add to pages post. */
   scripts_action: string;
 };
 
