@@ -95,22 +95,20 @@ fn plugin_tab(
         .after = filters.after,
         .limit = page_size,
     }) catch |err| return admin.fail(&session, err, plugins_back);
-    const own = try std.fmt.allocPrint(arena, "{s}/{s}", .{ plugins_back, name });
-    const here = try std.fmt.allocPrint(arena, "{s}/ledger", .{own});
-    const gone = detail == null;
+    const here = try std.fmt.allocPrint(arena, "{s}/{s}/ledger", .{ plugins_back, name });
+    const plugin_head = @import("plugins/head.zig");
+    const Head = views.PluginLedger.Head;
 
     try admin.screen(&session, .ok, views.PluginLedger, .{
-        .name = name,
-        .summary = if (detail) |found| found.summary else "",
-        .gone = gone,
-        .overview_href = if (gone) "" else own,
-        .plugins_href = plugins_back,
-        .log_href = if (gone) "" else try std.fmt.allocPrint(arena, "{s}/log", .{own}),
-        .webhooks_href = if (@import("plugins/webhooks.zig").has_webhooks(&session, name))
-            try std.fmt.allocPrint(arena, "{s}/webhooks", .{own})
+        .head = if (detail) |found|
+            try plugin_head.of(Head, &session, found, .ledger)
         else
-            "",
-        .ledger_href = here,
+            try plugin_head.gone(Head, name, here),
+        .kept = if (detail == null)
+            &.{}
+        else
+            try plugin_head.kept_of([]views.PluginLedger.KeptItem, &session, name),
+        .gone = detail == null,
         .names = try names_of(&session, name, filters.name),
         .unit = filters.unit,
         .holder = admin.query_param(&session, "holder") orelse "",

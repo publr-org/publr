@@ -1,0 +1,59 @@
+import { Publr } from "publr-jsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+/** What every page of one plugin shows at its top, the same on each (PluginActions,
+ * PluginMeta, PluginTabs in an IndexPage's slots): filled by the server's `plugins/head.zig`. */
+export type PluginHead = {
+  name: string;
+  summary: string;
+  version: string;
+  /** Built into this binary: always running; nothing here to enable, update or remove. */
+  built_in: boolean;
+  enabled: boolean;
+  /** The plugins list it is under: the Built-in tab for a built-in plugin. */
+  plugins_href: string;
+  /** The tab lit: `overview`, `log`, `webhooks`, `ledger`, or `none` on a Manage page. */
+  tab: string;
+  overview_href: string;
+  log_href: string;
+  /** Empty when it declares no webhooks. */
+  webhooks_href: string;
+  /** Empty when it keeps no ledger. */
+  ledger_href: string;
+  /** The version of a newer module waiting to be applied; empty for none. */
+  update: string;
+  update_href: string;
+  /** The version the last update replaced, to roll back to; empty for none. */
+  previous: string;
+  enable_href: string;
+  /** It asks for nothing: Enable starts it without a review. */
+  enable_direct: boolean;
+  /** No plugin it needs is missing. */
+  can_enable: boolean;
+  disable_action: string;
+  rollback_action: string;
+  remove_action: string;
+};
+
+/** The row under a plugin's title on each of its pages: whether it runs, and its version. */
+export function PluginMeta({ head }: { head: PluginHead }) {
+  return (
+    <div class="contents">
+      {head.version === "" ? (
+        <Status tone="neutral">{Publr.t("Uninstalled")}</Status>
+      ) : head.built_in ? (
+        <Status tone="success">{Publr.t("Built in")}</Status>
+      ) : head.enabled ? (
+        <Status tone="success">{Publr.t("Enabled")}</Status>
+      ) : (
+        <Status tone="neutral">{Publr.t("Disabled")}</Status>
+      )}
+      {head.version !== "" && (
+        <Text as="span" variant="body-sm" tone="muted">
+          {Publr.t("Version {version}", { version: head.version })}
+        </Text>
+      )}
+    </div>
+  );
+}

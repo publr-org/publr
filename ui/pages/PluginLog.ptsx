@@ -1,11 +1,13 @@
 import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PluginActions } from "../components/PluginActions.ptsx";
+import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { PluginTabs } from "../components/PluginTabs.ptsx";
+import type { PluginHead } from "../components/PluginMeta.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Code } from "@publr/ui/Code.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
@@ -17,18 +19,9 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
 
 export type PluginLogProps = {
-  name: string;
-  summary: string;
-  /** The plugin's own page, for the Overview tab. */
-  overview_href: string;
-  /** The plugins list it is under: the Built-in tab for a built-in plugin. */
-  plugins_href: string;
-  /** This page. */
-  log_href: string;
-  /** Its Webhooks tab; empty when it declares none. */
-  webhooks_href?: string;
-  /** Its Ledger tab; empty when it keeps no ledger. */
-  ledger_href?: string;
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
   /** The lines, newest first. */
   lines: Array<{
     /** The day, `YYYY-MM-DD`, UTC. */
@@ -46,22 +39,15 @@ export type PluginLogProps = {
 };
 
 /** What one plugin logged with `ctx.log`, newest first, read only: its Log tab. */
-export function PluginLog({ name, summary, overview_href, plugins_href, log_href, webhooks_href = "", ledger_href = "", lines, older_href }: PluginLogProps) {
+export function PluginLog({ head, kept, lines, older_href }: PluginLogProps) {
   return (
     <IndexPage
-      title={name}
-      parents={[{ label: Publr.t("Plugins"), href: plugins_href }]}
-      description={summary}
-      tabs={
-        <TabNav label={name}>
-          <TabNavLink href={overview_href}>{Publr.t("Overview")}</TabNavLink>
-          <TabNavLink href={log_href} active>
-            {Publr.t("Log")}
-          </TabNavLink>
-          {webhooks_href !== "" && <TabNavLink href={webhooks_href}>{Publr.t("Webhooks")}</TabNavLink>}
-          {ledger_href !== "" && <TabNavLink href={ledger_href}>{Publr.t("Ledger")}</TabNavLink>}
-        </TabNav>
-      }
+      title={head.name}
+      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      description={head.summary}
+      actions={!head.built_in && <PluginActions head={head} kept={kept} />}
+      meta={<PluginMeta head={head} />}
+      tabs={<PluginTabs head={head} />}
       empty={
         lines.length === 0 && (
           <Empty>

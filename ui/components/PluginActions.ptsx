@@ -1,0 +1,43 @@
+import { Publr } from "publr-jsx";
+import { UninstallPlugin } from "./UninstallPlugin.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import type { PluginHead } from "./PluginMeta.ptsx";
+
+/** A plugin's actions in its head: uninstall, roll back, review an update, enable or
+ * disable. */
+export function PluginActions({
+  head,
+  kept,
+}: {
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
+}) {
+  return (
+    <div class="contents">
+      <UninstallPlugin name={head.name} action={head.remove_action} pieces={kept} />
+      {head.previous !== "" && (
+        <form method="post" action={head.rollback_action}>
+          <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+          <Button type="submit" hierarchy="secondary">{Publr.t("Roll back to {version}", { version: head.previous })}</Button>
+        </form>
+      )}
+      {head.update !== "" && (
+        <Button href={head.update_href} hierarchy="secondary">{Publr.t("Review {version}", { version: head.update })}</Button>
+      )}
+      {head.enabled ? (
+        <form method="post" action={head.disable_action}>
+          <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+          <Button type="submit" hierarchy="secondary">{Publr.t("Disable")}</Button>
+        </form>
+      ) : !head.can_enable ? null : head.enable_direct ? (
+        <form method="post" action={head.enable_href}>
+          <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+          <Button type="submit">{Publr.t("Enable")}</Button>
+        </form>
+      ) : (
+        <Button href={head.enable_href}>{Publr.t("Enable")}</Button>
+      )}
+    </div>
+  );
+}

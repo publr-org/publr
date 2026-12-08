@@ -1,0 +1,37 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PluginActions } from "../components/PluginActions.ptsx";
+import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { PluginTabs } from "../components/PluginTabs.ptsx";
+import type { PluginHead } from "../components/PluginMeta.ptsx";
+import { PluginScripts } from "../components/PluginScripts.ptsx";
+
+export type PluginManageScriptsProps = {
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
+  /** Where Remove and Add to pages post. */
+  action: string;
+  scripts: Array<{ name: string; reason: string; src: string; file_bytes: number; approved: boolean }>;
+};
+
+/** What a plugin adds to every page of the site: each script, with Remove or Add to pages. */
+export function PluginManageScripts({ head, kept, action, scripts }: PluginManageScriptsProps) {
+  return (
+    <IndexPage
+      title={head.name}
+      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      description={head.summary}
+      actions={!head.built_in && <PluginActions head={head} kept={kept} />}
+      meta={<PluginMeta head={head} />}
+      tabs={<PluginTabs head={head} />}
+    >
+      <PluginScripts
+        scripts={scripts}
+        action={action}
+        csrf={Publr.request.session.csrf}
+        overview_href={head.overview_href}
+      />
+    </IndexPage>
+  );
+}

@@ -3,6 +3,7 @@ import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { ConfirmAction } from "../components/ConfirmAction.ptsx";
 import { IndexSection } from "../components/IndexSection.ptsx";
 import { PluginRequests } from "../components/PluginRequests.ptsx";
+import { PluginSecrets } from "../components/PluginSecrets.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 
@@ -18,7 +19,7 @@ export type PluginReviewProps = {
   discard_action: string;
   /** The heading over `requests`: what installing asks, or an update's new permissions. */
   requests_title: string;
-  /** What the plugin asks for that it does not hold, low to high. */
+  /** What the plugin asks for that it does not hold, the riskiest first. */
   requests: Array<{
     key: string;
     sentence: string;
@@ -32,7 +33,6 @@ export type PluginReviewProps = {
     takes_domains: boolean;
     domains: string;
     anywhere: boolean;
-    secrets: Array<{ name: string; label: string; help: string; set: boolean; status: string }>;
   }>;
   /** On an update, what it holds already. */
   granted: Array<{
@@ -48,8 +48,9 @@ export type PluginReviewProps = {
     takes_domains: boolean;
     domains: string;
     anywhere: boolean;
-    secrets: Array<{ name: string; label: string; help: string; set: boolean; status: string }>;
   }>;
+  /** Enabling: the secrets it declares, each optional, pasted now or later. */
+  secrets: Array<{ name: string; label: string; help: string; set: boolean; status: string }>;
   /** What allowing grants, in a sentence. */
   note_text: string;
   /** What stops it, each in plain words: plugins it needs that do not fit (enabling), or
@@ -63,7 +64,7 @@ export type PluginReviewProps = {
 };
 
 /** What enabling or updating a plugin grants, before it is done: every request with the
- * plugin's reason and risk, low to high, and (enabling) a switch for each key and each flag
+ * plugin's reason and risk, the riskiest first, and (enabling) a switch for each key and each flag
  * it asked for, set as asked; allowed from the title band with what is left on. */
 export function PluginReview({
   title,
@@ -75,6 +76,7 @@ export function PluginReview({
   requests_title,
   requests,
   granted,
+  secrets,
   note_text,
   stops_title,
   stops,
@@ -128,6 +130,11 @@ export function PluginReview({
         >
           <PluginRequests requests={requests} />
         </IndexSection>
+        {secrets.length > 0 && (
+          <IndexSection title={Publr.t("Secrets")} padded>
+            <PluginSecrets secrets={secrets} editable />
+          </IndexSection>
+        )}
       </form>
       {granted.length > 0 && (
         <IndexSection title={Publr.t("It already may")}>

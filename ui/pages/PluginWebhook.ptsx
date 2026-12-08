@@ -1,0 +1,228 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { IndexSection } from "../components/IndexSection.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Code } from "@publr/ui/Code.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type PluginWebhookProps = {
+  /** The webhook's name: `ping`. */
+  name: string;
+  /** The plugin it belongs to. */
+  plugin: string;
+  plugins_href: string;
+  plugin_href: string;
+  /** The plugin's Webhooks tab: the list. */
+  list_href: string;
+  /** `setup` or `deliveries`. */
+  tab: string;
+  setup_href: string;
+  deliveries_href: string;
+  /** The whole address to paste into the sender's settings. */
+  url: string;
+  /** The secret its deliveries are signed with, by name; empty for none. */
+  secret: string;
+  secret_label: string;
+  /** Where to find the key, as the plugin says. */
+  secret_help: string;
+  secret_set: boolean;
+  /** Where the key is kept (`secret:<NAME>`), landing back here. */
+  action: string;
+  /** What was sent to it, newest first. */
+  deliveries: Array<{
+    date: string;
+    time: string;
+    /** The address it came from. */
+    sender: string;
+    /** `waiting`, `ran`, `failed`, `refused` or `unreadable`. */
+    result: string;
+    problem: string;
+    /** What its run logged. */
+    lines: string;
+    /** Where Run again posts; empty for one whose signature did not hold. */
+    run_action: string;
+  }>;
+  /** What the last post did, or why it was refused; empty for nothing. */
+  notice: string;
+  problem: string;
+};
+
+/** One webhook of a plugin: its Setup (the address to paste into the sender's settings and
+ * the key both sides share, never shown once kept) and its Deliveries (what was sent, how
+ * each run went, Run again). */
+export function PluginWebhook({
+  name,
+  plugin,
+  plugins_href,
+  plugin_href,
+  list_href,
+  tab,
+  setup_href,
+  deliveries_href,
+  url,
+  secret,
+  secret_label,
+  secret_help,
+  secret_set,
+  action,
+  deliveries,
+  notice,
+  problem,
+}: PluginWebhookProps) {
+  return (
+    <IndexPage
+      title={name}
+      parents={[
+        { label: Publr.t("Plugins"), href: plugins_href },
+        { label: plugin, href: plugin_href },
+        { label: Publr.t("Webhooks"), href: list_href },
+      ]}
+      meta={
+        <div class="contents">
+          {secret === "" ? (
+            <Status tone="neutral">{Publr.t("No key")}</Status>
+          ) : secret_set ? (
+            <Status tone="success">{Publr.t("Key set")}</Status>
+          ) : (
+            <Status tone="warning">{Publr.t("Needs a key")}</Status>
+          )}
+        </div>
+      }
+      tabs={
+        <TabNav label={name}>
+          <TabNavLink href={setup_href} active={tab === "setup"}>
+            {Publr.t("Setup")}
+          </TabNavLink>
+          <TabNavLink href={deliveries_href} active={tab === "deliveries"}>
+            {Publr.t("Webhook Logs")}
+          </TabNavLink>
+        </TabNav>
+      }
+      notice={
+        problem !== "" || notice !== "" || (secret !== "" && !secret_set) ? (
+          <div class="flex flex-col gap-3">
+            {problem !== "" && <Callout tone="error" title={Publr.t("Not done")}>{problem}</Callout>}
+            {notice !== "" && <Callout title={notice} />}
+            {secret !== "" && !secret_set && (
+              <Callout tone="warning" title={Publr.t("Needs a key")}>
+                {Publr.t("Every delivery is refused until the key is set here and at the sender.")}
+              </Callout>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      {tab === "setup" ? (
+        <IndexSection title={Publr.t("Setup")} padded>
+        <form id="webhook-setup" method="post" action={action} class="flex max-w-4xl flex-col gap-6">
+          <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+          <input type="hidden" name="next" value={"webhook:" + name} />
+          <Field>
+            <FieldLabel htmlFor="webhook-url">{Publr.t("Address")}</FieldLabel>
+            <Input id="webhook-url" value={url} readOnly mono />
+            <FieldDescription>
+              {Publr.t("Paste it into the sending service's webhook settings. It takes POST only.")}
+            </FieldDescription>
+          </Field>
+          {secret !== "" && (
+            <Field>
+              <FieldLabel htmlFor="webhook-key">{secret_label}</FieldLabel>
+              <Input
+                type="password"
+                id="webhook-key"
+                name={"secret:" + secret}
+                autocomplete="off"
+                placeholder={secret_set ? "••••••••••••••••" : Publr.t("Paste the key")}
+              />
+              <FieldDescription>
+                {secret_set
+                  ? Publr.t("Publr never shows it again; paste a new key over the dots to replace it.")
+                  : Publr.t("The same key goes into the sender's settings: a delivery is taken only when its signature holds.")}
+              </FieldDescription>
+              {secret_help !== "" && <Text as="p" variant="body-sm" tone="muted">{secret_help}</Text>}
+              <div class="flex items-center gap-2 pt-1">
+                <Code>{secret}</Code>
+                <Text as="span" variant="body-xs" tone="muted">{Publr.t("Kept with your other secrets under Settings › Security.")}</Text>
+              </div>
+            </Field>
+          )}
+          <div>
+            <Button type="submit">{Publr.t("Save")}</Button>
+          </div>
+        </form>
+        </IndexSection>
+      ) : deliveries.length === 0 ? (
+        <Empty>
+          <EmptyTitle>{Publr.t("Nothing sent yet")}</EmptyTitle>
+          <EmptyDescription>{Publr.t("What other servers send to this address shows here.")}</EmptyDescription>
+        </Empty>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{Publr.t("Received")}</TableHead>
+              <TableHead>{Publr.t("From")}</TableHead>
+              <TableHead>{Publr.t("Result")}</TableHead>
+              <TableHead> </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {deliveries.map((delivery) => (
+              <TableRow>
+                <TableCell classes="whitespace-nowrap">
+                  <Text variant="body-sm" tone="muted">{`${delivery.date} ${delivery.time}`}</Text>
+                </TableCell>
+                <TableCell>
+                  <Text variant="body-sm">{delivery.sender}</Text>
+                </TableCell>
+                <TableCell>
+                  {delivery.result === "ran" ? (
+                    <Status tone="success">{Publr.t("Ran")}</Status>
+                  ) : delivery.result === "waiting" ? (
+                    <Status tone="neutral">{Publr.t("Waiting to run")}</Status>
+                  ) : delivery.result === "refused" ? (
+                    <Status tone="error">{Publr.t("Signature not verified")}</Status>
+                  ) : delivery.result === "unreadable" ? (
+                    <Status tone="error">{Publr.t("Body did not read")}</Status>
+                  ) : (
+                    <Status tone="error">{Publr.t("Failed")}</Status>
+                  )}
+                  {delivery.problem !== "" && <Text variant="body-sm">{delivery.problem}</Text>}
+                  {delivery.lines !== "" && <Code classes="block whitespace-pre-wrap">{delivery.lines}</Code>}
+                </TableCell>
+                <TableCell>
+                  {delivery.run_action !== "" && (
+                    <form method="post" action={delivery.run_action} class="flex justify-end">
+                      <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                      <input type="hidden" name="hook" value={name} />
+                      <Button hierarchy="secondary" size="sm" type="submit">
+                        {Publr.t("Run again")}
+                      </Button>
+                    </form>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </IndexPage>
+  );
+}

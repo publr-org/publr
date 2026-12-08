@@ -20,13 +20,17 @@ pub const Webhook = struct {
     name: []const u8,
     /// The address, below the site's: `/_webhooks/<plugin>.<name>`.
     path: []const u8,
+    /// The secret a delivery's signature is checked with, by name (`SHOP_WEBHOOK_KEY`):
+    /// set where the webhook is shown, and listed with every secret.
+    secret: []const u8 = "",
 };
 
 pub const List = struct {
     pub const name = "webhook.list";
     pub const description = "A plugin's webhooks and what was sent to them, newest first";
     pub const details =
-        \\Administrators only. Each webhook with its address, then the last 100 deliveries:
+        \\Administrators only. Each webhook with its address and the secret it is signed with,
+        \\then the last 100 deliveries:
         \\when, from where, whether the signature held, and the result: `waiting` (to run),
         \\`ran`, `failed` (after every try), `refused` (signature) or `unreadable` (body).
         \\Changes nothing.
@@ -46,6 +50,7 @@ pub const List = struct {
         .webhooks = &.{.{
             .name = "paid",
             .path = "/_webhooks/shop.paid",
+            .secret = "SHOP_WEBHOOK_KEY",
         }},
         .deliveries = &.{.{
             .id = 3,

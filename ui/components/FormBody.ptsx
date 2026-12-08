@@ -89,7 +89,7 @@ export function FormBody({
         )}
         {!bare && banner}
         {!bare && tabs && (
-          <div class={["flex items-center gap-4 border-y border-border py-2", stacked ? "px-4" : "px-5"]}>
+          <div class={["flex items-center gap-4 border-border py-2", meta ? "border-b" : "border-y", stacked ? "px-4" : "px-5"]}>
             {tabs}
           </div>
         )}

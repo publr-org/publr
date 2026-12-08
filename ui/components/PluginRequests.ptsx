@@ -1,9 +1,7 @@
 import { Publr } from "publr-jsx";
 import { Code } from "@publr/ui/Code.ptsx";
 import { Field } from "@publr/ui/Field.ptsx";
-import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
 import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
-import { Input } from "@publr/ui/Input.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Switch } from "@publr/ui/Switch.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
@@ -36,32 +34,32 @@ export type PluginRequestsProps = {
     domains: string;
     /** `*` is among them: it can reach any address on the internet. */
     anywhere: boolean;
-    /** `http.fetch`: the secrets the plugin declares, which its requests carry. */
-    secrets: Array<{
-      name: string;
-      label: string;
-      /** Where to find it, as the plugin says. */
-      help: string;
-      set: boolean;
-      /** "Set", or "Set, shared with ai_openai" when other plugins name it too. */
-      status: string;
-    }>;
   }>;
 };
 
-/** What a plugin wants to do, one request a row of a table under its section's heading: what
- * it would do, why ("because it: ..."), the types it names, the permission's key; then how
- * risky it is with the flags on now, where it stands, and (editable) a switch for the key and
- * one for each flag it asked for, set as asked. The form around the table posts them: `keys`
- * names every row, `on` the keys switched on, each flag's name the keys it is on for, and
- * `domains` the box of domains `http.fetch` may reach, one a line. Under `http.fetch`, a field
- * for each secret the plugin declares, posted as `secret:<NAME>`: optional, write-only ("Set"
- * with Replace, never the value). */
+/** What a plugin wants to do, grouped by risk with the flags on now, the riskiest first, one
+ * label a group; one request a row: what it would do, why ("because it: ..."), the types it
+ * names, the permission's key; then where it stands, and (editable) a switch for the key and
+ * one for each flag it asked for, set as asked. The form around it posts them: `keys` names
+ * every row, `on` the keys switched on, each flag's name the keys it is on for, and `domains`
+ * the box of domains `http.fetch` may reach, one a line. Secrets are not here: they are the
+ * plugin's own (PluginSecrets), or set beside the feature that uses them (a webhook's key). */
 export function PluginRequests({ requests, inset = true }: PluginRequestsProps) {
   return (
     <div class="flex flex-col" data-part="plugin-requests">
-      <div class="contents">
-        {requests.map((request) => (
+      {["high", "medium", "low"].map((tier) =>
+        requests.some((request) => request.tier === tier) && (
+      <div class="flex flex-col" data-tier={tier}>
+        <div class={["border-t border-border pt-4 pb-1 first:border-t-0", inset ? "px-5" : ""]}>
+          {tier === "high" ? (
+            <Status tone="error">{Publr.t("High risk")}</Status>
+          ) : tier === "medium" ? (
+            <Status tone="warning">{Publr.t("Medium risk")}</Status>
+          ) : (
+            <Status tone="neutral">{Publr.t("Low risk")}</Status>
+          )}
+        </div>
+        {requests.filter((request) => request.tier === tier).map((request) => (
           <div class={["flex items-start justify-between gap-6 border-b border-border py-4 last:border-b-0", inset ? "px-5" : "first:pt-0"]}>
             <div class="min-w-0 flex-1">
               <div class="flex min-w-0 flex-col gap-1 py-1.5" data-key={request.key}>
@@ -98,60 +96,10 @@ export function PluginRequests({ requests, inset = true }: PluginRequestsProps) 
                     )}
                   </div>
                 )}
-                {request.secrets.length > 0 && (
-                  <div class="flex flex-col gap-3 pt-2" data-part="secrets">
-                    {request.secrets.map((secret) => (
-                      <Field>
-                        <FieldLabel htmlFor={"secret-" + secret.name}>{secret.label}</FieldLabel>
-                        {secret.help !== "" && <FieldDescription>{secret.help}</FieldDescription>}
-                        <div class="flex flex-wrap items-center gap-2" data-secret={secret.name}>
-                          <Code>{secret.name}</Code>
-                          {secret.set ? (
-                            <Status tone="success">{secret.status}</Status>
-                          ) : (
-                            <Status tone="warning">{Publr.t("Not set")}</Status>
-                          )}
-                        </div>
-                        {request.editable && !secret.set && (
-                          <Input
-                            type="password"
-                            id={"secret-" + secret.name}
-                            name={"secret:" + secret.name}
-                            autocomplete="off"
-                            placeholder={Publr.t("Optional: paste it now or later")}
-                          />
-                        )}
-                        {request.editable && secret.set && (
-                          <details data-part="replace">
-                            <summary class="inline-flex cursor-pointer">
-                              <Text as="span" variant="body-sm">{Publr.t("Replace")}</Text>
-                            </summary>
-                            <div class="pt-2">
-                              <Input
-                                type="password"
-                                id={"secret-" + secret.name}
-                                name={"secret:" + secret.name}
-                                autocomplete="off"
-                                placeholder={Publr.t("Paste a new value")}
-                              />
-                            </div>
-                          </details>
-                        )}
-                      </Field>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
             <div class="flex shrink-0 flex-col items-end">
               <div class="flex flex-wrap items-center justify-end gap-3">
-                {request.tier === "high" ? (
-                  <Status tone="error">{Publr.t("High risk")}</Status>
-                ) : request.tier === "medium" ? (
-                  <Status tone="warning">{Publr.t("Medium risk")}</Status>
-                ) : (
-                  <Status tone="neutral">{Publr.t("Low risk")}</Status>
-                )}
                 {request.state === "granted" && <Status tone="success">{Publr.t("Granted")}</Status>}
                 {request.state === "pending" && <Status tone="review">{Publr.t("Pending")}</Status>}
                 {request.state === "denied" && <Status tone="error">{Publr.t("Denied")}</Status>}
@@ -167,6 +115,8 @@ export function PluginRequests({ requests, inset = true }: PluginRequestsProps) 
           </div>
         ))}
       </div>
+        ),
+      )}
     </div>
   );
 }

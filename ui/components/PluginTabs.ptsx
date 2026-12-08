@@ -1,0 +1,33 @@
+import { Publr } from "publr-jsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+import type { PluginHead } from "./PluginMeta.ptsx";
+
+/** A plugin's tabs, the same on each of its pages: Overview, Log, and Webhooks and Ledger when
+ * it has them; on a Manage page none is lit. */
+export function PluginTabs({ head }: { head: PluginHead }) {
+  return (
+    <TabNav label={head.name}>
+      {head.overview_href !== "" && (
+        <TabNavLink href={head.overview_href} active={head.tab === "overview"}>
+          {Publr.t("Overview")}
+        </TabNavLink>
+      )}
+      {head.log_href !== "" && (
+        <TabNavLink href={head.log_href} active={head.tab === "log"}>
+          {Publr.t("Log")}
+        </TabNavLink>
+      )}
+      {head.webhooks_href !== "" && (
+        <TabNavLink href={head.webhooks_href} active={head.tab === "webhooks"}>
+          {Publr.t("Webhooks")}
+        </TabNavLink>
+      )}
+      {head.ledger_href !== "" && (
+        <TabNavLink href={head.ledger_href} active={head.tab === "ledger"}>
+          {Publr.t("Ledger")}
+        </TabNavLink>
+      )}
+    </TabNav>
+  );
+}

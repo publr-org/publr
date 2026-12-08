@@ -1,0 +1,9 @@
+/** One line of a summary on a plugin's overview: what, and where it stands at the end. */
+export function PluginSummaryLine({ children, end }: { children?: JSX.Element; end?: JSX.Element }) {
+  return (
+    <div class="flex items-start justify-between gap-4">
+      <div class="flex min-w-0 flex-col gap-0.5">{children}</div>
+      <div class="flex shrink-0 items-center gap-2">{end}</div>
+    </div>
+  );
+}

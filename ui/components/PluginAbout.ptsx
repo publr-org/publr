@@ -1,20 +1,21 @@
 import { Publr } from "publr-jsx";
-import { Text } from "@publr/ui/Text.ptsx";
+import { IndexSection } from "./IndexSection.ptsx";
 
 export type PluginAboutProps = {
-  /** The plugin it comes from, named on the box. */
+  /** The plugin it comes from. */
   name: string;
   /** Its HTML, already sanitized to the admin profile. */
   children?: JSX.Element;
 };
 
-/** What a plugin says about itself, in a box the admin draws and names after it, so it
- * never reads as the admin speaking. */
+/** What a plugin says about itself: a section of the page like the others, headed as the
+ * plugin's own words so it never reads as the admin speaking. */
 export function PluginAbout({ name, children }: PluginAboutProps) {
   return (
-    <section class="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 px-5 py-4" data-part="plugin-about">
-      <Text as="span" variant="body-xs" tone="muted">{Publr.t("From {name}", { name })}</Text>
-      <div data-plugin-html="">{children}</div>
-    </section>
+    <IndexSection title={Publr.t("About")} description={Publr.t("In {name}'s own words.", { name })} padded>
+      <div class="text-sm leading-6 text-foreground" data-part="plugin-about" data-plugin-html="">
+        {children}
+      </div>
+    </IndexSection>
   );
 }

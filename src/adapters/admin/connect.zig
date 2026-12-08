@@ -113,11 +113,12 @@ fn remove(request: *Request, response: *Response, ctx: *Context) Error!void {
     try session.response.redirect(.see_other, page);
 }
 
+/// The plugin's Connections page, where a connection lands after Connect or Disconnect.
 fn page_of(arena: std.mem.Allocator, plugin: []const u8) Error![]const u8 {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(plugins_path[0] == '/');
 
-    return std.fmt.allocPrint(arena, "{s}/{s}", .{ plugins_path, plugin });
+    return std.fmt.allocPrint(arena, "{s}/{s}/connections", .{ plugins_path, plugin });
 }
 
 /// A connection as the round trip needs it: where it lands after, and its return path.
@@ -149,13 +150,14 @@ fn listed(session: *Session, plugin: []const u8, name: []const u8) Error!?Listed
     return null;
 }
 
-/// The plugin page's Connections: each with its state, where Connect goes and Disconnect
-/// posts, the whole return address to register, and the client id's label.
+/// A plugin's Connections as a page's `Item`: each with its state, where Connect goes and
+/// Disconnect posts, the whole return address to register, and the client id's label.
 pub fn rows(
+    comptime Item: type,
     session: *Session,
     plugin: []const u8,
     secrets: anytype,
-) Error![]views.Plugin.ConnectionsItem {
+) Error![]Item {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(secrets.len <= 32);
 
@@ -163,7 +165,7 @@ pub fn rows(
     const out = registry.SDK.dispatch(&session.ctx, connection_operations.List, .{
         .plugin = plugin,
     }) catch return &.{};
-    const shown = try arena.alloc(views.Plugin.ConnectionsItem, out.connections.len);
+    const shown = try arena.alloc(Item, out.connections.len);
 
     for (out.connections, shown) |connection, *row| {
         row.* = .{

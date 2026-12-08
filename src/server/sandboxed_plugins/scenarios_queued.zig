@@ -121,7 +121,8 @@ test "an installed plugin's webhook: a signed delivery runs in its sandbox, once
 
     // Opened in a browser: the address exists, but only takes POST; an unknown one is not
     // there at all.
-    const opened = try send(&app, arena, "GET /_webhooks/sampler.ping HTTP/1.1\r\nHost: h\r\n\r\n", "");
+    const known = "GET /_webhooks/sampler.ping HTTP/1.1\r\nHost: h\r\n\r\n";
+    const opened = try send(&app, arena, known, "");
 
     try std.testing.expectEqual(405, opened.status.code());
     try std.testing.expectEqualStrings("POST", opened.header("Allow").?);

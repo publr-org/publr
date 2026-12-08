@@ -23,7 +23,6 @@ export type SettingsAiPermissionsProps = {
     takes_domains: boolean;
     domains: string;
     anywhere: boolean;
-    secrets: Array<{ name: string; label: string; help: string; set: boolean; status: string }>;
   }>;
   /** Compiled in: its permissions are the build's, shown but not switched. */
   built_in: boolean;

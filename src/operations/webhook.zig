@@ -42,6 +42,7 @@ pub const List = struct {
                 try webhooks.append(ctx.arena, .{
                     .name = Declared.name,
                     .path = "/_webhooks/" ++ owner ++ "." ++ Declared.name,
+                    .secret = Declared.secret,
                 });
             }
         }
@@ -59,6 +60,7 @@ pub const List = struct {
                             in.plugin,
                             declared.name,
                         }),
+                        .secret = declared.secret,
                     });
                 }
             }

@@ -49,16 +49,8 @@ pub fn show(
     const oldest = if (listed.lines.len == page_size) listed.lines[page_size - 1].id else 0;
 
     try admin.screen(&session, .ok, views.PluginLog, .{
-        .name = name,
-        .summary = detail.summary,
-        .overview_href = own,
-        .plugins_href = if (detail.mode == .native) back ++ "/built-in" else back,
-        .log_href = log_href,
-        .webhooks_href = if (@import("webhooks.zig").has_webhooks(&session, name))
-            try std.fmt.allocPrint(session.arena, "{s}/webhooks", .{own})
-        else
-            "",
-        .ledger_href = try @import("../ledger.zig").tab_href(&session, name),
+        .head = try @import("head.zig").of(views.PluginLog.Head, &session, detail, .log),
+        .kept = try @import("head.zig").kept_of([]views.PluginLog.KeptItem, &session, name),
         .lines = lines,
         .older_href = try activity_page.older(session.arena, log_href, oldest),
     }, .{});

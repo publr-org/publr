@@ -1,7 +1,7 @@
 import { Publr } from "publr-jsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { IndexSection } from "./IndexSection.ptsx";
+import { PluginManageSection } from "./PluginManageSection.ptsx";
 
 export type Script = {
   name: string;
@@ -14,7 +14,8 @@ export type Script = {
   approved: boolean;
 };
 
-const where = (script: Script) =>
+/** Where a script loads from, in words. */
+export const where = (script: { src: string; file_bytes: number }) =>
   script.src !== ""
     ? Publr.t("Loads from {address}", { address: script.src })
     : Publr.t("A file inside the plugin, {size} KB", {
@@ -28,16 +29,20 @@ export function PluginScripts({
   scripts,
   action,
   csrf,
+  overview_href,
 }: {
   scripts: Script[];
   action: string;
   csrf: string;
+  /** The plugin's overview, the way back from this page. */
+  overview_href: string;
 }) {
   return (
     <div class="contents" data-part="site-scripts">
-      <IndexSection
+      <PluginManageSection
         title={Publr.t("Adds to every page")}
         description={Publr.t("Scripts this plugin runs in your visitors' browsers.")}
+        overview_href={overview_href}
         padded
       >
         <div class="flex flex-col gap-3">
@@ -63,7 +68,7 @@ export function PluginScripts({
             </div>
           ))}
         </div>
-      </IndexSection>
+      </PluginManageSection>
     </div>
   );
 }

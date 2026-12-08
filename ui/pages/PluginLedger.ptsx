@@ -1,5 +1,9 @@
 import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PluginActions } from "../components/PluginActions.ptsx";
+import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { PluginTabs } from "../components/PluginTabs.ptsx";
+import type { PluginHead } from "../components/PluginMeta.ptsx";
 import { LedgerAccounts } from "../components/LedgerAccounts.ptsx";
 import { LedgerFilters } from "../components/LedgerFilters.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
@@ -7,24 +11,13 @@ import { Callout } from "@publr/ui/Callout.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 
 export type PluginLedgerProps = {
-  name: string;
-  summary: string;
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
   /** The plugin is gone: its accounts stay, read only. */
   gone: boolean;
-  /** The plugin's own page, for the Overview tab; empty when it is gone. */
-  overview_href: string;
-  /** The plugins list it is under. */
-  plugins_href: string;
-  /** Its Log tab; empty when it is gone. */
-  log_href: string;
-  /** Its Webhooks tab; empty when it declares none. */
-  webhooks_href?: string;
-  /** This page. */
-  ledger_href: string;
   names: Array<{ value: string; label: string; selected: boolean }>;
   unit: string;
   holder: string;
@@ -47,22 +40,15 @@ export type PluginLedgerProps = {
 };
 
 /** A plugin's Ledger tab: its ledger accounts, read only, each opening its history. */
-export function PluginLedger({ name, summary, gone, overview_href, plugins_href, log_href, webhooks_href = "", ledger_href, names, unit, holder, accounts, filtered, next_href }: PluginLedgerProps) {
+export function PluginLedger({ head, kept, gone, names, unit, holder, accounts, filtered, next_href }: PluginLedgerProps) {
   return (
     <IndexPage
-      title={name}
-      parents={[{ label: Publr.t("Plugins"), href: plugins_href }]}
-      description={summary}
-      tabs={
-        <TabNav label={name}>
-          {overview_href !== "" && <TabNavLink href={overview_href}>{Publr.t("Overview")}</TabNavLink>}
-          {log_href !== "" && <TabNavLink href={log_href}>{Publr.t("Log")}</TabNavLink>}
-          {webhooks_href !== "" && <TabNavLink href={webhooks_href}>{Publr.t("Webhooks")}</TabNavLink>}
-          <TabNavLink href={ledger_href} active>
-            {Publr.t("Ledger")}
-          </TabNavLink>
-        </TabNav>
-      }
+      title={head.name}
+      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      description={head.summary}
+      actions={!head.built_in && <PluginActions head={head} kept={kept} />}
+      meta={<PluginMeta head={head} />}
+      tabs={<PluginTabs head={head} />}
       notice={
         gone && (
           <Callout tone="info" title={Publr.t("This plugin is gone")}>
@@ -70,7 +56,7 @@ export function PluginLedger({ name, summary, gone, overview_href, plugins_href,
           </Callout>
         )
       }
-      filters={<LedgerFilters action={ledger_href} names={names} unit={unit} holder={holder} />}
+      filters={<LedgerFilters action={head.ledger_href} names={names} unit={unit} holder={holder} />}
       empty={
         accounts.length === 0 && (
           <Empty>

@@ -1,0 +1,46 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PluginActions } from "../components/PluginActions.ptsx";
+import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { PluginTabs } from "../components/PluginTabs.ptsx";
+import type { PluginHead } from "../components/PluginMeta.ptsx";
+import { PluginConnections } from "../components/PluginConnections.ptsx";
+
+export type PluginManageConnectionsProps = {
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
+  connections: Array<{
+    name: string;
+    label: string;
+    status: string;
+    message: string;
+    start: string;
+    remove: string;
+    return_url: string;
+    ready: boolean;
+    relay_host: string;
+    client_id_label: string;
+  }>;
+};
+
+/** A plugin's connections to accounts elsewhere: each one's state, Connect and Disconnect. */
+export function PluginManageConnections({ head, kept, connections }: PluginManageConnectionsProps) {
+  return (
+    <IndexPage
+      title={head.name}
+      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      description={head.summary}
+      actions={!head.built_in && <PluginActions head={head} kept={kept} />}
+      meta={<PluginMeta head={head} />}
+      tabs={<PluginTabs head={head} />}
+    >
+      <PluginConnections
+        plugin={head.name}
+        connections={connections}
+        csrf={Publr.request.session.csrf}
+        overview_href={head.overview_href}
+      />
+    </IndexPage>
+  );
+}

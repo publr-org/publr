@@ -31,10 +31,12 @@ pub fn register(router: anytype) void {
     router.get(back, &list);
     router.get(back ++ "/built-in", &built_in);
     @import("plugins/translations.zig").register(router);
-    router.get(back ++ "/:name", &show);
+    router.get(back ++ "/:name", &@import("plugins/overview.zig").show);
+    @import("plugins/manage.zig").register(router);
     router.get(back ++ "/:name/log", &@import("plugins/log.zig").show);
     router.get(back ++ "/:name/webhooks", &webhooks_tab.show);
     router.post(back ++ "/:name/webhooks/:id/run", &webhooks_tab.run_again);
+    webhooks_tab.register(router);
     router.get(back ++ "/:name/enable", &review_enable);
     router.post(back ++ "/:name/enable", &enable);
     router.post(back ++ "/:name/disable", &disable);
@@ -232,114 +234,12 @@ fn brings_of(comptime Plugin: type) []const u8 {
     }
 }
 
-/// What an installed plugin says about itself, through the admin's sanitizer; null when it
-/// says nothing or it does not read cleanly.
-fn about_of(session: *const Session, name: []const u8) Error!?admin.render.Node {
-    std.debug.assert(name.len > 0);
-
-    inline for (registry.native_plugins.all) |Plugin| {
-        if (std.mem.eql(u8, Plugin.manifest.name, name)) {
-            return cleaned_of(session, Plugin.settings_text);
-        }
-    }
-
-    const sandboxed = session.ctx.sandboxed_plugins orelse return null;
-
-    for (sandboxed.manifests()) |manifest| {
-        if (std.mem.eql(u8, manifest.name, name)) {
-            return cleaned_of(session, manifest.about);
-        }
-    }
-
-    return null;
-}
-
-fn cleaned_of(session: *const Session, about: []const u8) ?admin.render.Node {
-    std.debug.assert(about.len <= 64 << 10);
-    std.debug.assert(session.signed_in());
-
-    if (about.len == 0) {
-        return null;
-    }
-
-    const sanitize = @import("../../lib/sanitize.zig");
-    const cleaned = sanitize.sanitize(session.arena, about, .admin) catch return null;
-
-    return admin.render.raw(cleaned);
-}
-
-/// A plugin's own page; a built-in one's without what a build decides: enabling, grants,
-/// versions, removal.
-pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
-    std.debug.assert(request.method() == .get or request.method() == .head);
-    std.debug.assert(ctx.user_data != null);
-
-    var session = try admin.require(request, response, ctx) orelse return;
-    const name = try admin.param(&session, "name", back) orelse return;
-    const detail = try get(&session, name) orelse return;
-    const arena = session.arena;
-    const base = try std.fmt.allocPrint(arena, "{s}/{s}", .{ back, detail.name });
-    var pieces: std.ArrayList(PieceRow) = .empty;
-
-    const compiled_in = detail.mode == .native;
-    const scripts = try @import("plugins/scripts.zig").rows(&session, detail.name) orelse return;
-
-    try pieces.appendSlice(arena, try pieces_of(&session, detail.name));
-    try admin.screen(&session, .ok, views.Plugin, .{
-        .name = detail.name,
-        .built_in = compiled_in,
-        .plugins_href = if (compiled_in) back ++ "/built-in" else back,
-        .version = detail.version,
-        .summary = detail.summary,
-        .about = try about_of(&session, detail.name),
-        .enabled = detail.enabled,
-        .update = if (detail.update) |next| next.version else "",
-        .update_href = try std.fmt.allocPrint(arena, "{s}/update", .{base}),
-        .previous = detail.previous orelse "",
-        .enable_href = try std.fmt.allocPrint(arena, "{s}/enable", .{base}),
-        .disable_action = try std.fmt.allocPrint(arena, "{s}/disable", .{base}),
-        .rollback_action = try std.fmt.allocPrint(arena, "{s}/rollback", .{base}),
-        .grants_action = try std.fmt.allocPrint(arena, "{s}/grants", .{base}),
-        .remove_action = try std.fmt.allocPrint(arena, "{s}/remove", .{base}),
-        .restore_action = try std.fmt.allocPrint(arena, "{s}/restore-data", .{base}),
-        .requests = try with_approvals(
-            views.Plugin.RequestsItem,
-            &session,
-            detail.name,
-            try rows.requests(
-                views.Plugin.RequestsItem,
-                &session,
-                detail.requests,
-                detail.secrets,
-                if (compiled_in) .read_only else .switches,
-            ),
-        ),
-        .missing = try rows.missing(&session, detail.secrets),
-        .pieces = pieces.items,
-        .kept = try kept_of(&session, pieces.items),
-        .trashed = try trashed_of(&session, pieces.items),
-        .log_href = try std.fmt.allocPrint(arena, "{s}/log", .{base}),
-        .ledger_href = try @import("ledger.zig").tab_href(&session, detail.name),
-        .webhooks_href = if (webhooks_tab.has_webhooks(&session, detail.name))
-            try std.fmt.allocPrint(arena, "{s}/webhooks", .{base})
-        else
-            "",
-        .blocked = try lines_of(views.Plugin.BlockedItem, arena, detail.blocked),
-        .off = try off_of(arena, detail.off),
-        .warnings = try lines_of(
-            views.Plugin.WarningsItem,
-            arena,
-            detail.warnings[0..@min(detail.warnings.len, 64)],
-        ),
-        .connections = try @import("connect.zig").rows(&session, detail.name, detail.secrets),
-        .answers = try @import("plugin_answers.zig").of(&session, detail.name),
-        .scripts = scripts,
-        .scripts_action = try @import("plugins/scripts.zig").action_of(&session, detail.name),
-    }, .{});
-}
-
 /// Lines of words as a callout's items, each without a code.
-fn lines_of(comptime Item: type, arena: std.mem.Allocator, lines: []const []const u8) Error![]Item {
+pub fn lines_of(
+    comptime Item: type,
+    arena: std.mem.Allocator,
+    lines: []const []const u8,
+) Error![]Item {
     const items = try arena.alloc(Item, lines.len);
 
     std.debug.assert(lines.len <= 64);
@@ -354,11 +254,12 @@ fn lines_of(comptime Item: type, arena: std.mem.Allocator, lines: []const []cons
     return items;
 }
 
-fn off_of(
+pub fn off_of(
+    comptime Item: type,
     arena: std.mem.Allocator,
     off: []const plugin_operations.contracts.Off,
-) Error![]views.Plugin.OffItem {
-    const items = try arena.alloc(views.Plugin.OffItem, off.len);
+) Error![]Item {
+    const items = try arena.alloc(Item, off.len);
 
     std.debug.assert(off.len <= 64);
 
@@ -370,18 +271,6 @@ fn off_of(
     }
 
     return items;
-}
-
-const PieceRow = views.Plugin.PiecesItem;
-
-fn pieces_of(session: *Session, name: []const u8) Error![]PieceRow {
-    std.debug.assert(session.signed_in());
-
-    const read = registry.SDK.dispatch(&session.ctx, plugin_operations.Data, .{
-        .name = name,
-    }) catch return &.{};
-
-    return rows_of(PieceRow, session, read.pieces);
 }
 
 /// Each piece as the admin lists it: what it is and how much it holds, or that it is in the
@@ -397,7 +286,7 @@ fn rows_of(
     const rows_made = try session.arena.alloc(Row, pieces.len);
 
     for (pieces, rows_made) |piece, *row| {
-        const detail = try detail_of(session, piece);
+        const detail = try @import("plugins/head.zig").detail_of_piece(session, piece);
 
         row.* = .{
             .key = piece.key,
@@ -408,83 +297,6 @@ fn rows_of(
     }
 
     return rows_made;
-}
-
-/// The pieces where they are, for uninstalling to decide.
-fn kept_of(session: *Session, pieces: []const PieceRow) Error![]views.Plugin.KeptItem {
-    std.debug.assert(session.signed_in());
-
-    var kept: std.ArrayList(views.Plugin.KeptItem) = .empty;
-
-    for (pieces) |piece| {
-        if (piece.trash.len > 0) {
-            continue;
-        }
-
-        try kept.append(session.arena, .{
-            .key = piece.key,
-            .label = piece.label,
-            .detail = piece.detail,
-        });
-    }
-
-    return kept.items;
-}
-
-/// The pieces in the trash, offered back: each by its key, in its words.
-fn trashed_of(session: *Session, pieces: []const PieceRow) Error![]views.Plugin.TrashedItem {
-    std.debug.assert(session.signed_in());
-
-    var trashed: std.ArrayList(views.Plugin.TrashedItem) = .empty;
-
-    for (pieces) |piece| {
-        if (piece.trash.len == 0) {
-            continue;
-        }
-
-        try trashed.append(session.arena, .{
-            .code = piece.key,
-            .text = piece.label,
-        });
-    }
-
-    return trashed.items;
-}
-
-/// What a piece is and how much it holds, or that it waits in the trash.
-fn detail_of(session: *Session, piece: plugin_operations.Piece) Error![]const u8 {
-    std.debug.assert(piece.key.len > 0);
-
-    if (piece.trash.len > 0) {
-        return session.translated("In the trash", .{});
-    }
-
-    return switch (piece.kind) {
-        .type => try session.translated_count(
-            "Content type, {count} record",
-            "Content type, {count} records",
-            piece.count,
-        ),
-        .taxonomy => try session.translated_count(
-            "Taxonomy, {count} term",
-            "Taxonomy, {count} terms",
-            piece.count,
-        ),
-        .internal => try session.translated_count(
-            "Internal records, {count}",
-            "Internal records, {count}",
-            piece.count,
-        ),
-        .fields => try session.translated(
-            "Custom field group: the fields, not what records hold in them",
-            .{},
-        ),
-        .role => try session.translated_count(
-            "Role, held by {count} account",
-            "Role, held by {count} accounts",
-            piece.count,
-        ),
-    };
 }
 
 /// The uninstalled plugins whose data is still here, for the list's last section.
@@ -644,7 +456,7 @@ pub fn restore_data(request: *Request, response: *Response, ctx: *Context) Error
         .pieces = pieces,
     }) catch |err| return admin.fail(session, err, back);
 
-    try redirect_to(session, name);
+    try redirect_under(session, name, "/data");
 }
 
 /// `POST /:name/reinstall`: an uninstalled plugin back from the trash, as it was; its data
@@ -706,10 +518,10 @@ pub fn review_enable(request: *Request, response: *Response, ctx: *Context) Erro
             views.PluginReview.RequestsItem,
             &session,
             detail.requests,
-            detail.secrets,
             .review,
         ),
         .granted = &.{},
+        .secrets = try rows.secrets([]views.PluginReview.SecretsItem, &session, detail.secrets),
         .note_text = try session.translated(
             "What you leave switched on is granted when it starts; what you switch off is " ++
                 "not. You can change any of it on its page at any time.",
@@ -763,6 +575,7 @@ pub fn review_update(request: *Request, response: *Response, ctx: *Context) Erro
         .requests_title = try session.translated("This version also wants to", .{}),
         .requests = split.fresh,
         .granted = split.held,
+        .secrets = &.{},
         .note_text = try update_note(&session),
         .stops_title = try session.translated(
             "Can't update yet: these plugins need the version running now",
@@ -803,6 +616,7 @@ const Review = struct {
     requests_title: []const u8,
     requests: []const views.PluginReview.RequestsItem,
     granted: []const views.PluginReview.GrantedItem,
+    secrets: []const views.PluginReview.SecretsItem,
     note_text: []const u8,
     stops_title: []const u8,
     stops: []const views.PluginReview.StopsItem,
@@ -824,6 +638,7 @@ fn render_review(session: *Session, review: Review) Error!void {
         .requests_title = review.requests_title,
         .requests = review.requests,
         .granted = review.granted,
+        .secrets = review.secrets,
         .note_text = review.note_text,
         .stops_title = review.stops_title,
         .stops = review.stops,
@@ -847,7 +662,10 @@ pub fn enable(request: *Request, response: *Response, ctx: *Context) Error!void 
         .grants = chosen,
     }) catch |err| return admin.fail(session, err, back);
 
-    try set_secrets(session, &post.form, detail.secrets);
+    if (!try set_secrets(session, &post.form, detail.secrets)) {
+        return;
+    }
+
     try redirect_to(session, name);
 }
 
@@ -874,8 +692,6 @@ pub fn switch_grants(request: *Request, response: *Response, ctx: *Context) Erro
         }) catch |err| return admin.fail(session, err, back);
     }
 
-    try set_secrets(session, &post.form, detail.secrets);
-
     // Shown on another page (a model provider's), the switches go back there.
     if (post.form.text("back_to")) |page| {
         if (std.mem.startsWith(u8, page, "/admin/settings/ai/keys/") and
@@ -885,16 +701,17 @@ pub fn switch_grants(request: *Request, response: *Response, ctx: *Context) Erro
         }
     }
 
-    try redirect_to(session, name);
+    try redirect_under(session, name, "/permissions");
 }
 
 /// Keeps what the form typed for the plugin's secrets (`secret.set`, which never answers a
-/// value); an empty field leaves its secret as it is.
-fn set_secrets(
+/// value); an empty field leaves its secret as it is. False when one was refused: the
+/// failure page answered, and the caller must not answer again.
+pub fn set_secrets(
     session: *Session,
     form: *const admin.Form,
     secrets: []const rows.Secret,
-) Error!void {
+) Error!bool {
     std.debug.assert(session.signed_in());
     std.debug.assert(secrets.len <= 32);
 
@@ -902,8 +719,14 @@ fn set_secrets(
         _ = registry.SDK.dispatch(&session.ctx, secret_operations.Set, .{
             .name = typed.name,
             .value = typed.value,
-        }) catch |err| return admin.fail(session, err, back);
+        }) catch |err| {
+            try admin.fail(session, err, back);
+
+            return false;
+        };
     }
+
+    return true;
 }
 
 /// A change to one plugin by its name alone: it lands back on the plugin's page, or on
@@ -980,12 +803,16 @@ pub fn permissions_of(
         Row,
         session,
         detail.requests,
-        detail.secrets,
         if (compiled_in) .read_only else .switches,
     );
 
     return .{
-        .requests = try with_approvals(Row, session, detail.name, listed),
+        .requests = try @import("plugins/manage.zig").with_approvals(
+            Row,
+            session,
+            detail.name,
+            listed,
+        ),
         .built_in = compiled_in,
         .action = try std.fmt.allocPrint(session.arena, "{s}/{s}/grants", .{ back, name }),
     };
@@ -1018,40 +845,12 @@ test {
     _ = @import("plugin_answers.zig");
 }
 
-/// Each granted request an agent's approval granted says so under its key: "Approved for
-/// <device>'s session by <person>".
-fn with_approvals(
-    comptime Row: type,
-    session: *admin.Session,
-    plugin: []const u8,
-    given: []const Row,
-) Error![]const Row {
-    std.debug.assert(plugin.len > 0);
-    std.debug.assert(given.len <= 256);
+/// Back to one of the plugin's own pages: `/admin/settings/plugins/<name><rest>`.
+pub fn redirect_under(session: *Session, name: []const u8, rest: []const u8) Error!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(rest.len > 0 and rest[0] == '/');
 
-    const arena = session.arena;
-    const shown = try arena.dupe(Row, given);
+    const location = try std.fmt.allocPrint(session.arena, "{s}/{s}{s}", .{ back, name, rest });
 
-    for (shown) |*row| {
-        if (!std.mem.eql(u8, row.state, "granted")) {
-            continue;
-        }
-
-        const store = @import("../../store.zig");
-        const found = store.approvals.granted_by(session.ctx.db, arena, plugin, row.key) catch null;
-        const granted = found orelse continue;
-        const asker = if (granted.device_name.len > 0) granted.device_name else "an agent";
-        const who = try @import("approvals.zig").person_of(session, granted.decided_by);
-        const said = try std.fmt.allocPrint(arena, "Approved for {s}'s session by {s}", .{
-            asker,
-            who,
-        });
-
-        row.note = if (row.note.len == 0)
-            said
-        else
-            try std.fmt.allocPrint(arena, "{s} · {s}", .{ row.note, said });
-    }
-
-    return shown;
+    try session.response.redirect(.see_other, location);
 }

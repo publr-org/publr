@@ -1,4 +1,4 @@
-//! The plugin operations' answers as the pages draw them: requests low to high, each with
+//! The plugin operations' answers as the pages draw them: requests high to low, each with
 //! a switch for its key and one per flag it asked for; and what a posted form switched.
 const std = @import("std");
 const admin = @import("../../admin.zig");
@@ -14,13 +14,14 @@ pub const Mode = enum { read_only, switches, review };
 
 pub const Secret = plugin_operations.Detail.Secret;
 
-/// Requests as rows of a page's `Row` type, low tier first; `secrets` (what the plugin
-/// declares) under the first row whose key sends them (`http.fetch`, `mail.send`).
+/// The risk tiers as every page orders them: the riskiest first.
+pub const tiers = [_]permission.Tier{ .high, .medium, .low };
+
+/// Requests as rows of a page's `Row` type, the riskiest first.
 pub fn requests(
     comptime Row: type,
     session: *const Session,
     list: []const plugin_operations.Request,
-    secrets: []const Secret,
     mode: Mode,
 ) Error![]const Row {
     std.debug.assert(list.len <= 256);
@@ -29,24 +30,11 @@ pub fn requests(
     const arena = session.arena;
 
     var rows: std.ArrayList(Row) = .empty;
-    var secrets_shown = false;
 
-    for ([_]@TypeOf(list[0].tier){ .low, .medium, .high }) |tier| {
+    for (tiers) |tier| {
         for (list) |request| {
             if (request.tier == tier) {
-                var row = try row_of(Row, session, request, mode);
-
-                const sends = if (permission.find(request.key)) |entry|
-                    entry.sends_secrets
-                else
-                    false;
-
-                if (sends and !secrets_shown) {
-                    row.secrets = try secret_rows(Row, session, secrets);
-                    secrets_shown = true;
-                }
-
-                try rows.append(arena, row);
+                try rows.append(arena, try row_of(Row, session, request, mode));
             }
         }
     }
@@ -54,19 +42,20 @@ pub fn requests(
     return rows.items;
 }
 
-/// Each declared secret as the row shows it: set or not, and who else shares it.
-fn secret_rows(
-    comptime Row: type,
+/// Each declared secret as a page shows it, its own thing and not under a permission: set or
+/// not, and who else shares it. `Items` is the page's list type.
+pub fn secrets(
+    comptime Items: type,
     session: *const Session,
-    secrets: []const Secret,
-) Error!@FieldType(Row, "secrets") {
-    std.debug.assert(secrets.len <= 32);
+    declared: []const Secret,
+) Error!Items {
+    std.debug.assert(declared.len <= 32);
     std.debug.assert(session.signed_in());
 
-    const Shown = @typeInfo(@FieldType(Row, "secrets")).pointer.child;
-    const shown = try session.arena.alloc(Shown, secrets.len);
+    const Shown = @typeInfo(Items).pointer.child;
+    const shown = try session.arena.alloc(Shown, declared.len);
 
-    for (secrets, shown) |secret, *one| {
+    for (declared, shown) |secret, *one| {
         one.* = .{
             .name = secret.name,
             .label = secret.label,
@@ -99,13 +88,13 @@ fn status_of(session: *const Session, secret: Secret) Error![]const u8 {
 }
 
 /// The labels of the secrets with no value yet, joined; empty when every one is set.
-pub fn missing(session: *const Session, secrets: []const Secret) Error![]const u8 {
-    std.debug.assert(secrets.len <= 32);
+pub fn missing(session: *const Session, declared: []const Secret) Error![]const u8 {
+    std.debug.assert(declared.len <= 32);
     std.debug.assert(session.signed_in());
 
     var labels: std.ArrayList([]const u8) = .empty;
 
-    for (secrets) |secret| {
+    for (declared) |secret| {
         if (!secret.set) {
             try labels.append(session.arena, secret.label);
         }
@@ -119,14 +108,14 @@ pub fn missing(session: *const Session, secrets: []const Secret) Error![]const u
 pub fn secrets_posted(
     arena: std.mem.Allocator,
     form: *const admin.Form,
-    secrets: []const Secret,
+    declared: []const Secret,
 ) error{OutOfMemory}![]const Typed {
     std.debug.assert(form.len <= admin.form_pairs_max);
-    std.debug.assert(secrets.len <= 32);
+    std.debug.assert(declared.len <= 32);
 
     var typed: std.ArrayList(Typed) = .empty;
 
-    for (secrets) |secret| {
+    for (declared) |secret| {
         const field = try std.fmt.allocPrint(arena, "secret:{s}", .{secret.name});
         const value = std.mem.trim(u8, form.text(field) orelse "", " \t\r\n");
 
@@ -204,7 +193,6 @@ fn row_of(
         .takes_domains = fetches,
         .domains = try std.mem.join(session.arena, "\n", domains),
         .anywhere = fetches and anywhere(domains),
-        .secrets = &.{},
     };
 }
 
@@ -281,8 +269,8 @@ pub fn split_update(
     const Held = admin.views.PluginReview.GrantedItem;
 
     return .{
-        .fresh = try requests(Fresh, session, fresh.items, &.{}, .read_only),
-        .held = try requests(Held, session, kept.items, &.{}, .read_only),
+        .fresh = try requests(Fresh, session, fresh.items, .read_only),
+        .held = try requests(Held, session, kept.items, .read_only),
     };
 }
 

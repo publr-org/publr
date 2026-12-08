@@ -1,0 +1,65 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PluginActions } from "../components/PluginActions.ptsx";
+import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { PluginTabs } from "../components/PluginTabs.ptsx";
+import type { PluginHead } from "../components/PluginMeta.ptsx";
+import { PluginManageSection } from "../components/PluginManageSection.ptsx";
+import { PluginRequests } from "../components/PluginRequests.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+
+export type PluginManagePermissionsProps = {
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
+  /** Where the switches post. */
+  action: string;
+  /** What it wants to do, the riskiest first. */
+  requests: Array<{
+    key: string;
+    sentence: string;
+    reason: string;
+    tier: string;
+    state: string;
+    note: string;
+    on: boolean;
+    editable: boolean;
+    flags: Array<{ name: string; label: string; on: boolean }>;
+    takes_domains: boolean;
+    domains: string;
+    anywhere: boolean;
+  }>;
+};
+
+/** A plugin's permissions, the riskiest first: each with the plugin's reason, a switch for
+ * the key and one for each flag it asked for, and the domains it may reach; saved together.
+ * A built-in plugin's read the same, without the switches: a build decides those. */
+export function PluginManagePermissions({ head, kept, action, requests }: PluginManagePermissionsProps) {
+  return (
+    <IndexPage
+      title={head.name}
+      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      description={head.summary}
+      actions={!head.built_in && <PluginActions head={head} kept={kept} />}
+      meta={<PluginMeta head={head} />}
+      tabs={<PluginTabs head={head} />}
+    >
+      <form method="post" action={action} class="contents">
+        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+        <PluginManageSection
+          title={Publr.t("Permissions")}
+          description={Publr.t("What this plugin may do, the riskiest first. A change takes effect on its next call.")}
+          overview_href={head.overview_href}
+          empty={requests.length === 0 ? Publr.t("Nothing beyond its own operations and content types.") : undefined}
+        >
+          <PluginRequests requests={requests} />
+          {requests.length > 0 && !head.built_in && (
+            <div class="flex justify-end px-5 py-4">
+              <Button type="submit">{Publr.t("Save permissions")}</Button>
+            </div>
+          )}
+        </PluginManageSection>
+      </form>
+    </IndexPage>
+  );
+}

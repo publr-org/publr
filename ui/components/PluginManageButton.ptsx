@@ -1,0 +1,12 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+
+/** Manage, at the end of a summary section on a plugin's overview: to the page where that
+ * part of the plugin changes. */
+export function PluginManageButton({ href }: { href: string }) {
+  return (
+    <Button href={href} size="sm" hierarchy="secondary">
+      {Publr.t("Manage")}
+    </Button>
+  );
+}

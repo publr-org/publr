@@ -1119,12 +1119,18 @@ test "the admin reviews, installs, grants and removes a plugin through plain for
     _ = try flow.call("POST", page_path ++ "/grants", switched_off);
     try std.testing.expectError(error.Denied, scenario.call(admin, "greeter.people", "{}"));
 
+    // The overview sums it up, read only; its Permissions page has the switches.
     const page = try flow.call("GET", page_path, "");
 
-    try std.testing.expect(std.mem.indexOf(u8, page.body, "users.names") != null);
     try std.testing.expect(std.mem.indexOf(u8, page.body, "Low risk") != null);
     try std.testing.expect(std.mem.indexOf(u8, page.body, ">Denied<") != null);
-    try std.testing.expect(std.mem.indexOf(u8, page.body, "role=\"switch\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, page.body, page_path ++ "/permissions") != null);
+    try std.testing.expect(std.mem.indexOf(u8, page.body, "role=\"switch\"") == null);
+
+    const managed = try flow.call("GET", page_path ++ "/permissions", "");
+
+    try std.testing.expect(std.mem.indexOf(u8, managed.body, "users.names") != null);
+    try std.testing.expect(std.mem.indexOf(u8, managed.body, "role=\"switch\"") != null);
 
     const switched_on = try std.fmt.allocPrint(
         arena,

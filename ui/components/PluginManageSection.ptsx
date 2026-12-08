@@ -1,0 +1,37 @@
+import { Publr } from "publr-jsx";
+import { IndexSection } from "./IndexSection.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+
+/** The one section of a plugin's Manage page, under the plugin's head: its title, what it is
+ * about, and the way back to the overview. */
+export function PluginManageSection({
+  title,
+  description,
+  overview_href,
+  padded = false,
+  empty,
+  children,
+}: {
+  title: string;
+  description?: string;
+  overview_href: string;
+  padded?: boolean;
+  empty?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <IndexSection
+      title={title}
+      description={description}
+      actions={
+        <Button href={overview_href} size="sm" hierarchy="tertiary">
+          {Publr.t("Back to overview")}
+        </Button>
+      }
+      padded={padded}
+      empty={empty}
+    >
+      {children}
+    </IndexSection>
+  );
+}
