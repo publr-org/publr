@@ -443,10 +443,7 @@ export function RecordFields({
           <PluginPanel src={panel.src} title={panel.label} plugin={panel.plugin} csrf={editor.csrf}
             operations={panel.operations} field={field.name} />
         ))}
-        </FieldRow>
-        <div data-part="shared-mark" hidden>
-          <Text as="p" variant="body-sm" tone="muted">{Publr.t("Same in every language")}</Text>
-        </div></div>
+        </FieldRow></div>
     ))}
     </>
   );

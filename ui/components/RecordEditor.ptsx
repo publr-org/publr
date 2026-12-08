@@ -366,15 +366,12 @@ export const onDimension = (event: MouseEvent) => {
 };
 
 /** Whether a field is out of the combination shown: another combination's value, or the
- * main value of a varied field while another is shown. Fields no dimension varies stay,
- * marked as shared. */
+ * main value of a varied field while another is shown. Fields no dimension varies stay. */
 const outOfLanguage = (element: HTMLElement, varied: Map<string, Set<string>>) => {
   const path = element.dataset.fieldPath ?? "";
   const own = combinationOfPath(path);
   const base = own === null ? path : path.slice(0, path.lastIndexOf("@"));
   const dimensions = varied.get(base);
-  const mark = element.querySelector<HTMLElement>(':scope > [data-part="shared-mark"]');
-  if (mark) mark.hidden = !(dimensions === undefined && state.chosen !== "" && state.dimensions.length > 0);
   if (dimensions === undefined) return false;
   return (own ?? "") !== shownFor(dimensions, state.chosen);
 };
