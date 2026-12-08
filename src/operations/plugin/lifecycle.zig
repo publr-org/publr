@@ -743,6 +743,8 @@ pub fn enable_among(
         return error.Invalid;
     }
 
+    try approval.hold_fresh(ctx, &decoded, held, chosen);
+
     for (chosen) |choice| {
         // What only a person may grant waits for them, as a device asked it.
         if (try approval.held_back(ctx, &decoded, choice)) {

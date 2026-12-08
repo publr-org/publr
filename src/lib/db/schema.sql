@@ -574,10 +574,24 @@ CREATE TABLE IF NOT EXISTS approvals (
     state           TEXT NOT NULL,
     created_at      INTEGER NOT NULL,
     decided_by      TEXT NOT NULL DEFAULT '',
-    decided_at      INTEGER NOT NULL DEFAULT 0
+    decided_at      INTEGER NOT NULL DEFAULT 0,
+    session_id      TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS approvals_user ON approvals(user_id, state, created_at);
+
+CREATE TABLE IF NOT EXISTS agent_sessions (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id   TEXT NOT NULL,
+    device_name TEXT NOT NULL DEFAULT '',
+    mode        TEXT NOT NULL DEFAULT '',
+    started_at  INTEGER NOT NULL,
+    chosen_by   TEXT NOT NULL DEFAULT '',
+    chosen_at   INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, started_at);
 
 CREATE TABLE IF NOT EXISTS approval_items (
     approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE,
@@ -588,6 +602,7 @@ CREATE TABLE IF NOT EXISTS approval_items (
     input       TEXT NOT NULL,
     state       TEXT NOT NULL,
     message     TEXT NOT NULL DEFAULT '',
+    tier        TEXT NOT NULL DEFAULT 'high',
     PRIMARY KEY (approval_id, position)
 ) STRICT;
 

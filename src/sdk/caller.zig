@@ -25,6 +25,8 @@ pub const Caller = union(enum) {
         scope: device.Scope = .read,
         /// What the person approved it as.
         name: []const u8 = "",
+        /// The agent session the call comes from (one agent window); empty for none.
+        session: []const u8 = "",
     };
     pub const Plugin = struct {
         name: []const u8,

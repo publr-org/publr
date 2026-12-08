@@ -31,7 +31,7 @@ pub fn front(args: []const []const u8) Front {
     while (index < args.len and std.mem.startsWith(u8, args[index], "-")) : (index += 1) {
         const flag = args[index];
         const valued = std.mem.eql(u8, flag, "--as") or std.mem.eql(u8, flag, "--api") or
-            std.mem.eql(u8, flag, "--device");
+            std.mem.eql(u8, flag, "--device") or std.mem.eql(u8, flag, "--session");
 
         if (std.mem.eql(u8, flag, "--help") or std.mem.eql(u8, flag, "-h")) {
             return .help;

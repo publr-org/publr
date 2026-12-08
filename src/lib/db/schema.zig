@@ -55,6 +55,7 @@ pub const tables = [_][]const u8{
     "role_key_next",
     "vault_roles",
     "approvals",
+    "agent_sessions",
     "approval_items",
     "connections",
     "internal_records",

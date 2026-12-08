@@ -1149,12 +1149,14 @@ until then a request naming it is refused: "Supplier API key isn't set".
 
 The build tells you when one is missing: calling an operation none of the plugin's
 permissions opens fails to compile, naming the key to add. `publr agents` ends with every
-key there is, its tier, and the operations it opens. Low and medium ones are granted when
-the plugin is installed; high ones wait for a person. **Never grant anything yourself**
-(`plugin grant`): that decision is the administrator's. When something waits, finish by
-telling them what it is, why the plugin needs it, and that they approve it in the admin
-under Settings > Plugins. A call the plugin was not granted answers `Denied`; handle it, so
-the plugin still works without it.
+key there is, its tier, and the operations it opens. When you enable a plugin, switch on
+only the requests your task needs (`--grants`). What your session's mode leaves to your
+person waits for them, and the answer says `approval`: call the `approve` tool, which asks
+them in your terminal, or give them the address it names. Your person chose the mode:
+Always ask (everything waits), Auto (high-risk requests wait) or Full access (only sealed
+data waits). Never work around a wait. On No, stop that step and tell them why you need it
+and what else you could do. A call the plugin was not granted answers `Denied`; handle it,
+so the plugin still works without it.
 
 ## Emails and text messages
 

@@ -132,6 +132,9 @@ pub const owned = [_]Owned{
         .table = "approvals",
     },
     .{
+        .table = "agent_sessions",
+    },
+    .{
         .table = "approval_items",
         .key = "approval_id",
         .of = "approvals",
@@ -333,6 +336,8 @@ const production_people = "INSERT INTO users (id, email, display_name, created_a
     "VALUES ('a1', 'cloud', 'd1', 'approved', 1); " ++
     "INSERT INTO approval_items (approval_id, position, plugin, key, sentence, input, state) " ++
     "VALUES ('a1', 1, 'jobs', 'users.read', 'Read accounts', '{}', 'granted'); " ++
+    "INSERT INTO agent_sessions (id, user_id, device_id, device_name, mode, started_at) " ++
+    "VALUES ('w1', 'cloud', 'd1', 'Laptop', 'auto', 1); " ++
     "INSERT INTO person_keys (user_id, key_id, public_key, locked, credential, salt, " ++
     "created_at) VALUES ('cloud', 'k1', 'pk', 'this-browser', 'this-browser', " ++
     "'this-browser', 1); " ++

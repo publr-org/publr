@@ -321,6 +321,42 @@ fn approvals(connection: *db.Db) db.Error!void {
         \\) STRICT
     );
     std.debug.assert(try db.schema.has_column(connection, "approval_items", "input"));
+    try agent_sessions(connection);
+}
+
+/// Each agent window's session and the mode its person chose for it; the session an
+/// approval was asked in.
+fn agent_sessions(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    if (!try db.schema.has_column(connection, "approvals", "session_id")) {
+        try connection.exec(
+            "ALTER TABLE approvals ADD COLUMN session_id TEXT NOT NULL DEFAULT ''",
+        );
+    }
+
+    // Before sessions only high-tier requests waited: what an older row holds is high.
+    if (!try db.schema.has_column(connection, "approval_items", "tier")) {
+        try connection.exec(
+            "ALTER TABLE approval_items ADD COLUMN tier TEXT NOT NULL DEFAULT 'high'",
+        );
+    }
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS agent_sessions (
+        \\    id          TEXT PRIMARY KEY,
+        \\    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    device_id   TEXT NOT NULL,
+        \\    device_name TEXT NOT NULL DEFAULT '',
+        \\    mode        TEXT NOT NULL DEFAULT '',
+        \\    started_at  INTEGER NOT NULL,
+        \\    chosen_by   TEXT NOT NULL DEFAULT '',
+        \\    chosen_at   INTEGER NOT NULL DEFAULT 0
+        \\) STRICT
+    );
+    try connection.exec("CREATE INDEX IF NOT EXISTS agent_sessions_user " ++
+        "ON agent_sessions(user_id, started_at)");
+    std.debug.assert(try db.schema.has_column(connection, "approvals", "session_id"));
 }
 
 /// Vaults Publr opens, their keys sealed with the project's key; and on each file who sent

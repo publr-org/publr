@@ -252,6 +252,7 @@ See [Running a relay](plugins.md#running-a-relay).
 | `--db <path>` | Use this database file. Must come first. |
 | `--env <name>` | Run the command in that environment or branch. See [The publr command](#the-publr-command). |
 | `--device <id>` | Run as a device approved here, with its access and its name. Refused from elsewhere. |
+| `--session <id>` | With `--device`: the agent session the command comes from, as `setup` gives it. Its mode decides what of a plugin's requests the device grants itself (`publr approval set_mode`). |
 | `--as <user>` | Run as that user, by id or email; the user's roles apply. |
 | `--as-admin` | Run as the local operator (`system`), unrestricted. |
 | `-h`, `--help` | Print usage, options and every command. After a namespace (`publr user --help`, or just `publr user`), explain the namespace and list its commands. After a command, print its explanation, every field with its meaning, the output shape, and a runnable example with its output. |

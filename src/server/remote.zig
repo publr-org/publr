@@ -168,7 +168,13 @@ pub fn run_in(
         return run_words(project, arena, device, args[2..]);
     }
 
-    return run_copy(project, arena, &.{ "--device", device.token.id }, copy.name, args[2..]);
+    const session = device.token.session;
+    const acting: []const []const u8 = if (session.len > 0)
+        &.{ "--device", device.token.id, "--session", session }
+    else
+        &.{ "--device", device.token.id };
+
+    return run_copy(project, arena, acting, copy.name, args[2..]);
 }
 
 /// A command's words run in the copy called `env` as the person whose account `email` is,
@@ -257,11 +263,12 @@ fn refused(text: []const u8) error{OutOfMemory}!Answer {
 
 const copy_output_bytes_max: u32 = 16 << 20;
 
-/// `acting`: `--device <id>` or `--as <email>`, who the command runs as there.
+/// `acting`: `--device <id>` (and its `--session <id>`) or `--as <email>`, who the command
+/// runs as there.
 fn run_copy(
     project: *const Project,
     arena: std.mem.Allocator,
-    acting: *const [2][]const u8,
+    acting: []const []const u8,
     copy: []const u8,
     args: []const []const u8,
 ) error{OutOfMemory}!Answer {

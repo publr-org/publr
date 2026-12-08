@@ -58,35 +58,59 @@ pub fn update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     swapped.row.next_version = null;
     swapped.row.next_hash = null;
     swapped.row.next_manifest = null;
-    try state.save(ctx, swapped);
 
     if (by_device) {
-        try ask_person(ctx, &swapped, decoded.denied);
+        try ask_person(ctx, &swapped, &decoded);
     }
+
+    try state.save(ctx, swapped);
 
     return swapped;
 }
 
-/// Every high request the new version asks for that it was not granted (and nobody refused)
-/// put on the device's approval for its person.
-fn ask_person(ctx: *Ctx, updated: *const state.Decoded, refused: []const []const u8) Error!void {
+/// What the new version asks for that the old one did not, as the device's session decides:
+/// low and medium granted, or put on its person's approval with every high one when the
+/// session leaves them to its person; high granted only in Full access, short of sealed data.
+fn ask_person(ctx: *Ctx, updated: *state.Decoded, old: *const state.Decoded) Error!void {
     std.debug.assert(ctx.caller == .token);
     std.debug.assert(updated.row.name.len > 0);
 
     const approval = @import("../approval.zig");
+    const before = try lifecycle.requests(ctx, &old.manifest);
+
+    try approval.hold_fresh(ctx, updated, old.granted, &.{});
 
     for (try lifecycle.requests(ctx, &updated.manifest)) |request| {
-        const waiting = request.tier == .high and request.available and
+        const new_high = request.tier == .high and request.available and
+            !asked_in(before, request.key) and
             !model.permission.contains(updated.granted, request.key) and
-            !model.permission.contains(refused, request.key);
+            !model.permission.contains(old.denied, request.key);
 
-        if (waiting) {
+        if (!new_high) {
+            continue;
+        }
+
+        if (try @import("../agent_session.zig").asks_person(ctx, request)) {
             _ = try approval.divert(ctx, updated.row.name, request, .{
                 .key = request.key,
                 .on = true,
             });
+        } else {
+            updated.granted = try state.with(ctx.arena, updated.granted, request.key);
         }
     }
+}
+
+fn asked_in(requests: []const sandboxed_plugin.Request, key: []const u8) bool {
+    std.debug.assert(key.len > 0);
+
+    for (requests) |request| {
+        if (std.mem.eql(u8, request.key, key)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /// Goes back to the previous version; the one it leaves becomes the previous in turn, so a

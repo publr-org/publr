@@ -4,6 +4,7 @@ const db = @import("../lib/db.zig");
 const report = @import("../lib/report.zig");
 const json_module = @import("../lib/json.zig");
 const model_role = @import("../model/role.zig");
+const agent_session = @import("../model/agent_session.zig");
 
 pub const args_max: u32 = 128;
 /// As large as the biggest value an operation takes in one call (an app file, a piece of an
@@ -131,6 +132,7 @@ pub fn CLI(comptime SDK: type) type {
             std.debug.assert(invocation.db.transaction_depth == 0);
 
             var caller: sdk.Caller = invocation.options.device orelse .anonymous;
+            var session: []const u8 = "";
             var dated = invocation;
             var index: u32 = 0;
 
@@ -174,6 +176,12 @@ pub fn CLI(comptime SDK: type) type {
                             no_device_reason(why),
                         }),
                     };
+                } else if (std.mem.eql(u8, flag, "--session")) {
+                    index += 1;
+                    if (index == args.len or !agent_session.valid_id(args[index])) {
+                        return fail(invocation, "flag \"--session\" needs a session's id");
+                    }
+                    session = args[index];
                 } else if (is_help_flag(flag)) {
                     try print_help(out);
                     return 0;
@@ -191,6 +199,14 @@ pub fn CLI(comptime SDK: type) type {
             if (index == args.len) {
                 try print_help(out);
                 return 2;
+            }
+
+            if (session.len > 0) {
+                if (caller != .token) {
+                    return fail(invocation, "flag \"--session\" goes with \"--device\"");
+                }
+
+                caller.token.session = session;
             }
 
             return dispatch_command(dated, caller, args[index..], out);
@@ -754,6 +770,7 @@ const help_header =
     \\  --as-admin         Run as the local operator, unrestricted
     \\  --api <day>        Call each operation as it was on that day (YYYY-MM-DD)
     \\  --device <id>      Run as a device approved here, with its access and its name
+    \\  --session <id>     With --device: the agent session it comes from, as setup gives it
     \\  --version          Print version and exit
     \\  -h, --help         Print this help; after a command, print its fields
     \\

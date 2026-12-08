@@ -48,6 +48,7 @@ pub const ai = @import("model/ai.zig");
 pub const ai_presented = @import("model/ai_presented.zig");
 pub const ai_markdown = @import("model/ai_markdown.zig");
 pub const removal = @import("model/removal.zig");
+pub const agent_session = @import("model/agent_session.zig");
 pub const secrets = @import("model/secrets.zig");
 pub const recovery_code = @import("model/recovery_code.zig");
 pub const sealed_record = @import("model/sealed_record.zig");

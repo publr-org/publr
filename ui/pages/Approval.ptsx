@@ -2,6 +2,10 @@ import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Table } from "@publr/ui/Table.ptsx";
 import { TableBody } from "@publr/ui/TableBody.ptsx";
@@ -19,6 +23,8 @@ export type ApprovalProps = {
   approved: boolean;
   /** "Approved by Ada, 2026-12-06 14:02", once decided. */
   decided: string;
+  /** The agent session it was asked in has no mode yet: approving it chooses one. */
+  choose_mode: boolean;
   approve_action: string;
   refuse_action: string;
   take_back_action: string;
@@ -29,12 +35,14 @@ export type ApprovalProps = {
     /** `waiting`, `granted`, `refused`, `failed` or `taken_back`. */
     state: string;
     message: string;
+    /** `low`, `medium` or `high`. */
+    tier: string;
   }>;
 };
 
-/** What an agent asked plugins to be granted that only you may grant: approve all of it, or
- * none. */
-export function Approval({ heading, waiting, approved, decided, approve_action, refuse_action, take_back_action, items }: ApprovalProps) {
+/** What an agent asked plugins to be granted that its session leaves to you: approve all of
+ * it, or none. The first time a session asks, approving it also chooses the session's mode. */
+export function Approval({ heading, waiting, approved, decided, choose_mode, approve_action, refuse_action, take_back_action, items }: ApprovalProps) {
   return (
     <IndexPage
       title={Publr.t("Approve plugin permissions")}
@@ -52,7 +60,7 @@ export function Approval({ heading, waiting, approved, decided, approve_action, 
               <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
               <Button type="submit" hierarchy="secondary">{Publr.t("No")}</Button>
             </form>
-            <form method="post" action={approve_action}>
+            <form method="post" action={approve_action} id="approve-form">
               <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
               <Button type="submit">{Publr.t("Yes, approve")}</Button>
             </form>
@@ -60,6 +68,19 @@ export function Approval({ heading, waiting, approved, decided, approve_action, 
         )
       }
     >
+      {waiting && choose_mode && (
+        <Field classes="mx-5 mb-6 mt-5 max-w-xl">
+          <FieldLabel htmlFor="session-mode">{Publr.t("This agent session")}</FieldLabel>
+          <NativeSelect id="session-mode" name="mode" form="approve-form">
+            <option value="always_ask">{Publr.t("Always ask")}</option>
+            <option value="auto" selected>{Publr.t("Auto")}</option>
+            <option value="full_access">{Publr.t("Full access")}</option>
+          </NativeSelect>
+          <FieldDescription>
+            {Publr.t("What the agent may grant plugins without asking you, from now until its window closes. Always ask: nothing. Auto: low and medium risk; high risk is asked. Full access: all you may grant; sealed data is still asked. You can change it later in Approvals.")}
+          </FieldDescription>
+        </Field>
+      )}
       <Table>
         <TableHeader>
           <TableRow>
@@ -79,12 +100,16 @@ export function Approval({ heading, waiting, approved, decided, approve_action, 
                 </div>
               </TableCell>
               <TableCell>
-                <Status tone="error">{Publr.t("High risk")}</Status>
-                {item.state === "waiting" && <Status tone="warning">{Publr.t("Waiting for you")}</Status>}
-                {item.state === "granted" && <Status tone="success">{Publr.t("Granted")}</Status>}
-                {item.state === "refused" && <Status tone="neutral">{Publr.t("Refused")}</Status>}
-                {item.state === "failed" && <Status tone="error">{item.message}</Status>}
-                {item.state === "taken_back" && <Status tone="neutral">{Publr.t("Taken back")}</Status>}
+                <div class="flex flex-wrap items-center gap-2">
+                  {item.tier === "high" && <Status tone="error">{Publr.t("High risk")}</Status>}
+                  {item.tier === "medium" && <Status tone="warning">{Publr.t("Medium risk")}</Status>}
+                  {item.tier === "low" && <Status tone="neutral">{Publr.t("Low risk")}</Status>}
+                  {item.state === "waiting" && <Status tone="warning">{Publr.t("Waiting for you")}</Status>}
+                  {item.state === "granted" && <Status tone="success">{Publr.t("Granted")}</Status>}
+                  {item.state === "refused" && <Status tone="neutral">{Publr.t("Refused")}</Status>}
+                  {item.state === "failed" && <Status tone="error">{item.message}</Status>}
+                  {item.state === "taken_back" && <Status tone="neutral">{Publr.t("Taken back")}</Status>}
+                </div>
               </TableCell>
             </TableRow>
           ))}

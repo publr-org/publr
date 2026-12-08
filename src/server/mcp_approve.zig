@@ -18,6 +18,7 @@ const store = @import("../store.zig");
 const registry = @import("registry.zig");
 const remote = @import("remote.zig");
 const approval = @import("../operations/approval.zig");
+const model = @import("../model.zig");
 const identity_module = @import("../adapters/rest/identity.zig");
 const Project = @import("project.zig").Project;
 
@@ -106,26 +107,7 @@ pub fn ask(
     }
 
     const question = try question_of(ctx.arena, request, got, env);
-    const asked = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .jsonrpc = "2.0",
-        .id = try std.fmt.allocPrint(ctx.arena, question_prefix ++ "{s}", .{waiting}),
-        .method = "elicitation/create",
-        .params = .{
-            .message = question,
-            .requestedSchema = .{
-                .type = "object",
-                .properties = .{
-                    .approve = .{
-                        .type = "boolean",
-                        .title = "Approve",
-                        .description = "Grant these permissions",
-                        .default = true,
-                    },
-                },
-                .required = .{"approve"},
-            },
-        },
-    }, .{}) catch return error.OutOfMemory;
+    const asked = try elicitation_of(ctx.arena, waiting, question, got.choose_mode);
     const stream = ctx.extensions.events.open(ctx, request, "message", asked, .{}) orelse
         return false;
 
@@ -177,6 +159,7 @@ pub fn answered(
     const text = try decide(project, ctx.arena, device, .{
         .id = approval_id,
         .env = pending.env_name(),
+        .mode = mode_of(message),
     }, decision);
     const rpc_id = std.json.parseFromSliceLeaky(
         Value,
@@ -244,10 +227,12 @@ fn decision_of(message: Value) Decision {
     return .yes;
 }
 
-/// An approval: its id, and the branch it waits in (empty: this copy).
+/// An approval: its id, the branch it waits in (empty: this copy), and the mode its person
+/// chose for the session as they answered (empty: none asked).
 const Asked = struct {
     id: []const u8,
     env: []const u8,
+    mode: []const u8 = "",
 };
 
 /// The approval the device's agent waits on, here or in the branch it names; null when none
@@ -265,7 +250,12 @@ fn waiting_of(
         var reading = identity_module.context(project, arena, .{
             .token = device,
         });
-        const found = store.approvals.waiting_of_device(reading.db, arena, device.id) catch null;
+        const found = store.approvals.waiting_of_device(
+            reading.db,
+            arena,
+            device.id,
+            device.session,
+        ) catch null;
         const waiting = found orelse return null;
 
         return registry.SDK.dispatch(&reading, approval.Get, .{
@@ -334,7 +324,7 @@ fn decide(
     const reading = identity_module.context(project, arena, .system);
     const account = store.users.find_by_id(reading.db, arena, device.user_id) catch null;
     const got = if (asked.env.len == 0)
-        decided_here(project, arena, device, asked.id, decision, account)
+        decided_here(project, arena, device, asked, decision, account)
     else
         decided_in_branch(project, arena, device, asked, decision, account);
     const decided = got catch |err| {
@@ -351,8 +341,9 @@ fn decide(
     }
 
     if (decision == .yes) {
-        return std.fmt.allocPrint(arena, "Your person approved. Now:{s}\nCarry on.", .{
+        return std.fmt.allocPrint(arena, "Your person approved. Now:{s}{s}\nCarry on.", .{
             granted.items,
+            try mode_said(arena, asked.mode),
         });
     }
 
@@ -366,11 +357,11 @@ fn decided_here(
     project: *const Project,
     arena: std.mem.Allocator,
     device: sdk.Caller.Token,
-    approval_id: []const u8,
+    asked: Asked,
     decision: Decision,
     account: ?store.users.Credentials,
 ) !approval.Get.Out {
-    std.debug.assert(approval_id.len > 0);
+    std.debug.assert(asked.id.len > 0);
     std.debug.assert(decision == .yes or decision == .no);
 
     const roles = if (account) |found| found.user.roles else &.{};
@@ -383,12 +374,13 @@ fn decided_here(
 
     if (decision == .yes) {
         return registry.SDK.dispatch(&person, approval.Approve, .{
-            .id = approval_id,
+            .id = asked.id,
+            .mode = asked.mode,
         });
     }
 
     return registry.SDK.dispatch(&person, approval.Refuse, .{
-        .id = approval_id,
+        .id = asked.id,
     });
 }
 
@@ -407,9 +399,13 @@ fn decided_in_branch(
 
     const found = account orelse return error.NotFound;
     const verb = if (decision == .yes) "approve" else "refuse";
+    const words: []const []const u8 = if (decision == .yes and asked.mode.len > 0)
+        &.{ "approval", verb, "--id", asked.id, "--mode", asked.mode }
+    else
+        &.{ "approval", verb, "--id", asked.id };
     const answer = try remote.run_as_person_in(project, arena, .{
         .token = device,
-    }, found.user.email, asked.env, &.{ "approval", verb, "--id", asked.id });
+    }, found.user.email, asked.env, words);
 
     if (answer.code != 0) {
         std.log.info("approve: the branch {s} refused: {s}", .{ asked.env, answer.err });
@@ -455,6 +451,110 @@ fn question_of(
     }
 
     return text.items;
+}
+
+const mode_question =
+    "\n\nFor the rest of this session, what may the agent grant without asking you?" ++
+    "\n  Always ask: nothing" ++
+    "\n  Auto: low and medium risk; high risk is asked" ++
+    "\n  Full access: all you may grant; sealed data is still asked";
+
+/// Publr's question for its person: Approve, and the session's mode when it has none yet.
+fn elicitation_of(
+    arena: std.mem.Allocator,
+    waiting: []const u8,
+    question: []const u8,
+    choose_mode: bool,
+) http.Error![]const u8 {
+    std.debug.assert(waiting.len > 0);
+    std.debug.assert(question.len > 0);
+
+    const approve = .{
+        .type = "boolean",
+        .title = "Approve",
+        .description = "Grant these permissions",
+        .default = true,
+    };
+    const id = std.fmt.allocPrint(arena, question_prefix ++ "{s}", .{waiting}) catch
+        return error.OutOfMemory;
+    const written = if (choose_mode) std.json.Stringify.valueAlloc(arena, .{
+        .jsonrpc = "2.0",
+        .id = id,
+        .method = "elicitation/create",
+        .params = .{
+            .message = std.mem.concat(arena, u8, &.{ question, mode_question }) catch
+                return error.OutOfMemory,
+            .requestedSchema = .{
+                .type = "object",
+                .properties = .{
+                    .approve = approve,
+                    .mode = .{
+                        .type = "string",
+                        .title = "This session",
+                        .@"enum" = .{ "always_ask", "auto", "full_access" },
+                        .enumNames = .{ "Always ask", "Auto", "Full access" },
+                        .default = "auto",
+                    },
+                },
+                .required = .{ "approve", "mode" },
+            },
+        },
+    }, .{}) else std.json.Stringify.valueAlloc(arena, .{
+        .jsonrpc = "2.0",
+        .id = id,
+        .method = "elicitation/create",
+        .params = .{
+            .message = question,
+            .requestedSchema = .{
+                .type = "object",
+                .properties = .{
+                    .approve = approve,
+                },
+                .required = .{"approve"},
+            },
+        },
+    }, .{});
+
+    return written catch error.OutOfMemory;
+}
+
+/// What the agent is told of the mode its person chose: empty when they chose none.
+fn mode_said(arena: std.mem.Allocator, mode: []const u8) http.Error![]const u8 {
+    std.debug.assert(model.agent_session.Mode.auto.text().len > 0);
+
+    const chosen = switch (model.agent_session.parse(mode)) {
+        .chosen => |chosen| chosen,
+        .not_chosen, .unreadable => return "",
+    };
+
+    return std.fmt.allocPrint(arena, "\nThis session is now in {s}: from here, {s}.", .{
+        chosen.label(),
+        switch (chosen) {
+            .always_ask => "every permission you pick is asked",
+            .auto => "low and medium risk permissions you pick are granted; high risk is asked",
+            .full_access => "what you pick is granted, except sealed data, which is asked",
+        },
+    }) catch error.OutOfMemory;
+}
+
+/// The mode the person chose in their answer; empty when it asked none.
+fn mode_of(message: Value) []const u8 {
+    std.debug.assert(message == .object);
+
+    const answer = message.object.get("result") orelse return "";
+    const content = if (answer == .object) answer.object.get("content") else null;
+    const fields = content orelse return "";
+    const mode = if (fields == .object) fields.object.get("mode") else null;
+    const chosen = mode orelse return "";
+
+    if (chosen != .string) {
+        return "";
+    }
+
+    return switch (model.agent_session.parse(chosen.string)) {
+        .chosen => chosen.string,
+        .not_chosen, .unreadable => "",
+    };
 }
 
 fn free_slot(questions: *Questions) ?*Pending {
