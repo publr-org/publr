@@ -39,7 +39,7 @@ pub fn door(
     var system: @import("../../sdk/plugin/context.zig").HostApi = .{
         .inner = &ctx,
     };
-    const visitor = visitor_of(project, arena, request);
+    const visitor = try visitor_of(project, arena, request);
     const delivery: sdk.delivery.Delivery = .{
         .ctx = system.ctx(),
         .visitor = @import("../../sdk/plugin/caller_view.zig").view_of(visitor, .{
@@ -72,16 +72,16 @@ pub fn visitor_of(
     project: *const Project,
     arena: std.mem.Allocator,
     request: *const Request,
-) sdk.Caller {
+) identity_module.IdentifyError!sdk.Caller {
     std.debug.assert(request.path().len > 0);
 
-    const signed_in = identity_module.identify_on_site(request, arena, project).caller;
+    const signed_in = (try identity_module.identify_on_site(request, arena, project)).caller;
 
     if (signed_in.user_id() != null or !project.split() or project.on_admin_host(request)) {
         return signed_in;
     }
 
-    const staff = split.staff_identity(project, arena, request).caller;
+    const staff = (try split.staff_identity(project, arena, request)).caller;
 
     std.debug.assert(staff == .anonymous or staff.user_id() != null);
 

@@ -227,7 +227,14 @@ fn own_entry(
 
     const known = registry.kinds(ctx);
     const document = if (visit.form) |form|
-        try overlaid(visit.arena, known, editor.zone_in(ctx, visit.arena).rule, base, def, form)
+        try overlaid(
+            visit.arena,
+            known,
+            (try editor.zone_in(ctx, visit.arena)).rule,
+            base,
+            def,
+            form,
+        )
     else
         base;
     const own_slug = slug_of(def, document) orelse saved_slug orelse "new";

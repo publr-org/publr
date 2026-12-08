@@ -32,7 +32,8 @@ pub fn door(
     std.debug.assert(project.connection.transaction_depth == 0);
 
     var system = identity_module.context(project, arena, .system);
-    const site = access_operations.site_of(&system) catch return .open;
+    // What the site's access is, or no answer at all: never open because it did not read.
+    const site = try access_operations.site_of(&system);
 
     if (site.mode == .open) {
         return .open;
@@ -40,7 +41,7 @@ pub fn door(
 
     try keep_private(response);
 
-    const caller = @import("delivery.zig").visitor_of(project, arena, request);
+    const caller = try @import("delivery.zig").visitor_of(project, arena, request);
 
     if (caller.user_id() == null) {
         // The admin's sign-in, on its own host when it has one: back on the same address

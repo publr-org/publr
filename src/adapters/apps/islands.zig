@@ -165,7 +165,7 @@ fn dynamic_island(
     });
     try response.set_header("Vary", "Cookie");
 
-    const identity = identity_module.identify_on_site(request, ctx.arena, project);
+    const identity = try identity_module.identify_on_site(request, ctx.arena, project);
     const now_ms = sdk.context.wall_clock_ms(project.io);
 
     identity_module.repair_hint(project, request, response, ctx.arena, &identity, now_ms);
@@ -186,7 +186,7 @@ fn dynamic_island(
         .deps = &watched.deps,
         .watched = &watched,
         .live = true,
-        .caller = Context.caller_of(project, app, ctx.arena, request),
+        .caller = try Context.caller_of(project, app, ctx.arena, request),
         .visitor_id = try visitor.ensure(project, request, response, ctx.arena),
     });
 
@@ -222,7 +222,7 @@ fn batch(
         return;
     }
 
-    const caller = Context.caller_of(project, app, ctx.arena, request);
+    const caller = try Context.caller_of(project, app, ctx.arena, request);
     var out: std.Io.Writer.Allocating = .init(ctx.arena);
     // One id for the whole batch: the first dynamic island sets it, the rest reuse it.
     var visitor_id: []const u8 = "";
@@ -322,7 +322,7 @@ fn private_island(
         .place = place,
         .live = found.dynamic,
         .caller = if (found.dynamic)
-            Context.caller_of(project, app, ctx.arena, request)
+            try Context.caller_of(project, app, ctx.arena, request)
         else
             .anonymous,
     });

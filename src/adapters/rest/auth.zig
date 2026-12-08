@@ -29,14 +29,30 @@ pub fn sign_in(request: *Request, response: *Response, ctx: *Context) Error!void
     std.debug.assert(ctx.user_data != null);
 
     const project = Project.of(ctx);
-    const identity = identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
 
     if (!try guard(request, response, project, &identity)) {
         return;
     }
 
     // Behind an identity-aware proxy the proxy is the one way in: no password opens a session.
-    if (identity_module.proxy_for(request, ctx.arena, project) != null) {
+    const proxied = identity_module.proxy_for(request, ctx.arena, project) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        // Whether a proxy stands in front could not be read: no password opens a session.
+        return response.json(.service_unavailable, .{
+            .@"error" = "sign_in_unavailable",
+        });
+    };
+
+    if (proxied != null) {
         return response.json(.forbidden, .{
             .@"error" = "sign_in_through_proxy",
         });
@@ -139,7 +155,12 @@ pub fn set_password(request: *Request, response: *Response, ctx: *Context) Error
     std.debug.assert(ctx.user_data != null);
 
     const project = Project.of(ctx);
-    const identity = identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
 
     if (!try guard(request, response, project, &identity)) {
         return;
@@ -198,7 +219,12 @@ pub fn sign_out(request: *Request, response: *Response, ctx: *Context) Error!voi
     std.debug.assert(ctx.user_data != null);
 
     const project = Project.of(ctx);
-    const identity = identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
 
     if (!try guard(request, response, project, &identity)) {
         return;
@@ -227,7 +253,12 @@ pub fn whoami(request: *Request, response: *Response, ctx: *Context) Error!void 
     std.debug.assert(ctx.user_data != null);
 
     const project = Project.of(ctx);
-    const identity = identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
     var csrf_buffer: [csrf.token_len]u8 = undefined;
 
     const now_ms = sdk.context.wall_clock_ms(project.io);

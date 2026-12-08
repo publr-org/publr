@@ -57,7 +57,12 @@ fn answer(
     std.debug.assert(Operation.name.len > 0);
 
     const project = Project.of(ctx);
-    const identity = identity_module.identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
 
     if (!try identity_module.guard(request, response, project, &identity)) {
         return;

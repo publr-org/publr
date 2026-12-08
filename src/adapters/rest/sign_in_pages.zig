@@ -153,7 +153,12 @@ pub fn prompt_page(
     const arena = ctx.arena;
     const project = Project.of(ctx);
     const begun = try flow.round_trip.begin(arena, project.io, request, flow.cookie_name, next);
-    const visitor = identity_module.identify(request, arena, project);
+    const visitor = try identity_module.identify_or_answer(
+        request,
+        response,
+        arena,
+        project,
+    ) orelse return;
     const origin = try flow.round_trip.return_url_at(arena, null, request, "/");
     const host = request.header("host") orelse "localhost";
     var system = identity_module.context(project, arena, .system);
@@ -213,7 +218,12 @@ pub fn prompted(
     }) catch return flow.refuse(response, cleared, "the passkey answer is not one", null);
     var buffer: [flow.round_trip.challenge_len]u8 = undefined;
     const challenge = flow.round_trip.challenge_of(kept.verifier, &buffer);
-    const visitor = identity_module.identify(request, arena, project);
+    const visitor = try identity_module.identify_or_answer(
+        request,
+        response,
+        arena,
+        project,
+    ) orelse return;
     const origin = try flow.round_trip.return_url_at(arena, null, request, "/");
     const host = request.header("host") orelse "localhost";
     const claims = try flow.exchanged(request, response, ctx, provider, cleared, .{

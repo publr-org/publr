@@ -358,11 +358,15 @@ fn key_of(arena: std.mem.Allocator, handle: []const u8) Error![]const u8 {
     return std.fmt.allocPrint(arena, "flow.{s}", .{handle}) catch error.OutOfMemory;
 }
 
-fn parsed(arena: std.mem.Allocator, text: []const u8) flow.Changes {
+/// What the site changed, as kept. One that does not read is an error, never "no changes":
+/// every change made here is saved over what was read, so an empty read would wipe them.
+fn parsed(arena: std.mem.Allocator, text: []const u8) Error!flow.Changes {
+    std.debug.assert(text.len > 0);
+
     return std.json.parseFromSliceLeaky(flow.Changes, arena, text, .{
         .allocate = .alloc_always,
         .ignore_unknown_fields = true,
-    }) catch .{};
+    }) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
 }
 
 /// What the site changed of the flow of the type `handle`; none when it changed nothing.
@@ -376,7 +380,7 @@ pub fn changes_of(ctx: *Ctx, handle: []const u8) Error!flow.Changes {
     const key = try key_of(ctx.arena, handle);
     const text = try store.settings.get(ctx.db, ctx.arena, key) orelse return .{};
 
-    return parsed(ctx.arena, text);
+    return try parsed(ctx.arena, text);
 }
 
 /// Every status a site added to any type's flow.
@@ -386,7 +390,7 @@ pub fn site_statuses(ctx: *Ctx) Error![]const model.status.Status {
     var found: std.ArrayList(model.status.Status) = .empty;
 
     for (try store.settings.values_under(ctx.db, ctx.arena, "flow.")) |text| {
-        try found.appendSlice(ctx.arena, parsed(ctx.arena, text).statuses);
+        try found.appendSlice(ctx.arena, (try parsed(ctx.arena, text)).statuses);
     }
 
     return found.items;
@@ -908,4 +912,25 @@ test "a site type on core's flow takes a status and a transition of its own" {
 
     try std.testing.expectEqualStrings("post.in_review", try site.moved(&admin, made.id, "review"));
     try std.testing.expect(try @import("status.zig").find(&admin, "post.in_review") != null);
+}
+
+test "a site's flow changes that do not read refuse every change, never save over them" {
+    const SDK = @import("../server/registry.zig").SDK;
+    var site: Testing = undefined;
+    try start(&site);
+    defer site.harness.deinit();
+
+    var admin = site.person("admin");
+    const key = try key_of(admin.arena, "guestbook.entry");
+
+    try store.settings.set(admin.db, key, "{\"statuses\":", admin.now_ms);
+    try std.testing.expectError(error.Invalid, SDK.dispatch(&admin, Authorize, .{
+        .type = "guestbook.entry",
+        .transition = "publish",
+        .user_has_role = &.{"editor"},
+    }));
+
+    const kept = (try store.settings.get(admin.db, admin.arena, key)).?;
+
+    try std.testing.expectEqualStrings("{\"statuses\":", kept);
 }

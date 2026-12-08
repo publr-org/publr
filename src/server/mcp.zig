@@ -67,7 +67,12 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
     std.debug.assert(request.method() == .post);
 
     const project = Project.of(ctx);
-    const identity = identity_module.identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
 
     if (identity.caller != .token) {
         return unauthorized(project, request, response, ctx.arena);

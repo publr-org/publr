@@ -104,7 +104,7 @@ pub fn call(
     // From another site: nobody signed in, whatever cookies came, and the visitor the page
     // names; from the app's own pages: the request's own.
     const caller: sdk.Caller = if (same)
-        context.identify(project, app, ctx.arena, request).caller
+        (try context.identify(project, app, ctx.arena, request)).caller
     else
         .anonymous;
     var sdk_ctx = identity.request_context(project, request, ctx.arena, caller);

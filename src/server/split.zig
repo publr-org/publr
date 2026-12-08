@@ -233,7 +233,7 @@ fn to_site(
     }
 
     const address = try address_of(project, arena, request);
-    const identity = identity_module.identify(request, arena, project);
+    const identity = try identity_module.identify(request, arena, project);
     var location = try std.fmt.allocPrint(arena, "{s}{s}", .{ project.site_origin, address });
 
     if (identity.caller.user_id()) |user_id| {
@@ -269,7 +269,7 @@ fn staff(
     const local = shown.len > 0 and shown.len <= address_len_max and shown[0] == '/' and
         !std.mem.startsWith(u8, shown, "//") and std.mem.indexOfScalar(u8, shown, '\\') == null;
     const back = if (local) shown else "/";
-    const identity = identity_module.identify_staff(project, arena, pass);
+    const identity = try identity_module.identify_staff(project, arena, pass);
 
     if (identity.caller.user_id() != null) {
         const max_age_s = @divTrunc(identity_module.staff_lifetime_ms, std.time.ms_per_s);
@@ -296,14 +296,14 @@ pub fn staff_identity(
     project: *const Project,
     arena: std.mem.Allocator,
     request: *const Request,
-) identity_module.Identity {
+) identity_module.IdentifyError!identity_module.Identity {
     std.debug.assert(project.split());
     std.debug.assert(!project.on_admin_host(request));
 
     const cookies = request.header("cookie") orelse return .{};
     const pass = identity_module.cookie_value(cookies, project.staff_cookie) orelse return .{};
 
-    return identity_module.identify_staff(project, arena, pass);
+    return try identity_module.identify_staff(project, arena, pass);
 }
 
 const testing_users = @import("../operations/user.zig");

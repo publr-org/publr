@@ -135,7 +135,13 @@ pub fn define(comptime Event: type, comptime options: anytype) type {
             const kept = try deliveries.get(inner.db, inner.arena, in.delivery) orelse {
                 return error.NotFound;
             };
-            const event = read(Event, body, inner.arena, kept.body, kept.headers) catch {
+            // Out of memory leaves the delivery to run again; only a body that does not read
+            // fails it for good.
+            const event = read(Event, body, inner.arena, kept.body, kept.headers) catch |err| {
+                if (err == error.OutOfMemory) {
+                    return error.OutOfMemory;
+                }
+
                 try settled(inner, in.delivery, "failed", "The body no longer reads as the event");
 
                 return error.Invalid;
@@ -449,12 +455,12 @@ pub fn delivery_id_of(
     arena: std.mem.Allocator,
     bytes: []const u8,
     headers: []const u8,
-) []const u8 {
+) error{OutOfMemory}![]const u8 {
     std.debug.assert(bytes.len <= body_bytes_max);
 
     return switch (where orelse return "") {
         .header => |name| header_in(headers, name) orelse "",
-        .field => |name| field_of(body, arena, bytes, name),
+        .field => |name| try field_of(body, arena, bytes, name),
     };
 }
 
@@ -474,11 +480,22 @@ pub fn readable(body: Body, arena: std.mem.Allocator, bytes: []const u8) bool {
     return true;
 }
 
-fn field_of(body: Body, arena: std.mem.Allocator, bytes: []const u8, name: []const u8) []const u8 {
+/// The field `name` of the body as text; empty when the body has none. Out of memory is an
+/// error, never "no id": the repeat check would let the same delivery run twice.
+fn field_of(
+    body: Body,
+    arena: std.mem.Allocator,
+    bytes: []const u8,
+    name: []const u8,
+) error{OutOfMemory}![]const u8 {
     std.debug.assert(name.len > 0);
 
-    const json = if (body == .form) form_json(arena, bytes) catch return "" else bytes;
-    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{}) catch return "";
+    const json = if (body == .form) form_json(arena, bytes) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else "";
+    } else bytes;
+    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else "";
+    };
 
     if (value != .object) {
         return "";
@@ -486,7 +503,7 @@ fn field_of(body: Body, arena: std.mem.Allocator, bytes: []const u8, name: []con
 
     return switch (value.object.get(name) orelse return "") {
         .string => |text| text,
-        .integer => |number| std.fmt.allocPrint(arena, "{d}", .{number}) catch "",
+        .integer => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
         else => "",
     };
 }
@@ -575,7 +592,7 @@ test "a form read as its event, and a delivery's id from a field" {
 
     try std.testing.expectEqualStrings("A/1", notice.order);
     try std.testing.expectEqualStrings("paid in full", notice.note);
-    try std.testing.expectEqualStrings("A/1", delivery_id_of(
+    try std.testing.expectEqualStrings("A/1", try delivery_id_of(
         Hook.delivery_id,
         Hook.body,
         arena,

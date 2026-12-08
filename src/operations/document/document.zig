@@ -62,7 +62,7 @@ pub fn Of(comptime Domain: type) type {
             if (fresh and parsed == .object) {
                 try model.defaults.apply(known, def.fields, ctx.arena, &parsed.object, .{
                     .now_ms = ctx.now_ms,
-                    .zone = jobs.zone_rule(ctx) catch "UTC0",
+                    .zone = try jobs.zone_rule(ctx),
                 });
             }
 

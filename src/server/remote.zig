@@ -40,7 +40,12 @@ pub fn handle(
     std.debug.assert(request.method() == .post);
 
     const project = Project.of(ctx);
-    const identity = identity_module.identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
 
     if (identity.caller != .token) {
         return response.json(.unauthorized, .{

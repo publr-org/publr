@@ -304,7 +304,8 @@ pub const SetSite = struct {
     }
 };
 
-/// The site's access as kept; open when never set or unreadable.
+/// The site's access as kept; open when never set. A setting that does not read refuses:
+/// the door never opens because it could not read what it guards.
 pub fn site_of(ctx: *Ctx) Error!model.access.Site {
     std.debug.assert(ctx.now_ms >= 0);
 
@@ -316,7 +317,11 @@ pub fn site_of(ctx: *Ctx) Error!model.access.Site {
         .ignore_unknown_fields = true,
     };
 
-    return std.json.parseFromSliceLeaky(model.access.Site, ctx.arena, text, options) catch .{};
+    const json = std.json;
+
+    return json.parseFromSliceLeaky(model.access.Site, ctx.arena, text, options) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
 }
 
 pub const RuleChanged = struct {
@@ -613,4 +618,24 @@ test "site access: open until set; administrators set it, editors may not" {
 
     try std.testing.expectEqualStrings("roles", site.mode);
     try std.testing.expectEqualStrings("tester", site.roles[0]);
+}
+
+test "site access: a setting that does not read refuses, never opens the site" {
+    const registry = @import("../server/registry.zig");
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try registry.SDK.bootstrap(&system);
+
+    // A mode a newer Publr knows, and a setting cut short: neither is "open".
+    for ([_][]const u8{ "{\"mode\":\"members\"}", "{\"mode\":\"staff\"" }) |text| {
+        try store.settings.set(system.db, model.access.site_key, text, system.now_ms);
+        try std.testing.expectError(error.Invalid, site_of(&system));
+    }
+
+    try store.settings.set(system.db, model.access.site_key, "{\"mode\":\"staff\"}", 1);
+    try std.testing.expectEqual(model.access.Site.Mode.staff, (try site_of(&system)).mode);
 }

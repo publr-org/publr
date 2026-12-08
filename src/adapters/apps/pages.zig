@@ -430,7 +430,7 @@ fn render(
     }
 
     const caller: Caller = if (route.live)
-        Context.caller_of(project, app, ctx.arena, request)
+        try Context.caller_of(project, app, ctx.arena, request)
     else
         .anonymous;
     const visitor_id = if (route.live)
@@ -476,7 +476,7 @@ fn render(
     if (by_reader) {
         try keep_to_reader(response);
 
-        const reader = Context.caller_of(project, app, ctx.arena, request);
+        const reader = try Context.caller_of(project, app, ctx.arena, request);
 
         if (reader != .anonymous) {
             var as_reader = page_context;

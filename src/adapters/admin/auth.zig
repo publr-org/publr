@@ -32,7 +32,7 @@ pub fn home(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
 
     if (!try initialised(&session)) {
         return response.redirect(.see_other, "/admin/setup");
@@ -76,7 +76,7 @@ pub fn setup_page(request: *Request, response: *Response, ctx: *Context) Error!v
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
 
     if (try initialised(&session)) {
         return response.redirect(.see_other, "/admin/login");
@@ -154,7 +154,7 @@ pub fn setup(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
     const arena = ctx.arena;
     const parsed = Form.parse(arena, request.body);
     const chosen = if (parsed) |posted| posted.text("language") orelse "" else "";
@@ -202,7 +202,7 @@ pub fn login_page(request: *Request, response: *Response, ctx: *Context) Error!v
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
 
     if (session.signed_in()) {
         if (registry.SDK.reaches_admin(&session.ctx)) {
@@ -216,7 +216,11 @@ pub fn login_page(request: *Request, response: *Response, ctx: *Context) Error!v
 
         // Behind an identity-aware proxy an account with no role yet is waiting for an
         // administrator: the page says so, with no form.
-        if (proxy_provider(&session) != null) {
+        const waiting = proxy_provider(&session) catch |err| {
+            return admin.fail(&session, err, "/");
+        };
+
+        if (waiting != null) {
             return proxy_waiting(&session);
         }
 
@@ -234,7 +238,8 @@ pub fn login_page(request: *Request, response: *Response, ctx: *Context) Error!v
         }
     }
 
-    const proxied = proxy_provider(&session);
+    // Unread, no password form is shown: a proxy may stand in front.
+    const proxied = proxy_provider(&session) catch |err| return admin.fail(&session, err, "/");
 
     // Behind an identity-aware proxy the proxy has said who this is: straight in, unless
     // that was just refused, which the page then says.
@@ -365,7 +370,7 @@ fn proxy_waiting(session: *Session) Error!void {
 }
 
 /// The sign-in provider read from the request, when one is declared and available.
-fn proxy_provider(session: *const Session) ?sign_in.Declared {
+fn proxy_provider(session: *const Session) sdk.Error!?sign_in.Declared {
     std.debug.assert(session.ctx.now_ms > 0);
     std.debug.assert(session.request.path().len > 0);
 
@@ -488,7 +493,7 @@ pub fn login(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
     const arena = ctx.arena;
     const form = Form.parse(arena, request.body) orelse {
         return render_login(&session, try session.translated("bad form", .{}));
@@ -499,7 +504,9 @@ pub fn login(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     // Behind an identity-aware proxy no password opens a session: back to its way in.
-    if (proxy_provider(&session)) |provider| {
+    const proxied = proxy_provider(&session) catch |err| return admin.fail(&session, err, "/");
+
+    if (proxied) |provider| {
         return proxy_login(&session, provider);
     }
 
@@ -619,7 +626,7 @@ pub fn logout(request: *Request, response: *Response, ctx: *Context) Error!void 
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
     const form = Form.parse(ctx.arena, request.body) orelse Form{};
 
     if (session.refusal(&form)) |refused| {

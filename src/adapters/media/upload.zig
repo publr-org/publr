@@ -60,7 +60,7 @@ fn open(request: *http.Request, response: *http.Response, ctx: *http.Context) an
         });
         return null;
     };
-    const who = identity.identify(request, ctx.arena, project);
+    const who = try identity.identify(request, ctx.arena, project);
 
     if (who.session == null) {
         try response.json(.unauthorized, .{
@@ -146,7 +146,17 @@ fn finish(context: *anyopaque, response: *http.Response, ctx: *http.Context) any
         });
     }
 
-    const caller = caller_of(state, ctx.arena);
+    const caller = caller_of(state, ctx.arena) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        state.files.remove(.incoming, &state.token);
+
+        return response.json(.service_unavailable, .{
+            .@"error" = "Unavailable",
+        });
+    };
     var sdk_ctx = identity.context(state.project, ctx.arena, caller);
     const folder = state.folder_buffer[0..state.folder_len];
     const added = registry.SDK.dispatch(&sdk_ctx, media.Upload, .{
@@ -165,7 +175,10 @@ fn finish(context: *anyopaque, response: *http.Response, ctx: *http.Context) any
 /// Who the upload is for, worked out again from the session cookie its head carried. The
 /// head's host and proxy were checked in `open`; only the session is read again here, since
 /// the rebuilt head has neither.
-fn caller_of(state: *const Upload, arena: std.mem.Allocator) @import("../../sdk.zig").Caller {
+fn caller_of(
+    state: *const Upload,
+    arena: std.mem.Allocator,
+) identity.IdentifyError!@import("../../sdk.zig").Caller {
     std.debug.assert(state.session_len <= sessions.token_len);
 
     const head = std.fmt.allocPrint(
@@ -183,7 +196,7 @@ fn caller_of(state: *const Upload, arena: std.mem.Allocator) @import("../../sdk.
         .body = "",
     };
 
-    return identity.identify_on_site(&request, arena, state.project).caller;
+    return (try identity.identify_on_site(&request, arena, state.project)).caller;
 }
 
 fn refusal(

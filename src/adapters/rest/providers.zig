@@ -318,7 +318,12 @@ pub fn settle(
     std.debug.assert(in.provider.len > 0);
 
     const arena = response.arena;
-    const visitor = identity_module.identify(request, arena, project);
+    const visitor = try identity_module.identify_or_answer(
+        request,
+        response,
+        arena,
+        project,
+    ) orelse return;
     var system = identity_module.context(project, arena, .system);
 
     system.visitor = @import("../apps/visitor.zig").of(project, request) orelse "";
@@ -835,7 +840,7 @@ test "behind a proxy a session holds only while the header names its account" {
             .inner = &wire,
             .body = "",
         };
-        const on_site = identity_module.identify_on_site(&request, arena, &flow.project);
+        const on_site = try identity_module.identify_on_site(&request, arena, &flow.project);
         try std.testing.expect(on_site.session != null);
 
         const checked = identity_module.vouched_by_proxy(&request, arena, &flow.project, on_site);

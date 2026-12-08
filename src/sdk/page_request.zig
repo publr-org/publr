@@ -16,8 +16,9 @@ pub const Hook = struct {
     run: *const fn (ctx: *context.Ctx, request: *PageRequest) operation.Error!Answered,
 };
 
-/// Every hook in turn until one redirects or refuses. A hook that fails is logged and
-/// skipped: a page never fails on a plugin's hook.
+/// Every hook in turn until one redirects or refuses. A hook that fails refuses the page with
+/// 503: a hook may be what keeps visitors out, and a guard that could not decide never lets
+/// anyone through. No later hook runs and the page is not drawn.
 pub fn run_all(hooks: []const Hook, ctx: *context.Ctx, request: *PageRequest) void {
     std.debug.assert(hooks.len <= hooks_max);
     std.debug.assert(request.ending == .next);
@@ -28,14 +29,69 @@ pub fn run_all(hooks: []const Hook, ctx: *context.Ctx, request: *PageRequest) vo
         ctx.plugin = hook.plugin;
         defer ctx.plugin = saved;
 
+        // Dropped error: logged and answered as a refusal, never as the page.
         const answered = hook.run(ctx, request) catch |err| {
-            std.log.warn("a request hook of {s} failed: {t}", .{ hook.plugin, err });
+            std.log.warn("a request hook of {s} failed, the page refused: {t}", .{
+                hook.plugin,
+                err,
+            });
+            request.headers_len = 0;
+            request.ending = .{
+                .refuse = 503,
+            };
 
-            continue;
+            return;
         };
 
         if (answered.said == .ended) {
             return;
         }
     }
+}
+
+fn failing(ctx: *context.Ctx, request: *PageRequest) operation.Error!Answered {
+    _ = ctx;
+    request.set_header("x-from-failing", "yes");
+
+    return error.OutOfMemory;
+}
+
+fn letting_in(ctx: *context.Ctx, request: *PageRequest) operation.Error!Answered {
+    _ = ctx;
+
+    return request.next();
+}
+
+fn header_none(source: *const anyopaque, name: []const u8) ?[]const u8 {
+    _ = source;
+    _ = name;
+
+    return null;
+}
+
+test "a request hook that fails refuses the page, never lets the visitor through" {
+    var ctx: context.Ctx = undefined;
+    var request: PageRequest = .{
+        .path_text = "/members/secret",
+        .query_text = "",
+        .header_of = header_none,
+        .source = &ctx,
+    };
+    const hooks = [_]Hook{
+        .{
+            .plugin = "gate",
+            .run = failing,
+        },
+        .{
+            .plugin = "later",
+            .run = letting_in,
+        },
+    };
+
+    ctx.plugin = "";
+    run_all(&hooks, &ctx, &request);
+
+    try std.testing.expectEqual(@as(u16, 503), request.ending.refuse);
+    try std.testing.expectEqual(@as(u32, 0), request.headers_len);
+    try std.testing.expectEqualStrings("", ctx.plugin);
 }

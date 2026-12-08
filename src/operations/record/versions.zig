@@ -220,9 +220,14 @@ pub fn refuse_clash(ctx: *Ctx, found: Clash) Error {
 
     // When, on the site's clock, as the admin shows it.
     const due = found.entry.due_at;
-    const rule = @import("../../sdk/jobs.zig").zone_rule(ctx) catch "UTC0";
+    const rule = try @import("../../sdk/jobs.zig").zone_rule(ctx);
     const local = due + @import("../../lib/zone.zig").offset_ms(rule, due);
-    const text = @import("../../lib/time.zig").datetime_local_text(ctx.arena, local) catch "";
+    const time = @import("../../lib/time.zig");
+    // A date past what a datetime holds says nothing; out of memory stays so.
+    const text = time.datetime_local_text(ctx.arena, local) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => "",
+    };
     const when = std.mem.replaceOwned(u8, ctx.arena, text, "T", " ") catch {
         return error.OutOfMemory;
     };

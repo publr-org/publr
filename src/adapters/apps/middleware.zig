@@ -62,7 +62,7 @@ pub fn answer(
         .project = project,
         .app = app,
         .http = incoming,
-        .identity = context_module.identify(project, app, arena, incoming),
+        .identity = try context_module.identify(project, app, arena, incoming),
     };
     var request: Request = .{
         .arena = arena,

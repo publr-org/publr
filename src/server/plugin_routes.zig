@@ -96,7 +96,12 @@ pub fn caller_context(
     std.debug.assert(ctx.user_data != null);
 
     const project = Project.of(ctx);
-    const found = identity.identify(request, ctx.arena, project);
+    const found = try identity.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return null;
     const is_read = request.method() == .get or request.method() == .head;
 
     if (!is_read and !try identity.guard(request, response, project, &found)) {

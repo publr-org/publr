@@ -59,7 +59,7 @@ pub fn stores(
         return response.text(.not_found, "Not Found");
     }
 
-    const session = Session.open(request, response, ctx);
+    const session = (try Session.open(request, response, ctx)) orelse return;
     const code = stores_of(&session, plugin) orelse {
         return response.text(.not_found, "Not Found");
     };

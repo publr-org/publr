@@ -1445,11 +1445,11 @@ pub const Context = struct {
         app: *const App,
         arena: std.mem.Allocator,
         request: *const http.Request,
-    ) sdk.Caller {
+    ) identity_module.IdentifyError!sdk.Caller {
         std.debug.assert(project.connection.transaction_depth == 0);
         std.debug.assert(app.spec.name.len > 0);
 
-        return identify(project, app, arena, request).caller;
+        return (try identify(project, app, arena, request)).caller;
     }
 
     /// `Publr.request.session`: the request's cookie resolved to a user. Nobody, without a
@@ -1459,7 +1459,7 @@ pub const Context = struct {
         std.debug.assert(!ctx.live or ctx.request != null);
 
         const request = ctx.request orelse return .{};
-        const identity = identify(ctx.project, ctx.app, ctx.arena, request);
+        const identity = try identify(ctx.project, ctx.app, ctx.arena, request);
 
         return .{
             .email = if (identity.email.len > 0) identity.email else null,
@@ -1600,7 +1600,7 @@ pub const Context = struct {
         std.debug.assert(!ctx.live or ctx.request != null);
 
         const request = ctx.request orelse return null;
-        const identity = identify(ctx.project, ctx.app, ctx.arena, request);
+        const identity = try identify(ctx.project, ctx.app, ctx.arena, request);
         const user_id = identity.caller.user_id() orelse return null;
 
         return user_field_of(ctx.project, ctx.arena, user_id, path);
@@ -1694,11 +1694,11 @@ pub fn identify(
     app: *const App,
     arena: std.mem.Allocator,
     request: *const http.Request,
-) identity_module.Identity {
+) identity_module.IdentifyError!identity_module.Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(app.spec.roles.len <= @import("../../model/app.zig").roles_max);
 
-    const identity = identity_module.identify_on_site(request, arena, project);
+    const identity = try identity_module.identify_on_site(request, arena, project);
 
     // An account holding types of user and no staff role is somebody only in the apps one
     // of its types opens.
@@ -1709,7 +1709,9 @@ pub fn identify(
             identity.user_types,
             identity.caller.user.roles,
             app.spec.name,
-        ) catch false;
+        ) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Unavailable;
+        };
 
         if (!opened) {
             return .{};

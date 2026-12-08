@@ -50,7 +50,12 @@ fn call(request: *Request, response: *Response, ctx: *Context) Error!void {
     // A caller written before an operation changed gets it as it was then.
     const name = sdk.call_json.routed_by(registry.SDK, api, project.sandboxed_plugins, asked);
 
-    const identity = identity_module.identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
     const is_read = request.method() == .get or request.method() == .head;
 
     if (!is_read and !try identity_module.guard(request, response, project, &identity)) {

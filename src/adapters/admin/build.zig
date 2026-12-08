@@ -111,7 +111,7 @@ pub fn agents_step(
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
-    var session = admin.Session.open(request, response, ctx);
+    var session = (try admin.Session.open(request, response, ctx)) orelse return;
 
     if (!session.signed_in() or !registry.SDK.reaches_admin(&session.ctx)) {
         return response.json(.unauthorized, .{
@@ -178,7 +178,12 @@ fn fill_agents(session: *admin.Session, steps: *Steps) admin.Error!void {
 pub fn proxied(session: *const admin.Session) bool {
     std.debug.assert(session.signed_in());
 
-    return identity.proxy_for(session.request, session.arena, session.project) != null;
+    // Unread, it counts as there: the tool goes through the publr command.
+    const found = identity.proxy_for(session.request, session.arena, session.project) catch {
+        return true;
+    };
+
+    return found != null;
 }
 
 /// Whether a chat app's servers can add this site: its address answers from the internet,

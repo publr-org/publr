@@ -79,12 +79,12 @@ pub fn toolbar(request: *Request, response: *Response, ctx: *HttpContext) anyerr
     // On the site's host, when the admin has its own, the bar comes only with the staff pass;
     // a session there is a visitor of the site's apps: signed in, offered no admin.
     const identity = if (site_host)
-        split.staff_identity(project, ctx.arena, request)
+        try split.staff_identity(project, ctx.arena, request)
     else
-        identity_module.identify_on_site(request, ctx.arena, project);
+        try identity_module.identify_on_site(request, ctx.arena, project);
 
     if (site_host and identity.caller.user_id() == null) {
-        const visitor = identity_module.identify_on_site(request, ctx.arena, project);
+        const visitor = try identity_module.identify_on_site(request, ctx.arena, project);
 
         return response.json(.ok, Answer{
             .signed_in = visitor.caller.user_id() != null,

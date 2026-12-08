@@ -168,7 +168,7 @@ fn parts_of(arena: std.mem.Allocator, found: Unit, sides: Sides) ![]const interf
 
         // A file neither side changed is never read.
 
-        if (shown_files.is_file(name) and unchanged(arena, sides, name)) {
+        if (shown_files.is_file(name) and try unchanged(arena, sides, name)) {
             continue;
         }
 
@@ -365,7 +365,7 @@ fn part_of(arena: std.mem.Allocator, found: Unit, sides: Sides, name: []const u8
     const theirs = sides.theirs.get(name);
 
     if (shown_files.is_file(name)) {
-        const state = state_of(arena, base, ours, theirs);
+        const state = try state_of(arena, base, ours, theirs);
 
         return shown_files.part(arena, sides.files, found, name, state, .{ base, ours, theirs });
     }
@@ -375,7 +375,7 @@ fn part_of(arena: std.mem.Allocator, found: Unit, sides: Sides, name: []const u8
     else
         &.{ sides.types[1], sides.types[0] };
     const named = try labels.part_in(arena, types, found, name);
-    const state = state_of(arena, base, ours, theirs);
+    const state = try state_of(arena, base, ours, theirs);
     const base_values = try merge.values_of(arena, base);
     const our_values = try merge.values_of(arena, ours);
     const their_values = try merge.values_of(arena, theirs);
@@ -405,10 +405,10 @@ fn part_of(arena: std.mem.Allocator, found: Unit, sides: Sides, name: []const u8
     };
 }
 
-fn unchanged(arena: std.mem.Allocator, sides: Sides, name: []const u8) bool {
+fn unchanged(arena: std.mem.Allocator, sides: Sides, name: []const u8) error{OutOfMemory}!bool {
     std.debug.assert(name.len > 0);
 
-    const state = state_of(
+    const state = try state_of(
         arena,
         sides.base.get(name),
         sides.ours.get(name),
@@ -423,16 +423,16 @@ fn state_of(
     base: ?std.json.Value,
     ours: ?std.json.Value,
     theirs: ?std.json.Value,
-) []const u8 {
-    if (merge.same(arena, ours, theirs)) {
+) error{OutOfMemory}![]const u8 {
+    if (try merge.same(arena, ours, theirs)) {
         return "same";
     }
 
-    if (merge.same(arena, theirs, base)) {
+    if (try merge.same(arena, theirs, base)) {
         return "ours";
     }
 
-    if (merge.same(arena, ours, base)) {
+    if (try merge.same(arena, ours, base)) {
         return "theirs";
     }
 

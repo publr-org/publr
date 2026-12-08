@@ -36,7 +36,7 @@ pub fn with_members(
     }
 
     const arena = ctx.arena;
-    var document = std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch return text;
+    var document = try parse(arena, text);
 
     if (document != .object) {
         return text;
@@ -64,7 +64,9 @@ pub fn apply(ctx: *Ctx, granted: *const Grant, id: []const u8, text: []const u8)
     std.debug.assert(granted.allows());
 
     const arena = ctx.arena;
-    const given = std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch return;
+    // A document that does not read is refused: a save never goes on with its virtual
+    // fields left unwritten.
+    const given = try parse(arena, text);
 
     if (given != .object) {
         return;
@@ -144,9 +146,7 @@ fn repoint(
         return error.Invalid;
     }
 
-    const fields = std.json.parseFromSliceLeaky(Value, arena, got.document.text, .{}) catch {
-        return error.Invalid;
-    };
+    const fields = try parse(arena, got.document.text);
     const held: Value = if (fields == .object) fields.object.get(def.options.via) orelse
         .null else .null;
     const next = try moved(arena, held, (try reference_of(ctx, def)).many, parent, move);
@@ -293,9 +293,9 @@ fn points_here(
         return false;
     }
 
-    const fields = std.json.parseFromSliceLeaky(Value, ctx.arena, got.document.text, .{}) catch {
-        return false;
-    };
+    // A record that does not read is an error, never "not a member": the list would drop it,
+    // and saving that list unlinks it.
+    const fields = try parse(ctx.arena, got.document.text);
 
     if (fields != .object) {
         return false;
@@ -426,4 +426,14 @@ fn has_virtual(fields: []const model.field.Def) bool {
     }
 
     return false;
+}
+
+/// A document as a value: out of memory stays so, anything else that does not read is
+/// `Invalid`.
+fn parse(arena: std.mem.Allocator, text: []const u8) Error!Value {
+    std.debug.assert(text.len <= std.math.maxInt(u32));
+
+    return std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
 }

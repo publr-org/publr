@@ -153,6 +153,25 @@ const Target = struct {
     readable: *const fn (webhook_define.Body, std.mem.Allocator, []const u8) bool,
 };
 
+/// The webhook's secret did not read: 503 for the sender to send again, out of memory kept.
+fn unread_secret(
+    response: *Response,
+    owner: []const u8,
+    name: []const u8,
+    err: anyerror,
+) anyerror!void {
+    std.debug.assert(owner.len > 0);
+    std.debug.assert(name.len > 0);
+
+    if (err == error.OutOfMemory) {
+        return error.OutOfMemory;
+    }
+
+    std.log.warn("webhook {s}.{s}: its secret did not read ({t})", .{ owner, name, err });
+
+    return response.text(.service_unavailable, "Try again later");
+}
+
 fn take(target: Target, request: *Request, response: *Response, ctx: *Context) anyerror!void {
     std.debug.assert(target.owner.len > 0);
     std.debug.assert(ctx.user_data != null);
@@ -175,7 +194,11 @@ fn take(target: Target, request: *Request, response: *Response, ctx: *Context) a
     }
 
     const headers = try headers_of(arena, request);
-    const key = secret.value_of(&system, webhook.secret) catch null;
+    // A secret that could not be read answers 503, so the sender sends again: refusing it
+    // as unsigned would lose a real delivery.
+    const key = secret.value_of(&system, webhook.secret) catch |err| {
+        return unread_secret(response, owner, webhook.name, err);
+    };
     var delivery: store.webhook_deliveries.Received = .{
         .plugin = owner,
         .name = webhook.name,
@@ -216,13 +239,10 @@ fn take(target: Target, request: *Request, response: *Response, ctx: *Context) a
     }
 
     // A delivery its run verifies is never a repeat: a forged copy must not drop the real.
-    delivery.delivery_id = if (webhook.signature == .verify) "" else webhook_define.delivery_id_of(
-        webhook.delivery_id,
-        webhook.body,
-        arena,
-        body,
-        headers,
-    );
+    delivery.delivery_id = if (webhook.signature == .verify)
+        ""
+    else
+        try webhook_define.delivery_id_of(webhook.delivery_id, webhook.body, arena, body, headers);
 
     if (delivery.delivery_id.len > 0) {
         const repeat = try store.webhook_deliveries.seen(

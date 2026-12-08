@@ -203,7 +203,12 @@ fn health(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
 
     const project = Project.of(ctx);
-    const identity = identity_module.identify(request, ctx.arena, project);
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        ctx.arena,
+        project,
+    ) orelse return;
     var sdk_ctx = identity_module.context(project, ctx.arena, identity.caller);
 
     const out = registry.SDK.dispatch(&sdk_ctx, heartbeat.Check, .{}) catch |err| {

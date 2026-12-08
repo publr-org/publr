@@ -224,7 +224,7 @@ pub fn Editor(comptime domain: Domain) type {
                 return session.response.redirect(.see_other, location);
             }
 
-            const document = parse(session.arena, shape.loaded.?.document) orelse {
+            const document = try parse(session.arena, shape.loaded.?.document) orelse {
                 return admin.fail(&session, error.Invalid, back);
             };
 
@@ -703,7 +703,7 @@ pub fn Editor(comptime domain: Domain) type {
             }
 
             const shape = try load(session, id) orelse return;
-            const document = parse(session.arena, shape.loaded.?.document) orelse {
+            const document = try parse(session.arena, shape.loaded.?.document) orelse {
                 return admin.fail(session, error.Invalid, location);
             };
             const problems = try session.arena.alloc(Problem, told.len);
@@ -811,8 +811,12 @@ pub fn Editor(comptime domain: Domain) type {
                     .def = def,
                     .loaded = null,
                 };
+            // Settings that do not read are an error page, never an empty form a save would
+            // write back over them.
             const document = if (shape.loaded) |full|
-                parse(session.arena, full.document)
+                try parse(session.arena, full.document) orelse {
+                    return admin.fail(&session, error.Invalid, "/admin/settings");
+                }
             else
                 try seeded(session.arena, def, clock_of(&session));
             try answer(&session, shape, document, &.{}, .page);
@@ -948,7 +952,7 @@ pub fn Editor(comptime domain: Domain) type {
             std.debug.assert(session.signed_in());
 
             const shape = try load(session, id) orelse return;
-            const document = parse(session.arena, shape.loaded.?.document) orelse {
+            const document = try parse(session.arena, shape.loaded.?.document) orelse {
                 return admin.fail(session, error.Invalid, back);
             };
             const location = try page_of(session, id, shape.loaded.?.version);
@@ -1050,7 +1054,7 @@ pub fn Editor(comptime domain: Domain) type {
             }
 
             const problems = try problems_of(session, shape, document);
-            const value = parse(session.arena, document) orelse {
+            const value = try parse(session.arena, document) orelse {
                 return admin.fail(session, error.Invalid, back);
             };
             const how: Answer = if (wants_fragment(session)) .fragment else .page;
@@ -2826,12 +2830,18 @@ fn codes_of(arena: std.mem.Allocator, combination: []const u8) Error![]const u8 
 
 /// The site's time zone, its name and rule: what the admin's times are typed and shown
 /// in (`Session.zone`, read once a request), and the preview's, drawn without a session.
-pub fn zone_in(ctx: *const sdk.Ctx, arena: std.mem.Allocator) SiteZone {
+pub fn zone_in(
+    ctx: *const sdk.Ctx,
+    arena: std.mem.Allocator,
+) error{ OutOfMemory, Unavailable }!SiteZone {
     std.debug.assert(jobs.zone_key.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
-    // Unread, the site's clock is UTC, as it is with none chosen.
-    const kept = store.settings.get(ctx.db, arena, jobs.zone_key) catch null;
+    // UTC when none is chosen; one that could not be read is an error, never UTC: times
+    // would be shown and saved on the wrong clock.
+    const kept = store.settings.get(ctx.db, arena, jobs.zone_key) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Unavailable;
+    };
     const name = kept orelse "UTC";
 
     return .{
@@ -3581,11 +3591,15 @@ fn slug_prefixes_of(session: *Session, def: Def) Error![]const fields.SlugPrefix
     return out;
 }
 
-fn parse(arena: std.mem.Allocator, text: []const u8) ?Value {
+/// A document as a value; null when it does not read as an object. Out of memory stays so.
+fn parse(arena: std.mem.Allocator, text: []const u8) Error!?Value {
     std.debug.assert(text.len > 0);
     std.debug.assert(fields.json_bytes_max > 0);
 
-    const value = @import("../../lib/json.zig").parse(Value, arena, text, .{}) catch return null;
+    const json = @import("../../lib/json.zig");
+    const value = json.parse(Value, arena, text, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else null;
+    };
 
     return if (value == .object) value else null;
 }

@@ -95,7 +95,8 @@ pub fn list_both(
     var both: std.ArrayList(std.json.Value) = .empty;
 
     for (ours) |value| {
-        const removed_there = contains(arena, base, value) and !contains(arena, theirs, value);
+        const removed_there = try contains(arena, base, value) and
+            !try contains(arena, theirs, value);
 
         if (!removed_there) {
             try both.append(arena, value);
@@ -103,7 +104,7 @@ pub fn list_both(
     }
 
     for (theirs) |value| {
-        const added_there = !contains(arena, base, value) and !contains(arena, ours, value);
+        const added_there = !try contains(arena, base, value) and !try contains(arena, ours, value);
 
         if (added_there) {
             try both.append(arena, value);
@@ -113,13 +114,18 @@ pub fn list_both(
     return both.items;
 }
 
-fn contains(arena: std.mem.Allocator, values: []const std.json.Value, wanted: std.json.Value) bool {
+/// Whether `values` holds `wanted`. Out of memory is an error, never "not there".
+fn contains(
+    arena: std.mem.Allocator,
+    values: []const std.json.Value,
+    wanted: std.json.Value,
+) error{OutOfMemory}!bool {
     std.debug.assert(values.len <= 1 << 24);
 
-    const wanted_text = std.json.Stringify.valueAlloc(arena, wanted, .{}) catch return false;
+    const wanted_text = try std.json.Stringify.valueAlloc(arena, wanted, .{});
 
     for (values) |value| {
-        const text = std.json.Stringify.valueAlloc(arena, value, .{}) catch return false;
+        const text = try std.json.Stringify.valueAlloc(arena, value, .{});
 
         if (std.mem.eql(u8, text, wanted_text)) {
             return true;

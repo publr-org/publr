@@ -485,7 +485,9 @@ fn type_named(ctx: *Ctx, input: std.json.Value) Error!?[]const u8 {
 }
 
 /// Whether the call is a record's whose type is in a vault (named by `type`, or by the
-/// record its `id` names).
+/// record its `id` names). What cannot be told counts as sealed: the log masks rather than
+/// keeps a value the database seals; a type that cannot be read is an error, never "not
+/// sealed".
 fn sealed_record(ctx: *Ctx, entry: *const Entry) Error!bool {
     std.debug.assert(entry.operation.len > 0);
 
@@ -493,8 +495,10 @@ fn sealed_record(ctx: *Ctx, entry: *const Entry) Error!bool {
         return false;
     }
 
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, entry.input, .{}) catch
-        return false;
+    const json = std.json;
+    const parsed = json.parseFromSliceLeaky(json.Value, ctx.arena, entry.input, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else true;
+    };
 
     if (parsed != .object) {
         return false;
@@ -502,8 +506,7 @@ fn sealed_record(ctx: *Ctx, entry: *const Entry) Error!bool {
 
     const definitions = @import("record.zig").domain.definition;
     const type_of = try type_named(ctx, parsed) orelse return false;
-    const found = definitions.find(ctx, type_of) catch return false;
-    const type_row = found orelse return false;
+    const type_row = try definitions.find(ctx, type_of) orelse return false;
     return @import("document/sealing.zig").seals_any(type_row.def);
 }
 

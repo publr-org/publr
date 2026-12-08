@@ -124,6 +124,19 @@ pub fn read(io: std.Io, arena: std.mem.Allocator, db_path: []const u8) State {
     return read_json(State, io, arena, path) catch .{};
 }
 
+/// The state for a decision: none kept is the empty state; one that does not read is an
+/// error, never "nothing running", so a second update never starts on top of a first.
+pub fn read_or_fail(io: std.Io, arena: std.mem.Allocator, db_path: []const u8) !State {
+    std.debug.assert(db_path.len > 0);
+
+    const path = try state_path(arena, db_path);
+
+    return read_json(State, io, arena, path) catch |err| switch (err) {
+        error.FileNotFound => .{},
+        else => err,
+    };
+}
+
 pub fn write(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, state: State) !void {
     std.debug.assert(db_path.len > 0);
     std.debug.assert(state.step.len > 0);

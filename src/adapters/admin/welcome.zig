@@ -24,7 +24,7 @@ pub fn page(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
     const token = admin.query_param(&session, "token") orelse "";
     const back = admin.query_param(&session, "back") orelse "/admin/content";
 
@@ -98,7 +98,7 @@ pub fn save(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
 
-    var session = Session.open(request, response, ctx);
+    var session = (try Session.open(request, response, ctx)) orelse return;
     const form = Form.parse(ctx.arena, request.body) orelse {
         return response.redirect(.see_other, path);
     };

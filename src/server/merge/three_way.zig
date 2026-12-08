@@ -125,10 +125,11 @@ pub fn resolve(
         const from_base = base_parts.get(name);
         const from_ours = our_parts.get(name);
         const from_theirs = their_parts.get(name);
-        const kept = same(arena, from_theirs, from_base) or same(arena, from_ours, from_theirs);
+        const kept = try same(arena, from_theirs, from_base) or
+            try same(arena, from_ours, from_theirs);
         const chosen = if (kept)
             from_ours
-        else if (same(arena, from_ours, from_base))
+        else if (try same(arena, from_ours, from_base))
             from_theirs
         else if (is_derived(kind, name))
             from_ours
@@ -153,7 +154,7 @@ pub fn resolve(
     std.debug.assert(merged.count() <= names.count());
     std.debug.assert(conflicts.items.len == conflicting.items.len);
 
-    const unchanged = conflicts.items.len == 0 and same_parts(arena, merged, our_parts);
+    const unchanged = conflicts.items.len == 0 and try same_parts(arena, merged, our_parts);
     const state = try assemble(arena, kind, merged, ours, theirs, base);
 
     return .{
@@ -276,18 +277,24 @@ pub fn is_derived(kind: units.Kind, name: []const u8) bool {
     return false;
 }
 
-pub fn same(arena: std.mem.Allocator, left: ?std.json.Value, right: ?std.json.Value) bool {
+/// Whether the two values are the same. Out of memory is an error, never "different": a
+/// merge would take the wrong side or show a conflict that is not there.
+pub fn same(
+    arena: std.mem.Allocator,
+    left: ?std.json.Value,
+    right: ?std.json.Value,
+) error{OutOfMemory}!bool {
     const left_value = left orelse return right == null;
     const right_value = right orelse return false;
-    const left_text = std.json.Stringify.valueAlloc(arena, left_value, .{}) catch return false;
-    const right_text = std.json.Stringify.valueAlloc(arena, right_value, .{}) catch return false;
+    const left_text = try std.json.Stringify.valueAlloc(arena, left_value, .{});
+    const right_text = try std.json.Stringify.valueAlloc(arena, right_value, .{});
 
     std.debug.assert(left_text.len > 0 and right_text.len > 0);
 
     return std.mem.eql(u8, left_text, right_text);
 }
 
-fn same_parts(arena: std.mem.Allocator, left: Parts, right: Parts) bool {
+fn same_parts(arena: std.mem.Allocator, left: Parts, right: Parts) error{OutOfMemory}!bool {
     std.debug.assert(left.count() <= parts_max);
     std.debug.assert(right.count() <= parts_max);
 
@@ -296,7 +303,7 @@ fn same_parts(arena: std.mem.Allocator, left: Parts, right: Parts) bool {
     }
 
     for (left.keys(), left.values()) |name, value| {
-        if (!same(arena, value, right.get(name))) {
+        if (!try same(arena, value, right.get(name))) {
             return false;
         }
     }

@@ -198,7 +198,7 @@ fn gate_by(
         body: []const u8 = "",
         to: []const u8 = "",
     };
-    const asker = identity_module.identify_on_site(request, ctx.arena, project).caller;
+    const asker = (try identity_module.identify_on_site(request, ctx.arena, project)).caller;
 
     ctx.plugin = found.plugin;
 

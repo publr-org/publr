@@ -716,7 +716,11 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                     said
                 else
                     @errorName(err);
-                const problem = if (work.own()) ctx.arena.dupe(u8, words) catch "" else words;
+                // Empty means it ran: a failure whose words do not fit is still a failure.
+                const problem = if (work.own())
+                    ctx.arena.dupe(u8, words) catch "OutOfMemory"
+                else
+                    words;
                 const last = timed_out or attempts + 1 >= job_define.attempts_max;
                 const heard = err == error.Conflict or last;
 

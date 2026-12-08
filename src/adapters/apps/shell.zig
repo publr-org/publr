@@ -55,7 +55,7 @@ pub fn answer(
         return .plain;
     }
 
-    if (!administrator(project, arena, request)) {
+    if (!try administrator(project, arena, request)) {
         return .plain;
     }
 
@@ -160,7 +160,11 @@ fn guard_place(body: []const u8) u32 {
 
 /// Signed in, with roles that reach the admin. The readable hint cookie comes first, so a
 /// visitor costs one header scan and no session lookup.
-fn administrator(project: *const Project, arena: std.mem.Allocator, request: *const Request) bool {
+fn administrator(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    request: *const Request,
+) identity_module.IdentifyError!bool {
     std.debug.assert(project.session_cookie.len > 0);
 
     const cookies = request.header("cookie") orelse return false;
@@ -169,7 +173,7 @@ fn administrator(project: *const Project, arena: std.mem.Allocator, request: *co
         return false;
     }
 
-    const identity = identity_module.identify_on_site(request, arena, project);
+    const identity = try identity_module.identify_on_site(request, arena, project);
 
     if (identity.caller.user_id() == null) {
         return false;

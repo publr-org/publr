@@ -451,11 +451,18 @@ pub const Session = struct {
     /// The site's time zone: every time the admin shows or takes is on its clock.
     zone: editor_module.SiteZone = editor_module.utc_zone,
 
-    pub fn open(request: *Request, response: *Response, ctx: *Context) Session {
+    /// The admin's session for the request; null, having answered 503, when who it is could
+    /// not be read.
+    pub fn open(request: *Request, response: *Response, ctx: *Context) Error!?Session {
         std.debug.assert(ctx.user_data != null);
 
         const project = Project.of(ctx);
-        const identity = identity_module.identify(request, ctx.arena, project);
+        const identity = try identity_module.identify_or_answer(
+            request,
+            response,
+            ctx.arena,
+            project,
+        ) orelse return null;
         var session: Session = .{
             .request = request,
             .response = response,
@@ -491,7 +498,20 @@ pub const Session = struct {
             .translator = session.language.translator,
             .catalogue = session.language.script,
         };
-        session.zone = editor_module.zone_in(&session.ctx, ctx.arena);
+        session.zone = editor_module.zone_in(&session.ctx, ctx.arena) catch |err| {
+            if (err == error.OutOfMemory) {
+                return error.OutOfMemory;
+            }
+
+            // The site's clock could not be read: no page shows or takes a time on a wrong one.
+            try response.set_body(
+                .service_unavailable,
+                "text/plain; charset=utf-8",
+                "The site's settings could not be read right now. Try again in a moment.",
+            );
+
+            return null;
+        };
 
         return session;
     }
@@ -741,7 +761,7 @@ pub fn require(request: *Request, response: *Response, ctx: *Context) Error!?Ses
     std.debug.assert(ctx.user_data != null);
     std.debug.assert(response.headers_len == 0);
 
-    const session = Session.open(request, response, ctx);
+    const session = (try Session.open(request, response, ctx)) orelse return null;
 
     if (!session.signed_in()) {
         try response.redirect(.see_other, try login_for(&session));

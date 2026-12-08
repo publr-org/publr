@@ -7,6 +7,7 @@ const lines_module = @import("tidy/lines.zig");
 const literals = @import("tidy/literals.zig");
 const options = @import("tidy/options.zig");
 const public_errors = @import("tidy/public_errors.zig");
+const dropped_errors = @import("tidy/dropped_errors.zig");
 
 const limits = @import("tidy/limits.zig");
 
@@ -25,7 +26,7 @@ pub fn main(init: std.process.Init) !u8 {
     var first = iterator.next();
     const rules = rules_of(first);
 
-    if (rules == .options) {
+    if (rules != .all) {
         first = iterator.next();
     }
 
@@ -70,7 +71,9 @@ pub fn main(init: std.process.Init) !u8 {
                 files_seen += 1;
                 const folder = entry.dir;
                 const name = entry.basename;
-                violations += try check_file(init, folder, name, entry.path, hint, &singles, rules);
+                var joined: [std.fs.max_path_bytes]u8 = undefined;
+                const path = try std.fmt.bufPrint(&joined, "{s}/{s}", .{ root, entry.path });
+                violations += try check_file(init, folder, name, path, hint, &singles, rules);
             } else if (rules == .all and std.mem.endsWith(u8, entry.basename, ".md")) {
                 files_seen += 1;
                 const path = entry.path;
@@ -111,6 +114,10 @@ fn check_file(
         return check_options(init.gpa, text, path, hint);
     }
 
+    if (rules == .list_dropped) {
+        return list_dropped(init.gpa, text, path);
+    }
+
     var lines = std.mem.splitScalar(u8, text, '\n');
     var line_no: u32 = 1;
     var violations: u32 = 0;
@@ -142,6 +149,7 @@ fn check_file(
     violations += try control_flow.check(init.gpa, text, path, hint, true);
     violations += try check_literals(init.gpa, text, path, hint);
     violations += try check_options(init.gpa, text, path, hint);
+    violations += try check_dropped(init.gpa, text, path, hint);
 
     return violations;
 }
@@ -189,21 +197,90 @@ fn check_options(
     return @intCast(found.len);
 }
 
+fn check_dropped(
+    gpa: std.mem.Allocator,
+    text: []const u8,
+    path: []const u8,
+    hint: []const u8,
+) !u32 {
+    std.debug.assert(path.len > 0);
+
+    if (!dropped_errors.covers(path)) {
+        return 0;
+    }
+
+    const source = try gpa.dupeSentinel(u8, text, 0);
+    defer gpa.free(source);
+
+    const found = try dropped_errors.find(gpa, source);
+    defer gpa.free(found);
+
+    const allowed = dropped_errors.allowed(path);
+    const count: u32 = @intCast(found.len);
+
+    if (count < allowed) {
+        std.debug.print("{s}: {d} dropped error(s) left of {d}: lower its count in " ++
+            "scripts/tidy/dropped_errors.txt to {d}{s}\n", .{ path, count, allowed, count, hint });
+
+        return 1;
+    }
+
+    if (count == allowed) {
+        return 0;
+    }
+
+    for (found) |place| {
+        const message = dropped_errors.messages.get(place.kind);
+        std.debug.print("{s}:{d}: {s}{s}\n", .{ path, place.line, message, hint });
+    }
+
+    return count - allowed;
+}
+
+/// Prints each covered file's dropped errors as a line of `dropped_errors.txt`.
+fn list_dropped(gpa: std.mem.Allocator, text: []const u8, path: []const u8) !u32 {
+    std.debug.assert(path.len > 0);
+
+    if (!dropped_errors.covers(path)) {
+        return 0;
+    }
+
+    const source = try gpa.dupeSentinel(u8, text, 0);
+    defer gpa.free(source);
+
+    const found = try dropped_errors.find(gpa, source);
+    defer gpa.free(found);
+
+    if (found.len > 0) {
+        std.debug.print("{d} {s}\n", .{ found.len, path });
+    }
+
+    return 0;
+}
+
 const hint_variable = "PUBLR_TIDY_HINT";
 
 /// The other repos in the workspace hold only the options rule so far: the first argument
 /// `--only=options` runs that rule alone.
 const only_options = "--only=options";
 
+/// `--list-dropped` prints the dropped errors per file, the lines of `dropped_errors.txt`.
+const list_dropped_flag = "--list-dropped";
+
 const Rules = enum {
     all,
     options,
+    list_dropped,
 };
 
 fn rules_of(first: ?[]const u8) Rules {
     const argument = first orelse return .all;
 
     std.debug.assert(only_options.len > 0);
+
+    if (std.mem.eql(u8, argument, list_dropped_flag)) {
+        return .list_dropped;
+    }
 
     return if (std.mem.eql(u8, argument, only_options)) .options else .all;
 }
@@ -217,4 +294,5 @@ test {
     _ = literals;
     _ = options;
     _ = public_errors;
+    _ = dropped_errors;
 }

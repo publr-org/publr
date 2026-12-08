@@ -84,6 +84,61 @@ pub const Identity = struct {
     }
 };
 
+/// Who a request is could not be read (the database, memory): the request is refused,
+/// never answered as someone else, anonymous included.
+pub const IdentifyError = error{ OutOfMemory, Unavailable };
+
+/// A read of who someone is that failed for another reason than "no such session".
+fn unread(err: anyerror) IdentifyError {
+    std.debug.assert(err != error.SessionNotFound and err != error.DeviceNotFound);
+
+    return if (err == error.OutOfMemory) error.OutOfMemory else error.Unavailable;
+}
+
+/// `identify` for a handler: null, having answered 503, when who it is could not be read.
+pub fn identify_or_answer(
+    request: *const http.Request,
+    response: *http.Response,
+    arena: std.mem.Allocator,
+    project: *const Project,
+) Error!?Identity {
+    const found = identify(request, arena, project) catch |err| {
+        return try answer_unread(response, err);
+    };
+
+    return found;
+}
+
+/// `identify_on_site` for a handler: null, having answered 503, when it could not be read.
+pub fn identify_on_site_or_answer(
+    request: *const http.Request,
+    response: *http.Response,
+    arena: std.mem.Allocator,
+    project: *const Project,
+) Error!?Identity {
+    const found = identify_on_site(request, arena, project) catch |err| {
+        return try answer_unread(response, err);
+    };
+
+    return found;
+}
+
+fn answer_unread(response: *http.Response, err: IdentifyError) Error!?Identity {
+    std.debug.assert(err == error.OutOfMemory or err == error.Unavailable);
+
+    if (err == error.OutOfMemory) {
+        return error.OutOfMemory;
+    }
+
+    try response.set_body(
+        .service_unavailable,
+        "text/plain; charset=utf-8",
+        "Who you are could not be read right now. Try again in a moment.",
+    );
+
+    return null;
+}
+
 /// Who core's own doors answer (the API, uploads, the admin): on the site's host of a
 /// project whose admin has a host of its own, a session of an account that may use the
 /// admin is nobody's. The site's scripts share that origin, and two ports on one name
@@ -92,10 +147,10 @@ pub fn identify(
     request: *const http.Request,
     arena: std.mem.Allocator,
     project: *const Project,
-) Identity {
+) IdentifyError!Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
 
-    const on_site = identify_on_site(request, arena, project);
+    const on_site = try identify_on_site(request, arena, project);
     const identity = vouched_by_proxy(request, arena, project, on_site);
 
     if (identity.caller != .user or !project.split() or project.on_admin_host(request)) {
@@ -125,7 +180,9 @@ pub fn vouched_by_proxy(
 
     std.debug.assert(session.user_id.len > 0);
 
-    const provider = proxy_for(request, arena, project) orelse return identity;
+    // Whether a proxy stands in front, unread: the session counts for nobody.
+    const proxied = proxy_for(request, arena, project) catch return .{};
+    const provider = proxied orelse return identity;
     var system = context(project, arena, .system);
     const claims = proxy_claims(&system, provider, request) orelse return .{};
     const connection = project.connection;
@@ -162,12 +219,13 @@ pub fn proxy_claims(
 
 /// The provider read from the request that answers for this request: declared, available,
 /// and the request on the admin's host (or anywhere, on a site without one). There it is
-/// the one way in: password sign-in is refused.
+/// the one way in: password sign-in is refused. Settings that do not read answer an error,
+/// never "no proxy": a password is never the way round one that could not be read.
 pub fn proxy_for(
     request: *const http.Request,
     arena: std.mem.Allocator,
     project: *const Project,
-) ?sign_in.Declared {
+) sdk.Error!?sign_in.Declared {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(request.path().len > 0);
 
@@ -176,8 +234,7 @@ pub fn proxy_for(
     }
 
     var system = context(project, arena, .system);
-    // Unreadable settings: as if it were there, so a password is never the way round it.
-    const declared = provider_operations.all(&system) catch return null;
+    const declared = try provider_operations.all(&system);
     const provider = sign_in.proxy_of(declared) orelse return null;
     const offered = provider_operations.available(&system, provider.*) catch true;
 
@@ -191,15 +248,15 @@ pub fn identify_on_site(
     request: *const http.Request,
     arena: std.mem.Allocator,
     project: *const Project,
-) Identity {
+) IdentifyError!Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
 
     if (request.header(device_header)) |token| {
-        return identify_device_token(std.mem.trim(u8, token, " "), arena, project);
+        return try identify_device_token(std.mem.trim(u8, token, " "), arena, project);
     }
 
     if (request.header("authorization")) |authorization| {
-        return identify_device(authorization, arena, project);
+        return try identify_device(authorization, arena, project);
     }
 
     const cookie_header = request.header("cookie") orelse return .{};
@@ -209,8 +266,16 @@ pub fn identify_on_site(
     std.debug.assert(now_ms > 0);
 
     const connection = project.connection;
-    const session = session_module.validate(connection, arena, token, now_ms) catch return .{};
-    const found = user_module.find_by_id(connection, arena, session.user_id) catch return .{};
+    // No such session, or one that ran out: anonymous. One that could not be read: refused.
+    const session = session_module.validate(connection, arena, token, now_ms) catch |err| {
+        return switch (err) {
+            error.SessionNotFound, error.SessionExpired => .{},
+            else => unread(err),
+        };
+    };
+    const found = user_module.find_by_id(connection, arena, session.user_id) catch |err| {
+        return unread(err);
+    };
     const credentials = found orelse return .{};
 
     return .{
@@ -316,7 +381,7 @@ pub fn identify_staff(
     project: *const Project,
     arena: std.mem.Allocator,
     pass: []const u8,
-) Identity {
+) IdentifyError!Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(project.split());
 
@@ -327,7 +392,9 @@ pub fn identify_staff(
         return .{};
     }
 
-    const found = user_module.find_by_id(project.connection, arena, claims.user) catch return .{};
+    const found = user_module.find_by_id(project.connection, arena, claims.user) catch |err| {
+        return unread(err);
+    };
     const credentials = found orelse return .{};
 
     if (!credentials.user.active) {
@@ -357,7 +424,7 @@ fn identify_device(
     authorization: []const u8,
     arena: std.mem.Allocator,
     project: *const Project,
-) Identity {
+) IdentifyError!Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
 
     const prefix = "Bearer ";
@@ -370,7 +437,7 @@ fn identify_device(
 
     const token = std.mem.trim(u8, authorization[prefix.len..], " ");
 
-    return identify_device_token(token, arena, project);
+    return try identify_device_token(token, arena, project);
 }
 
 /// The device a token names, from either header; a token that does not work is anonymous.
@@ -378,14 +445,18 @@ fn identify_device_token(
     token: []const u8,
     arena: std.mem.Allocator,
     project: *const Project,
-) Identity {
+) IdentifyError!Identity {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(token.len <= 64 << 10);
 
     const now_ms = sdk.context.wall_clock_ms(project.io);
     const connection = project.connection;
-    const device = device_module.validate(connection, arena, token, now_ms) catch return .{};
-    const found = user_module.find_by_id(connection, arena, device.user_id) catch return .{};
+    const device = device_module.validate(connection, arena, token, now_ms) catch |err| {
+        return if (err == error.DeviceNotFound) .{} else unread(err);
+    };
+    const found = user_module.find_by_id(connection, arena, device.user_id) catch |err| {
+        return unread(err);
+    };
     const credentials = found orelse return .{};
     const scope = device_model.Scope.parse(device.scope) orelse return .{};
 

@@ -69,7 +69,13 @@ fn administrator(
 ) http.Error!?[]const u8 {
     std.debug.assert(project.connection.transaction_depth == 0);
 
-    const caller = identity_module.identify(request, arena, project).caller;
+    const identity = try identity_module.identify_or_answer(
+        request,
+        response,
+        arena,
+        project,
+    ) orelse return null;
+    const caller = identity.caller;
     const allowed = caller.holds(role.admin) and project.db_path.len > 0;
 
     if (!allowed) {

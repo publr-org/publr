@@ -68,7 +68,11 @@ pub const Updater = struct {
         const arena = arena_state.allocator();
         const now_ms = @import("../sdk.zig").context.wall_clock_ms(updater.io);
 
-        if (state_module.read(updater.io, arena, updater.db_path).running(now_ms)) {
+        const kept = state_module.read_or_fail(updater.io, arena, updater.db_path) catch {
+            return "The update's state could not be read: nothing was started";
+        };
+
+        if (kept.running(now_ms)) {
             return "An update is already on its way";
         }
 
@@ -294,7 +298,20 @@ pub fn go_back(init: std.process.Init, db_path: []const u8, why: anyerror) void 
 
     report.err("publr: {s}", .{message});
     cwd.rename(executable, cwd, failed, io) catch return;
-    cwd.rename(marker.previous_binary, cwd, executable, io) catch return;
+    // The previous binary could not come back: the new one goes back where it was, so a
+    // binary is always there to start.
+    cwd.rename(marker.previous_binary, cwd, executable, io) catch |err| {
+        report.err("publr: the previous release could not come back ({t})", .{err});
+        cwd.rename(failed, cwd, executable, io) catch |restored| {
+            report.err("publr: {s} is missing; {s} holds it ({t})", .{
+                executable,
+                failed,
+                restored,
+            });
+        };
+
+        return;
+    };
     state_module.remove_marker(io, arena, db_path) catch return;
     state_module.write(io, arena, db_path, .{
         .step = "failed",

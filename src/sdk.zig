@@ -2708,7 +2708,12 @@ pub fn SDK(comptime registry: Registry) type {
             work.leave();
             defer work.end();
 
-            return if (said.len > 0 and work.own()) ctx.arena.dupe(u8, said) catch "" else said;
+            // Empty means it did not fail: a failure whose words do not fit is still one.
+            if (said.len > 0 and work.own()) {
+                return ctx.arena.dupe(u8, said) catch "OutOfMemory";
+            }
+
+            return said;
         }
 
         /// The hook run on `event`, in `ctx.arena`; its words for a failure.
