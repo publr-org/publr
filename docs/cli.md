@@ -325,6 +325,7 @@ runnable example.
 | [`money`](cli/money.md) | Amounts written as the site writes them |
 | [`ledger`](cli/ledger.md) | The double-entry ledger plugins keep, read only: accounts, history, totals, the check |
 | [`mod`](cli/mod.md) | Values plugins change: applied under a name, modified by whoever hooks it |
+| [`site_script`](cli/site_script.md) | The scripts plugins may put on pages, each approved by an administrator |
 | [`ai`](cli/ai.md) | Conversations with a model: a person asks, an agent builds as their device |
 | [`secret`](cli/secret.md) | Secrets plugins name but never hold: API keys, set by an administrator |
 | [`encryption`](cli/encryption.md) | Decrypt sensitive data with a passkey, or encrypt it again, while `secret.key` is encrypted |

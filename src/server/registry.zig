@@ -62,6 +62,7 @@ const operation_operations = @import("../operations/operation.zig");
 const event_operations = @import("../operations/event.zig");
 const mod_operations = @import("../operations/mod.zig");
 const provider_operations = @import("../operations/provider.zig");
+const site_script_operations = @import("../operations/site_script.zig");
 const user_type_operations = @import("../operations/user_type.zig");
 const link_operations = @import("../operations/link.zig");
 const messaging_operations = @import("../operations/messaging.zig");
@@ -185,6 +186,33 @@ pub const request_reads: []const RequestDeclaration = reads: {
     break :reads done;
 };
 
+/// The scripts each compiled-in plugin may put on pages (`.site_scripts`).
+pub const site_scripts: []const ScriptDeclaration = scripts: {
+    @setEvalBranchQuota(1000 + bound_plugins.len * 256);
+
+    var list: []const ScriptDeclaration = &.{};
+
+    for (bound_plugins) |Plugin| {
+        const declared = @import("../sdk/plugin/manifest.zig").site_scripts_of(Plugin);
+
+        if (declared.len > 0) {
+            list = list ++ &[_]ScriptDeclaration{.{
+                .plugin = Plugin.manifest.name,
+                .scripts = declared,
+            }};
+        }
+    }
+
+    const done = list;
+
+    break :scripts done;
+};
+
+pub const ScriptDeclaration = struct {
+    plugin: []const u8,
+    scripts: []const @import("../model/site_script.zig").SiteScript,
+};
+
 pub const RequestDeclaration = struct {
     plugin: []const u8,
     reads: @import("../model/sandboxed_plugin.zig").RequestReads,
@@ -220,7 +248,8 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     provider_operations.operations ++ money_operations.operations ++ ledger_operations.operations ++
     user_type_operations.operations ++ link_operations.operations ++
     messaging_operations.operations ++ request_operations.operations ++
-    branch_operations.operations ++ merge_operations.operations;
+    branch_operations.operations ++ merge_operations.operations ++
+    site_script_operations.operations;
 const core_namespaces = [_]sdk.operation.Namespace{
     branch_operations.namespace,
     merge_operations.namespace,
@@ -268,6 +297,7 @@ const core_namespaces = [_]sdk.operation.Namespace{
     design_operations.namespace,
     health.namespace,
     provider_operations.namespace,
+    site_script_operations.namespace,
     money_operations.namespace,
     ledger_operations.namespace,
     user_type_operations.namespace,

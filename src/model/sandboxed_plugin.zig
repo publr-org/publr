@@ -84,6 +84,9 @@ pub const Manifest = struct {
     operations: []const Operation = &.{},
     /// What it reads of visitors' requests (`.request`).
     request: RequestReads = .{},
+    /// The scripts it may put on the site's pages once an administrator approves each
+    /// (`.site_scripts`).
+    site_scripts: []const SiteScript = &.{},
     /// The shapes its operations take and answer, each once: many share one (an order's
     /// answer). An operation names its own by index (`input_shape`, `output_shape`).
     shapes: []const []const contract.Node = &.{},
@@ -524,6 +527,8 @@ pub const DeliveryId = public.DeliveryId;
 /// What a plugin reads of the requests visitors make (`.request`): query parameters and
 /// cookies by name, recorded by core per visitor as they land (`request.read`); and the
 /// path prefixes it answers with a redirect (`request.redirect`).
+pub const SiteScript = @import("site_script.zig").SiteScript;
+
 pub const RequestReads = struct {
     /// Query parameters kept for each visitor who brings one (`ref`, `utm_source`).
     query: []const []const u8 = &.{},

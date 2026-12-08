@@ -8,13 +8,13 @@ const Context = @import("context.zig").Context;
 
 /// The pieces for the page `ctx` draws, asked of the providers once a render; nothing for a
 /// fragment, which has no head or body of its own.
-pub fn pieces_of(ctx: *const Context) !site_output.Pieces {
+pub fn output_of(ctx: *const Context) !site_output.Output {
     std.debug.assert(ctx.app.spec.name.len > 0);
 
     const page = ctx.page orelse return .{};
 
     if (ctx.memo) |memo| {
-        if (memo.site_pieces) |read| {
+        if (memo.site_output) |read| {
             return read;
         }
     }
@@ -22,16 +22,17 @@ pub fn pieces_of(ctx: *const Context) !site_output.Pieces {
     // Built, the page follows which providers are on and their order.
     if (ctx.deps) |deps| {
         deps.record_key(site_output.choice_key);
+        deps.record_key(@import("../../sdk/site_scripts.zig").dependency_key);
     }
 
     var sdk_ctx = ctx.sdk_context();
-    const pieces = try site_output.collect(&sdk_ctx, try page_of(ctx, page));
+    const output = try site_output.collect(&sdk_ctx, try page_of(ctx, page));
 
     if (ctx.memo) |memo| {
-        memo.site_pieces = pieces;
+        memo.site_output = output;
     }
 
-    return pieces;
+    return output;
 }
 
 /// The facts a provider decides on: the app, the path, the language, the record a page
@@ -92,12 +93,12 @@ fn page_of(ctx: *const Context, page: *const engine.Template) !site_output.Page 
 pub fn write_head(ctx: *const Context, writer: *std.Io.Writer) !void {
     std.debug.assert(ctx.app.spec.name.len > 0);
 
-    try site_output.write_head(writer, try pieces_of(ctx));
+    try site_output.write_head(writer, (try output_of(ctx)).pieces);
 }
 
 /// The markup, before `</body>`.
 pub fn write_end(ctx: *const Context, writer: *std.Io.Writer) !void {
     std.debug.assert(ctx.app.spec.name.len > 0);
 
-    try site_output.write_end(ctx.arena, writer, try pieces_of(ctx));
+    try site_output.write_end(ctx.arena, writer, try output_of(ctx));
 }

@@ -305,6 +305,20 @@ const field_groups = .{
     },
 };
 
+/// The scripts the sampler may put on pages, each once an administrator approves it.
+const site_scripts = .{
+    .{
+        .name = "hello",
+        .reason = "Says which page it is in the browser's console",
+        .file = @embedFile("scripts/hello.js"),
+    },
+    .{
+        .name = "pixel",
+        .reason = "Counts page views for the sampler's made-up ad service",
+        .src = "https://cdn.sampler.example/pixel.js",
+    },
+};
+
 /// What the sampler adds to every page of every app.
 const providers = .{.{
     .contract = publr.site.output,
@@ -351,6 +365,7 @@ pub const plugin = if (publr.compiled_in)
         .row_actions = row_actions,
         .user_types = &user_types,
         .register_providers = providers,
+        .site_scripts = site_scripts,
         .extend = Native.extend,
     })
 else
@@ -380,4 +395,5 @@ else
         .row_actions = row_actions,
         .user_types = &user_types,
         .register_providers = providers,
+        .site_scripts = site_scripts,
     });

@@ -519,6 +519,32 @@ earlier in the order already gave (the same `name` or `property`) is left out. T
 `site.pieces` (`publr.site.Applied`: the page and every piece) may change the list before
 it is written.
 
+A script reaches a page only through the plugin's own `.site_scripts`, each approved by an
+administrator. The plugin declares them; its provider places one by name, with `data-*`
+attributes for what the script reads:
+
+```zig
+.site_scripts = .{
+    .{ .name = "pixel", .reason = "Counts page views for ads",
+       .src = "https://connect.example.net/pixel.js" },
+    .{ .name = "banner", .reason = "Asks visitors for consent",
+       .file = @embedFile("scripts/banner.js") },
+},
+
+// in `pieces`:
+.scripts = &.{.{ .name = "pixel", .data = &.{.{ .name = "pixel-id", .value = id }} }},
+```
+
+`.src` is an `https://` address (`<script src defer>`); `.file` is the script's text, written
+into the page, at most 64 KiB and never holding `</script`. At most 8 per plugin, checked at
+build. Settings › Plugins › the plugin lists them under Scripts on your pages, each Approved
+or Not approved with Approve and Revoke (`site_script.*`, administrators only; no plugin may
+approve one). Until approved, a script is left out and the provider's other pieces still go
+on the page. The approval holds the script as it was: a new version that changes its address
+or its file shows it as not approved again. Approving or revoking builds the pages again. A
+provider placing a name its plugin does not declare fails the page; the mod `site.pieces`
+never places a script.
+
 A provider decides which pages from the facts and answers nothing for the rest. It is asked
 as core, not as the visitor, so its pieces are the same for everyone who reads the page; it
 must not answer anything a visitor of that page may not see. Built pages carry the pieces:

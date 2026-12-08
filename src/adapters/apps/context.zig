@@ -236,7 +236,7 @@ pub const Memo = struct {
     /// The keys plugins said the reader holds, asked once a render.
     held: sdk.HeldKeys = .{},
     /// What plugins add to the page (`site_output.zig`), asked once a render.
-    site_pieces: ?@import("../../sdk/site_output.zig").Pieces = null,
+    site_output: ?@import("../../sdk/site_output.zig").Output = null,
 };
 
 const model_field = @import("../../model/field.zig");

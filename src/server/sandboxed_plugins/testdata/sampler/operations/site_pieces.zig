@@ -1,7 +1,8 @@
 //! What the sampler adds to every page
 //!
 //! Its title as Open Graph's, structured data naming the page, a line at the end of the
-//! body (with a script, which never reaches the page), and `noindex` on the not-found page.
+//! body (with a script, which never reaches the page), its two scripts once approved, and
+//! `noindex` on the not-found page.
 //!
 //! Example:
 //!   in: { "app": "www", "path": "/" }
@@ -48,6 +49,18 @@ fn run(ctx: *publr.Ctx, page: Page) publr.Error!Pieces {
             .url = page.path,
         })}),
         .end = "<p class=\"sampled\">Sampled <b>here</b></p><script>alert(1)</script>",
+        .scripts = try dupe(publr.site.ScriptUse, ctx, &.{
+            .{
+                .name = "hello",
+                .data = try dupe(publr.site.Data, ctx, &.{.{
+                    .name = "page",
+                    .value = page.path,
+                }}),
+            },
+            .{
+                .name = "pixel",
+            },
+        }),
     };
 }
 

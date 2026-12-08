@@ -92,6 +92,7 @@ pub fn of(comptime Plugin: type) Manifest {
             .events = @import("remote_contract.zig").events_of(Plugin),
             .compatible_with = plugin_define.get(Plugin, "compatible_with"),
             .request = request_of(Plugin),
+            .site_scripts = site_scripts_of(Plugin),
             .providers = @import("../contract.zig").registered_of(Plugin),
             .contracts = @import("../contract.zig").owned_of(Plugin),
             .pages = pages_of(Plugin),
@@ -115,6 +116,53 @@ pub fn of(comptime Plugin: type) Manifest {
             else
                 &.{},
         };
+    }
+}
+
+/// The scripts it may put on pages (`.site_scripts`), as the manifest carries them: each
+/// `.{ .name, .reason, .src }` or `.{ .name, .reason, .file = @embedFile(...) }`.
+pub fn site_scripts_of(comptime Plugin: type) []const sandboxed_plugin.SiteScript {
+    comptime {
+        std.debug.assert(Plugin.manifest.name.len > 0);
+
+        if (!plugin_define.has(Plugin, "site_scripts")) {
+            return &.{};
+        }
+
+        const site_script = @import("../../model/site_script.zig");
+        var list: []const sandboxed_plugin.SiteScript = &.{};
+
+        for (plugin_define.get(Plugin, "site_scripts")) |given| {
+            const Given = @TypeOf(given);
+            const made: sandboxed_plugin.SiteScript = .{
+                .name = given.name,
+                .reason = given.reason,
+                .src = if (@hasField(Given, "src")) given.src else "",
+                .body = if (@hasField(Given, "file")) given.file else "",
+            };
+
+            if (site_script.problem(made)) |why| {
+                @compileError("plugin " ++ Plugin.manifest.name ++ ": site script `" ++
+                    made.name ++ "` needs " ++ why);
+            }
+
+            for (list) |before| {
+                if (std.mem.eql(u8, before.name, made.name)) {
+                    @compileError("plugin " ++ Plugin.manifest.name ++ ": two site scripts " ++
+                        "named `" ++ made.name ++ "`");
+                }
+            }
+
+            list = list ++ &[_]sandboxed_plugin.SiteScript{made};
+        }
+
+        if (list.len > site_script.scripts_max) {
+            @compileError("plugin " ++ Plugin.manifest.name ++ ": at most 8 site scripts");
+        }
+
+        const done = list[0..list.len].*;
+
+        return &done;
     }
 }
 

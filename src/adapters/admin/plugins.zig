@@ -42,6 +42,7 @@ pub fn register(router: anytype) void {
     router.post(back ++ "/:name/cancel-update", &cancel_update);
     router.post(back ++ "/:name/rollback", &rollback);
     router.post(back ++ "/:name/grants", &switch_grants);
+    @import("plugins/scripts.zig").register(router);
     router.post(back ++ "/:name/remove", &uninstall);
     router.post(back ++ "/:name/restore-data", &restore_data);
     router.post(back ++ "/:name/purge", &purge);
@@ -268,6 +269,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     var pieces: std.ArrayList(PieceRow) = .empty;
 
     const compiled_in = detail.mode == .native;
+    const scripts = try @import("plugins/scripts.zig").rows(&session, detail.name) orelse return;
 
     try pieces.appendSlice(arena, try pieces_of(&session, detail.name));
     try admin.screen(&session, .ok, views.Plugin, .{
@@ -313,6 +315,8 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         ),
         .connections = try @import("connect.zig").rows(&session, detail.name, detail.secrets),
         .answers = try @import("plugin_answers.zig").of(&session, detail.name),
+        .scripts = scripts,
+        .scripts_action = try @import("plugins/scripts.zig").action_of(&session, detail.name),
     }, .{});
 }
 

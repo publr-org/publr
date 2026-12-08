@@ -547,6 +547,7 @@ pub const operations = struct {
     pub const webhook = @import("operations/webhook.zig");
     pub const health = @import("operations/health.zig");
     pub const provider = @import("operations/provider.zig");
+    pub const site_script = @import("operations/site_script.zig");
     pub const removal = @import("operations/removal.zig");
     pub const update = @import("operations/update.zig");
 };

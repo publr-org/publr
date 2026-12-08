@@ -58,18 +58,36 @@ pub const Link = struct {
     sizes: []const u8 = "",
 };
 
+/// A `data-*` attribute on a script's tag: what the script reads (an account's id).
+pub const Data = struct {
+    /// After `data-`: lower-case letters, digits and `-` (`pixel-id`)
+    name: []const u8,
+    value: []const u8,
+};
+
+/// One of the provider plugin's own `.site_scripts`, by name, placed on the page. Written
+/// only once an administrator approved it as it is; until then it is left out.
+pub const ScriptUse = struct {
+    /// The script's name in the plugin's `.site_scripts`
+    name: []const u8,
+    /// Its tag's `data-*` attributes, escaped
+    data: []const Data = &.{},
+};
+
 /// What a provider puts on one page.
 pub const Pieces = struct {
     meta: []const Meta = &.{},
     links: []const Link = &.{},
     json_ld: []const Value = &.{},
     end: []const u8 = "",
+    scripts: []const ScriptUse = &.{},
 
     pub const field_docs = .{
         .meta = "Meta tags, before `</head>`",
         .links = "Links, before `</head>`",
         .json_ld = "Structured data, each written as its own `application/ld+json` script",
         .end = "Markup written before `</body>`, through the sanitizer",
+        .scripts = "The plugin's own approved scripts, by name, written after `end`",
     };
 };
 

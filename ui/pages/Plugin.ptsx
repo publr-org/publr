@@ -7,6 +7,7 @@ import { PluginRequests } from "../components/PluginRequests.ptsx";
 import { PluginData } from "../components/PluginData.ptsx";
 import { PluginAnswers } from "../components/PluginAnswers.ptsx";
 import { PluginConnections } from "../components/PluginConnections.ptsx";
+import { PluginScripts } from "../components/PluginScripts.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
@@ -95,6 +96,16 @@ export type PluginProps = {
     version: string;
     lines: Array<{ name: string; value: string }>;
   }>;
+  /** The scripts it may put on the site's pages, each approved or not. */
+  scripts: Array<{
+    name: string;
+    reason: string;
+    src: string;
+    file_bytes: number;
+    approved: boolean;
+  }>;
+  /** Where Approve and Revoke post. */
+  scripts_action: string;
 };
 
 /** One plugin: whether it runs, its versions (an update waiting, the previous one to roll
@@ -131,6 +142,8 @@ export function Plugin({
   warnings,
   connections,
   answers,
+  scripts,
+  scripts_action,
 }: PluginProps) {
   return (
     <IndexPage
@@ -258,6 +271,9 @@ export function Plugin({
       </form>
       {connections.length > 0 && (
         <PluginConnections plugin={name} connections={connections} csrf={Publr.request.session.csrf} />
+      )}
+      {scripts.length > 0 && (
+        <PluginScripts scripts={scripts} action={scripts_action} csrf={Publr.request.session.csrf} />
       )}
       <PluginAnswers answers={answers} />
       <PluginData restore_action={restore_action} pieces={pieces} />
