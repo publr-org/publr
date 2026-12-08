@@ -13,15 +13,23 @@ msgid "A chat between two people, end-to-end encrypted, for the tests of vaults 
 msgstr ""
 
 #: main.zig
-msgid "Each conversation has a vault of its own (`chat.conversations`, opened for the\nconversation's id): its key is made in the first member's browser and wrapped for both\nmembers' public keys (`vault.let_in`). A message is a record sealed in its sender's\nbrowser with that key (`app.chat.send`); only the two of them read it, never the site,\nits staff or this plugin. The site knows who talks to whom and when, nothing more."
+msgid "A chat (`chat.chat`) is a record like any other: its title says who talks, it holds its own\nvault (`chat.conversations`, opened for it) as a value, and its `messages` are every\nmessage pointing at it. The vault's key is made in the first member's browser and wrapped\nfor both members' public keys (`vault.let_in`). A message is a record sealed in its\nsender's browser with that key (`app.chat.send`), its chat and sender in clear; only the\ntwo of them read its text, never the site, its staff or this plugin. Who is typing, and\nup to when each has had and read the messages, is kept per member (`chat.member`)."
 msgstr ""
 
 #: main.zig
-msgid "A conversation's own vault: only its members' devices open it"
+msgid "A chat's own vault: only its members' devices open it"
 msgstr ""
 
 #: main.zig
-msgid "A conversation's own vault: only its members' devices open it."
+msgid "A chat's own vault: only its members' devices open it."
+msgstr ""
+
+#: main.zig
+msgid "Chat"
+msgstr ""
+
+#: main.zig
+msgid "Two people talking: what they write is in the chat's vault, never here in clear."
 msgstr ""
 
 #: main.zig
@@ -29,15 +37,15 @@ msgid "Message"
 msgstr ""
 
 #: main.zig
-msgid "What someone wrote: encrypted in their browser with the conversation's key."
+msgid "What someone wrote: encrypted in their browser with the chat's key; its chat and sender\nin clear."
 msgstr ""
 
 #: main.zig
-msgid "Who talks with whom: its id is what the conversation's vault is opened for"
+msgid "Where one member of a chat is: their name, whether they are typing, and up to when they"
 msgstr ""
 
 #: main.zig
-msgid "Who talks with whom: its id is what the conversation's vault is opened for."
+msgid "have had and read its messages."
 msgstr ""
 
 #: main.zig
@@ -65,6 +73,14 @@ msgid "List your conversations"
 msgstr ""
 
 #: main.zig
+msgid "A chat's two members, the caller's first; not found for anyone else"
+msgstr ""
+
+#: main.zig
+msgid "A chat's two members, the caller's first; not found for anyone else."
+msgstr ""
+
+#: main.zig
 msgid "Start a conversation"
 msgstr ""
 
@@ -81,11 +97,27 @@ msgid "Whether the other one is typing"
 msgstr ""
 
 #: main.zig
+msgid "Say your page has the messages, or that you read them"
+msgstr ""
+
+#: main.zig
+msgid "Where the other one is"
+msgstr ""
+
+#: main.zig
 msgid "The conversation"
 msgstr ""
 
 #: main.zig
 msgid "Conversation"
+msgstr ""
+
+#: main.zig
+msgid "Whether the person looked at it, not only had it"
+msgstr ""
+
+#: main.zig
+msgid "Read"
 msgstr ""
 
 #: main.zig
@@ -113,27 +145,39 @@ msgid "Their name"
 msgstr ""
 
 #: main.zig
+msgid "When its newest message was sent; none before the first"
+msgstr ""
+
+#: main.zig
+msgid "Up to when the caller has read it; none yet"
+msgstr ""
+
+#: main.zig
 msgid "Their account"
 msgstr ""
 
 #: main.zig
-msgid "Who started it"
+msgid "Person"
 msgstr ""
 
 #: main.zig
-msgid "Their name, as it was then"
+msgid "Name"
 msgstr ""
 
 #: main.zig
-msgid "Who they talk with"
+msgid "When they last typed; none when they are not typing"
 msgstr ""
 
 #: main.zig
-msgid "When the first last typed; none when they are not typing"
+msgid "When their page last had the messages: everything sent before is delivered"
 msgstr ""
 
 #: main.zig
-msgid "When the second last typed; none when they are not typing"
+msgid "When they last looked at the chat: everything sent before is read"
+msgstr ""
+
+#: main.zig
+msgid "When the chat's newest message was sent, by either of them"
 msgstr ""
 
 #: main.zig
@@ -142,5 +186,25 @@ msgstr ""
 
 #: main.zig
 msgid "Text"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+
+#: main.zig
+msgid "First"
+msgstr ""
+
+#: main.zig
+msgid "Second"
+msgstr ""
+
+#: main.zig
+msgid "Vault"
+msgstr ""
+
+#: main.zig
+msgid "Messages"
 msgstr ""
 

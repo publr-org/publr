@@ -883,11 +883,6 @@ fn validate_sealed(known: []const kinds.Kind, def: Def, problems: *field.Problem
                 problems.add(one.name, "the sender seals all but the title of a record " ++
                     "sealed end to end; nothing here can find it by a value");
             }
-
-            if (kind.storage == .ref) {
-                problems.add(one.name, "a record sealed end to end holds no references: " ++
-                    "they would be sealed where nothing here can follow them");
-            }
         }
 
         if (!whole or kind.storage == .ref) {

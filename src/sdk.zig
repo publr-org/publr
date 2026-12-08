@@ -3583,6 +3583,7 @@ test {
     _ = @import("sdk/operation/budget.zig");
     _ = @import("sdk/examples/site.zig");
     _ = @import("sdk/plugin/checks.zig");
+    _ = @import("sdk/plugin/back_references.zig");
     _ = @import("sdk/plugin/secret_define.zig");
     _ = @import("sdk/plugin/written_secrets.zig");
     _ = @import("sdk/plugin/prepared_queries.zig");

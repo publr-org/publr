@@ -190,6 +190,10 @@ pub fn kind_of(comptime Type: type) ?[]const u8 {
             return kind;
         }
 
+        if (@import("../../publr/model/vault.zig").is_held(Type)) {
+            return Type.vault_ref;
+        }
+
         return switch (@typeInfo(Type)) {
             .int => "integer",
             .float => "number",

@@ -42,8 +42,8 @@ pub fn end_to_end(def: Def) bool {
 }
 
 /// The definition a record of the type is checked and written by: for a type sealed end to
-/// end, its title and slug alone (nothing else is ever here in clear); any other as it is.
-pub fn stored_def(arena: std.mem.Allocator, def: Def) error{OutOfMemory}!Def {
+/// end, what it keeps in clear (its title, its slug, its references); any other as it is.
+pub fn stored_def(ctx: *Ctx, def: Def) error{OutOfMemory}!Def {
     std.debug.assert(def.fields.len <= model.field.fields_max);
 
     if (!end_to_end(def)) {
@@ -53,10 +53,8 @@ pub fn stored_def(arena: std.mem.Allocator, def: Def) error{OutOfMemory}!Def {
     var kept: std.ArrayList(model.field.Def) = .empty;
 
     for (def.fields) |field| {
-        const titled = std.mem.eql(u8, field.name, def.title_field);
-
-        if (titled or std.mem.eql(u8, field.name, "slug")) {
-            try kept.append(arena, field);
+        if (in_clear(ctx, def, field)) {
+            try kept.append(ctx.arena, field);
         }
     }
 
@@ -65,6 +63,23 @@ pub fn stored_def(arena: std.mem.Allocator, def: Def) error{OutOfMemory}!Def {
     narrowed.fields = kept.items;
 
     return narrowed;
+}
+
+/// Whether a field of a type sealed end to end stays in clear: its title, its slug, and its
+/// references, which links between records need (a message's chat). Everything else is
+/// sealed by the sender.
+pub fn in_clear(ctx: *Ctx, def: Def, field: model.field.Def) bool {
+    std.debug.assert(end_to_end(def));
+    std.debug.assert(field.name.len > 0);
+
+    if (std.mem.eql(u8, field.name, def.title_field) or std.mem.eql(u8, field.name, "slug")) {
+        return true;
+    }
+
+    const kind = @import("../../model/kinds.zig").find(registry.kinds(ctx), field.kind) orelse
+        return false;
+
+    return kind.storage == .ref;
 }
 
 /// The vault a type's values are sealed in at rest; null for a type in clear, and for a media
@@ -309,7 +324,7 @@ fn write_end_to_end(
     std.debug.assert(record_id.len > 0);
 
     const kept = try store.sealed_records.of(ctx.db, ctx.arena, record_id);
-    const stored = try stored_def(ctx.arena, def);
+    const stored = try stored_def(ctx, def);
 
     const known = registry.kinds(ctx);
 

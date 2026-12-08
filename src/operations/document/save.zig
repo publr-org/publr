@@ -240,6 +240,11 @@ pub fn Of(comptime Domain: type) type {
             var fields = given.object.iterator();
 
             while (fields.next()) |field| {
+                // A read-only field keeps what it holds whatever anyone but its plugin sends.
+                if (!visibility.writes_named(ctx, def.owner, def.fields, field.key_ptr.*)) {
+                    continue;
+                }
+
                 try base.object.put(ctx.arena, field.key_ptr.*, field.value_ptr.*);
             }
 

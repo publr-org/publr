@@ -268,3 +268,76 @@ pub const RemoveMember = struct {
         .removed = "Whether they held it",
     };
 };
+
+/// Someone holding a vault, by name.
+pub const Holder = struct {
+    /// Their account
+    user: []const u8,
+    /// Their name
+    name: []const u8,
+    /// When they were let in, in milliseconds
+    added_at: i64,
+    /// Who let them in, by name; their own when they opened it
+    added_by: []const u8,
+};
+
+/// One vault opened for something, as an administrator sees it: who holds it, never what it
+/// seals.
+pub const Listed = struct {
+    /// The kind of vault, `<plugin>.<name>`
+    vault: []const u8,
+    /// What it was opened for
+    instance: []const u8,
+    /// The record it was opened for, when it is one: its id, type and title
+    record: []const u8 = "",
+    record_type: []const u8 = "",
+    record_title: []const u8 = "",
+    /// Who holds it, first let in first
+    holders: []const Holder,
+};
+
+pub const List = struct {
+    pub const name = "vault.list";
+    pub const description = "List the end-to-end vaults and who holds each";
+    pub const details =
+        \\Administrators: every vault a plugin opened for something (a chat), the record it was
+        \\opened for, and who holds its key, since when and let in by whom. Never what is
+        \\sealed in it: nobody here can open that. `instance` narrows it to one vault.
+    ;
+    pub const kind: operation.Kind = .read;
+    pub const In = struct {
+        offset: u32 = 0,
+        limit: u32 = 50,
+        instance: []const u8 = "",
+    };
+    pub const Out = struct {
+        vaults: []const Listed,
+        total: u32,
+    };
+    pub const example: In = .{};
+    pub const example_out: Out = .{
+        .vaults = &.{.{
+            .vault = "chat.conversations",
+            .instance = "0190a1b2c3d40002a1b2c3d4",
+            .record = "0190a1b2c3d40002a1b2c3d4",
+            .record_type = "chat.chat",
+            .record_title = "Ann and Ben",
+            .holders = &.{.{
+                .user = "0190a1b2c3d40001a1b2c3d4",
+                .name = "Ann",
+                .added_at = 1767225600000,
+                .added_by = "Ann",
+            }},
+        }},
+        .total = 1,
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .offset = "How many vaults to skip",
+        .limit = "How many to list, at most 200",
+        .instance = "Only the vault opened for this; empty for every vault",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .vaults = "Each vault, by kind and then by what it was opened for",
+        .total = "How many vaults have members",
+    };
+};

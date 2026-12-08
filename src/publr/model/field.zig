@@ -39,6 +39,8 @@ pub const Def = struct {
     wrapped: []const Wrapped = &.{},
     /// Declared in code by the type's owner: shown, never edited or removed by hand.
     locked: bool = false,
+    /// Its value set by the type's owner alone: shown, never changed by anyone else.
+    read_only: bool = false,
     many: bool = false,
     /// Shown under the control in the record form.
     help: []const u8 = "",

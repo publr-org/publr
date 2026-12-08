@@ -259,22 +259,25 @@
   }
 
   // Lets `users` into a vault: the key wrapped for each one's public key. A vault with no
-  // members yet gets a new key, this person among those let in.
+  // members yet gets a new key, this person among those let in; anyone not signed in here
+  // since has no key yet and is let in later, by a member, once they have one.
   async function letIn(vault, instance, users) {
     await myKey();
     let rawKey = opened.get(`${vault}/${instance}`);
     let everyone = users;
+    let fresh = false;
     if (!rawKey) {
       try {
         rawKey = await openVault(vault, instance);
       } catch {
         rawKey = crypto.getRandomValues(new Uint8Array(32));
         everyone = [session.user_id, ...users.filter((user) => user !== session.user_id)];
+        fresh = true;
       }
     }
     const keys = (await api("vault.public_keys", { users: JSON.stringify(everyone) })).keys;
     const missing = everyone.filter((user) => !keys.some((key) => key.user === user));
-    if (missing.length > 0) throw new Error("Someone here has not made their key yet; they make it the first time they open this page.");
+    if (missing.length > 0 && !fresh) throw new Error("Someone here has not made their key yet; they make it the first time they sign in.");
     const wraps = [];
     for (const key of keys) wraps.push({ user: key.user, wrapped: await wrapFor(key.public_key, rawKey) });
     await api("vault.let_in", { vault, instance, wraps }, true);

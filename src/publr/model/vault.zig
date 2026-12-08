@@ -30,6 +30,68 @@ pub const system: Vault = .{
 
 pub const name_len_max: u32 = 96;
 
+/// One vault a plugin opened for something (a chat), as a record holds it: `vault:
+/// publr.vault.Held`. Kept as the vault's id, a field of kind `vault`; its members and their
+/// keys are core's (`vault members`), its data whatever is sealed with its key.
+pub const Held = struct {
+    id: []const u8,
+
+    pub const json_scalar: @import("contract.zig").Kind = .string;
+    pub const json_label = "a vault's id";
+    pub const vault_ref = "vault";
+    /// Handed over as it lies; JSON writes its id alone, and reads `{ "id": … }` too.
+    pub const publr_form = .lone;
+
+    pub fn jsonParse(
+        allocator: std.mem.Allocator,
+        source: anytype,
+        parse_options: std.json.ParseOptions,
+    ) std.json.ParseError(@TypeOf(source.*))!Held {
+        const value = try std.json.innerParse(std.json.Value, allocator, source, parse_options);
+
+        return jsonParseFromValue(allocator, value, parse_options) catch error.UnexpectedToken;
+    }
+
+    pub fn jsonParseFromValue(
+        _: std.mem.Allocator,
+        source: std.json.Value,
+        _: std.json.ParseOptions,
+    ) std.json.ParseFromValueError!Held {
+        const id = switch (source) {
+            .string => |text| text,
+            .object => |object| if (object.get("id")) |found| switch (found) {
+                .string => |text| text,
+                else => return error.UnexpectedToken,
+            } else return error.UnexpectedToken,
+            else => return error.UnexpectedToken,
+        };
+
+        if (id.len == 0 or id.len > instance_len_max) {
+            return error.UnexpectedToken;
+        }
+
+        return .{
+            .id = id,
+        };
+    }
+
+    pub fn jsonStringify(self: Held, writer: anytype) !void {
+        std.debug.assert(self.id.len > 0);
+
+        return writer.write(self.id);
+    }
+};
+
+/// The longest id of a vault opened for something.
+pub const instance_len_max: u32 = 128;
+
+/// Whether a field's type is a vault held as a value: `publr.vault.Held`.
+pub fn is_held(comptime Type: type) bool {
+    comptime {
+        return @typeInfo(Type) == .@"struct" and @hasDecl(Type, "vault_ref");
+    }
+}
+
 /// What a type's vault rule (`.vault_rule`) is asked as a record is written: the type, and
 /// the record's document as it will be stored.
 pub const Asked = struct {

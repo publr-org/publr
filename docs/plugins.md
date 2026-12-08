@@ -1066,7 +1066,9 @@ beside the field's help) and its options (how it is edited). `.internal
 list), with `.indexed` for the fields it is found by (`&.{.page}`); it runs the same rules
 on every write, and a `.unique` value (a transfer's id) is held once, so the same write sent
 twice is a conflict. `.visibility` keeps a field to its plugin and named roles (`.restricted`,
-or `.special` for health data). The name is the plugin's
+or `.special` for health data). `.read_only = true` makes a field the plugin's to set alone
+(who is in a chat, an order's number): people see it in the admin, and what anyone else
+sends for it is ignored. The name is the plugin's
 and the type's, `blog.post`: apps, GROQ, `--type` and other plugins use it whole. A
 `.validate = fn (Post, *publr.Problems(Post)) void` checks rules across fields on every
 create and save, whoever writes; a write of many records (`create_many`, `save_many`) is
@@ -1074,6 +1076,38 @@ checked in one go, and a plugin is started only for a write of its own kind of r
 `.public`, `.url`, `.plural_name`, `.menu`, `.editor`, `.kind`, `.app`. The handle reads and
 writes typed values: `Posts.get(ctx, id, .{})`, `Posts.find_one(ctx, .slug, "hello")`,
 `Posts.create(ctx, value)`, `Posts.save(ctx, id, fields, .{})`.
+
+A record lists the records that point at it with a virtual field of kind `referenced_by`:
+read as if stored, worked out from the other side's reference, which stays the only truth.
+A chat lists its messages, each message naming its chat:
+
+```zig
+pub const Chat = struct {
+    /// Title
+    title: []const u8,
+    /// Messages
+    messages: []const publr.record.AnyRef = &.{},
+};
+
+pub const Chats = publr.record.define(Chat, .{
+    .name = "chat.chat",
+    .fields = .{
+        .messages = .{
+            .kind = "virtual",
+            .options = .{
+                .virtual = "referenced_by",
+                .to = &.{"chat.message"},
+                .via = "chat",
+            },
+        },
+    },
+});
+```
+
+A message made anywhere with `chat` set joins the list; one whose `chat` is cleared leaves
+it. The admin shows the list on the chat's page, where people can order it; reads give the
+records themselves (see [Content](content.md)). The build points it out when one of your
+types references another of your types that lists nothing back.
 
 A record declares its statuses and the transitions between them:
 
@@ -1659,24 +1693,31 @@ way.
 
 A **record sealed end to end** is a record type with `.vault` naming such a vault
 (`publr.record.define(Letter, .{ .name = "jobs.letter", .title_field = .name, .vault =
-Confidential })`). Its sender's browser seals it before it is sent: the title stays in
-clear, every other field is sealed together, and only the sender's key opens it. An
+Confidential })`). Its sender's browser seals it before it is sent: the title and its
+references stay in clear, every other field is sealed together, and only the sender's key
+opens it. An
 operation takes one in a `publr.Sealed` field, its rule naming the type (`.fields = .{
 .letter = .{ .type = "jobs.letter" } }`, `.max_size` up to 1 MiB, 64 KiB when left out);
 Publr checks only its layout and size, keeps it before the operation runs and hands over
 `.id` and `.title`. The page's form names the record's fields under the input's
 (`letter.name`, `letter.body`) and includes `/_app/vault.js`, which seals them and gives
 the sender the key; they open what they sent at `/_app/vault`. Nobody here reads it: staff
-see its title and which fields are sealed, and nobody but Publr and its plugin writes to it.
-The build refuses such a type with a reference, a `.lookup` or a field `.encrypted` of its
-own, and a settings type sealed so.
+see its title, its references and which fields are sealed, on its page and in the drawer a
+card opens, and nobody but Publr and its plugin writes to it. The build refuses such a type
+with a `.lookup` or a field `.encrypted` of its own, and a settings type sealed so.
 
 A vault may also be **held by members**, such as a chat's two people. Each person makes a
-key pair in their browser the first time (`PublrVault.myKey()`), the private half kept in that
-browser alone. The
-plugin opens a vault for something, by an id of its own (a conversation's), and the first
-member's browser makes its key and lets the others in (`PublrVault.letIn(vault, id,
-users)`, the key wrapped for each one's public key; [`vault`](cli/vault.md)). A form marked
+key pair in their browser when they first sign in to a page that includes the script
+(`PublrVault.myKey()`), the private half kept in that browser alone. The plugin opens a
+vault for something, by an id of its own (a conversation's), and the first member's
+browser makes its key and lets the others in (`PublrVault.letIn(vault, id, users)`, the
+key wrapped for each one's public key; [`vault`](cli/vault.md)). Someone who has not
+signed in since has no key yet: the vault opens without them, and a member's browser lets
+them in once they have one, so anyone can be written to first. A record holds the vault
+opened for it as a field of type `publr.vault.Held` (`.vault = publr.vault.Held{ .id = id
+}`): its page in the admin shows it as a card naming who holds it, leading to Settings ›
+Security › Vaults, where administrators see every such vault, the record it is for and its
+holders, never what is in it. A form marked
 `data-publr-vault="<vault>" data-publr-instance="<id>"` seals its record with that key
 instead of a new one and offers no key to keep; `PublrVault.openAll(base, key)` opens
 everything sealed with it. Only members read it: never the site, its staff or the plugin,

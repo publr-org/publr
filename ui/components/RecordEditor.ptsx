@@ -766,6 +766,8 @@ export const onOpenReference = (event: Event) => {
   )
     return;
   const anchor = event.currentTarget as HTMLAnchorElement;
+  // Only a record opens in the drawer; a card leading elsewhere (a vault) follows its link.
+  if (!new URL(anchor.href).pathname.startsWith("/admin/content/")) return;
   event.preventDefault();
   Publr.stores.navigation.openReference({
     url: `${anchor.href}/editor`,

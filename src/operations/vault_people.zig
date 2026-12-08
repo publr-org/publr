@@ -16,7 +16,15 @@ pub const namespace = public.namespace;
 const text_len_max: u32 = 2048;
 const people_max: u32 = store.vault_members.members_max;
 
-pub const operations = [_]type{ MyKey, SetMyKey, PublicKeys, Members, LetIn, RemoveMember };
+pub const operations = [_]type{
+    MyKey,
+    SetMyKey,
+    PublicKeys,
+    Members,
+    LetIn,
+    RemoveMember,
+    List,
+};
 
 pub const MyKey = struct {
     pub const shape = public.MyKey;
@@ -357,4 +365,89 @@ fn check_vault(ctx: *Ctx, vault: []const u8, instance: []const u8) Error!void {
     }
 
     return error.NotFound;
+}
+
+pub const List = struct {
+    pub const shape = public.List;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(people_max > 0);
+
+        if (in.limit == 0 or in.limit > 200 or in.instance.len > text_len_max) {
+            return error.Invalid;
+        }
+
+        const rows = if (in.instance.len > 0)
+            try store.vault_members.of_instance(ctx.db, ctx.arena, in.instance)
+        else
+            try store.vault_members.page(ctx.db, ctx.arena, in.offset, in.limit);
+        var listed: std.ArrayList(public.Listed) = .empty;
+        var holders: std.ArrayList(public.Holder) = .empty;
+
+        for (rows, 0..) |row, index| {
+            try holders.append(ctx.arena, .{
+                .user = row.user_id,
+                .name = try name_of(ctx, row.user_id),
+                .added_at = row.added_at,
+                .added_by = try name_of(ctx, row.added_by),
+            });
+
+            const next = if (index + 1 < rows.len) rows[index + 1] else null;
+            const same = next != null and std.mem.eql(u8, next.?.vault, row.vault) and
+                std.mem.eql(u8, next.?.instance, row.instance);
+
+            if (!same) {
+                try listed.append(ctx.arena, try listed_of(ctx, row, holders.items));
+                holders = .empty;
+            }
+        }
+
+        return .{
+            .vaults = listed.items,
+            .total = if (in.instance.len > 0)
+                @intCast(listed.items.len)
+            else
+                try store.vault_members.count(ctx.db, ctx.arena),
+        };
+    }
+};
+
+fn listed_of(
+    ctx: *Ctx,
+    row: store.vault_members.Held,
+    holders: []const public.Holder,
+) Error!public.Listed {
+    std.debug.assert(holders.len > 0);
+    std.debug.assert(row.instance.len > 0);
+
+    const record = try store.records.get(ctx.db, ctx.arena, row.instance);
+
+    return .{
+        .vault = row.vault,
+        .instance = row.instance,
+        .record = if (record) |found| found.id else "",
+        .record_type = if (record) |found| found.type else "",
+        .record_title = if (record) |found| found.title else "",
+        .holders = holders,
+    };
+}
+
+/// A person's name; their id when the account is gone.
+fn name_of(ctx: *Ctx, user: []const u8) Error![]const u8 {
+    std.debug.assert(user.len > 0);
+
+    const found = try store.users.find_by_id(ctx.db, ctx.arena, user) orelse return user;
+
+    return found.user.display_name;
 }

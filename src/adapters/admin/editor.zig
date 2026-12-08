@@ -1238,7 +1238,12 @@ pub fn Editor(comptime domain: Domain) type {
                     .title = title,
                     .parents = try sealed_parents(arena, parents),
                     .sent = sent,
-                    .fields = try sealed_fields_of(arena, def),
+                    .fields = try sealed_fields_of(
+                        views.SealedRecord.FieldsItem,
+                        session,
+                        def,
+                        document,
+                    ),
                 }, one_type);
             }
 
@@ -1546,6 +1551,31 @@ pub fn Editor(comptime domain: Domain) type {
 
             const arena = session.arena;
             const def = shape.def;
+
+            // A record sealed end to end opened from a reference card: the same view as its
+            // page, never a form with its encrypted fields empty.
+            if (shape.loaded != null and sealing_rules.end_to_end(def)) {
+                return admin.render.view(arena, views.SealedRecordDrawer, .{
+                    .title = (try display.titles(&session.ctx, &.{shape.loaded.?.row}))[0],
+                    .type_name = try nouns.label_of(session, def),
+                    .type_href = try type_href_of(
+                        session,
+                        def,
+                        comptime std.mem.eql(u8, domain.key, "taxonomy"),
+                    ),
+                    .sent = admin.time_text(
+                        arena,
+                        session.local_ms(shape.loaded.?.row.created_at),
+                    ),
+                    .fields = try sealed_fields_of(
+                        views.SealedRecordDrawer.FieldsItem,
+                        session,
+                        def,
+                        document,
+                    ),
+                });
+            }
+
             var fold: fields.Fold = .{};
             const context = try context_of(session, shape, document, &fold);
             const id = if (shape.loaded) |full| full.row.id else "";
@@ -3797,26 +3827,76 @@ fn sealed_parents(
     return out;
 }
 
-/// The labels of the fields a record sealed end to end keeps sealed: all but its title.
+/// Every field of a record sealed end to end, by label: its title and references with
+/// their values, as they are kept in clear, and the rest only named as encrypted.
 fn sealed_fields_of(
-    arena: std.mem.Allocator,
+    comptime Item: type,
+    session: *admin.Session,
     def: Def,
-) Error![]const views.SealedRecord.FieldsItem {
+    document: ?Value,
+) Error![]const Item {
     std.debug.assert(sealing_rules.end_to_end(def));
 
-    var out: std.ArrayList(views.SealedRecord.FieldsItem) = .empty;
+    const arena = session.arena;
+    const referenced = try referenced_of(session, def, document);
+    var out: std.ArrayList(Item) = .empty;
 
     for (def.fields) |field| {
-        if (std.mem.eql(u8, field.name, def.title_field)) {
+        if (!sealing_rules.in_clear(&session.ctx, def, field)) {
+            try out.append(arena, .{
+                .label = field.label,
+                .value = "",
+                .href = "",
+                .sealed = true,
+            });
             continue;
         }
 
-        try out.append(arena, .{
+        const value = clear_text_of(document, field.name) orelse continue;
+        var shown: Item = .{
             .label = field.label,
-        });
+            .value = value,
+            .href = "",
+            .sealed = false,
+        };
+
+        for (referenced) |found| {
+            if (std.mem.eql(u8, found.id, value)) {
+                shown.value = found.record.title;
+                shown.href = if (found.link)
+                    try print(arena, "/admin/content/{s}", .{found.id})
+                else
+                    "";
+                break;
+            }
+        }
+
+        try out.append(arena, shown);
     }
 
     return out.items;
+}
+
+/// A clear field's value as text: a string, or a reference's id; null when it is empty.
+fn clear_text_of(document: ?Value, name: []const u8) ?[]const u8 {
+    std.debug.assert(name.len > 0);
+
+    const object = document orelse return null;
+
+    if (object != .object) {
+        return null;
+    }
+
+    const value = object.object.get(name) orelse return null;
+
+    return switch (value) {
+        .string => |text| if (text.len > 0) text else null,
+        .object => |inner| if (inner.get("id")) |id|
+            (if (id == .string and id.string.len > 0) id.string else null)
+        else
+            null,
+        else => null,
+    };
 }
 
 /// Whether the whole record is kept sealed (its type in a vault, or its rule chose one).

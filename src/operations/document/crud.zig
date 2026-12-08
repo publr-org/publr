@@ -116,7 +116,13 @@ pub fn Of(comptime Domain: type) type {
             try access.check_status(row.def, status);
 
             const drafting = document_module.drafts(row.def, status);
-            var parsed = try document.parse_document(ctx, row.def, text, true, drafting);
+            var parsed = try document.parse_document(
+                ctx,
+                row.def,
+                try writable_text(ctx, row.def, text),
+                true,
+                drafting,
+            );
             const title = try document_module.titled(ctx, row.def, parsed, drafting);
             const def = row.def;
             const slug = try document.unique_slug(ctx, row.id, def, &parsed, title, null, false);
@@ -942,4 +948,31 @@ fn plugin_running(ctx: *const Ctx) bool {
     std.debug.assert(ctx.plugin.len <= 64);
 
     return ctx.caller == .plugin or ctx.plugin_called;
+}
+
+/// The document a create was given, less what the caller may not set (a read-only field's
+/// value from anyone but its plugin); the text as it came when nothing is left out.
+fn writable_text(ctx: *Ctx, def: model.content_type.Def, text: []const u8) error{
+    OutOfMemory,
+    Invalid,
+}![]const u8 {
+    std.debug.assert(def.fields.len <= model.field.fields_max);
+
+    var any = false;
+
+    for (def.fields) |field| {
+        any = any or !visibility.writes(ctx, def.owner, field);
+    }
+
+    if (!any) {
+        return text;
+    }
+
+    var given = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch {
+        return error.Invalid;
+    };
+
+    visibility.drop_unwritable(ctx, def.owner, def.fields, &given);
+
+    return std.json.Stringify.valueAlloc(ctx.arena, given, .{}) catch error.OutOfMemory;
 }

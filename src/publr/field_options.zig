@@ -29,6 +29,9 @@ pub const Overrides = struct {
     /// With `encrypted`: an exact value finds the record (a PESEL typed whole), through a keyed
     /// fingerprint of the value kept beside it; equal values share it.
     lookup: bool = false,
+    /// Set by its plugin's code alone: people and every other caller see it and never change
+    /// it; what they send for it is ignored.
+    read_only: bool = false,
     validation: Validation = .{},
     options: Options = .{},
     visibility: Visibility = .{},

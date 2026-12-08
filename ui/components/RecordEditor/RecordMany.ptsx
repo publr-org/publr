@@ -143,7 +143,7 @@ export function RecordMany({
             pick_search={pick_search}
             targets={targets}
           />
-        ) : (
+        ) : add !== "" && (
           <div class="flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2">
             <Button type="submit" name="reshape" value={add} hierarchy="secondary" size="sm">
                 <Icon name="plus" size="sm" />

@@ -37,28 +37,36 @@ pub fn described(ctx: *Ctx, handle: []const u8) Error!?Described {
         return null;
     }
 
-    return try described_of(ctx.arena, row.def);
+    return try described_of(ctx, row.def);
 }
 
-fn described_of(arena: std.mem.Allocator, def: store.definitions.Def) Error!Described {
+/// The title and the fields the sender seals; a reference stays in clear and is the plugin's
+/// to set, so the browser never sees it.
+fn described_of(ctx: *Ctx, def: store.definitions.Def) Error!Described {
     std.debug.assert(sealing.end_to_end(def));
 
-    const fields = try arena.alloc(Field, def.fields.len);
+    var fields: std.ArrayList(Field) = .empty;
 
-    for (def.fields, fields) |field, *item| {
-        item.* = .{
+    for (def.fields) |field| {
+        const titled = std.mem.eql(u8, field.name, def.title_field);
+
+        if (!titled and sealing.in_clear(ctx, def, field)) {
+            continue;
+        }
+
+        try fields.append(ctx.arena, .{
             .name = field.name,
             .label = field.label,
             .kind = field.kind,
-        };
+        });
     }
 
-    std.debug.assert(fields.len == def.fields.len);
+    std.debug.assert(fields.items.len <= def.fields.len);
 
     return .{
         .type = def.handle,
         .title_field = def.title_field,
-        .fields = fields,
+        .fields = fields.items,
     };
 }
 
@@ -83,7 +91,7 @@ pub fn held_by(ctx: *Ctx, holder: []const u8) Error![]const Held {
             continue;
         }
 
-        const kind = try described_of(ctx.arena, row.def);
+        const kind = try described_of(ctx, row.def);
 
         for (try store.sealed_records.held_by(ctx.db, ctx.arena, row.id, holder)) |found| {
             const record = try store.records.get(ctx.db, ctx.arena, found.record) orelse continue;

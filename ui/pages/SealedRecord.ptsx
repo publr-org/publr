@@ -1,57 +1,22 @@
-import { Publr } from "publr-jsx";
 import { FormPage } from "../layouts/FormPage.ptsx";
-import { SealedFace } from "../components/SealedFace.ptsx";
-import { Callout } from "@publr/ui/Callout.ptsx";
-import { Text } from "@publr/ui/Text.ptsx";
+import { SealedRecordBody } from "../components/SealedRecordBody.ptsx";
 
 export type SealedRecordProps = {
   title: string;
   parents: Array<{ label: string; href: string }>;
   /** When it was sent, in words; empty for a type's page with no record. */
   sent: string;
-  /** The fields its sender sealed, by label: nothing of their values is here. */
-  fields: Array<{ label: string }>;
+  /** Every field by label: those kept in clear with their value, the rest only named. */
+  fields: Array<{ label: string; value: string; href: string; sealed: boolean }>;
 };
 
-/** A record encrypted end to end in its sender's browser: its title in clear and which
- * fields are encrypted, nothing more. Only its sender and its vault's holders read it. */
+/** A record encrypted end to end in its sender's browser: its title and references in
+ * clear and which fields are encrypted, nothing more. Only its sender and its vault's
+ * holders read it. */
 export function SealedRecord({ title, parents, sent, fields }: SealedRecordProps) {
   return (
     <FormPage title={title} parents={parents} focus={true}>
-      <div class="flex flex-col gap-6" data-part="sealed-record">
-        <Callout tone="info" title={Publr.t("End-to-end encrypted")}>
-          <span>
-            {Publr.t("Only its sender and the people who hold its vault can read it, each on their own device. Nobody else can: not this site, not Publr, not anyone with a copy of the database. Nobody can change it; its title stays in clear.")}
-          </span>
-        </Callout>
-        <div class="grid gap-6 sm:grid-cols-[10rem_minmax(0,1fr)]">
-          <div class="aspect-square overflow-hidden rounded-xl border border-border">
-            <SealedFace />
-          </div>
-          <dl class="flex flex-col gap-4">
-            {sent !== "" && (
-              <div class="flex flex-col gap-1">
-                <dt>
-                  <Text as="span" variant="body-sm" classes="font-medium">{Publr.t("Sent")}</Text>
-                </dt>
-                <dd>
-                  <Text as="span" variant="body-sm" tone="muted">{sent}</Text>
-                </dd>
-              </div>
-            )}
-            {fields.map((field) => (
-              <div class="flex flex-col gap-1">
-                <dt>
-                  <Text as="span" variant="body-sm" classes="font-medium">{field.label}</Text>
-                </dt>
-                <dd>
-                  <Text as="span" variant="body-sm" tone="muted">{Publr.t("Encrypted")}</Text>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
+      <SealedRecordBody sent={sent} fields={fields} />
     </FormPage>
   );
 }

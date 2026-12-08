@@ -375,6 +375,8 @@ pub const vault = struct {
     pub const Encrypted = @import("model/vault.zig").Encrypted;
     pub const Asked = @import("model/vault.zig").Asked;
     pub const Chosen = @import("model/vault.zig").Chosen;
+    /// A vault opened for one thing, held by a record as a value: `vault: publr.vault.Held`.
+    pub const Held = @import("model/vault.zig").Held;
 };
 /// A value whose shape comes with the data, read where it lies: `value.get("title")`,
 /// `value.at(0)`, `value.text()`; written with `publr.value.Builder`, or from a struct with

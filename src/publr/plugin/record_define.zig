@@ -1691,7 +1691,8 @@ fn filter_of(value: anytype) rows_module.Filter {
         },
         // A `publr.Account` is found by its id, as it is kept.
         .@"struct" => if (comptime @import("../account_ref.zig").is_account(@TypeOf(value)) or
-            @import("ledger_define.zig").ref_kind(@TypeOf(value)) != null)
+            @import("ledger_define.zig").ref_kind(@TypeOf(value)) != null or
+            @import("../model/vault.zig").is_held(@TypeOf(value)))
             .{
                 .text = value.id,
             }
@@ -1714,7 +1715,8 @@ fn filter_text(ctx: *PluginCtx, value: anytype) Error![]const u8 {
         .@"enum" => @tagName(value),
         // A `publr.Account` is found by its id, as it is kept.
         .@"struct" => if (comptime @import("../account_ref.zig").is_account(@TypeOf(value)) or
-            @import("ledger_define.zig").ref_kind(@TypeOf(value)) != null)
+            @import("ledger_define.zig").ref_kind(@TypeOf(value)) != null or
+            @import("../model/vault.zig").is_held(@TypeOf(value)))
             value.id
         else
             @compileError("find a record by text, a number, an enum or a publr.Account"),

@@ -254,7 +254,10 @@ pub fn rows_of(context: Context, fields: []const Def, document: ?Value) Error![]
             }
         }
 
-        const row = try row_of(context, def, current);
+        const row = if (def.read_only)
+            try read_only_row(context, try row_of(context, def, current))
+        else
+            try row_of(context, def, current);
 
         // A repeater counts its items' cells as it draws them (`entries_of`).
         if (context.fold) |fold| {
@@ -267,6 +270,49 @@ pub fn rows_of(context: Context, fields: []const Def, document: ?Value) Error![]
     }
 
     return rows.items;
+}
+
+/// A field only its plugin sets (`read_only`): its values shown as they are, nothing to
+/// change, add, move or take out. A choice shows the label chosen; a save ignores it.
+fn read_only_row(context: Context, row: Row) Error!Row {
+    std.debug.assert(row.name.len > 0);
+
+    var shown = row;
+
+    shown.can_create = false;
+    shown.can_link = false;
+    shown.has_pick = false;
+    shown.add = "";
+    shown.add_label = "";
+    shown.can_upload = false;
+    shown.can_replace = false;
+    shown.can_remove = false;
+
+    const items = try context.arena.dupe(@TypeOf(row.items[0]), row.items);
+
+    for (items) |*item| {
+        item.readonly = true;
+        item.remove = "";
+        item.up = "";
+        item.down = "";
+
+        if (std.mem.eql(u8, item.control, "select")) {
+            item.control = "input";
+
+            for (item.options) |option| {
+                if (option.selected) {
+                    item.value = option.label;
+                    break;
+                }
+            }
+
+            item.options = &.{};
+        }
+    }
+
+    shown.items = items;
+
+    return shown;
 }
 
 /// Whether the item or group `name` is past the fold and not asked open: drawn closed.
@@ -1721,6 +1767,11 @@ fn fill_input(
         return;
     }
 
+    if (std.mem.eql(u8, def.kind, "vault")) {
+        try fill_vault(context, instance);
+        return;
+    }
+
     if (model.field.is_slug(def.kind)) {
         instance.control = "slug";
         instance.prefix = slug_prefix_in(context, def.name);
@@ -1788,6 +1839,68 @@ fn fill_input(
     if (!in_list) {
         instance.remove = try print(context.arena, "clear:{s}", .{instance.name});
     }
+}
+
+/// A vault the record holds, as a card: who holds it, never what it seals, and a link to it
+/// on Settings › Security › Vaults. Nothing about it is changed here.
+fn fill_vault(context: Context, instance: *Instance) Error!void {
+    std.debug.assert(instance.name.len > 0);
+
+    const vault_people = @import("../../operations/vault_people.zig");
+
+    instance.control = "card";
+    instance.card_type = try context.session.translated("End-to-end vault", .{});
+    // A vault has no status: no dot drawn.
+    instance.card_tone = "none";
+    instance.card_status = "";
+
+    if (instance.value.len == 0) {
+        instance.card_title = try context.session.translated("Not opened yet", .{});
+    } else {
+        var reading = context.session.ctx;
+        // Best-effort wording: someone who may not list vaults still sees that one is held.
+        const listed = registry.SDK.dispatch(&reading, vault_people.List, .{
+            .instance = instance.value,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        var names: std.ArrayList(u8) = .empty;
+
+        if (listed) |found| {
+            for (found.vaults) |held| {
+                for (held.holders, 0..) |holder, index| {
+                    const joiner: []const u8 = if (index == 0)
+                        ""
+                    else if (index + 1 == held.holders.len) " and " else ", ";
+
+                    try names.print(context.arena, "{s}{s}", .{ joiner, holder.name });
+                }
+            }
+        }
+
+        instance.card_title = if (names.items.len > 0)
+            try context.session.translated("Held by {names}", .{
+                .values = &.{.{
+                    .name = "names",
+                    .value = names.items,
+                }},
+            })
+        else
+            try context.session.translated("Nobody holds it yet", .{});
+        instance.card_href = try print(
+            context.arena,
+            "/admin/settings/security/vaults?instance={s}",
+            .{instance.value},
+        );
+    }
+
+    instance.id = instance.name;
+    instance.title = instance.card_title;
+    instance.type_label = instance.card_type;
+    instance.status = instance.card_status;
+    instance.tone = instance.card_tone;
+    instance.href = instance.card_href;
 }
 
 /// A card pointing at a file (a record of a media type): the file itself, named, sized and

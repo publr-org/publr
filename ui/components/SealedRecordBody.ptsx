@@ -1,0 +1,60 @@
+import { Publr } from "publr-jsx";
+import { SealedFace } from "./SealedFace.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type SealedRecordBodyProps = {
+  /** When it was sent, in words; empty for a type's page with no record. */
+  sent: string;
+  /** Every field by label: those kept in clear with their value, the rest only named. */
+  fields: Array<{ label: string; value: string; href: string; sealed: boolean }>;
+};
+
+/** What the admin sees of a record encrypted end to end, on its page and in a drawer alike:
+ * why it cannot be read, when it was sent, its clear fields and which ones are encrypted. */
+export function SealedRecordBody({ sent, fields }: SealedRecordBodyProps) {
+  return (
+    <div class="flex flex-col gap-6" data-part="sealed-record">
+      <Callout tone="info" title={Publr.t("End-to-end encrypted")}>
+        <span>
+          {Publr.t("Only its sender and the people who hold its vault can read it, each on their own device. Nobody else can: not this site, not Publr, not anyone with a copy of the database. Nobody can change it; its title stays in clear.")}
+        </span>
+      </Callout>
+      <div class="grid gap-6 sm:grid-cols-[10rem_minmax(0,1fr)]">
+        <div class="aspect-square overflow-hidden rounded-xl border border-border">
+          <SealedFace />
+        </div>
+        <dl class="flex flex-col gap-4">
+          {sent !== "" && (
+            <div class="flex flex-col gap-1">
+              <dt>
+                <Text as="span" variant="body-sm" classes="font-medium">{Publr.t("Sent")}</Text>
+              </dt>
+              <dd>
+                <Text as="span" variant="body-sm" tone="muted">{sent}</Text>
+              </dd>
+            </div>
+          )}
+          {fields.map((field) => (
+            <div class="flex flex-col gap-1">
+              <dt>
+                <Text as="span" variant="body-sm" classes="font-medium">{field.label}</Text>
+              </dt>
+              <dd>
+                {field.sealed && (
+                  <Text as="span" variant="body-sm" tone="muted">{Publr.t("Encrypted")}</Text>
+                )}
+                {!field.sealed && field.href !== "" && (
+                  <a href={field.href} class="text-sm underline underline-offset-2">{field.value}</a>
+                )}
+                {!field.sealed && field.href === "" && (
+                  <Text as="span" variant="body-sm">{field.value}</Text>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  );
+}

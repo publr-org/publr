@@ -1,0 +1,34 @@
+import { Publr } from "publr-jsx";
+import { RecordHeader } from "./RecordEditor/RecordHeader.ptsx";
+import { SealedRecordBody } from "./SealedRecordBody.ptsx";
+
+export type SealedRecordDrawerProps = {
+  title: string;
+  type_name: string;
+  type_href: string;
+  sent: string;
+  fields: Array<{ label: string; value: string; href: string; sealed: boolean }>;
+};
+
+export const state = Publr.reactive({ title: "" });
+
+/** Names the drawer's crumb after the record once it is drawn. */
+export const root_ref = Publr.ref<HTMLElement>();
+Publr.effect(() => {
+  const title = state.title;
+  Publr.stores.navigation.rename(root_ref.current, title);
+});
+
+/** A record encrypted end to end, opened from a reference card: the same view as its page,
+ * under the drawer's Back and Close. */
+export function SealedRecordDrawer({ title, type_name, type_href, sent, fields }: SealedRecordDrawerProps) {
+  state.title = title;
+  return (
+    <div class="flex flex-col" data-part="sealed-record-drawer" ref={root_ref}>
+      <RecordHeader in_drawer={true} title={title} type_name={type_name} type_href={type_href} />
+      <div class="px-5 pb-6">
+        <SealedRecordBody sent={sent} fields={fields} />
+      </div>
+    </div>
+  );
+}

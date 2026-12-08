@@ -39,7 +39,7 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(ctx.now_ms >= 0);
 
             // A record sealed end to end holds its title alone here.
-            const def = try @import("sealing.zig").stored_def(ctx.arena, given);
+            const def = try @import("sealing.zig").stored_def(ctx, given);
 
             if (text.len == 0 or text.len > documents.document_bytes_max) {
                 return error.Invalid;
@@ -78,7 +78,7 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(document == .object);
             std.debug.assert(given.fields.len <= model.field.fields_max);
 
-            const def = try @import("sealing.zig").stored_def(ctx.arena, given);
+            const def = try @import("sealing.zig").stored_def(ctx, given);
 
             try refuse_problems(ctx, def, document, false);
             _ = try titled(ctx, def, document, false);

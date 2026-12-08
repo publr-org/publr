@@ -67,6 +67,9 @@ pub fn check(
         return;
     }
 
+    // A reference nothing lists back: a warning, from its own file.
+    try @import("back_references.zig").check(arena, text, out);
+
     const untrusted_inputs = try untrusted_write_inputs(arena, &tree);
 
     for (0..tree.nodes.len) |index| {

@@ -64,6 +64,66 @@ pub fn strip_record(
     return told.items;
 }
 
+/// Whether the caller may set `field`'s value: anyone, but a `read_only` field only its
+/// type's owner (`owner`, the plugin that declared it) and the system.
+pub fn writes(ctx: *const Ctx, owner: []const u8, field: model.field.Def) bool {
+    std.debug.assert(field.name.len > 0);
+
+    if (!field.read_only) {
+        return true;
+    }
+
+    const plugin = switch (ctx.caller) {
+        .plugin => |caller| caller.name,
+        else => ctx.plugin,
+    };
+
+    if (owner.len > 0 and std.mem.eql(u8, plugin, owner)) {
+        return true;
+    }
+
+    return ctx.caller == .system and ctx.view_as == null;
+}
+
+/// `writes` for the field of `fields` named `name`; a name no field has is not this check's.
+pub fn writes_named(
+    ctx: *const Ctx,
+    owner: []const u8,
+    fields: []const model.field.Def,
+    name: []const u8,
+) bool {
+    std.debug.assert(fields.len <= model.field.fields_max);
+
+    for (fields) |field| {
+        if (std.mem.eql(u8, field.name, name)) {
+            return writes(ctx, owner, field);
+        }
+    }
+
+    return true;
+}
+
+/// Leaves out of `given` every field the caller may not set (`writes`): a write ignores
+/// what they send for it.
+pub fn drop_unwritable(
+    ctx: *const Ctx,
+    owner: []const u8,
+    fields: []const model.field.Def,
+    given: *Value,
+) void {
+    std.debug.assert(fields.len <= model.field.fields_max);
+
+    if (given.* != .object) {
+        return;
+    }
+
+    for (fields) |field| {
+        if (!writes(ctx, owner, field)) {
+            _ = given.object.orderedRemove(field.name);
+        }
+    }
+}
+
 /// Whether any field of `fields` is one only some may read.
 pub fn any_hidden(fields: []const model.field.Def) bool {
     std.debug.assert(fields.len <= model.field.fields_max);
@@ -294,4 +354,50 @@ test "a field withheld is named to the reader; an unlisted one is not" {
     try std.testing.expect(document.object.get("salary") == null);
     try std.testing.expect(document.object.get("flag") == null);
     try std.testing.expect(document.object.get("name") != null);
+}
+
+test "a read-only field is set by its plugin alone; what others send is dropped" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const fields: []const model.field.Def = &.{
+        .{
+            .name = "first",
+            .label = "First",
+            .kind = "user",
+            .read_only = true,
+        },
+        .{
+            .name = "note",
+            .label = "Note",
+            .kind = "string",
+        },
+    };
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u1",
+            .roles = &.{role.admin},
+        },
+    });
+    var plugin = harness.ctx(.anonymous);
+    var other = harness.ctx(.anonymous);
+
+    plugin.plugin = "chat";
+    other.plugin = "spam";
+
+    try std.testing.expect(!writes(&admin, "chat", fields[0]));
+    try std.testing.expect(writes(&admin, "chat", fields[1]));
+    try std.testing.expect(writes(&plugin, "chat", fields[0]));
+    try std.testing.expect(!writes(&other, "chat", fields[0]));
+    try std.testing.expect(!writes_named(&admin, "chat", fields, "first"));
+
+    var given = try std.json.parseFromSliceLeaky(Value, admin.arena,
+        \\{"first":"u9","note":"hi"}
+    , .{});
+
+    drop_unwritable(&admin, "chat", fields, &given);
+
+    try std.testing.expect(given.object.get("first") == null);
+    try std.testing.expect(given.object.get("note") != null);
 }

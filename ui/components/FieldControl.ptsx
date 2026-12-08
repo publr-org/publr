@@ -135,6 +135,7 @@ export function FieldControl({
             value={value}
             placeholder={placeholder}
             readOnly={readonly}
+            classes={readonly ? "bg-muted/40 text-muted-foreground" : ""}
           />
         )}
         {control === "media" && (
@@ -285,6 +286,7 @@ export function FieldControl({
             value={value}
             placeholder={placeholder}
             readOnly={readonly}
+            classes={readonly ? "bg-muted/40 text-muted-foreground" : ""}
           />
         )}
         {control === "card" && (
@@ -295,6 +297,7 @@ export function FieldControl({
             status={card_status}
             tone={card_tone}
             href={card_href}
+            classes={up === "" && down === "" && remove === "" ? "[&>[data-part=rail]]:hidden" : ""}
           >
             <input type="hidden" name={name} value={value} />
             {up !== "" && (

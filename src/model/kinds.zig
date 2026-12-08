@@ -335,6 +335,16 @@ pub const core = [_]Kind{
         .code_only = true,
     },
     .{
+        .id = "vault",
+        .label = "Vault",
+        .description = "A vault opened for this record: who holds it is shown, never what it seals",
+        .icon = "lock",
+        .storage = .text,
+        .control = .input,
+        .unique_allowed = true,
+        .code_only = true,
+    },
+    .{
         .id = "embed",
         .label = "Embed",
         .description = "The URL of externally hosted content",
@@ -574,7 +584,7 @@ fn validate(comptime kinds: []const Kind) void {
 pub const Core = Registry(&core);
 
 test "core registry: every kind found, storage columns, conversions" {
-    try std.testing.expectEqual(@as(usize, 32), Core.all.len);
+    try std.testing.expectEqual(@as(usize, 33), Core.all.len);
     try std.testing.expect(Core.find_kind("terms").?.has.taxonomy);
     try std.testing.expectEqual(Storage.long, Core.find_kind("richtext").?.storage);
     try std.testing.expectEqual(Storage.bool, Core.find_kind("boolean").?.storage);

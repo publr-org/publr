@@ -1,0 +1,104 @@
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Pager } from "../components/Pager.ptsx";
+import { Publr } from "publr-jsx";
+import { Code } from "@publr/ui/Code.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+
+export type SecurityVaultsProps = {
+  vaults: Array<{
+    /** The kind of vault, `chat.conversations`. */
+    vault: string;
+    /** The record it was opened for, by title; empty when it is none. */
+    title: string;
+    href: string;
+    /** Who holds it: "Ann, let in by Ann on 8 Dec", one per holder. */
+    holders: Array<{ name: string; since: string }>;
+  }>;
+  /** One vault asked for (`?instance=`): shown alone, with a way back to all. */
+  narrowed: boolean;
+  range: string;
+  previous_href: string;
+  next_href: string;
+};
+
+/** Settings › Security › Vaults: every end-to-end vault on the site, the record it belongs to,
+ * and who holds its key. What is sealed in one never shows: nobody here can open it. */
+export function SecurityVaults({ vaults, narrowed, range, previous_href, next_href }: SecurityVaultsProps) {
+  return (
+    <IndexPage
+      tabs={
+        <TabNav label={Publr.t("Security")}>
+          <TabNavLink href="/admin/settings/security" active={false}>{Publr.t("Secrets")}</TabNavLink>
+          <TabNavLink href="/admin/settings/security/key" active={false}>{Publr.t("Encryption")}</TabNavLink>
+          <TabNavLink href="/admin/settings/security/vaults" active={true}>{Publr.t("Vaults")}</TabNavLink>
+        </TabNav>
+      }
+      title={Publr.t("Security")}
+      description={Publr.t("End-to-end vaults hold what only their members can read, such as a chat. Their key is wrapped for each member on their own device: this site can see who holds one, never what is in it.")}
+      notice={
+        narrowed && (
+          <Link href="/admin/settings/security/vaults">{Publr.t("All vaults")}</Link>
+        )
+      }
+      empty={
+        vaults.length === 0 && (
+          <Empty>
+            <EmptyTitle>{Publr.t("No vaults yet")}</EmptyTitle>
+            <EmptyDescription>
+              {Publr.t("A plugin opens one when people start something only they may read, such as a chat.")}
+            </EmptyDescription>
+          </Empty>
+        )
+      }
+      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Vault")}</TableHead>
+            <TableHead>{Publr.t("Belongs to")}</TableHead>
+            <TableHead>{Publr.t("Held by")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {vaults.map((vault) => (
+            <TableRow>
+              <TableCell>
+                <Code>{vault.vault}</Code>
+              </TableCell>
+              <TableCell>
+                {vault.href !== "" ? (
+                  <Link href={vault.href}>{vault.title}</Link>
+                ) : (
+                  <Text as="span" variant="body-sm" tone="muted">{Publr.t("Nothing on the site")}</Text>
+                )}
+              </TableCell>
+              <TableCell>
+                <div class="flex flex-col gap-1">
+                  {vault.holders.map((holder) => (
+                    <div class="flex flex-wrap items-baseline gap-2">
+                      <Text as="span" variant="body-sm" classes="font-medium">{holder.name}</Text>
+                      <Text as="span" variant="body-xs" tone="muted">{holder.since}</Text>
+                    </div>
+                  ))}
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </IndexPage>
+  );
+}

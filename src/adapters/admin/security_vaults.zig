@@ -1,0 +1,98 @@
+//! Settings › Security › Vaults: every end-to-end vault, the record it belongs to and who
+//! holds its key (`vault.list`). What is sealed in one is never here.
+const std = @import("std");
+const admin = @import("../admin.zig");
+const registry = @import("../../server/registry.zig");
+const vault_people = @import("../../operations/vault_people.zig");
+const time = @import("../../lib/time.zig");
+
+const Request = admin.Request;
+const Response = admin.Response;
+const Context = admin.Context;
+const Error = admin.Error;
+const views = admin.views;
+
+pub const back = "/admin/settings/security/vaults";
+pub const routes_count: u32 = 1;
+const page_size: u32 = 50;
+
+pub fn register(router: anytype) void {
+    std.debug.assert(router.routes_len > 0);
+
+    router.get(back, &list);
+}
+
+fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .get or request.method() == .head);
+    std.debug.assert(ctx.user_data != null);
+
+    var session = try admin.require(request, response, ctx) orelse return;
+    const instance = admin.query_param(&session, "instance") orelse "";
+    const offset = admin.pager.offset_of(&session);
+    const listed = registry.SDK.dispatch(&session.ctx, vault_people.List, .{
+        .offset = offset,
+        .limit = page_size,
+        .instance = instance,
+    }) catch |err| {
+        return admin.fail(&session, err, "/admin/settings");
+    };
+    const arena = session.arena;
+    const rows = try arena.alloc(views.SecurityVaults.VaultsItem, listed.vaults.len);
+
+    for (listed.vaults, rows) |held, *row| {
+        const holders = try arena.alloc(views.SecurityVaults.HoldersItem, held.holders.len);
+
+        for (held.holders, holders) |holder, *item| {
+            const when = admin.time_text(arena, session.local_ms(holder.added_at));
+            const own = std.mem.eql(u8, holder.added_by, holder.name);
+
+            item.* = .{
+                .name = holder.name,
+                .since = if (own)
+                    try session.translated("since {when}", .{
+                        .values = &.{.{
+                            .name = "when",
+                            .value = when,
+                        }},
+                    })
+                else
+                    try session.translated("let in by {who} on {when}", .{
+                        .values = &.{ .{
+                            .name = "who",
+                            .value = holder.added_by,
+                        }, .{
+                            .name = "when",
+                            .value = when,
+                        } },
+                    }),
+            };
+        }
+
+        row.* = .{
+            .vault = held.vault,
+            .title = if (held.record_title.len > 0) held.record_title else held.instance,
+            .href = if (held.record.len > 0)
+                try std.fmt.allocPrint(arena, "/admin/content/{s}", .{held.record})
+            else
+                "",
+            .holders = holders,
+        };
+    }
+
+    const pages = try admin.pager.links(
+        arena,
+        back,
+        offset,
+        @intCast(rows.len),
+        listed.total,
+        page_size,
+    );
+
+    try admin.screen(&session, .ok, views.SecurityVaults, .{
+        .vaults = rows,
+        .narrowed = instance.len > 0,
+        .range = pages.range,
+        .previous_href = pages.previous_href,
+        .next_href = pages.next_href,
+    }, .{});
+}

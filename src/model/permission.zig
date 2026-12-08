@@ -492,7 +492,7 @@ pub const never = [_][]const u8{
     "identity.ask",        "identity.sign_in_link", "identity.use_link",  "record.take_sealed",
     "site_script.list",    "site_script.approve",   "site_script.revoke", "vault.my_key",
     "vault.set_my_key",    "vault.public_keys",     "vault.members",      "vault.let_in",
-    "vault.remove_member",
+    "vault.remove_member", "vault.list",
 };
 
 /// The core permission `key` stands for, or null when it names none.

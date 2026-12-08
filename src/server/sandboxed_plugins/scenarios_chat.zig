@@ -173,6 +173,42 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
     try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Hi Ann") == null);
     try std.testing.expect(try store.sealed_records.of(system.db, arena, message.id) != null);
 
+    // The message names its chat in clear; the chat holds its vault and lists the message.
+    try std.testing.expect(std.mem.indexOf(u8, got.document.text, conversation) != null);
+
+    const chat_record = try registry.SDK.dispatch(&system, record.Get, .{
+        .id = conversation,
+        .purpose = .delivery,
+    });
+
+    try std.testing.expectEqualStrings("chat.chat", chat_record.record.type);
+    try std.testing.expect(std.mem.indexOf(u8, chat_record.document.text, message.id) != null);
+    try std.testing.expect(std.mem.indexOf(u8, chat_record.document.text, "Ann and Ben") != null);
+    // Live at once: a chat is never left a draft.
+    try std.testing.expectEqualStrings("published", chat_record.record.status);
+
+    // Ann reads it: Ben sees it delivered and read; Eve learns nothing.
+    const receipt_json = try std.fmt.allocPrint(
+        arena,
+        "{{\"conversation\":\"{s}\",\"read\":true}}",
+        .{conversation},
+    );
+
+    _ = try registry.SDK.call_json(&as_ann, "chat.receipt", receipt_json);
+
+    const asked_json = try std.fmt.allocPrint(
+        arena,
+        "{{\"conversation\":\"{s}\"}}",
+        .{conversation},
+    );
+    const bens_view = try registry.SDK.call_json(&as_ben, "chat.status", asked_json);
+
+    try std.testing.expect(std.mem.indexOf(u8, bens_view, "\"read_at\":null") == null);
+    try std.testing.expectError(
+        error.NotFound,
+        registry.SDK.call_json(&as_eve, "chat.status", asked_json),
+    );
+
     // Eve sends nothing into a conversation she is not in.
     as_eve.uploads = &.{message.id};
 

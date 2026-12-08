@@ -555,6 +555,13 @@ work for.
   voucher) comes from `try ctx.random(&buffer)`, never from hashing an id.
 - **What is pointed at is a record.** If anything refers to a part of a record (a
   product's variants), make the part its own content type with a reference to the whole.
+- **The whole lists its parts without storing them.** Give the whole a virtual field of
+  kind `referenced_by`: every record of the part's type whose reference points here, read
+  as if stored, in an order people can change (`variants: []const publr.record.AnyRef`
+  with `.fields = .{ .variants = .{ .kind = "virtual", .options = .{ .virtual =
+  "referenced_by", .to = &.{"shop.variant"}, .via = "product" } } }`). The part's
+  reference stays the only truth; never keep a list of ids on the whole beside it.
+  Find: list records pointing here, children of a record, back reference, one to many.
 - **History keeps a copy.** An order copies what was bought (name, variant, price,
   options) when it is placed, and keeps a reference to the variant that may stop
   resolving (`.reference = .{ .on_delete = .keep }` in its `.options`).
