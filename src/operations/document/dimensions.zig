@@ -85,7 +85,7 @@ pub fn Of(comptime Domain: type) type {
         pub fn addressed_code(ctx: *const Ctx, wanted: []const Pair) []const u8 {
             std.debug.assert(wanted.len <= dimension.dimensions_max);
 
-            const addressed = site_dimensions.setting(ctx) orelse return "";
+            const addressed = site_dimensions.addressed(ctx) orelse return "";
 
             for (wanted) |pair| {
                 if (std.mem.eql(u8, pair.dimension, addressed.name)) {
@@ -158,7 +158,7 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(wanted.len <= dimension.dimensions_max);
             std.debug.assert(record.held_back.len <= dimension.live.held_back_len_max);
 
-            const addressed = if (site_dimensions.setting(ctx)) |found| found.name else "";
+            const addressed = if (site_dimensions.addressed(ctx)) |found| found.name else "";
 
             const parked = if (ctx.preview) record.pending_held_back else null;
 

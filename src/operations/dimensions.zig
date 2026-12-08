@@ -393,12 +393,14 @@ pub fn read_by(ctx: *const Ctx, name: []const u8) ?Setting {
 pub fn setting(ctx: *const Ctx) ?Setting {
     std.debug.assert(values_max > 1);
 
-    const every = all(ctx);
+    return setting_of(all(ctx));
+}
 
-    for (every) |dimension| {
-        if (dimension.addresses) {
-            return dimension;
-        }
+fn setting_of(every: []const Setting) ?Setting {
+    std.debug.assert(every.len <= model_dimension.dimensions_max);
+
+    if (addressed_of(every)) |dimension| {
+        return dimension;
     }
 
     for (every) |dimension| {
@@ -408,6 +410,36 @@ pub fn setting(ctx: *const Ctx) ?Setting {
     }
 
     return null;
+}
+
+/// The dimension with pages of its own (the site's languages), if the site has one: the
+/// site's addresses and the visitor's language choice follow it, never a dimension chosen
+/// per request (an A/B test's).
+pub fn addressed(ctx: *const Ctx) ?Setting {
+    std.debug.assert(values_max > 1);
+
+    return addressed_of(all(ctx));
+}
+
+fn addressed_of(every: []const Setting) ?Setting {
+    std.debug.assert(every.len <= model_dimension.dimensions_max);
+
+    for (every) |dimension| {
+        if (dimension.addresses) {
+            return dimension;
+        }
+    }
+
+    return null;
+}
+
+/// `addressed`'s values, the main one first; empty on a site without one.
+pub fn addressed_values(ctx: *Ctx) Error![]const Value {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const dimension = addressed(ctx) orelse return &.{};
+
+    return values_of(ctx, dimension);
 }
 
 /// `dimension`'s values, the main one first.
@@ -493,7 +525,7 @@ pub fn main(ctx: *Ctx) Error!?Value {
     return null;
 }
 
-/// A page's combination: `setting`'s dimension at `code` (the address's language), then
+/// A page's combination: `addressed`'s dimension at `code` (the address's language), then
 /// `chosen` (what request hooks chose), in the site's priority order.
 pub fn page_pairs(
     ctx: *const Ctx,
@@ -502,11 +534,11 @@ pub fn page_pairs(
 ) []const model_dimension.Pair {
     std.debug.assert(chosen.len <= model_dimension.dimensions_max);
 
-    const addressed = if (code.len > 0) asked_in(ctx, code).pairs else &.{};
+    const language = if (code.len > 0) asked_in(ctx, code).pairs else &.{};
     var out: std.ArrayList(model_dimension.Pair) = .empty;
 
     for (all(ctx)) |dimension| {
-        for ([_][]const model_dimension.Pair{ addressed, chosen }) |given| {
+        for ([_][]const model_dimension.Pair{ language, chosen }) |given| {
             for (given) |pair| {
                 const own = std.mem.eql(u8, pair.dimension, dimension.name) and !dimension.each;
                 const family = model_dimension.family_of(pair.dimension);
@@ -525,12 +557,12 @@ pub fn page_pairs(
     return out.items;
 }
 
-/// A read in `setting`'s dimension at `code` (the language of a page): nothing asked on a
-/// site with no dimension.
+/// A read in `addressed`'s dimension at `code` (the language of a page): nothing asked on a
+/// site without languages.
 pub fn asked_in(ctx: *const Ctx, code: []const u8) sdk.Dimensions {
     std.debug.assert(code.len <= model_dimension.code_len_max);
 
-    const dimension = setting(ctx) orelse return .{};
+    const dimension = addressed(ctx) orelse return .{};
     const one = ctx.arena.alloc(model_dimension.Pair, 1) catch return .{};
 
     std.debug.assert(dimension.name.len > 0);
@@ -672,4 +704,30 @@ test "required: only a field holding the dimension `.required`, never at the mai
 
     shared.dimensions = &.{};
     try std.testing.expect(!required(language, polish, shared));
+}
+
+test "the site's languages: only a dimension with addresses, never an A/B test's" {
+    const field: model_dimension.FieldOption = .{
+        .name = "tested",
+        .label = "A/B test",
+        .choices = &.{},
+    };
+    const variation: Setting = .{
+        .name = "variation",
+        .list = "ab_test.list",
+        .priority = 200,
+        .field = field,
+    };
+    const language: Setting = .{
+        .name = "language",
+        .list = "languages.list",
+        .addresses = true,
+        .field = field,
+    };
+
+    try std.testing.expect(addressed_of(&.{variation}) == null);
+    try std.testing.expectEqualStrings("variation", setting_of(&.{variation}).?.name);
+    try std.testing.expectEqualStrings("language", addressed_of(&.{ variation, language }).?.name);
+    try std.testing.expectEqualStrings("language", setting_of(&.{ variation, language }).?.name);
+    try std.testing.expect(addressed_of(&.{}) == null);
 }

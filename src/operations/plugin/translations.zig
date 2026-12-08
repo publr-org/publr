@@ -105,7 +105,7 @@ pub fn site_languages(ctx: *Ctx) Error![]const public.Language {
         }
     }
 
-    const content = dimensions.listed(ctx) catch |err| switch (err) {
+    const content = dimensions.addressed_values(ctx) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => &.{},
     };

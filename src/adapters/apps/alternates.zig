@@ -31,7 +31,7 @@ pub fn of(ctx: *const Context) ![]const Alternate {
 
     const route = ctx.route orelse return &.{};
     var sdk_ctx = ctx.sdk_context();
-    const listed = try site_dimensions.listed(&sdk_ctx);
+    const listed = try site_dimensions.addressed_values(&sdk_ctx);
     const id = if (route.kind == .dynamic) try record_id(ctx, route) else null;
 
     if (route.kind == .dynamic and id == null) {
