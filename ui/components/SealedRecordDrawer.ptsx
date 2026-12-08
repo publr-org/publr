@@ -7,7 +7,9 @@ export type SealedRecordDrawerProps = {
   type_name: string;
   type_href: string;
   sent: string;
-  fields: Array<{ label: string; value: string; href: string; sealed: boolean }>;
+  fields: Array<{ name: string; label: string; value: string; href: string; sealed: boolean }>;
+  /** For one holding it by a role: what their browser opens it with, as JSON; else empty. */
+  opener: string;
 };
 
 export const state = Publr.reactive({ title: "" });
@@ -21,13 +23,13 @@ Publr.effect(() => {
 
 /** A record encrypted end to end, opened from a reference card: the same view as its page,
  * under the drawer's Back and Close. */
-export function SealedRecordDrawer({ title, type_name, type_href, sent, fields }: SealedRecordDrawerProps) {
+export function SealedRecordDrawer({ title, type_name, type_href, sent, fields, opener }: SealedRecordDrawerProps) {
   state.title = title;
   return (
     <div class="flex flex-col" data-part="sealed-record-drawer" ref={root_ref}>
       <RecordHeader in_drawer={true} title={title} type_name={type_name} type_href={type_href} />
       <div class="px-5 pb-6">
-        <SealedRecordBody sent={sent} fields={fields} />
+        <SealedRecordBody sent={sent} fields={fields} opener={opener} />
       </div>
     </div>
   );

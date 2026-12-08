@@ -1717,7 +1717,16 @@ them in once they have one, so anyone can be written to first. A record holds th
 opened for it as a field of type `publr.vault.Held` (`.vault = publr.vault.Held{ .id = id
 }`): its page in the admin shows it as a card naming who holds it, leading to Settings ›
 Security › Vaults, where administrators see every such vault, the record it is for and its
-holders, never what is in it. A form marked
+holders, never what is in it. A vault may also be held by **roles**, as a field is seen by them:
+`publr.vault.define(.{ .name = "recruiting.applications", .encrypted = .end_to_end,
+.visibility = publr.visibility.role("recruiting_recruiter") })`. A role has a key pair of
+its own, made in the browser of the first person holding it, its private half wrapped for
+each person holding the role, administrators with them; the admin's pages give copies to
+people given the role since, from the browser of anyone holding one. Each vault's key is
+wrapped for the role too, so everyone holding the role opens every application, those sent
+before they were given it included, and nobody else does: applicants never read each
+other's. In the admin, a record sealed in such a vault opens in the holder's own browser.
+The test plugin `recruiting` is a whole example. A form marked
 `data-publr-vault="<vault>" data-publr-instance="<id>"` seals its record with that key
 instead of a new one and offers no key to keep; `PublrVault.openAll(base, key)` opens
 everything sealed with it. Only members read it: never the site, its staff or the plugin,

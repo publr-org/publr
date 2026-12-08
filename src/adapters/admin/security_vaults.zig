@@ -4,6 +4,7 @@ const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const vault_people = @import("../../operations/vault_people.zig");
+const vault_roles = @import("../../operations/vault_roles.zig");
 const time = @import("../../lib/time.zig");
 
 const Request = admin.Request;
@@ -13,13 +14,30 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/settings/security/vaults";
-pub const routes_count: u32 = 1;
+pub const routes_count: u32 = 2;
+/// The sealing script, served on the admin's own address: staff make their key here, hold
+/// roles' keys and open what vaults their roles hold, in this browser.
+pub const script_path = "/admin/vault.js";
 const page_size: u32 = 50;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
 
     router.get(back, &list);
+    router.get(script_path, &script);
+}
+
+fn script(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .get or request.method() == .head);
+    std.debug.assert(ctx.user_data != null);
+
+    // Checked again on every page, as the site's copy is: never older than the keys it reads.
+    try response.set_header("Cache-Control", "no-cache");
+    try response.set_body(
+        .ok,
+        "text/javascript; charset=utf-8",
+        @import("../apps/vault.zig").script,
+    );
 }
 
 fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -40,9 +58,22 @@ fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     const rows = try arena.alloc(views.SecurityVaults.VaultsItem, listed.vaults.len);
 
     for (listed.vaults, rows) |held, *row| {
-        const holders = try arena.alloc(views.SecurityVaults.HoldersItem, held.holders.len);
+        const holders = try arena.alloc(
+            views.SecurityVaults.HoldersItem,
+            held.holders.len + held.roles.len,
+        );
 
-        for (held.holders, holders) |holder, *item| {
+        // A role holding it: everyone holding the role, through the role's key.
+        for (held.roles, holders[held.holders.len..]) |role_name, *item| {
+            const label = vault_roles.label_of(&session.ctx, role_name) catch role_name;
+
+            item.* = .{
+                .name = label,
+                .since = try session.translated("everyone with this role", .{}),
+            };
+        }
+
+        for (held.holders, holders[0..held.holders.len]) |holder, *item| {
             const when = admin.time_text(arena, session.local_ms(holder.added_at));
             const own = std.mem.eql(u8, holder.added_by, holder.name);
 

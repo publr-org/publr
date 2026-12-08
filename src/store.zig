@@ -14,6 +14,7 @@ pub const values = @import("store/values.zig");
 pub const sealed_records = @import("store/sealed_records.zig");
 pub const person_keys = @import("store/person_keys.zig");
 pub const vault_members = @import("store/vault_members.zig");
+pub const role_keys = @import("store/role_keys.zig");
 pub const taxonomies = @import("store/taxonomies.zig");
 pub const terms = @import("store/terms.zig");
 pub const term_values = @import("store/term_values.zig");

@@ -16,6 +16,8 @@ pub const namespace = public.namespace;
 const text_len_max: u32 = 2048;
 const people_max: u32 = store.vault_members.members_max;
 
+const roles = @import("vault_roles.zig");
+
 pub const operations = [_]type{
     MyKey,
     SetMyKey,
@@ -24,6 +26,9 @@ pub const operations = [_]type{
     LetIn,
     RemoveMember,
     List,
+    roles.RoleKeys,
+    roles.SetRoleKey,
+    roles.LetInRole,
 };
 
 pub const MyKey = struct {
@@ -93,7 +98,8 @@ pub const SetMyKey = struct {
         const dropped = if (before == null or same)
             0
         else
-            try store.vault_members.drop_person(ctx.db, user);
+            try store.vault_members.drop_person(ctx.db, user) +
+                try store.role_keys.drop_person(ctx.db, user);
 
         try store.person_keys.put(ctx.db, .{
             .user_id = user,
@@ -176,10 +182,16 @@ pub const Members = struct {
 
         const user = try person(ctx);
 
-        try check_vault(ctx, in.vault, in.instance);
+        _ = try check_vault(ctx, in.vault, in.instance);
 
         const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
-        const own = mine(members, user) orelse return error.NotFound;
+        const own = mine(members, user);
+        // Not a member: held through a role they hold a copy of the key of, or not at all.
+        const by_role = if (own == null)
+            try roles.held_by_role(ctx, user, in.vault, in.instance) orelse
+                return error.NotFound
+        else
+            null;
         const listed = try ctx.arena.alloc(public.Member, members.len);
 
         for (members, listed) |member, *item| {
@@ -189,11 +201,11 @@ pub const Members = struct {
             };
         }
 
-        std.debug.assert(listed.len > 0);
-
         return .{
             .members = listed,
-            .wrapped = own.wrapped,
+            .wrapped = if (own) |found| found.wrapped else "",
+            .role = if (by_role) |found| found.role else "",
+            .role_wrapped = if (by_role) |found| found.wrapped else "",
         };
     }
 };
@@ -218,8 +230,7 @@ pub const LetIn = struct {
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
         const user = try person(ctx);
-
-        try check_vault(ctx, in.vault, in.instance);
+        const vault = try check_vault(ctx, in.vault, in.instance);
 
         if (in.wraps.len == 0 or in.wraps.len > people_max) {
             return error.Invalid;
@@ -228,16 +239,25 @@ pub const LetIn = struct {
         const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
         const opening = members.len == 0;
 
-        // Only a member lets anyone in; the first one in opens it, themselves included.
+        // Only a member lets anyone in (one holding it by a role too); the first one in
+        // opens it, themselves included.
         if (opening and !wraps_include(in.wraps, user)) {
             return error.Invalid;
         }
 
-        if (!opening and mine(members, user) == null) {
+        const holds = !opening and (mine(members, user) != null or
+            try roles.held_by_role(ctx, user, in.vault, in.instance) != null);
+
+        if (!opening and !holds) {
             return error.Denied;
         }
 
         for (in.wraps) |wrap| {
+            if (wrap.role.len > 0) {
+                try roles.let_in_role(ctx, vault, in, wrap, user);
+                continue;
+            }
+
             if (!sized(wrap.user) or !sized(wrap.wrapped)) {
                 return error.Invalid;
             }
@@ -284,7 +304,7 @@ pub const RemoveMember = struct {
 
         const user = try person(ctx);
 
-        try check_vault(ctx, in.vault, in.instance);
+        _ = try check_vault(ctx, in.vault, in.instance);
 
         if (!sized(in.user)) {
             return error.Invalid;
@@ -303,7 +323,7 @@ pub const RemoveMember = struct {
 };
 
 /// The caller's account: these are each person's own.
-fn person(ctx: *const Ctx) Error![]const u8 {
+pub fn person(ctx: *const Ctx) Error![]const u8 {
     std.debug.assert(ctx.now_ms >= 0);
 
     const user = ctx.caller.user_id() orelse return error.Denied;
@@ -313,7 +333,7 @@ fn person(ctx: *const Ctx) Error![]const u8 {
     return user;
 }
 
-fn sized(text: []const u8) bool {
+pub fn sized(text: []const u8) bool {
     std.debug.assert(text_len_max > 0);
 
     return text.len > 0 and text.len <= text_len_max;
@@ -348,8 +368,9 @@ fn wraps_include(wraps: []const public.Wrap, user: []const u8) bool {
     return false;
 }
 
-/// A vault some type's records are sealed in end to end, and an instance named sanely.
-fn check_vault(ctx: *Ctx, vault: []const u8, instance: []const u8) Error!void {
+/// A vault some type's records are sealed in end to end, and an instance named sanely: the
+/// vault as the type declares it.
+pub fn check_vault(ctx: *Ctx, vault: []const u8, instance: []const u8) Error!Vault {
     std.debug.assert(ctx.now_ms >= 0);
 
     if (!sized(vault) or !sized(instance) or instance.len > 128) {
@@ -360,12 +381,14 @@ fn check_vault(ctx: *Ctx, vault: []const u8, instance: []const u8) Error!void {
         const in = row.def.vault orelse continue;
 
         if (in.encrypted == .end_to_end and std.mem.eql(u8, in.name, vault)) {
-            return;
+            return in;
         }
     }
 
     return error.NotFound;
 }
+
+const Vault = @import("../publr/model/vault.zig").Vault;
 
 pub const List = struct {
     pub const shape = public.List;
@@ -440,6 +463,7 @@ fn listed_of(
         .record_type = if (record) |found| found.type else "",
         .record_title = if (record) |found| found.title else "",
         .holders = holders,
+        .roles = try roles.roles_of(ctx, row.vault, row.instance),
     };
 }
 

@@ -165,7 +165,9 @@
   const ecdh = { name: "ECDH", namedCurve: "P-256" };
   let session = null;
   let myPrivate = null;
+  let myPublic = null;
   const opened = new Map();
+  const rolesOpened = new Map();
 
   async function api(name, input, write) {
     if (!session) {
@@ -213,6 +215,7 @@
     const pair = await crypto.subtle.generateKey(ecdh, false, ["deriveBits"]);
     const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
     await keepHere(session.user_id, { privateKey: pair.privateKey, publicKey });
+    myPublic = publicKey;
     await api("vault.set_my_key", {
       public_key: publicKey,
       locked: "this-browser",
@@ -233,6 +236,7 @@
     const here = await keptHere(session.user_id);
     if (here && kept.public_key === here.publicKey) {
       myPrivate = here.privateKey;
+      myPublic = here.publicKey;
       return myPrivate;
     }
     return makeMyKey();
@@ -249,13 +253,59 @@
     return b64(new Uint8Array([...sent, ...nonce, ...new Uint8Array(sealed)]));
   }
 
-  async function unwrap(wrapped) {
+  const unwrap = async (wrapped) => unwrapWith(await myKey(), wrapped);
+
+  async function unwrapWith(privateKey, wrapped) {
     const bytes = unb64(wrapped);
     const sent = bytes.subarray(0, 65);
     const theirs = await crypto.subtle.importKey("raw", sent, ecdh, false, []);
-    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, await myKey(), 256);
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, privateKey, 256);
     return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(65, 77) },
       await hkdfKey(shared, sent, "publr vault key"), bytes.subarray(77)));
+  }
+
+  // Roles holding vaults: a role has a key pair of its own, its private half wrapped for
+  // each person holding the role. A vault naming the role has its key wrapped for the role
+  // too, so whoever holds the role opens it.
+  const roleKeys = (vault) => api("vault.role_keys", vault ? { vault } : {});
+
+  async function roleKey(entry) {
+    if (rolesOpened.has(entry.role)) return rolesOpened.get(entry.role);
+    if (!entry.wrapped) throw new Error(`You hold no copy of the key of ${entry.role} yet.`);
+    const raw = await unwrap(entry.wrapped);
+    const privateKey = await crypto.subtle.importKey("pkcs8", raw, ecdh, false, ["deriveBits"]);
+    const found = { privateKey, raw };
+    rolesOpened.set(entry.role, found);
+    return found;
+  }
+
+  async function makeRoleKey(role) {
+    await myKey();
+    const pair = await crypto.subtle.generateKey(ecdh, true, ["deriveBits"]);
+    const raw = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
+    await api("vault.set_role_key", {
+      role, public_key: publicKey, wrapped: await wrapFor(myPublic, raw),
+    }, true);
+  }
+
+  // For each role this person holds: its key made if nobody has yet, and a copy given to
+  // everyone else holding it who has none. Run where they work (the admin), so people given
+  // a role since are let in without anyone doing anything.
+  async function serveRoles() {
+    await myKey();
+    let answer = await roleKeys();
+    const missing = answer.roles.filter((entry) => entry.holds && (!entry.public_key || entry.orphaned));
+    for (const entry of missing) await makeRoleKey(entry.role).catch(() => {});
+    if (missing.length > 0) answer = await roleKeys();
+    for (const entry of answer.roles) {
+      const people = answer.waiting.filter((next) => next.role === entry.role);
+      if (people.length === 0 || !entry.wrapped) continue;
+      const { raw } = await roleKey(entry);
+      const wraps = [];
+      for (const next of people) wraps.push({ user: next.user, wrapped: await wrapFor(next.public_key, raw) });
+      await api("vault.let_in_role", { role: entry.role, wraps }, true);
+    }
   }
 
   // Lets `users` into a vault: the key wrapped for each one's public key. A vault with no
@@ -280,7 +330,17 @@
     if (missing.length > 0 && !fresh) throw new Error("Someone here has not made their key yet; they make it the first time they sign in.");
     const wraps = [];
     for (const key of keys) wraps.push({ user: key.user, wrapped: await wrapFor(key.public_key, rawKey) });
-    await api("vault.let_in", { vault, instance, wraps }, true);
+    // The vault is held by the roles it names too, sealed for each role's current key: a
+    // new vault needs every one; an older one is sealed again for a role whose key changed.
+    for (const entry of (await roleKeys(vault)).roles) {
+      if (!entry.public_key) {
+        if (fresh) throw new Error(`Nobody holding ${entry.role} has signed in yet, so nothing can be sent to them. Try again later.`);
+        continue;
+      }
+      wraps.push({ role: entry.role, wrapped: await wrapFor(entry.public_key, rawKey) });
+    }
+    if (wraps.length === 0) return rawKey;
+    await api("vault.let_in", { vault, instance, wraps, holder: hex(await holderOf(rawKey)) }, true);
     opened.set(`${vault}/${instance}`, rawKey);
     return rawKey;
   }
@@ -290,7 +350,15 @@
     const known = opened.get(`${vault}/${instance}`);
     if (known) return known;
     const held = await api("vault.members", { vault, instance });
-    const rawKey = await unwrap(held.wrapped);
+    let rawKey;
+    if (held.wrapped) {
+      rawKey = await unwrap(held.wrapped);
+    } else {
+      // Held by a role: the role's key, opened with this person's, opens the vault's.
+      const entry = (await roleKeys()).roles.find((found) => found.role === held.role);
+      if (!entry) throw new Error("This vault is not yours to open.");
+      rawKey = await unwrapWith((await roleKey(entry)).privateKey, held.role_wrapped);
+    }
     opened.set(`${vault}/${instance}`, rawKey);
     return rawKey;
   }
@@ -464,6 +532,12 @@
 
   window.PublrVault = {
     seal, open, sealRecord, openRecord, keyFrom, holderOf, hex,
-    myKey, letIn, openVault, openAll,
+    myKey, letIn, openVault, openAll, serveRoles,
   };
+
+  // The admin includes this with `data-serve-roles`: each person's key is made where they
+  // work, and the roles they hold serve the others.
+  if (document.currentScript && document.currentScript.dataset.serveRoles !== undefined) {
+    serveRoles().catch(() => {});
+  }
 })();

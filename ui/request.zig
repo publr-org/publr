@@ -82,6 +82,9 @@ pub fn Shape(comptime Node: type) type {
             locale: []const u8 = "en",
             /// Where the catalogue's script is, with its version; empty for English.
             messages: []const u8 = "",
+            /// The sealing script, when a vault on the site names roles: staff make their own
+            /// key and serve the roles they hold on every page; empty otherwise.
+            vault: []const u8 = "",
             /// The account menu's languages, while a plugin translates the admin.
             language_menu: ?Node = null,
         },

@@ -7,16 +7,18 @@ export type SealedRecordProps = {
   /** When it was sent, in words; empty for a type's page with no record. */
   sent: string;
   /** Every field by label: those kept in clear with their value, the rest only named. */
-  fields: Array<{ label: string; value: string; href: string; sealed: boolean }>;
+  fields: Array<{ name: string; label: string; value: string; href: string; sealed: boolean }>;
+  /** For one holding it by a role: what their browser opens it with, as JSON; else empty. */
+  opener: string;
 };
 
 /** A record encrypted end to end in its sender's browser: its title and references in
  * clear and which fields are encrypted, nothing more. Only its sender and its vault's
  * holders read it. */
-export function SealedRecord({ title, parents, sent, fields }: SealedRecordProps) {
+export function SealedRecord({ title, parents, sent, fields, opener }: SealedRecordProps) {
   return (
     <FormPage title={title} parents={parents} focus={true}>
-      <SealedRecordBody sent={sent} fields={fields} />
+      <SealedRecordBody sent={sent} fields={fields} opener={opener} />
     </FormPage>
   );
 }

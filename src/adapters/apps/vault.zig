@@ -19,7 +19,7 @@ const identity = @import("../rest/identity.zig");
 const Project = @import("../../server/project.zig").Project;
 const end_to_end_records = @import("../../operations/record/end_to_end.zig");
 
-const script = @embedFile("vault.js");
+pub const script = @embedFile("vault.js");
 const page = @embedFile("vault.html");
 
 /// `path` is what follows `/_app/`; false when it is none of the vault's.

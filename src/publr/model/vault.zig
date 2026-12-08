@@ -20,7 +20,26 @@ pub const Vault = struct {
     /// `<plugin>.<name>`, or `system`.
     name: []const u8,
     encrypted: Encrypted = .at_rest,
+    /// End to end: the roles let into each such vault besides its members, as a field's
+    /// `.visibility` names who sees it (`publr.visibility.role("jobs.recruiter")`), and
+    /// administrators with them. Each role has a key pair of its own, its private half
+    /// wrapped for each person holding the role; the vault's key is wrapped for the role.
+    visibility: Visibility = .{},
+
+    /// The roles holding such a vault besides its members; none for one held by its
+    /// members alone (`.plugin_only`, or no rule).
+    pub fn roles(vault: Vault) []const []const u8 {
+        std.debug.assert(vault.name.len > 0);
+
+        if (vault.encrypted != .end_to_end or vault.visibility.plugin_only) {
+            return &.{};
+        }
+
+        return vault.visibility.roles;
+    }
 };
+
+const Visibility = @import("../field_options.zig").Visibility;
 
 /// Publr's own vault, opened on the server with the project's key: for data that only wants
 /// to be sealed and handled as ever.
@@ -108,7 +127,7 @@ pub const Chosen = struct {
     vault: []const u8 = "",
 };
 
-const option_names = [_][]const u8{ "name", "encrypted" };
+const option_names = [_][]const u8{ "name", "encrypted", "visibility" };
 
 /// A vault of the plugin's own:
 ///
@@ -125,7 +144,7 @@ pub fn define(comptime options: anytype) Vault {
                 }
             } else {
                 @compileError("publr.vault.define has no option `." ++ option ++
-                    "`; it takes `.name` and `.encrypted`");
+                    "`; it takes `.name`, `.encrypted` and `.visibility`");
             }
         }
 
@@ -138,12 +157,31 @@ pub fn define(comptime options: anytype) Vault {
                 "it is `<plugin>.<vault>`, lowercase letters, digits and underscores");
         }
 
+        const encrypted: Encrypted = if (@hasField(@TypeOf(options), "encrypted"))
+            options.encrypted
+        else
+            .at_rest;
+        const visibility: Visibility = if (@hasField(@TypeOf(options), "visibility"))
+            options.visibility
+        else
+            .{};
+
+        if (visibility.roles.len > 0 and encrypted != .end_to_end) {
+            @compileError("publr.vault.define `" ++ options.name ++ "`: `.visibility` names " ++
+                "who holds an end-to-end vault; one kept at rest is opened by Publr for " ++
+                "whoever may read the data, so it takes none");
+        }
+
+        if (visibility.rule.len > 0) {
+            @compileError("publr.vault.define `" ++ options.name ++ "`: a vault's " ++
+                "`.visibility` names roles (`publr.visibility.role(...)`, `.roles(...)`) or " ++
+                "`.plugin_only`; a rule asked per record opens no key");
+        }
+
         return .{
             .name = options.name,
-            .encrypted = if (@hasField(@TypeOf(options), "encrypted"))
-                options.encrypted
-            else
-                .at_rest,
+            .encrypted = encrypted,
+            .visibility = visibility,
         };
     }
 }
@@ -191,5 +229,14 @@ test "vault names" {
     });
 
     try std.testing.expectEqual(Encrypted.end_to_end, applicants.encrypted);
+    try std.testing.expectEqual(@as(usize, 0), applicants.roles().len);
+
+    const applications = comptime define(.{
+        .name = "jobs.applications",
+        .encrypted = .end_to_end,
+        .visibility = @import("visibility.zig").role("jobs.recruiter"),
+    });
+
+    try std.testing.expectEqualStrings("jobs.recruiter", applications.roles()[0]);
     try std.testing.expectEqual(Encrypted.at_rest, system.encrypted);
 }

@@ -7,19 +7,82 @@ export type SealedRecordBodyProps = {
   /** When it was sent, in words; empty for a type's page with no record. */
   sent: string;
   /** Every field by label: those kept in clear with their value, the rest only named. */
-  fields: Array<{ label: string; value: string; href: string; sealed: boolean }>;
+  fields: Array<{ name: string; label: string; value: string; href: string; sealed: boolean }>;
+  /** For one holding it by a role: the vault, its instance, the type and the sealed bytes,
+   * as JSON, for their browser to open it with; empty for everyone else. */
+  opener: string;
+};
+
+type Opener = { vault: string; instance: string; type: string; sealed: string };
+type Vaults = {
+  openVault(vault: string, instance: string): Promise<Uint8Array>;
+  openRecord(key: Uint8Array, type: string, sealed: Uint8Array): Promise<Record<string, unknown>>;
+};
+
+/** What this person's browser opened, by field name, and what went wrong if it could not. */
+export const state = Publr.reactive({
+  opener: "",
+  opened: {} as Record<string, string>,
+  said: "",
+});
+
+export const body_ref = Publr.ref<HTMLElement>();
+Publr.effect(() => {
+  const opener = state.opener;
+  if (opener === "" || !body_ref.current) return;
+  open_here(opener);
+});
+
+/** The sealing script the admin carries, once the page has run it. */
+const vaults = async (): Promise<Vaults | null> => {
+  for (let tries = 0; tries < 50; tries++) {
+    const found = (window as unknown as { PublrVault?: Vaults }).PublrVault;
+    if (found) return found;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  return null;
+};
+
+/** Opens the record in this browser: the vault's key through the role's, then the record. */
+const open_here = async (text: string) => {
+  try {
+    const opener = JSON.parse(text) as Opener;
+    const found = await vaults();
+    if (!found) {
+      state.said = Publr.t("This page could not load what opens it. Reload to try again.");
+      return;
+    }
+    const key = await found.openVault(opener.vault, opener.instance);
+    const sealed = Uint8Array.from(atob(opener.sealed), (c) => c.charCodeAt(0));
+    const fields = await found.openRecord(key, opener.type, sealed);
+    const opened: Record<string, string> = {};
+    for (const [name, value] of Object.entries(fields)) {
+      opened[name] = typeof value === "string" ? value : JSON.stringify(value);
+    }
+    state.opened = opened;
+    state.said = "";
+  } catch (error) {
+    state.said = error instanceof Error ? error.message : Publr.t("It could not be opened here.");
+  }
 };
 
 /** What the admin sees of a record encrypted end to end, on its page and in a drawer alike:
- * why it cannot be read, when it was sent, its clear fields and which ones are encrypted. */
-export function SealedRecordBody({ sent, fields }: SealedRecordBodyProps) {
+ * why it cannot be read, when it was sent, its clear fields and which ones are encrypted.
+ * Someone holding it by a role sees its fields opened in their own browser. */
+export function SealedRecordBody({ sent, fields, opener }: SealedRecordBodyProps) {
+  state.opener = opener;
   return (
-    <div class="flex flex-col gap-6" data-part="sealed-record">
+    <div class="flex flex-col gap-6" data-part="sealed-record" ref={body_ref}>
       <Callout tone="info" title={Publr.t("End-to-end encrypted")}>
         <span>
-          {Publr.t("Only its sender and the people who hold its vault can read it, each on their own device. Nobody else can: not this site, not Publr, not anyone with a copy of the database. Nobody can change it; its title stays in clear.")}
+          {opener === ""
+            ? Publr.t("Only its sender and the people who hold its vault can read it, each on their own device. Nobody else can: not this site, not Publr, not anyone with a copy of the database. Nobody can change it; its title stays in clear.")
+            : Publr.t("You hold its vault through your role: it is opened here, in your browser. The site and anyone else without the role cannot read it. Nobody can change it.")}
         </span>
       </Callout>
+      {state.said !== "" && (
+        <Text as="p" variant="body-sm" tone="muted" data-part="sealed-said">{state.said}</Text>
+      )}
       <div class="grid gap-6 sm:grid-cols-[10rem_minmax(0,1fr)]">
         <div class="aspect-square overflow-hidden rounded-xl border border-border">
           <SealedFace />
@@ -40,9 +103,12 @@ export function SealedRecordBody({ sent, fields }: SealedRecordBodyProps) {
               <dt>
                 <Text as="span" variant="body-sm" classes="font-medium">{field.label}</Text>
               </dt>
-              <dd>
-                {field.sealed && (
+              <dd data-field={field.name}>
+                {field.sealed && (state.opened[field.name] ?? "") === "" && (
                   <Text as="span" variant="body-sm" tone="muted">{Publr.t("Encrypted")}</Text>
+                )}
+                {field.sealed && (state.opened[field.name] ?? "") !== "" && (
+                  <Text as="span" variant="body-sm" classes="whitespace-pre-wrap">{state.opened[field.name]}</Text>
                 )}
                 {!field.sealed && field.href !== "" && (
                   <a href={field.href} class="text-sm underline underline-offset-2">{field.value}</a>

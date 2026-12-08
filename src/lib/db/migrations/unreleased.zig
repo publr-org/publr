@@ -66,6 +66,7 @@ pub fn up(connection: *db.Db) db.Error!void {
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
     std.debug.assert(try db.schema.has_column(connection, "vault_members", "wrapped"));
+    std.debug.assert(try db.schema.has_column(connection, "vault_roles", "holder"));
 }
 
 /// End-to-end vaults' people: each person's key pair (its private half locked by their
@@ -97,6 +98,48 @@ fn vault_holders(connection: *db.Db) db.Error!void {
     );
     try connection.exec(
         "CREATE INDEX IF NOT EXISTS vault_members_user ON vault_members(user_id, vault)",
+    );
+    try role_keys(connection);
+}
+
+/// Roles holding end-to-end vaults: each role's key pair (its private half wrapped for each
+/// person holding the role), and each vault's key wrapped for the roles let in, beside the
+/// fingerprint of the vault's key that finds the vault from what it sealed.
+fn role_keys(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS role_keys (
+        \\    role       TEXT PRIMARY KEY,
+        \\    public_key TEXT NOT NULL,
+        \\    made_by    TEXT NOT NULL,
+        \\    made_at    INTEGER NOT NULL
+        \\) STRICT
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS role_key_holders (
+        \\    role       TEXT NOT NULL,
+        \\    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    wrapped    TEXT NOT NULL,
+        \\    added_by   TEXT NOT NULL,
+        \\    added_at   INTEGER NOT NULL,
+        \\    PRIMARY KEY (role, user_id)
+        \\) STRICT
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS vault_roles (
+        \\    vault      TEXT NOT NULL,
+        \\    instance   TEXT NOT NULL,
+        \\    role       TEXT NOT NULL,
+        \\    wrapped    TEXT NOT NULL,
+        \\    holder     TEXT NOT NULL,
+        \\    added_by   TEXT NOT NULL,
+        \\    added_at   INTEGER NOT NULL,
+        \\    PRIMARY KEY (vault, instance, role)
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS vault_roles_holder ON vault_roles(holder)",
     );
 }
 

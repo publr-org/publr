@@ -217,6 +217,10 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
             .site_href = admin.app_scope.site_href(session),
             .framed = sheet_alone(session),
             .can_ask = can_ask(session),
+            .vault = if (try vault_roles_named(session))
+                @import("security_vaults.zig").script_path
+            else
+                "",
             .brand = brand.name,
             .brand_mark = brand.mark,
         },
@@ -237,6 +241,16 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
 
 /// View as in the account menu: administrators alone; shown but not chosen while viewing as
 /// another administrator, absent while viewing as anyone else.
+/// Whether a vault on the site names roles: the admin then carries the sealing script.
+fn vault_roles_named(session: *const Session) admin.Error!bool {
+    std.debug.assert(session.signed_in());
+
+    return @import("../../operations/vault_roles.zig").any(&session.ctx) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => false,
+    };
+}
+
 fn view_as_state(session: *const Session) []const u8 {
     std.debug.assert(session.signed_in());
 

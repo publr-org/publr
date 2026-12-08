@@ -369,6 +369,34 @@ CREATE TABLE IF NOT EXISTS vault_members (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS vault_members_user ON vault_members(user_id, vault);
 
+CREATE TABLE IF NOT EXISTS role_keys (
+    role       TEXT PRIMARY KEY,
+    public_key TEXT NOT NULL,
+    made_by    TEXT NOT NULL,
+    made_at    INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS role_key_holders (
+    role       TEXT NOT NULL,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    wrapped    TEXT NOT NULL,
+    added_by   TEXT NOT NULL,
+    added_at   INTEGER NOT NULL,
+    PRIMARY KEY (role, user_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS vault_roles (
+    vault      TEXT NOT NULL,
+    instance   TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    wrapped    TEXT NOT NULL,
+    holder     TEXT NOT NULL,
+    added_by   TEXT NOT NULL,
+    added_at   INTEGER NOT NULL,
+    PRIMARY KEY (vault, instance, role)
+) STRICT;
+CREATE INDEX IF NOT EXISTS vault_roles_holder ON vault_roles(holder);
+
 CREATE TABLE IF NOT EXISTS views (
     id         TEXT PRIMARY KEY,
     user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

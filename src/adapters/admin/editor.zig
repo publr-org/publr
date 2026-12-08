@@ -1244,6 +1244,10 @@ pub fn Editor(comptime domain: Domain) type {
                         def,
                         document,
                     ),
+                    .opener = if (shape.loaded) |full|
+                        try sealed_opener(session, full.row.id, def.handle)
+                    else
+                        "",
                 }, one_type);
             }
 
@@ -1573,6 +1577,7 @@ pub fn Editor(comptime domain: Domain) type {
                         def,
                         document,
                     ),
+                    .opener = try sealed_opener(session, shape.loaded.?.row.id, def.handle),
                 });
             }
 
@@ -3844,6 +3849,7 @@ fn sealed_fields_of(
     for (def.fields) |field| {
         if (!sealing_rules.in_clear(&session.ctx, def, field)) {
             try out.append(arena, .{
+                .name = field.name,
                 .label = field.label,
                 .value = "",
                 .href = "",
@@ -3854,6 +3860,7 @@ fn sealed_fields_of(
 
         const value = clear_text_of(document, field.name) orelse continue;
         var shown: Item = .{
+            .name = field.name,
             .label = field.label,
             .value = value,
             .href = "",
@@ -3875,6 +3882,39 @@ fn sealed_fields_of(
     }
 
     return out.items;
+}
+
+/// What the person's browser needs to open a record sealed end to end, as JSON: the vault
+/// and instance whose key sealed it, held by a role they hold, the record's type and its
+/// sealed bytes. Empty when they hold it by no role: it shows sealed, as to everyone else.
+fn sealed_opener(
+    session: *admin.Session,
+    record_id: []const u8,
+    handle: []const u8,
+) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(handle.len > 0);
+
+    const roles = @import("../../operations/vault_roles.zig");
+    const arena = session.arena;
+    const kept = (store.sealed_records.of(session.ctx.db, arena, record_id) catch return "") orelse
+        return "";
+    const held = store.role_keys.by_holder(session.ctx.db, arena, kept.holder) catch return "";
+
+    for (held) |found| {
+        if (!roles.holds(&session.ctx, found.role)) {
+            continue;
+        }
+
+        return std.json.Stringify.valueAlloc(arena, .{
+            .vault = found.vault,
+            .instance = found.instance,
+            .type = handle,
+            .sealed = kept.sealed,
+        }, .{}) catch error.OutOfMemory;
+    }
+
+    return "";
 }
 
 /// A clear field's value as text: a string, or a reference's id; null when it is empty.

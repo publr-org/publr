@@ -1869,12 +1869,19 @@ fn fill_vault(context: Context, instance: *Instance) Error!void {
 
         if (listed) |found| {
             for (found.vaults) |held| {
-                for (held.holders, 0..) |holder, index| {
+                // Its people by name, then the roles holding it ("Ann and Recruiters").
+                const all = held.holders.len + held.roles.len;
+
+                for (0..all) |index| {
                     const joiner: []const u8 = if (index == 0)
                         ""
-                    else if (index + 1 == held.holders.len) " and " else ", ";
+                    else if (index + 1 == all) " and " else ", ";
+                    const named = if (index < held.holders.len)
+                        held.holders[index].name
+                    else
+                        try roles_label(context, held.roles[index - held.holders.len]);
 
-                    try names.print(context.arena, "{s}{s}", .{ joiner, holder.name });
+                    try names.print(context.arena, "{s}{s}", .{ joiner, named });
                 }
             }
         }
@@ -1901,6 +1908,18 @@ fn fill_vault(context: Context, instance: *Instance) Error!void {
     instance.status = instance.card_status;
     instance.tone = instance.card_tone;
     instance.href = instance.card_href;
+}
+
+/// A role holding a vault, as its card names it: the role's label.
+fn roles_label(context: Context, role_name: []const u8) Error![]const u8 {
+    std.debug.assert(role_name.len > 0);
+
+    const vault_roles = @import("../../operations/vault_roles.zig");
+
+    return vault_roles.label_of(&context.session.ctx, role_name) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => role_name,
+    };
 }
 
 /// A card pointing at a file (a record of a media type): the file itself, named, sized and

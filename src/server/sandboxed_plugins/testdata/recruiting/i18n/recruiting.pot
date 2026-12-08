@@ -1,0 +1,98 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "Recruiter"
+msgstr ""
+
+#: main.zig
+msgid "Reads every application and its CVs, in their own browser"
+msgstr ""
+
+#: main.zig
+msgid "Applications read by recruiters alone, for the tests of vaults held by a role"
+msgstr ""
+
+#: main.zig
+msgid "Applications read by recruiters alone, for the tests of vaults held by a role."
+msgstr ""
+
+#: main.zig
+msgid "Each application (`recruiting.application`) has its own vault (`recruiting.applications`,\nopened for it), held by its applicant and by the recruiters: the vault names the role\n(`.visibility`), so its key is wrapped for the role's key too, and anyone holding the role\nopens it, recruiters given the role later included. A CV (`recruiting.cv`) is a record\nsealed in the applicant's browser with that key (`app.recruiting.send_cv`), its name and\napplication in clear. Only the applicant and the recruiters read it, never the site or\nthis plugin; another applicant cannot, though they send theirs the same way."
+msgstr ""
+
+#: main.zig
+msgid "Each application's own vault: its applicant and the recruiters hold it"
+msgstr ""
+
+#: main.zig
+msgid "Each application's own vault: its applicant and the recruiters hold it."
+msgstr ""
+
+#: main.zig
+msgid "Application"
+msgstr ""
+
+#: main.zig
+msgid "Someone applying: what they send is in the application's vault, never here in clear."
+msgstr ""
+
+#: main.zig
+msgid "CV"
+msgstr ""
+
+#: main.zig
+msgid "What an applicant wrote about themselves: sealed in their browser, all but their name."
+msgstr ""
+
+#: main.zig
+msgid "Apply"
+msgstr ""
+
+#: main.zig
+msgid "Send a CV"
+msgstr ""
+
+#: main.zig
+msgid "The application"
+msgstr ""
+
+#: main.zig
+msgid "The CV, sealed in the applicant's browser with the application's key"
+msgstr ""
+
+#: main.zig
+msgid "Cv"
+msgstr ""
+
+#: main.zig
+msgid "The applicant's name"
+msgstr ""
+
+#: main.zig
+msgid "Name"
+msgstr ""
+
+#: main.zig
+msgid "Summary"
+msgstr ""
+
+#: main.zig
+msgid "Experience"
+msgstr ""
+
+#: main.zig
+msgid "Applicant"
+msgstr ""
+
+#: main.zig
+msgid "Vault"
+msgstr ""
+
+#: main.zig
+msgid "CVs"
+msgstr ""
+

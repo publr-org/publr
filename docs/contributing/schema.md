@@ -615,6 +615,52 @@ unwraps it. A person's new key drops their rows: another member lets them in aga
 
 Primary key `(vault, instance, user_id)`. Index `vault_members_user (user_id, vault)`.
 
+## `role_keys`
+
+A key pair for each role an end-to-end vault names (`.visibility`), made in the browser of
+the first person holding the role: the public half in clear, so anyone's browser wraps a
+vault's key for the role. Its private half is only in `role_key_holders`, wrapped.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `role` | text, primary key | The role |
+| `public_key` | text | Its public key, base64 (an uncompressed P-256 point) |
+| `made_by` | text | Who made it |
+| `made_at` | integer | When |
+
+## `role_key_holders`
+
+A copy of a role's private key for each person holding the role (administrators too),
+wrapped for their own public key. A holder's browser gives the copies; a person's new key
+drops theirs, and when nobody holds one any more the next holder makes a new key pair.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `role` | text | The role |
+| `user_id` | text, references `users` | Who holds the copy; cascades on delete |
+| `wrapped` | text | The role's private key (PKCS #8) wrapped for them, base64 |
+| `added_by` | text | Who gave it |
+| `added_at` | integer | When |
+
+Primary key `(role, user_id)`.
+
+## `vault_roles`
+
+An end-to-end vault's key wrapped for each role it names, beside the fingerprint of that key
+(`holder`), which finds the vault from a record sealed with it.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `vault` | text | The vault, `<plugin>.<name>` |
+| `instance` | text | What it was opened for |
+| `role` | text | The role |
+| `wrapped` | text | The vault's key wrapped for the role's public key, base64 |
+| `holder` | text | The first 16 bytes of the vault key's SHA-256, hex |
+| `added_by` | text | The member who wrapped it |
+| `added_at` | integer | When |
+
+Primary key `(vault, instance, role)`. Index `vault_roles_holder (holder)`.
+
 ## `connections`
 
 A plugin's connection to an account elsewhere (OAuth 2), one row per plugin and connection
