@@ -6,10 +6,7 @@ import { Pager } from "../components/Pager.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
-import { Button } from "@publr/ui/Button.ptsx";
-import { Heading } from "@publr/ui/Heading.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
-import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Table } from "@publr/ui/Table.ptsx";
 import { TableBody } from "@publr/ui/TableBody.ptsx";
@@ -32,19 +29,6 @@ export type ApprovalsProps = {
     decided: string;
     created: string;
   }>;
-  /** Each agent window that asked you something, newest first, with the mode you chose. */
-  sessions: Array<{
-    /** "Claude Code on Ada's laptop" */
-    device: string;
-    started: string;
-    /** `always_ask`, `auto`, `full_access`; empty while not chosen. */
-    mode: string;
-    /** "Chosen by you, 2026-12-08 14:02"; empty while not chosen. */
-    chosen: string;
-    action: string;
-  }>;
-  /** "The 50 newest of 64" when there are more; empty otherwise. */
-  sessions_note: string;
   /** "51–100 of 230" when there is more than one page; empty otherwise. */
   range: string;
   previous_href: string;
@@ -52,7 +36,7 @@ export type ApprovalsProps = {
 };
 
 /** Every approval an agent asked of you: what it asked, and who decided it and when. */
-export function Approvals({ tabs, approvals, sessions, sessions_note, range, previous_href, next_href }: ApprovalsProps) {
+export function Approvals({ tabs, approvals, range, previous_href, next_href }: ApprovalsProps) {
   return (
     <IndexPage
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
@@ -99,47 +83,6 @@ export function Approvals({ tabs, approvals, sessions, sessions_note, range, pre
           ))}
         </TableBody>
       </Table>
-      {sessions.length > 0 && (
-        <div class="mt-10 flex flex-col gap-3" data-part="agent-sessions">
-          <div class="flex flex-col gap-1 px-5">
-            <Heading level={2} size="sm">{Publr.t("Agent sessions")}</Heading>
-            <Text variant="body-sm" tone="muted">
-              {Publr.t("Each agent window that asked you something. Its mode says what its agent may grant plugins without asking you. Always ask: nothing. Auto: low and medium risk. Full access: all you may grant, except sealed data.")}
-            </Text>
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{Publr.t("Agent")}</TableHead>
-                <TableHead>{Publr.t("Started")}</TableHead>
-                <TableHead>{Publr.t("Mode")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sessions.map((session) => (
-                <TableRow>
-                  <TableCell>{session.device}</TableCell>
-                  <TableCell>{session.started}</TableCell>
-                  <TableCell>
-                    <form method="post" action={session.action} class="flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-                      <NativeSelect name="mode" size="sm" label={Publr.t("Mode")} classes="w-44">
-                        {session.mode === "" && <option value="" selected>{Publr.t("Not chosen yet")}</option>}
-                        <option value="always_ask" selected={session.mode === "always_ask"}>{Publr.t("Always ask")}</option>
-                        <option value="auto" selected={session.mode === "auto"}>{Publr.t("Auto")}</option>
-                        <option value="full_access" selected={session.mode === "full_access"}>{Publr.t("Full access")}</option>
-                      </NativeSelect>
-                      <Button type="submit" hierarchy="secondary" size="sm">{Publr.t("Save")}</Button>
-                      {session.chosen !== "" && <Text as="span" variant="body-xs" tone="muted">{session.chosen}</Text>}
-                    </form>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {sessions_note !== "" && <Text variant="body-xs" tone="muted" classes="px-5">{sessions_note}</Text>}
-        </div>
-      )}
     </IndexPage>
   );
 }

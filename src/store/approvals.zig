@@ -419,3 +419,36 @@ pub fn decide(
     try update.bind_int(4, now_ms);
     try update.exec();
 }
+
+/// What one agent session asked its person: the plugins, and when it last asked.
+pub const Asked = struct {
+    session_id: []const u8,
+    /// The plugins, comma-separated.
+    plugins: []const u8,
+    last_at: i64,
+};
+
+/// What each of the person's agent sessions asked, in one read.
+pub fn asked_by_sessions(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    user_id: []const u8,
+) db.Error![]Asked {
+    std.debug.assert(user_id.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT a.session_id, group_concat(DISTINCT i.plugin), " ++
+        "max(a.created_at) FROM approvals a JOIN approval_items i ON i.approval_id = a.id " ++
+        "WHERE a.user_id = ?1 AND a.session_id != '' GROUP BY a.session_id LIMIT 1000");
+    defer select.finalize();
+
+    try select.bind_text(1, user_id);
+
+    var rows: std.ArrayList(Asked) = .empty;
+
+    while (try select.step()) {
+        rows.append(arena, try select.read(Asked, arena)) catch return error.OutOfMemory;
+    }
+
+    return rows.items;
+}

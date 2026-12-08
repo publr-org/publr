@@ -77,7 +77,7 @@ export function Approval({ heading, waiting, approved, decided, choose_mode, app
             <option value="full_access">{Publr.t("Full access")}</option>
           </NativeSelect>
           <FieldDescription>
-            {Publr.t("What the agent may grant plugins without asking you, from now until its window closes. Always ask: nothing. Auto: low and medium risk; high risk is asked. Full access: all you may grant; sealed data is still asked. You can change it later in Approvals.")}
+            {Publr.t("What the agent may grant plugins without asking you, from now until its window closes. Always ask: nothing. Auto: low and medium risk; high risk is asked. Full access: all you may grant; sealed data is still asked. You can change it later in Settings › AI › Agents.")}
           </FieldDescription>
         </Field>
       )}

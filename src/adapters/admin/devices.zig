@@ -9,6 +9,7 @@ const frame_pages = @import("frame/pages.zig");
 const ai_settings = @import("ai_settings.zig");
 const role = @import("../../model/role.zig");
 const build = @import("build.zig");
+const agent_session = @import("../../operations/agent_session.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -34,6 +35,11 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     const listed = registry.SDK.dispatch(&session.ctx, people.List, asked) catch |err| {
         return admin.fail(&session, err, "/admin/settings");
     };
+    const windows = registry.SDK.dispatch(&session.ctx, agent_session.Sessions, .{
+        .limit = page_size,
+    }) catch |err| {
+        return admin.fail(&session, err, "/admin/settings");
+    };
     const arena = session.arena;
     const rows = try arena.alloc(views.Devices.DevicesItem, listed.devices.len);
 
@@ -47,6 +53,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
             .id = device.id,
             .access_action = try std.fmt.allocPrint(arena, "{s}/{s}/access", .{ back, device.id }),
             .revoke_action = try std.fmt.allocPrint(arena, "{s}/{s}/revoke", .{ back, device.id }),
+            .windows = try windows_of(&session, device.id, windows.sessions),
         };
     }
 
@@ -78,6 +85,45 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     }, .{
         .settings_path = ai_settings.tabbed,
     });
+}
+
+const Window = @typeInfo(@FieldType(views.Devices.DevicesItem, "windows")).pointer.child;
+
+/// The device's windows among the viewer's agent sessions, newest first, each told apart by
+/// when it started and what it asked.
+fn windows_of(
+    session: *admin.Session,
+    device_id: []const u8,
+    sessions: []const agent_session.Session,
+) Error![]const Window {
+    std.debug.assert(device_id.len > 0);
+    std.debug.assert(sessions.len <= page_size);
+
+    const arena = session.arena;
+    var found: std.ArrayList(Window) = .empty;
+
+    for (sessions) |each| {
+        if (!std.mem.eql(u8, each.device_id, device_id)) {
+            continue;
+        }
+
+        const asked = if (each.asked.len == 0) "" else try std.fmt.allocPrint(
+            arena,
+            "Asked about {s} · last {s}",
+            .{ each.asked, admin.time_text(arena, session.local_ms(each.last_asked_at)) },
+        );
+
+        found.append(arena, .{
+            .session = each.id,
+            .started = try std.fmt.allocPrint(arena, "Started {s}", .{
+                admin.time_text(arena, session.local_ms(each.started_at)),
+            }),
+            .asked = asked,
+            .mode = each.mode,
+        }) catch return error.OutOfMemory;
+    }
+
+    return found.items;
 }
 
 /// What the last decision on this page left to say, from `?said=`: the device approved

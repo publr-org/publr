@@ -165,6 +165,7 @@ fn shown(row: sessions.Session) Session {
     return .{
         .id = row.id,
         .device = row.device_name,
+        .device_id = row.device_id,
         .mode = row.mode,
         .started_at = row.started_at,
         .chosen_by = row.chosen_by,
@@ -198,10 +199,18 @@ pub const Sessions = struct {
         }
 
         const rows = try sessions.list_by_user(ctx.db, ctx.arena, person, in.offset, in.limit);
+        const asked = try store.approvals.asked_by_sessions(ctx.db, ctx.arena, person);
         const out = ctx.arena.alloc(Session, rows.len) catch return error.OutOfMemory;
 
         for (rows, out) |row, *session| {
             session.* = shown(row);
+
+            for (asked) |found| {
+                if (std.mem.eql(u8, found.session_id, row.id)) {
+                    session.asked = found.plugins;
+                    session.last_asked_at = found.last_at;
+                }
+            }
         }
 
         return .{

@@ -3,6 +3,7 @@ import { PageTabs } from "../components/PageTabs.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { ConnectTool } from "../components/ConnectTool.ptsx";
 import { DeviceAccess } from "../components/DeviceAccess.ptsx";
+import { AgentWindows, type AgentWindow } from "../components/AgentWindows.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { ConfirmAction } from "../components/ConfirmAction.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
@@ -66,6 +67,8 @@ export type DevicesProps = {
     /** Where Edit access and Revoke post. */
     access_action: string;
     revoke_action: string;
+    /** Its windows that asked you something, newest first: only your own devices'. */
+    windows: AgentWindow[];
   }>;
   /** "51–100 of 230" when there is more than one page; empty otherwise. */
   range: string;
@@ -152,6 +155,21 @@ export function Devices({ tabs, notice, mcp_address, mcp_name, mcp_site, cursor_
               </TableCell>
               <TableCell>
                 <div class="flex justify-end gap-2">
+                  {device.windows.length > 0 && (
+                    <Drawer>
+                      <DrawerTrigger asChild>
+                        <Button type="button" hierarchy="secondary">
+                          {Publr.t("Windows ({count})", { count: device.windows.length })}
+                        </Button>
+                      </DrawerTrigger>
+                      <DrawerContent label={Publr.t("Agent windows")}>
+                        <DrawerHeader>
+                          <DrawerTitle>{Publr.t("Agent windows of {name}", { name: device.name })}</DrawerTitle>
+                        </DrawerHeader>
+                        <AgentWindows windows={device.windows} csrf={Publr.request.session.csrf} />
+                      </DrawerContent>
+                    </Drawer>
+                  )}
                   <Drawer>
                     <DrawerTrigger asChild>
                       <Button type="button" hierarchy="secondary">{Publr.t("Edit access")}</Button>

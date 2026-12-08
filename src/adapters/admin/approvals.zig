@@ -6,7 +6,6 @@ const page_tabs = @import("page_tabs.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const approval = @import("../../operations/approval.zig");
-const agent_session = @import("../../operations/agent_session.zig");
 const time = @import("../../lib/time.zig");
 
 const Request = admin.Request;
@@ -16,7 +15,7 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/approvals";
-pub const routes_count: u32 = 6;
+pub const routes_count: u32 = 5;
 const page_size: u32 = 50;
 
 pub fn register(router: anytype) void {
@@ -27,7 +26,6 @@ pub fn register(router: anytype) void {
     router.post(back ++ "/:id/approve", &approve);
     router.post(back ++ "/:id/refuse", &refuse);
     router.post(back ++ "/:id/take-back", &take_back);
-    router.post(back ++ "/sessions/:id/mode", &set_mode);
 }
 
 /// `GET /admin/approvals`: every approval an agent asked of the signed-in person, newest
@@ -73,18 +71,9 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         page_size,
     );
 
-    const sessions_listed = registry.SDK.dispatch(&session.ctx, agent_session.Sessions, .{
-        .limit = page_size,
-    }) catch |err| {
-        return admin.fail(&session, err, "/admin");
-    };
-    const sessions = try sessions_of(&session, sessions_listed);
-
     try admin.screen(&session, .ok, views.Approvals, .{
         .tabs = try page_tabs.of(views.Approvals.TabsItem, &page_tabs.build, &session, back),
         .approvals = rows,
-        .sessions = sessions.rows,
-        .sessions_note = sessions.note,
         .range = pages.range,
         .previous_href = pages.previous_href,
         .next_href = pages.next_href,
@@ -231,70 +220,4 @@ fn decide(request: *Request, response: *Response, ctx: *Context, yes: bool) Erro
         back,
         id,
     }));
-}
-
-const Sessions = struct {
-    rows: []const views.Approvals.SessionsItem,
-    note: []const u8,
-};
-
-/// The person's newest agent sessions, each with its mode and a form to change it.
-fn sessions_of(session: *admin.Session, listed: agent_session.Sessions.Out) Error!Sessions {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(listed.sessions.len <= page_size);
-
-    const arena = session.arena;
-    const rows = try arena.alloc(views.Approvals.SessionsItem, listed.sessions.len);
-
-    for (listed.sessions, rows) |found, *row| {
-        const chosen = if (found.chosen_at == 0) "" else try std.fmt.allocPrint(
-            arena,
-            "Chosen by {s}, {s}",
-            .{
-                try person_of(session, found.chosen_by),
-                time.datetime_text(arena, session.local_ms(found.chosen_at)) catch "",
-            },
-        );
-
-        row.* = .{
-            .device = if (found.device.len > 0) found.device else "Your agent",
-            .started = time.datetime_text(arena, session.local_ms(found.started_at)) catch "",
-            .mode = found.mode,
-            .chosen = chosen,
-            .action = try std.fmt.allocPrint(arena, "{s}/sessions/{s}/mode", .{ back, found.id }),
-        };
-    }
-
-    const note = if (listed.total > rows.len)
-        try std.fmt.allocPrint(arena, "The {d} newest of {d}", .{ rows.len, listed.total })
-    else
-        "";
-
-    return .{
-        .rows = rows,
-        .note = note,
-    };
-}
-
-/// `POST /admin/approvals/sessions/:id/mode`: the session's mode, as the person chose it.
-pub fn set_mode(request: *Request, response: *Response, ctx: *Context) Error!void {
-    std.debug.assert(request.method() == .post);
-    std.debug.assert(ctx.user_data != null);
-
-    var post = try admin.accept(request, response, ctx, back) orelse return;
-    const session = &post.session;
-    const id = try admin.param(session, "id", back) orelse return;
-    const mode = post.form.get("mode") orelse "";
-
-    // Saved while still Not chosen yet: nothing to change.
-    if (mode.len == 0) {
-        return response.redirect(.see_other, back);
-    }
-
-    _ = registry.SDK.dispatch(&session.ctx, agent_session.SetMode, .{
-        .session = id,
-        .mode = mode,
-    }) catch |err| return admin.fail(session, err, back);
-
-    try response.redirect(.see_other, back);
 }

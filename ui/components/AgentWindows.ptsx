@@ -1,0 +1,68 @@
+import { Publr } from "publr-jsx";
+import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type AgentWindow = {
+  session: string;
+  /** "Started 2026-12-08 20:22" */
+  started: string;
+  /** "Asked about jobs, shop · last 2026-12-08 21:12"; empty when it asked nothing kept. */
+  asked: string;
+  /** `always_ask`, `auto`, `full_access`; empty while not chosen. */
+  mode: string;
+};
+
+export const state = Publr.reactive({
+  csrf: "",
+  /** The window whose mode was just saved, or could not be. */
+  saved: "",
+  failed: "",
+});
+
+/** A window's mode, saved as it is picked. */
+export const mode_picked = async (event: Event) => {
+  const select = event.currentTarget as HTMLSelectElement;
+  const session = select.dataset.value ?? "";
+  state.saved = "";
+  state.failed = "";
+  if (select.value === "") return;
+  try {
+    await Publr.send("approval.set_mode", { session, mode: select.value }, { csrf: state.csrf });
+    state.saved = session;
+  } catch {
+    state.failed = session;
+  }
+};
+
+export type AgentWindowsProps = {
+  windows: AgentWindow[];
+  csrf: string;
+};
+
+/** An agent's windows, newest first, each with the mode its person chose for it. */
+export function AgentWindows({ windows, csrf }: AgentWindowsProps) {
+  state.csrf = csrf;
+  return (
+    <div class="flex flex-col gap-4 p-5" data-part="agent-windows">
+      <Text variant="body-sm" tone="muted">
+        {Publr.t("Each window of this agent (one terminal or chat) has a mode: what its agent may grant plugins without asking you. Always ask: nothing. Auto: low and medium risk. Full access: all you may grant, except sealed data.")}
+      </Text>
+      {windows.map((each) => (
+        <div class="flex flex-col gap-2 border-t border-border pt-4">
+          <Text as="span" variant="body-sm">{each.started}</Text>
+          {each.asked !== "" && <Text as="span" variant="body-xs" tone="muted">{each.asked}</Text>}
+          <div class="flex flex-wrap items-center gap-2">
+            <NativeSelect size="sm" label={Publr.t("Mode")} data={each.session} onChange={mode_picked} classes="w-44">
+              {each.mode === "" && <option value="" selected>{Publr.t("Not chosen yet")}</option>}
+              <option value="always_ask" selected={each.mode === "always_ask"}>{Publr.t("Always ask")}</option>
+              <option value="auto" selected={each.mode === "auto"}>{Publr.t("Auto")}</option>
+              <option value="full_access" selected={each.mode === "full_access"}>{Publr.t("Full access")}</option>
+            </NativeSelect>
+            {state.saved === each.session && <Text as="span" variant="body-xs" tone="muted">{Publr.t("Saved")}</Text>}
+            {state.failed === each.session && <Text as="span" variant="body-xs" tone="muted">{Publr.t("Couldn't save. Reload and try again.")}</Text>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

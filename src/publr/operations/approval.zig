@@ -217,12 +217,16 @@ pub const Session = struct {
     id: []const u8,
     /// The device it works as, as its person named it.
     device: []const u8,
+    device_id: []const u8 = "",
     /// `always_ask`, `auto` or `full_access`; empty while not chosen.
     mode: []const u8,
     started_at: i64,
     /// Who chose the mode, and when.
     chosen_by: []const u8 = "",
     chosen_at: i64 = 0,
+    /// The plugins it asked its person about, comma-separated, and when it last asked.
+    asked: []const u8 = "",
+    last_asked_at: i64 = 0,
 };
 
 pub const example_session: Session = .{
@@ -302,5 +306,8 @@ pub const SetMode = struct {
         .started_at = "When it first asked something",
         .chosen_by = "Who chose the mode",
         .chosen_at = "When",
+        .device_id = "The device's id",
+        .asked = "The plugins it asked its person about",
+        .last_asked_at = "When it last asked",
     };
 };
