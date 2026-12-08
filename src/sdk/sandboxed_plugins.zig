@@ -6,6 +6,7 @@ const Extended = @import("extended.zig").Extended;
 const Ctx = @import("context.zig").Ctx;
 const operation = @import("operation.zig");
 const hooks = @import("hooks.zig");
+const page_request = @import("page_request.zig");
 
 pub const Error = operation.Error;
 const Added = @import("../model/flow.zig").Added;
@@ -340,6 +341,16 @@ pub const SandboxedPlugins = struct {
         ) Error!void,
         /// A request begins, and ends: between the two each plugin is instantiated at most
         /// once, and no instance is left when the last open one ends.
+        /// Whether any installed plugin's request hook may run: one that has one and holds
+        /// `request.dimension`.
+        page_hooked: *const fn (context: *anyopaque) bool,
+        /// Every installed plugin's request hook over `page`, in load order, each as its
+        /// plugin: what it chose and set taken into `page`, or, when it fails, nothing.
+        page_hooks: *const fn (
+            context: *anyopaque,
+            ctx: *Ctx,
+            page: *page_request.PageRequest,
+        ) void,
         request_begin: *const fn (context: *anyopaque) void,
         request_end: *const fn (context: *anyopaque) void,
         /// What core's own memory stood at in the open request, and what ran.
@@ -386,6 +397,21 @@ pub const SandboxedPlugins = struct {
 
     /// A request begins on the installed plugins: an HTTP request, a top-level call, a
     /// queued run. Every `request_begin` is followed by its `request_end`; they nest.
+    pub fn page_hooked(sandboxed: *const SandboxedPlugins) bool {
+        return sandboxed.vtable.page_hooked(sandboxed.context);
+    }
+
+    /// The installed plugins' request hooks over `page`, after the compiled-in ones.
+    pub fn page_hooks(
+        sandboxed: *const SandboxedPlugins,
+        ctx: *Ctx,
+        page: *page_request.PageRequest,
+    ) void {
+        std.debug.assert(page.path_text.len > 0);
+
+        sandboxed.vtable.page_hooks(sandboxed.context, ctx, page);
+    }
+
     pub fn request_begin(sandboxed: *const SandboxedPlugins) void {
         sandboxed.vtable.request_begin(sandboxed.context);
     }

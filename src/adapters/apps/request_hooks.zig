@@ -1,6 +1,7 @@
-//! The plugins' request hooks around one page: asked on the system's context, their headers
-//! set, a redirect or refusal answered in the page's place, what they chose kept on the
-//! target's place, checked against the site's dimensions.
+//! The plugins' request hooks around one page: asked on the system's context, their cookies
+//! set, what they chose kept on the target's place when it is a value of the choosing
+//! plugin's own dimension and the plugin holds `request.dimension`. Before them, the door:
+//! path gates and redirects, which alone decide whether the page opens.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const http = @import("../../lib/http.zig");
@@ -16,7 +17,8 @@ const Request = http.Request;
 const Response = http.Response;
 const PageRequest = sdk.page_request.PageRequest;
 
-/// True when a hook answered in the page's place.
+/// True when the door answered in the page's place: a gate or a redirect. Request hooks never
+/// do; they choose how the page is read.
 pub fn run(
     project: *const Project,
     target: *Project.Target,
@@ -31,7 +33,9 @@ pub fn run(
         return true;
     }
 
-    if (project.request_hooks.len == 0) {
+    const installed = if (project.sandboxed_plugins) |sandboxed| sandboxed.page_hooked() else false;
+
+    if (project.request_hooks.len == 0 and !installed) {
         return false;
     }
 
@@ -45,29 +49,39 @@ pub fn run(
 
     sdk.page_request.run_all(project.request_hooks, &ctx, &page);
 
-    for (page.headers[0..page.headers_len]) |header| {
-        try response.set_header(header.name, header.value);
+    if (installed) {
+        project.sandboxed_plugins.?.page_hooks(&ctx, &page);
     }
 
-    switch (page.ending) {
-        .next => {},
-        .redirect => |redirect| {
-            try response.set_header("Cache-Control", "no-store");
-            try response.redirect(@fromBackingInt(@intCast(redirect.status)), redirect.to);
-
-            return true;
-        },
-        .refuse => |status| {
-            try response.set_header("Cache-Control", "no-store");
-            try response.text(@fromBackingInt(@intCast(status)), "This page is not available.");
-
-            return true;
-        },
+    for (page.cookie_list()) |cookie| {
+        try response.add_header("Set-Cookie", try cookie_line(project, request, arena, cookie));
     }
 
-    target.place.chosen = try chosen_of(&ctx, page.chosen_pairs());
+    target.place.chosen = try chosen_of(&ctx, page.chosen_list());
 
     return false;
+}
+
+/// A hook's cookie as core writes it: on the whole site, never read by the page's scripts,
+/// sent back on links from elsewhere, `Secure` over HTTPS.
+fn cookie_line(
+    project: *const Project,
+    request: *const Request,
+    arena: std.mem.Allocator,
+    cookie: sdk.page_request.Cookie,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(cookie.name.len > 0);
+    std.debug.assert(sdk.page_request.owned_by(cookie.plugin, cookie.name));
+
+    return std.fmt.allocPrint(arena, "{s}={s}; Path=/; HttpOnly; SameSite=Lax; " ++
+        "Max-Age={d}{s}{s}{s}", .{
+        cookie.name,
+        cookie.value,
+        cookie.seconds,
+        identity_module.domain_label(project),
+        identity_module.domain_of(project),
+        identity_module.secure_suffix(request),
+    });
 }
 
 /// What plugins read at the door: a path under a prefix one answers runs its operation and
@@ -261,11 +275,12 @@ fn header_of(source: *const anyopaque, name: []const u8) ?[]const u8 {
     return request.header(name);
 }
 
-/// What the hooks chose that the site has: each a dimension other than the one with pages
-/// of its own (the address chooses that), at one of its codes; the main values left out.
-fn chosen_of(
+/// What the hooks chose that the site has: each a dimension of the choosing plugin's own,
+/// while it holds `request.dimension`, other than the one with pages of its own (the address
+/// chooses that), at one of its codes; the main values left out.
+pub fn chosen_of(
     ctx: *sdk.Ctx,
-    chosen: []const model_dimension.Pair,
+    chosen: []const sdk.page_request.Choice,
 ) ![]const model_dimension.Pair {
     std.debug.assert(chosen.len <= model_dimension.dimensions_max);
 
@@ -273,12 +288,17 @@ fn chosen_of(
 
     for (chosen) |pair| {
         const dimension = site_dimensions.find(ctx, pair.dimension) orelse continue;
+        const own = std.mem.eql(u8, dimension.plugin, pair.plugin);
+
+        if (!own or !may_choose(ctx, pair.plugin)) {
+            continue;
+        }
 
         if (dimension.addresses or pair.code.len == 0 or !model_dimension.valid_code(pair.code)) {
             continue;
         }
 
-        const values = site_dimensions.values_of(ctx, dimension) catch continue;
+        const values = try site_dimensions.values_of(ctx, dimension);
         const known = for (values) |value| {
             if (!value.main and std.mem.eql(u8, value.code, pair.code)) {
                 break true;
@@ -294,4 +314,17 @@ fn chosen_of(
     }
 
     return out.items;
+}
+
+/// Whether `plugin` holds `request.dimension` now, compiled in or installed.
+fn may_choose(ctx: *const sdk.Ctx, plugin: []const u8) bool {
+    std.debug.assert(plugin.len > 0);
+
+    if (registry.SDK.compiled_access(plugin)) |access| {
+        return access.held_of("request.dimension") != null;
+    }
+
+    const sandboxed = ctx.sandboxed_plugins orelse return false;
+
+    return sandboxed.holds(plugin, "request.dimension");
 }

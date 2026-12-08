@@ -35,8 +35,33 @@ pub const Entry = struct {
         kind_text,
         kind_editor,
         dimension_options,
+        request,
     };
 };
+
+/// The plugin's `publr.hook.request` hooks, in the order `.hooks` lists them.
+pub fn request_hooks_of(comptime Plugin: type) []const type {
+    comptime {
+        const hook_define = @import("../../publr/plugin/hook_define.zig");
+        var found: []const type = &.{};
+
+        std.debug.assert(Plugin.manifest.name.len > 0);
+
+        if (!@hasField(@TypeOf(Plugin.options), "hooks")) {
+            return found;
+        }
+
+        for (Plugin.options.hooks) |Hook| {
+            if (hook_define.is_request_hook(Hook)) {
+                found = found ++ &[_]type{Hook};
+            }
+        }
+
+        const done = found;
+
+        return done;
+    }
+}
 
 /// Every operation, then every hook, in declaration order, that runs in the sandbox: the
 /// numbering the module's `publr_invoke` and the manifest share. What does not run there is
@@ -119,6 +144,14 @@ pub fn runtime_entries(comptime Plugin: type) []const Entry {
             entries = entries ++ &[_]Entry{.{
                 .stage = .dimension_options,
                 .declaration = Dimension,
+            }};
+        }
+
+        // Request hooks last: they came after the rest, and the numbers before them stay.
+        for (request_hooks_of(Plugin)) |Hook| {
+            entries = entries ++ &[_]Entry{.{
+                .stage = .request,
+                .declaration = Hook,
             }};
         }
 

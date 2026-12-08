@@ -41,9 +41,7 @@ pub const Acting = struct {
         };
         const saved = ctx.caller;
 
-        std.debug.assert(entry < loaded.manifest.operations.len + loaded.manifest.hooks.len +
-            loaded.manifest.jobs.len + loaded.manifest.location_rules.len * 2 +
-            loaded.manifest.field_kinds.len * 3 + loaded.manifest.dimensions.len);
+        std.debug.assert(entry < loaded.manifest.entries_len());
 
         ctx.plugin = loaded.name();
         // What it calls by name is routed by the day it was written against.

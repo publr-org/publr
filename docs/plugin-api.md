@@ -57,7 +57,7 @@ A missing one fails the build and says where it goes.
 | `taxonomies` | `&.{ ... }` of `publr.taxonomy.define` | both |
 | `register_taxonomies` | `.{ .{ .taxonomy, .to } }` | both |
 | `operations` | `&.{ ... }` of `publr.operation.define` | both |
-| `hooks` | `&.{ ... }` of `publr.before`, `publr.after`, `publr.on`, `publr.modify` and `publr.hook.request` (built-in for now) | both |
+| `hooks` | `&.{ ... }` of `publr.before`, `publr.after`, `publr.on`, `publr.modify` and `publr.hook.request` | both |
 | `events` | `&.{ ... }` of `publr.event.define` | both |
 | `jobs` | `&.{ ... }` of `publr.job.define` | both |
 | `ledger` | one `publr.ledger.define`, see [The ledger](#the-ledger) | both |
@@ -1324,30 +1324,47 @@ A record whose type default names `field:<name>` is open to the person that fiel
 
 ### Request hooks
 
-`publr.hook.request(run)` sees a page request before the page is drawn. It reads the path,
-headers, cookies and the address's query; it may set a header, choose a dimension's value
-for the page, redirect (301, 302, 303) or refuse (403, 503). It reads only and never calls
-out: a page waits on it. Hooks run in plugin order until one redirects or refuses.
+`publr.hook.request(run)` sees a page request before the page is drawn, compiled in or
+installed, and chooses how the page is read: the value of one of the plugin's **own**
+dimensions (an A/B test's variation), kept on the visitor in a cookie under the plugin's own
+name. It never decides whether the page opens or where the visitor goes: that is a
+[path gate](#path-gates) or a redirect (`.request.gates`, `.request.redirects`), asked for by
+path and failing closed. It reads only and never calls out: a page waits on it.
 
 ```zig
 /// Reads each page in the visitor's variation of the A/B test
-fn bucket(ctx: *publr.Ctx, request: *publr.PageRequest) publr.Error!publr.Answered {
-    const kept = request.cookie("ab_test") orelse "control";
+fn bucket(ctx: *publr.Ctx, request: *publr.PageRequest) publr.Error!void {
+    const kept = request.cookie("ab_test") orelse return;
 
-    if (!publr.text.equals(kept, "control")) {
-        request.choose("ab_test", kept);
-    }
-
-    return request.next();
+    request.choose("ab_test", kept);
+    try request.set_cookie("ab_test", kept, 30 * 24 * 60 * 60);
 }
 
 // in define:
+.dimensions = &.{variation},
+.permissions = &.{
+    .{ .key = "request.dimension", .reason = "Shows each visitor one variation, kept in a cookie" },
+},
 .hooks = &.{publr.hook.request(bucket)},
 ```
 
-A page read in a value a hook chose is drawn live and kept out of shared caches; the built
-page stays the main one's. Compiled-in plugins only, for now.
+- It reads `request.path()`, `request.query(name)`, `request.header(name)` and
+  `request.cookie(name)`. An installed plugin's hook is handed `Accept-Language`,
+  `User-Agent`, `Referer`, `DNT`, `Sec-GPC` and, of the cookies, only its own: never
+  `Authorization` or a session.
+- `request.choose(dimension, code)` counts only for a dimension the plugin declares, at one of
+  its values; empty is the main value. Anything else is left out.
+- `request.set_cookie(name, value, seconds)`: the name is the plugin's own (its name, or its
+  name and `_` before more), the value plain cookie text up to 256 bytes, at most 400 days and
+  8 cookies. Core writes it `Path=/; HttpOnly; SameSite=Lax`, `Secure` over HTTPS. Anything
+  else is `Invalid`.
+- The plugin holds `request.dimension` (medium): without it, and without a dimension of its
+  own, the build fails; an administrator who switches it off stops the hook running.
+- A hook that fails is left out: what it chose and set is taken back, the page is read as if
+  it had not run, and the failure is said under the plugin's name.
 
+A page read in a value a hook chose is drawn live and kept out of shared caches; the built
+page stays the main one's.
 ## Jobs
 
 Work that runs later, as the plugin, in the server's worker process: never in the caller's

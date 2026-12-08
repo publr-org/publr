@@ -27,6 +27,7 @@ const permission = @import("../../model/permission.zig");
 const caller_view = @import("caller_view.zig");
 const operation_contract = @import("../operation.zig");
 const asks = @import("guest_asks.zig");
+const page_request = @import("../../publr/page_request.zig");
 
 pub const Error = wire.Error;
 
@@ -1028,6 +1029,7 @@ pub fn Exports(comptime Plugin: type) type {
                 ),
                 .kind_validate, .kind_text => wire.Envelope(field_kind.Stored, wire.None),
                 .kind_editor, .dimension_options => wire.Envelope(field_kind.Drawn, wire.None),
+                .request => wire.Envelope(page_request.Asked, wire.None),
             };
         }
 
@@ -1121,7 +1123,34 @@ pub fn Exports(comptime Plugin: type) type {
                 .rule_values, .rule_matches => run_rule(item, envelope, arena),
                 .kind_validate, .kind_text => run_kind(item, envelope, arena),
                 .kind_editor, .dimension_options => run_drawn(item, envelope, arena),
+                .request => run_request(item, envelope, arena),
             };
+        }
+
+        /// A request hook on the page request the host handed over: what it chose and set
+        /// handed back for the host to check and keep.
+        fn run_request(
+            comptime item: contract.Entry,
+            envelope: *EnvelopeOf(item),
+            arena: std.mem.Allocator,
+        ) Error!void {
+            const Hook = item.declaration;
+            var ctx = context(arena, envelope.*);
+            var page: page_request.PageRequest = .{
+                .path_text = envelope.in.path,
+                .query_text = envelope.in.query,
+                .header_of = page_request.Asked.header_of,
+                .source = &envelope.in,
+                .plugin = Plugin.manifest.name,
+            };
+
+            std.debug.assert(envelope.in.path.len > 0);
+
+            try Hook.given_run(ctx.ctx(), &page);
+
+            const said = try page_request.said_of(arena, &page);
+
+            return hand_back(page_request.Said, arena, &said);
         }
 
         /// A hook run on an envelope the host laid out; a `before` answers its input as it

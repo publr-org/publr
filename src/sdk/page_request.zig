@@ -1,65 +1,71 @@
 //! Request hooks as the server runs them: each plugin's `publr.hook.request`, on the system's
-//! context as the plugin, over what `publr/page_request.zig` says a hook reads and answers.
+//! context as the plugin, over what `publr/page_request.zig` says a hook reads and sets.
 const std = @import("std");
 const public = @import("../publr/page_request.zig");
 const context = @import("context.zig");
 const operation = @import("operation.zig");
 
 pub const PageRequest = public.PageRequest;
-pub const Answered = public.Answered;
+pub const Choice = public.Choice;
+pub const Cookie = public.Cookie;
+pub const owned_by = public.owned_by;
 
 pub const hooks_max: u32 = 16;
 
 /// One plugin's hook, as the server runs it: on the system's context, as the plugin.
 pub const Hook = struct {
     plugin: []const u8,
-    run: *const fn (ctx: *context.Ctx, request: *PageRequest) operation.Error!Answered,
+    run: *const fn (ctx: *context.Ctx, request: *PageRequest) operation.Error!void,
 };
 
-/// Every hook in turn until one redirects or refuses. A hook that fails refuses the page with
-/// 503: a hook may be what keeps visitors out, and a guard that could not decide never lets
-/// anyone through. No later hook runs and the page is not drawn.
+/// Every hook in turn, each as its plugin. A hook that fails is logged and leaves nothing
+/// behind: what it chose and set is taken back, and the page is read as if it had not run.
+/// A hook decides only how the page is read, never whether it opens, so a failure here
+/// cannot let anyone in; who may open a page is a path gate, which fails closed.
 pub fn run_all(hooks: []const Hook, ctx: *context.Ctx, request: *PageRequest) void {
     std.debug.assert(hooks.len <= hooks_max);
-    std.debug.assert(request.ending == .next);
 
     for (hooks) |hook| {
-        const saved = ctx.plugin;
-
-        ctx.plugin = hook.plugin;
-        defer ctx.plugin = saved;
-
-        // Dropped error: logged and answered as a refusal, never as the page.
-        const answered = hook.run(ctx, request) catch |err| {
-            std.log.warn("a request hook of {s} failed, the page refused: {t}", .{
-                hook.plugin,
-                err,
-            });
-            request.headers_len = 0;
-            request.ending = .{
-                .refuse = 503,
-            };
-
-            return;
-        };
-
-        if (answered.said == .ended) {
-            return;
-        }
+        run_one(hook, ctx, request);
     }
 }
 
-fn failing(ctx: *context.Ctx, request: *PageRequest) operation.Error!Answered {
+/// One hook, as its plugin: undone when it fails.
+pub fn run_one(hook: Hook, ctx: *context.Ctx, request: *PageRequest) void {
+    const saved = ctx.plugin;
+    const chosen_len = request.chosen_len;
+    const cookies_len = request.cookies_len;
+
+    std.debug.assert(hook.plugin.len > 0);
+
+    ctx.plugin = hook.plugin;
+    request.plugin = hook.plugin;
+    defer ctx.plugin = saved;
+    defer request.plugin = "";
+
+    // Dropped error: logged, and the hook's choices and cookies taken back.
+    hook.run(ctx, request) catch |err| {
+        std.log.warn("a request hook of {s} failed, left out of the page: {t}", .{
+            hook.plugin,
+            err,
+        });
+        request.undo_to(chosen_len, cookies_len);
+    };
+}
+
+fn failing(ctx: *context.Ctx, request: *PageRequest) operation.Error!void {
+    std.debug.assert(request.plugin.len > 0);
     _ = ctx;
-    request.set_header("x-from-failing", "yes");
+    request.choose("gate-variation", "b");
+    try request.set_cookie("gate", "kept", 60);
 
     return error.OutOfMemory;
 }
 
-fn letting_in(ctx: *context.Ctx, request: *PageRequest) operation.Error!Answered {
+fn choosing(ctx: *context.Ctx, request: *PageRequest) operation.Error!void {
+    std.debug.assert(request.plugin.len > 0);
     _ = ctx;
-
-    return request.next();
+    request.choose("later-variation", "b");
 }
 
 fn header_none(source: *const anyopaque, name: []const u8) ?[]const u8 {
@@ -69,11 +75,10 @@ fn header_none(source: *const anyopaque, name: []const u8) ?[]const u8 {
     return null;
 }
 
-test "a request hook that fails refuses the page, never lets the visitor through" {
+test "a request hook that fails leaves nothing behind; the next one still runs" {
     var ctx: context.Ctx = undefined;
     var request: PageRequest = .{
         .path_text = "/members/secret",
-        .query_text = "",
         .header_of = header_none,
         .source = &ctx,
     };
@@ -84,14 +89,15 @@ test "a request hook that fails refuses the page, never lets the visitor through
         },
         .{
             .plugin = "later",
-            .run = letting_in,
+            .run = choosing,
         },
     };
 
     ctx.plugin = "";
     run_all(&hooks, &ctx, &request);
 
-    try std.testing.expectEqual(@as(u16, 503), request.ending.refuse);
-    try std.testing.expectEqual(@as(u32, 0), request.headers_len);
+    try std.testing.expectEqual(@as(u32, 0), request.cookies_len);
+    try std.testing.expectEqual(@as(u32, 1), request.chosen_len);
+    try std.testing.expectEqualStrings("later", request.chosen_list()[0].plugin);
     try std.testing.expectEqualStrings("", ctx.plugin);
 }

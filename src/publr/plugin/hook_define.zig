@@ -136,7 +136,8 @@ pub fn owned_modify_all(
 const record_computed = @import("record_computed.zig");
 
 /// `publr.hook.request(run)`: sees a page request before it is drawn; `run` takes
-/// `(ctx: *publr.Ctx, request: *publr.PageRequest)` and answers `publr.Answered`.
+/// `(ctx: *publr.Ctx, request: *publr.PageRequest)` and returns `publr.Error!void`. The plugin
+/// holds `request.dimension` for what it chooses to count.
 pub fn request(comptime run: anytype) type {
     comptime {
         const PageRequest = @import("../page_request.zig");
@@ -147,11 +148,13 @@ pub fn request(comptime run: anytype) type {
 
         return struct {
             pub const publr_request_hook = true;
+            /// The plugin's own function: what an installed plugin runs inside the sandbox.
+            pub const given_run = run;
 
             pub fn wrapped(
                 ctx: *sdk.Ctx,
                 page: *PageRequest.PageRequest,
-            ) Error!PageRequest.Answered {
+            ) Error!void {
                 var plugin_ctx: HostApi = .{
                     .inner = ctx,
                 };
@@ -159,6 +162,45 @@ pub fn request(comptime run: anytype) type {
                 return run(plugin_ctx.ctx(), page);
             }
         };
+    }
+}
+
+/// A plugin with a request hook asks for `request.dimension` and declares a dimension of its
+/// own: a hook only chooses its plugin's dimensions, so without both it could do nothing.
+pub fn check_request_hooks(comptime name: []const u8, comptime options: anytype) void {
+    comptime {
+        const Options = @TypeOf(options);
+        var hooked = false;
+        var asked = false;
+
+        if (!@hasField(Options, "hooks")) {
+            return;
+        }
+
+        for (options.hooks) |Hook| {
+            hooked = hooked or is_request_hook(Hook);
+        }
+
+        if (!hooked) {
+            return;
+        }
+
+        if (@hasField(Options, "permissions")) {
+            for (options.permissions) |asking| {
+                asked = asked or std.mem.eql(u8, asking.key, "request.dimension");
+            }
+        }
+
+        if (!asked) {
+            @compileError("plugin " ++ name ++ ": a request hook asks for `request.dimension` " ++
+                "in `.permissions`, with the reason it chooses");
+        }
+
+        if (!@hasField(Options, "dimensions") or options.dimensions.len == 0) {
+            @compileError("plugin " ++ name ++ ": a request hook chooses only its plugin's own " ++
+                "dimensions; declare one in `.dimensions`. Who may open a page is a path gate " ++
+                "(`.request.gates`), where visitors go a redirect (`.request.redirects`)");
+        }
     }
 }
 

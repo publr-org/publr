@@ -16,7 +16,6 @@ pub const record = public.record;
 pub const dimension = public.dimension;
 pub const hook = public.hook;
 pub const PageRequest = public.PageRequest;
-pub const Answered = public.Answered;
 pub const taxonomy = public.taxonomy;
 pub const query = public.query;
 pub const before = public.before;

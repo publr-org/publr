@@ -22,6 +22,39 @@ output; the old name answers unknown operation.
 Before: `publr health per_visitor`
 
 After: `publr health dynamic_pages`
+### `sdk:publr.hook.request`
+
+A request hook no longer redirects, refuses or sets any header: who may open a page is a
+path gate (`.request.gates`, `request.gate`) and where a visitor goes a redirect
+(`.request.redirects`, `request.redirect`), both asked for by path and failing closed. A
+hook now returns `publr.Error!void`; `publr.Answered`, `request.next()`, `request.redirect`,
+`request.refuse` and `request.set_header` are gone. It chooses only a dimension its plugin
+declares, sets cookies only under its plugin's name with `request.set_cookie`, and its
+plugin asks for the new permission `request.dimension`; without it, or without a dimension
+of its own, the build fails. A hook that fails is left out of the page. Installed plugins
+may have request hooks now.
+
+Before:
+
+```zig
+fn bucket(ctx: *publr.Ctx, request: *publr.PageRequest) publr.Error!publr.Answered {
+    request.set_header("Set-Cookie", "ab_test=b; Path=/; Max-Age=2592000");
+    request.choose("ab_test", "b");
+    return request.next();
+}
+```
+
+After:
+
+```zig
+fn bucket(ctx: *publr.Ctx, request: *publr.PageRequest) publr.Error!void {
+    try request.set_cookie("ab_test", "b", 30 * 24 * 60 * 60);
+    request.choose("ab_test", "b");
+}
+
+// in define:
+.permissions = &.{.{ .key = "request.dimension", .reason = "Shows each visitor one variation" }},
+```
 
 ### `admin:/admin/settings/secrets`
 

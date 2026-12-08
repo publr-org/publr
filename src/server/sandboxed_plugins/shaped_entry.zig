@@ -218,9 +218,7 @@ pub fn described_kept(
     entry: u32,
 ) invoke.RunError!*const described_module.Described {
     const manifest = &loaded.manifest;
-    const entries = manifest.operations.len + manifest.hooks.len + manifest.jobs.len +
-        manifest.location_rules.len * 2 + manifest.field_kinds.len * 3 +
-        manifest.dimensions.len;
+    const entries = manifest.entries_len();
     const kept = loaded.arena_state.allocator();
 
     std.debug.assert(entry < entries);

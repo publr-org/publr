@@ -87,6 +87,9 @@ pub const Manifest = struct {
     /// The scripts it may put on the site's pages once an administrator approves each
     /// (`.site_scripts`).
     site_scripts: []const SiteScript = &.{},
+    /// How many `publr.hook.request` hooks it has: the last entries of its module, after its
+    /// dimensions' views. They run on every page while it holds `request.dimension`.
+    request_hooks: u32 = 0,
     /// The shapes its operations take and answer, each once: many share one (an order's
     /// answer). An operation names its own by index (`input_shape`, `output_shape`).
     shapes: []const []const contract.Node = &.{},
@@ -162,6 +165,25 @@ pub const Manifest = struct {
     queries: []const Query = &.{},
     /// The dimensions it declares (`.dimensions`): a field holds a value per combination.
     dimensions: []const @import("dimension.zig").Declared = &.{},
+
+    /// The entry of its first request hook: after its operations, hooks, jobs, rules (two
+    /// entries each), field kinds (three each) and dimensions' views.
+    pub fn request_first(manifest: *const Manifest) u32 {
+        const before = manifest.operations.len + manifest.hooks.len + manifest.jobs.len +
+            manifest.location_rules.len * 2 + manifest.field_kinds.len * 3 +
+            manifest.dimensions.len;
+
+        std.debug.assert(before < 1 << 16);
+
+        return @intCast(before);
+    }
+
+    /// How many entries its module has: the request hooks last.
+    pub fn entries_len(manifest: *const Manifest) u32 {
+        std.debug.assert(manifest.request_hooks < 1 << 16);
+
+        return manifest.request_first() + manifest.request_hooks;
+    }
 };
 
 /// A GROQ text the plugin prepares, and where.

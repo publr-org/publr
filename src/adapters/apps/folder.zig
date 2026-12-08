@@ -385,8 +385,8 @@ fn refuse_compiled_parts(
     const middleware = try std.fs.path.join(arena, &.{ app_dir, "middleware.zig" });
 
     if (cwd.access(io, middleware, .{})) |_| {
-        reason.set("[{s}] middleware.zig needs a build of Publr; a plugin's request hook " ++
-            "will replace it", .{name});
+        reason.set("[{s}] middleware.zig needs a build of Publr; a plugin's path gate " ++
+            "(`.request.gates`) decides who opens pages on any site", .{name});
         return error.InvalidApp;
     } else |_| {}
 }

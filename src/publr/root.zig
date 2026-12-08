@@ -114,7 +114,6 @@ pub const hook = struct {
     pub const about = @import("plugin/hook_define.zig").about;
 };
 pub const PageRequest = @import("page_request.zig").PageRequest;
-pub const Answered = @import("page_request.zig").Answered;
 
 pub const taxonomy = struct {
     pub const define = @import("plugin/taxonomy_define.zig").define;

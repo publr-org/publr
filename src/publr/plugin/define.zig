@@ -42,6 +42,8 @@ pub fn define(comptime manifest: Manifest, comptime options: anytype) Definition
         std.debug.assert(manifest.name.len > 0);
         std.debug.assert(manifest.version.len > 0);
 
+        @import("hook_define.zig").check_request_hooks(manifest.name, options);
+
         return .{
             .manifest = manifest,
             .options = options,

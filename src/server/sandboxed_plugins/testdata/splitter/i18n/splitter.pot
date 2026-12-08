@@ -1,0 +1,70 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: api.zig
+msgid "Whether a field keeps a value per variation"
+msgstr ""
+
+#: api.zig
+msgid "Whether a field keeps a value per variation."
+msgstr ""
+
+#: api.zig
+msgid "Same for all"
+msgstr ""
+
+#: api.zig
+msgid "One value whatever the variation."
+msgstr ""
+
+#: api.zig
+msgid "Same for all\nOne value whatever the variation."
+msgstr ""
+
+#: api.zig
+msgid "Split"
+msgstr ""
+
+#: api.zig
+msgid "A value per variation; one left empty shows the main one's."
+msgstr ""
+
+#: api.zig
+msgid "Split\nA value per variation; one left empty shows the main one's."
+msgstr ""
+
+#: main.zig
+msgid "A"
+msgstr ""
+
+#: main.zig
+msgid "B"
+msgstr ""
+
+#: main.zig
+msgid "Two variations of the site's pages, one per visitor"
+msgstr ""
+
+#: main.zig
+msgid "Two variations of the site's pages, one per visitor."
+msgstr ""
+
+#: main.zig
+msgid "The plugin installed request hooks are tested with: each page is read in variation `b`\nfor a visitor who brings `?splitter=b` or a `splitter=b` cookie, kept in that cookie.\n`?splitter_fail=1` makes the hook fail after choosing; `?splitter_reach=1` makes it choose\nanother plugin's dimension; a hook that sees a cookie not its own says so in a cookie."
+msgstr ""
+
+#: main.zig
+msgid "Lists the splitter's variations"
+msgstr ""
+
+#: main.zig
+msgid "A page read per variation"
+msgstr ""
+
+#: main.zig
+msgid "A page read per variation."
+msgstr ""
+

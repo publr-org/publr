@@ -319,7 +319,7 @@
 1 src/adapters/admin.zig
 4 src/adapters/apps/toolbar.zig
 1 src/adapters/apps/public.zig
-6 src/adapters/apps/request_hooks.zig
+5 src/adapters/apps/request_hooks.zig
 1 src/adapters/apps/action_answer.zig
 1 src/adapters/apps/vault.zig
 2 src/adapters/apps/interactive.zig

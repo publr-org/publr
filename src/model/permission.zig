@@ -454,6 +454,12 @@ pub const core = [_]Permission{
         .tier = .high,
     },
     .{
+        .key = "request.dimension",
+        .sentence = "Choose which of its own versions of the site's pages each visitor reads, " ++
+            "kept in a cookie",
+        .tier = .medium,
+    },
+    .{
         .key = "messaging.send",
         .sentence = "Send emails, text messages and notifications",
         .tier = .medium,
