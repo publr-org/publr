@@ -26,12 +26,54 @@ pub fn Receive(comptime webhooks: []const type, comptime owners: []const []const
     comptime std.debug.assert(webhooks.len == owners.len);
 
     return struct {
-        pub const routes_count: u32 = 1;
+        pub const routes_count: u32 = 2;
 
         pub fn register(router: *http.Router) void {
             std.debug.assert(router.routes_len < router.routes.len - routes_count);
 
             router.post(prefix ++ ":name", &receive);
+            router.get(prefix ++ ":name", &refuse_read);
+        }
+
+        /// `GET` on a webhook's address (someone opening it in a browser): 405 with
+        /// `Allow: POST` when the webhook is declared, 404 when no plugin declares it.
+        fn refuse_read(request: *Request, response: *Response, ctx: *Context) anyerror!void {
+            std.debug.assert(request.method() == .get or request.method() == .head);
+            std.debug.assert(ctx.user_data != null);
+
+            if (!declared(request.param("name") orelse "", ctx)) {
+                return response.text(.not_found, "No such webhook");
+            }
+
+            try response.set_header("Allow", "POST");
+            try response.text(
+                .method_not_allowed,
+                "This is a webhook address: senders POST to it, signed.\n",
+            );
+        }
+
+        /// Whether a plugin, compiled in or installed, declares the webhook at `address`
+        /// (`<plugin>.<name>`).
+        fn declared(address: []const u8, ctx: *Context) bool {
+            std.debug.assert(ctx.user_data != null);
+
+            inline for (webhooks, owners) |Webhook, owner| {
+                if (std.mem.eql(u8, address, owner ++ "." ++ Webhook.name)) {
+                    return true;
+                }
+            }
+
+            const sandboxed = Project.of(ctx).sandboxed_plugins orelse return false;
+
+            for (sandboxed.manifests()) |manifest| {
+                for (manifest.webhooks) |webhook| {
+                    if (same_address(address, manifest.name, webhook.name)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         fn receive(request: *Request, response: *Response, ctx: *Context) anyerror!void {
@@ -63,12 +105,7 @@ pub fn Receive(comptime webhooks: []const type, comptime owners: []const []const
 
             for (sandboxed.manifests()) |manifest| {
                 for (manifest.webhooks) |webhook| {
-                    const same = std.mem.startsWith(u8, address, manifest.name) and
-                        address.len == manifest.name.len + 1 + webhook.name.len and
-                        address[manifest.name.len] == '.' and
-                        std.mem.endsWith(u8, address, webhook.name);
-
-                    if (same) {
+                    if (same_address(address, manifest.name, webhook.name)) {
                         return take(.{
                             .owner = manifest.name,
                             .webhook = webhook,
@@ -81,6 +118,17 @@ pub fn Receive(comptime webhooks: []const type, comptime owners: []const []const
             return response.text(.not_found, "No such webhook");
         }
     };
+}
+
+/// Whether `address` is `<plugin>.<name>`.
+fn same_address(address: []const u8, plugin: []const u8, name: []const u8) bool {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(name.len > 0);
+
+    return address.len == plugin.len + 1 + name.len and
+        std.mem.startsWith(u8, address, plugin) and
+        address[plugin.len] == '.' and
+        std.mem.endsWith(u8, address, name);
 }
 
 /// A compiled-in webhook's body checked as its event reads it.

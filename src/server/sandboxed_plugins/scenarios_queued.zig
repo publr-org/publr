@@ -119,6 +119,17 @@ test "an installed plugin's webhook: a signed delivery runs in its sandbox, once
     try std.testing.expectEqual(200, (try send(&app, arena, signed, body)).status.code());
     try std.testing.expectEqual(401, (try send(&app, arena, forged, body)).status.code());
 
+    // Opened in a browser: the address exists, but only takes POST; an unknown one is not
+    // there at all.
+    const opened = try send(&app, arena, "GET /_webhooks/sampler.ping HTTP/1.1\r\nHost: h\r\n\r\n", "");
+
+    try std.testing.expectEqual(405, opened.status.code());
+    try std.testing.expectEqualStrings("POST", opened.header("Allow").?);
+
+    const unknown = "GET /_webhooks/sampler.nope HTTP/1.1\r\nHost: h\r\n\r\n";
+
+    try std.testing.expectEqual(404, (try send(&app, arena, unknown, "")).status.code());
+
     // One run queued, the repeat dropped: it runs in the sandbox with the body as its event.
     var worker = scenario.ctx(.system);
 
