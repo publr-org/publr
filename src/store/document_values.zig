@@ -740,12 +740,18 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             std.debug.assert(connection.transaction_depth <= 8);
 
             const documents = tables.documents;
+            // A reference may point at a term (a media file's folder): one not trashed is
+            // never suspect, a trashed one reads as trashed.
+            const terms = tables_module.terms.documents;
             var select = try connection.prepare(
                 "SELECT DISTINCT v.record, v.type_id, v.field, v.value, " ++
-                    "coalesce(t.type_id, ''), coalesce(t.status, '') FROM " ++ table ++ " v " ++
+                    "coalesce(t.type_id, m.type_id, ''), coalesce(t.status, m.status, '') " ++
+                    "FROM " ++ table ++ " v " ++
                     "JOIN " ++ documents ++ " h ON h.id = v.record " ++
                     "LEFT JOIN " ++ documents ++ " t ON t.id = v.value " ++
+                    "LEFT JOIN " ++ terms ++ " m ON m.id = v.value " ++
                     "WHERE v.slot IN ('live', 'pending') AND v.kind = 'ref' " ++
+                    "AND (m.id IS NULL OR m.status = 'trashed') " ++
                     "AND h.status <> 'trashed' AND v.value NOT IN (SELECT id FROM users) " ++
                     "AND (t.id IS NULL OR t.status = 'trashed' " ++
                     "OR t.type_id <> v.type_id) AND (v.value, v.record, v.field) > (?1, ?2, ?3) " ++

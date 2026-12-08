@@ -7,6 +7,7 @@ const std = @import("std");
 pub const Who = enum {
     everyone,
     security,
+    ai,
     structure,
     update,
     ledger,
@@ -81,6 +82,7 @@ pub const all = [_]Page{
         .label = "AI",
         .icon = "sparkles",
         .group = .general,
+        .who = .ai,
     },
     .{
         .page = "structure",

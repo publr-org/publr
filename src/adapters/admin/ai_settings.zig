@@ -47,6 +47,10 @@ fn first_tab(request: *Request, response: *Response, ctx: *Context) Error!void {
     var session = try admin.require(request, response, ctx) orelse return;
     const tabs = try frame_pages.own_tabs_of(Tab, &session, frame_pages.ai);
 
+    if (tabs.len == 0) {
+        return admin.fail(&session, error.Denied, "/admin/settings");
+    }
+
     return response.redirect(.see_other, tabs[0].href);
 }
 

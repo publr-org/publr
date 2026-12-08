@@ -78,6 +78,10 @@ pub const security = [_]Entry{
         .href = "/admin/settings/security/vaults",
         .gate = vault_people.List,
     },
+    .{
+        .label = "Devices",
+        .href = "/admin/settings/devices",
+    },
 };
 
 pub const plugins = [_]Entry{

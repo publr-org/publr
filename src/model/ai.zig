@@ -88,7 +88,8 @@ pub const BrowserState = enum {
     }
 };
 
-/// The name a turn's device is shown under in Settings › AI › Agents and the activity log.
+/// The name a turn's device is shown under in Settings › Security › Devices and the activity
+/// log.
 pub const device_name = "Publr agent";
 
 /// Where a conversation is: its turn runs, a person asked it to stop, or it is over.

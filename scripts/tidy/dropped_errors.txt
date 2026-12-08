@@ -232,7 +232,7 @@
 1 src/operations/media/upload.zig
 13 src/adapters/cli.zig
 1 src/adapters/apps.zig
-3 src/adapters/admin/approvals.zig
+1 src/adapters/admin/approvals.zig
 2 src/adapters/admin/type_placement.zig
 6 src/adapters/admin/design/files.zig
 1 src/adapters/admin/design/records.zig

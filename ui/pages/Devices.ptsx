@@ -33,7 +33,7 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
 
 export type DevicesProps = {
-  /** AI's tabs, this one lit. */
+  /** Security's tabs, this one lit. */
   tabs: Array<{ label: string; href: string; active: boolean }>;
   /** What the last decision here left to say: a device approved or turned away. */
   notice: string;
@@ -83,8 +83,8 @@ export function Devices({ tabs, notice, mcp_address, mcp_name, mcp_site, cursor_
   return (
     <IndexPage
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
-      title={Publr.t("AI")}
-      tabs={<PageTabs label={Publr.t("AI")} tabs={tabs} />}
+      title={Publr.t("Security")}
+      tabs={<PageTabs label={Publr.t("Security")} tabs={tabs} />}
       description={Publr.t("Agents and tools that act for an account. Each does only what its person approved, and never deletes anything for good.")}
       actions={
         <Dialog>

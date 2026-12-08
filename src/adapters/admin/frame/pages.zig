@@ -78,10 +78,8 @@ pub const ai = admin_slots.ai_page;
 
 /// One of core's own tabbed pages: where it is, what it is called, and its own tab, which
 /// leads its tab bar, or follows the plugins' tabs (`own_last`), shown to whoever may call
-/// `own_operation` (everyone signed in when empty). Another of core's pages may come before
-/// them all (`lead_tab` at `lead_address`, shown to everyone signed in), and another may
-/// follow them all (`tail_tab` at `tail_address`), shown to whoever may call
-/// `tail_operation`.
+/// `own_operation` (everyone signed in when empty). Another of core's pages may follow them
+/// all (`tail_tab` at `tail_address`), shown to whoever may call `tail_operation`.
 const Own = struct {
     name: []const u8,
     address: []const u8,
@@ -90,8 +88,6 @@ const Own = struct {
     own_tab: []const u8,
     own_last: bool = false,
     own_operation: []const u8 = "",
-    lead_tab: []const u8 = "",
-    lead_address: []const u8 = "",
     tail_tab: []const u8 = "",
     tail_address: []const u8 = "",
     tail_operation: []const u8 = "",
@@ -119,11 +115,9 @@ const owns = [_]Own{
         .name = ai,
         .address = ai_keys_address,
         .title = "AI",
-        .description = "The agents acting for people here, and the models you build with.",
+        .description = "The models you build with.",
         .own_tab = "BYOK",
         .own_operation = "ai.providers",
-        .lead_tab = "Agents",
-        .lead_address = "/admin/settings/devices",
     },
 };
 
@@ -223,10 +217,6 @@ pub fn header_of(
             .tabs = &.{},
         };
 
-        if (found.lead_tab.len > 0) {
-            try links.append(session.arena, try lead_tab(Tab, session, found));
-        }
-
         if (!found.own_last and own_shown(session, found)) {
             try links.append(session.arena, try own_tab(Tab, session, found));
         }
@@ -283,16 +273,6 @@ fn own_tab(comptime Tab: type, session: *Session, own: Own) admin.Error!Tab {
     };
 }
 
-fn lead_tab(comptime Tab: type, session: *Session, own: Own) admin.Error!Tab {
-    std.debug.assert(own.lead_address.len > 0);
-
-    return .{
-        .label = try session.translated(own.lead_tab, .{}),
-        .href = own.lead_address,
-        .active = false,
-    };
-}
-
 /// Whether `own`'s own tab is there for the viewer.
 fn own_shown(session: *const Session, own: Own) bool {
     std.debug.assert(session.signed_in());
@@ -325,9 +305,9 @@ fn tail_shown(session: *const Session, own: Own) bool {
     return registry.SDK.may_named(&session.ctx, own.tail_operation);
 }
 
-/// Which of core's own tabs is lit: the page's own, the one before them all, the one
-/// following them all, or neither (a settings set's, lit by `set_page_tabs`).
-pub const Lit = enum { own, lead, tail, none };
+/// Which of core's own tabs is lit: the page's own, the one following them all, or
+/// neither (a settings set's, lit by `set_page_tabs`).
+pub const Lit = enum { own, tail, none };
 
 /// General' tabs over the settings set `name`'s page, its own tab lit.
 pub fn set_page_tabs(
@@ -376,13 +356,6 @@ pub fn tabs_lit(
     var lit = try own_tab(Tab, session, own);
 
     lit.active = lit_tab == .own;
-
-    if (own.lead_tab.len > 0) {
-        var lead = try lead_tab(Tab, session, own);
-
-        lead.active = lit_tab == .lead;
-        try links.append(session.arena, lead);
-    }
 
     const shown = own_shown(session, own);
 

@@ -416,6 +416,27 @@ fn meta_of(session: *const Session, changes: u32, at_ms: i64) Error![]const u8 {
     });
 }
 
+/// The `{count}` of whole units of `size_ms` in `past_ms`, for an `ago` message.
+fn counted(
+    session: *const Session,
+    past_ms: i64,
+    size_ms: i64,
+) Error!Session.TranslatedOptions {
+    std.debug.assert(past_ms >= size_ms);
+    std.debug.assert(size_ms > 0);
+
+    const values = try session.arena.alloc(admin.Placeholder, 1);
+
+    values[0] = .{
+        .name = "count",
+        .value = try std.fmt.allocPrint(session.arena, "{d}", .{@divFloor(past_ms, size_ms)}),
+    };
+
+    return .{
+        .values = values,
+    };
+}
+
 /// How long ago `at_ms` was, in the person's words: `just now`, `4 min ago`, `1 h ago`,
 /// `3 d ago`, and past a month the date.
 pub fn ago(session: *const Session, at_ms: i64) Error![]const u8 {
@@ -426,43 +447,22 @@ pub fn ago(session: *const Session, at_ms: i64) Error![]const u8 {
     const hour_ms = 60 * minute_ms;
     const day_ms = 24 * hour_ms;
     const past = @max(session.ctx.now_ms - at_ms, 0);
-    const units = [_]struct {
-        below_ms: i64,
-        size_ms: i64,
-        words: []const u8,
-    }{
-        .{
-            .below_ms = hour_ms,
-            .size_ms = minute_ms,
-            .words = "{count} min ago",
-        },
-        .{
-            .below_ms = day_ms,
-            .size_ms = hour_ms,
-            .words = "{count} h ago",
-        },
-        .{
-            .below_ms = 31 * day_ms,
-            .size_ms = day_ms,
-            .words = "{count} d ago",
-        },
-    };
 
+    // Each message written out in its own call, so the translators' template finds it.
     if (past < minute_ms) {
         return session.translated("just now", .{});
     }
 
-    inline for (units) |unit| {
-        if (past < unit.below_ms) {
-            return session.translated(unit.words, .{
-                .values = &.{.{
-                    .name = "count",
-                    .value = try std.fmt.allocPrint(session.arena, "{d}", .{
-                        @divFloor(past, unit.size_ms),
-                    }),
-                }},
-            });
-        }
+    if (past < hour_ms) {
+        return session.translated("{count} min ago", try counted(session, past, minute_ms));
+    }
+
+    if (past < day_ms) {
+        return session.translated("{count} h ago", try counted(session, past, hour_ms));
+    }
+
+    if (past < 31 * day_ms) {
+        return session.translated("{count} d ago", try counted(session, past, day_ms));
     }
 
     const date = admin.time_text(session.arena, at_ms);

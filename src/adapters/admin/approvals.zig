@@ -47,18 +47,20 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     const rows = try arena.alloc(views.Approvals.ApprovalsItem, listed.approvals.len);
 
     for (listed.approvals, rows) |summary, *row| {
-        const asker = if (summary.device.len > 0) summary.device else "Your agent";
+        const decided = summary.decided_at > 0;
 
         row.* = .{
             .href = try std.fmt.allocPrint(arena, "{s}/{s}", .{ back, summary.id }),
-            .label = try std.fmt.allocPrint(arena, "{s} asked {d} permission{s}", .{
-                asker,
+            .agent = try asker_of(&session, summary),
+            .asks = try session.translated_count(
+                "{count} permission",
+                "{count} permissions",
                 summary.items,
-                if (summary.items == 1) "" else "s",
-            }),
+            ),
             .state = summary.state,
-            .decided = try decided_of(&session, summary),
-            .created = time.datetime_text(arena, session.local_ms(summary.created_at)) catch "",
+            .decided_by = if (decided) try decider_of(&session, summary.decided_by) else "",
+            .decided_at = if (decided) try when_of(&session, summary.decided_at) else "",
+            .created = try when_of(&session, summary.created_at),
         };
     }
 
@@ -106,12 +108,18 @@ pub fn review(request: *Request, response: *Response, ctx: *Context) Error!void 
         };
     }
 
-    const asker = if (got.approval.device.len > 0) got.approval.device else "Your agent";
     const decided = try decided_of(&session, got.approval);
 
     try admin.screen(&session, .ok, views.Approval, .{
-        .heading = try std.fmt.allocPrint(arena, "{s} asks you to approve these plugin " ++
-            "permissions.", .{asker}),
+        .heading = try session.translated(
+            "{agent} asks you to approve these plugin permissions.",
+            .{
+                .values = try placeholders(&session, &.{.{
+                    .name = "agent",
+                    .value = try asker_of(&session, got.approval),
+                }}),
+            },
+        ),
         .choose_mode = got.choose_mode,
         .waiting = std.mem.eql(u8, got.approval.state, "waiting"),
         .decided = decided,
@@ -123,6 +131,52 @@ pub fn review(request: *Request, response: *Response, ctx: *Context) Error!void 
     }, .{});
 }
 
+/// The agent that asked: its device's name, or "Your agent" when it has none.
+fn asker_of(session: *admin.Session, summary: approval.Summary) Error![]const u8 {
+    std.debug.assert(session.signed_in());
+
+    if (summary.device.len > 0) {
+        return summary.device;
+    }
+
+    return session.translated("Your agent", .{});
+}
+
+/// Who decided, for the list's column: "You" for the signed-in person, else their name.
+fn decider_of(session: *admin.Session, user_id: []const u8) Error![]const u8 {
+    std.debug.assert(session.signed_in());
+
+    if (session.ctx.caller.user_id()) |own| {
+        if (user_id.len > 0 and std.mem.eql(u8, own, user_id)) {
+            return session.translated("You", .{});
+        }
+    }
+
+    return person_of(session, user_id);
+}
+
+/// A stored moment in the viewer's time; blank when it is out of range. Running out of
+/// memory is returned.
+fn when_of(session: *admin.Session, ms: i64) Error![]const u8 {
+    std.debug.assert(session.signed_in());
+
+    // Dropped error: a stored time out of range shows blank, and the row still lists.
+    return time.datetime_text(session.arena, session.local_ms(ms)) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => "",
+    };
+}
+
+/// A message's placeholders, kept in the request's arena.
+fn placeholders(
+    session: *admin.Session,
+    values: []const admin.Placeholder,
+) Error![]const admin.Placeholder {
+    std.debug.assert(values.len > 0);
+
+    return session.arena.dupe(admin.Placeholder, values);
+}
+
 /// "Approved by Ada, 2026-12-06 14:02" once someone decided; empty while it waits.
 fn decided_of(session: *admin.Session, summary: approval.Summary) Error![]const u8 {
     std.debug.assert(session.signed_in());
@@ -132,16 +186,29 @@ fn decided_of(session: *admin.Session, summary: approval.Summary) Error![]const 
         return "";
     }
 
-    const verb = if (std.mem.eql(u8, summary.state, "approved"))
-        "Approved"
-    else if (std.mem.eql(u8, summary.state, "taken_back"))
-        "Taken back"
-    else
-        "Refused";
-    const at = time.datetime_text(session.arena, session.local_ms(summary.decided_at)) catch "";
-    const who = try person_of(session, summary.decided_by);
+    const values = try placeholders(session, &.{ .{
+        .name = "person",
+        .value = try person_of(session, summary.decided_by),
+    }, .{
+        .name = "when",
+        .value = try when_of(session, summary.decided_at),
+    } });
 
-    return std.fmt.allocPrint(session.arena, "{s} by {s}, {s}", .{ verb, who, at });
+    if (std.mem.eql(u8, summary.state, "approved")) {
+        return session.translated("Approved by {person}, {when}", .{
+            .values = values,
+        });
+    }
+
+    if (std.mem.eql(u8, summary.state, "taken_back")) {
+        return session.translated("Taken back by {person}, {when}", .{
+            .values = values,
+        });
+    }
+
+    return session.translated("Refused by {person}, {when}", .{
+        .values = values,
+    });
 }
 
 /// A person's name as the admin shows it: "you" for the signed-in one.
@@ -149,18 +216,18 @@ pub fn person_of(session: *admin.Session, user_id: []const u8) Error![]const u8 
     std.debug.assert(session.signed_in());
 
     if (user_id.len == 0) {
-        return "someone";
+        return session.translated("someone", .{});
     }
 
     if (session.ctx.caller.user_id()) |own| {
         if (std.mem.eql(u8, own, user_id)) {
-            return "you";
+            return session.translated("you", .{});
         }
     }
 
     const store = @import("../../store.zig");
     const found = store.users.find_by_id(session.ctx.db, session.arena, user_id) catch null;
-    const account = found orelse return "someone";
+    const account = found orelse return session.translated("someone", .{});
 
     if (account.user.display_name.len > 0) {
         return account.user.display_name;

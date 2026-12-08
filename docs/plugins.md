@@ -1502,11 +1502,11 @@ A page with `.tabs = true` is a tabbed page: the admin draws its title and a tab
 other pages fill it by naming it in `.parent` (`&.{ "products.settings", "core.system" }`,
 the first that exists, else General). Core has three: General
 (`core.system`) and Users (`core.users`), each with its own tab first (Users ends with
-Types), and AI (`core.ai`), which leads with Agents and then its own tab, BYOK, before
-the plugins', and which `/admin/settings/ai` opens on its first tab. A tab is a form, or
-a page drawn by its operation in the frame under the tab bar (Users › Roles); `.action =
-.{ .label = "Add role", .href = "/admin/roles/add" }` puts its primary action in the
-tabbed page's header.
+Types), and AI (`core.ai`), whose own tab, BYOK, comes before the plugins', and which
+`/admin/settings/ai` opens on its first tab; its tab bar shows even with one tab. A tab is
+a form, or a page drawn by its operation in the frame under the tab bar (Users › Roles);
+`.action = .{ .label = "Add role", .href = "/admin/roles/add" }` puts its primary action in
+the tabbed page's header.
 
 In a page's PTSX, `publr/operations` does the talking, the same in the frame and on an
 admin page: `call("guestbook.sign")` is a write through one of the plugin's operations

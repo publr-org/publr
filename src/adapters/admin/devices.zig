@@ -1,12 +1,11 @@
-//! Devices in the admin: Settings › AI › Agents, with Revoke and how to connect a tool, and
-//! the page a device's link opens, where its person approves or denies it.
+//! Devices in the admin: Settings › Security › Devices, with Revoke and how to connect a
+//! tool, and the page a device's link opens, where its person approves or denies it.
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const device_operations = @import("../../operations/device.zig");
 const people = @import("../../operations/device/people.zig");
-const frame_pages = @import("frame/pages.zig");
-const ai_settings = @import("ai_settings.zig");
+const page_tabs = @import("page_tabs.zig");
 const role = @import("../../model/role.zig");
 const build = @import("build.zig");
 const agent_session = @import("../../operations/agent_session.zig");
@@ -18,6 +17,8 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/settings/devices";
+/// Where Devices sits in Settings: a tab of Security.
+const security_path = "/admin/settings/security";
 const page_size: u32 = 50;
 
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -68,7 +69,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.Devices, .{
-        .tabs = try frame_pages.tabs_lit(views.Devices.TabsItem, &session, frame_pages.ai, .lead),
+        .tabs = try page_tabs.of(views.Devices.TabsItem, &page_tabs.security, &session, back),
         .notice = try notice_of(&session),
         .mcp_address = mcp.address,
         .mcp_name = mcp.name,
@@ -83,7 +84,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .previous_href = pages.previous_href,
         .next_href = pages.next_href,
     }, .{
-        .settings_path = ai_settings.tabbed,
+        .settings_path = security_path,
     });
 }
 
@@ -242,7 +243,7 @@ pub fn approve_page(request: *Request, response: *Response, ctx: *Context) Error
         .copies = registry.copies_list != null,
         .returns_to = asked.returns_to,
     }, .{
-        .settings_path = ai_settings.tabbed,
+        .settings_path = security_path,
     });
 }
 

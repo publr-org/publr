@@ -153,7 +153,7 @@ that header instead of redirecting. While the provider is available:
   opening the admin again signs them in.
 
 Accounts, roles and devices stay in this database. Removing someone at the proxy does not
-revoke their devices: an administrator does that under Settings › AI › Agents.
+revoke their devices: an administrator does that under Settings › Security › Devices.
 
 ## Devices
 
@@ -179,7 +179,7 @@ sequenceDiagram
 
 `publr login <address>` does all of this. The token is `id.secret`; only the hash of the
 secret is stored. A device never expires: its person, or an administrator, revokes it
-under **Settings › AI › Agents**, and it stops working at once.
+under **Settings › Security › Devices**, and it stops working at once.
 
 A device acts as its account, with that account's roles, narrowed by the **scope** its
 person approved:
@@ -193,7 +193,7 @@ person approved:
 
 The admin offers them as Read only or Read and write, then Write on production (a Publr that
 keeps copies only) and Publish, each only under the one before; Read and write is chosen to
-begin with. **Settings › AI › Agents** has Edit access beside Revoke (`device update`): an
+begin with. **Settings › Security › Devices** has Edit access beside Revoke (`device update`): an
 account changes its own devices, an administrator anyone's, never a device itself, and it
 counts from the device's next call.
 

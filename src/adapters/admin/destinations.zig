@@ -250,6 +250,7 @@ fn sees(session: *const Session, who: model.admin_pages.Who) bool {
     return switch (who) {
         .everyone => true,
         .security => page_tabs.first(&page_tabs.security, session) != null,
+        .ai => registry.SDK.may_named(&session.ctx, "ai.providers"),
         .structure => registry.SDK.may(&session.ctx, types.Create),
         .update => registry.SDK.may(&session.ctx, update.Status),
         .ledger => registry.SDK.may(&session.ctx, @import("../../operations/ledger.zig").Check),

@@ -193,11 +193,19 @@ pub fn with_approvals(
 
         const found = store.approvals.granted_by(session.ctx.db, arena, plugin, row.key) catch null;
         const granted = found orelse continue;
-        const asker = if (granted.device_name.len > 0) granted.device_name else "an agent";
+        const asker = if (granted.device_name.len > 0)
+            granted.device_name
+        else
+            try session.translated("an agent", .{});
         const who = try @import("../approvals.zig").person_of(session, granted.decided_by);
-        const said = try std.fmt.allocPrint(arena, "Approved for {s}'s session by {s}", .{
-            asker,
-            who,
+        const said = try session.translated("Approved for {agent}'s session by {person}", .{
+            .values = try arena.dupe(admin.Placeholder, &.{ .{
+                .name = "agent",
+                .value = asker,
+            }, .{
+                .name = "person",
+                .value = who,
+            } }),
         });
 
         row.note = if (row.note.len == 0)

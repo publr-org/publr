@@ -1,5 +1,6 @@
 import { Chrome } from "./Chrome.ptsx";
 import { IndexHeader } from "../components/IndexHeader.ptsx";
+import { TabBand } from "../components/TabBand.ptsx";
 
 export type IndexPageProps = {
   title: string;
@@ -9,7 +10,8 @@ export type IndexPageProps = {
   actions?: JSX.Element;
   /** A row of facts under the title: a status, where you are. */
   meta?: JSX.Element;
-  /** The page's tabs (TabNav), and a menu at the band's end. */
+  /** The page's tabs (TabNav), and at the band's end its menu or the list's controls
+   * (Columns); either alone still draws the band. */
   tabs?: JSX.Element;
   tab_menu?: JSX.Element;
   /** Callouts above the list: why it cannot change, what was saved or refused. */
@@ -22,6 +24,9 @@ export type IndexPageProps = {
   footer?: JSX.Element;
   /** The list draws its own header because it redraws in place (IndexHeader). */
   own_header?: boolean;
+  /** The list draws the tab band itself (TabBand), because its controls share the list's
+   * state (Users' Columns). */
+  own_tabs?: boolean;
   /** No title band: the tabs and their menu take the crumbs' place in the top bar (Build's
    * tabs); the title stays for screen readers. */
   untitled?: boolean;
@@ -46,6 +51,7 @@ export function IndexPage({
   empty,
   footer,
   own_header = false,
+  own_tabs = false,
   untitled = false,
   children,
 }: IndexPageProps) {
@@ -67,11 +73,8 @@ export function IndexPage({
           </div>
         )}
         {!untitled && (
-          tabs && (
-            <div class="flex items-center justify-between gap-4 border-t border-border px-5 py-2">
-              {tabs}
-              {tab_menu}
-            </div>
+          (tabs || tab_menu) && (
+            <TabBand tabs={tabs} menu={tab_menu} />
           )
         )}
         {notice && (
@@ -86,7 +89,7 @@ export function IndexPage({
               "flex flex-1 flex-col",
               untitled
                 ? meta || notice || filters ? "border-t border-border" : ""
-                : meta || tabs || notice || filters ? "border-t border-border" : "",
+                : meta || tabs || tab_menu || notice || filters ? "border-t border-border" : "",
             ]}
           >
             {empty}
@@ -96,7 +99,7 @@ export function IndexPage({
             class={[
               "flex flex-col",
               footer ? "" : "flex-1",
-              own_header
+              own_header || own_tabs
                 ? ""
                 : untitled
                   ? meta || notice || filters ? "border-t border-border" : "pt-14"

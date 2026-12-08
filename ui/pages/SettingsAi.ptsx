@@ -46,7 +46,7 @@ export function SettingsAi({ tabs, providers, notice }: SettingsAiProps) {
       parents={[{ label: Publr.t("AI"), href: "/admin/settings/ai" }]}
       description={Publr.t("Build with a model on your own key: its bill is yours, and Publr charges nothing. Conversations use the provider marked In use.")}
       actions={providers.length > 0 && <AddProvider csrf={Publr.request.session.csrf} />}
-      tabs={tabs.length > 1 && <PageTabs label={Publr.t("AI")} tabs={tabs} />}
+      tabs={tabs.length > 0 && <PageTabs label={Publr.t("AI")} tabs={tabs} />}
       notice={notice !== "" && <Callout title={notice} />}
       empty={
         providers.length === 0 && (

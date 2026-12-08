@@ -132,6 +132,14 @@ test "media: upload in pieces, list and count, write, tag, move, fold a folder, 
     try std.testing.expectEqual(@as(u32, 1), in_photos.total);
     try std.testing.expectEqualStrings(harbour.id, in_photos.items[0].id);
 
+    // A file's folder is a term it references: never a broken reference in Health.
+    const health = @import("health.zig");
+    try std.testing.expectEqual(@as(u32, 0), (try registry.SDK.dispatch(
+        &system,
+        health.Count,
+        .{},
+    )).count);
+
     _ = try registry.SDK.dispatch(&system, Update, .{
         .id = harbour.id,
         .alt = "Boats at dawn",

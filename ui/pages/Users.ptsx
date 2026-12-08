@@ -1,5 +1,4 @@
 import { Publr } from "publr-jsx";
-import { PageTabs } from "../components/PageTabs.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { PeopleTable } from "../components/PeopleTable.ptsx";
@@ -50,10 +49,10 @@ export function Users({
       title={Publr.t("Users")}
       description={Publr.t("Who may sign in, and what they may do.")}
       actions={<Button href="/admin/settings/users/new">{Publr.t("Add user")}</Button>}
-      tabs={tabs.length > 1 && <PageTabs label={Publr.t("Users")} tabs={tabs} />}
+      own_tabs
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
     >
-      <PeopleTable users={users} columns={columns} hidden={hidden} />
+      <PeopleTable users={users} columns={columns} hidden={hidden} tabs={tabs} />
     </IndexPage>
   );
 }

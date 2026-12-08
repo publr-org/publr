@@ -21,12 +21,16 @@ export type ApprovalsProps = {
   tabs: Array<{ label: string; href: string; active: boolean }>;
   approvals: Array<{
     href: string;
-    /** "Claude Code asked 2 permissions" */
-    label: string;
+    /** The agent that asked: "Claude Code on Ada's laptop". */
+    agent: string;
+    /** "2 permissions" */
+    asks: string;
     /** `waiting`, `approved`, `refused` or `taken_back`. */
     state: string;
-    /** "Approved by you, 2026-12-06 14:02"; empty while it waits. */
-    decided: string;
+    /** "You" or the person's name; empty while it waits. */
+    decided_by: string;
+    /** When it was decided; empty while it waits. */
+    decided_at: string;
     created: string;
   }>;
   /** "51–100 of 230" when there is more than one page; empty otherwise. */
@@ -58,26 +62,29 @@ export function Approvals({ tabs, approvals, range, previous_href, next_href }: 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{Publr.t("Asked")}</TableHead>
+            <TableHead>{Publr.t("Agent")}</TableHead>
+            <TableHead>{Publr.t("Asks for")}</TableHead>
             <TableHead>{Publr.t("Where it stands")}</TableHead>
-            <TableHead>{Publr.t("Made")}</TableHead>
+            <TableHead>{Publr.t("Decided by")}</TableHead>
+            <TableHead>{Publr.t("Decided")}</TableHead>
+            <TableHead>{Publr.t("Asked")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {approvals.map((item) => (
             <TableRow>
               <TableCell>
-                <Link href={item.href}>{item.label}</Link>
+                <Link href={item.href}>{item.agent}</Link>
               </TableCell>
+              <TableCell>{item.asks}</TableCell>
               <TableCell>
-                <div class="flex flex-col gap-1">
-                  {item.state === "waiting" && <Status tone="warning">{Publr.t("Waiting for you")}</Status>}
-                  {item.state === "approved" && <Status tone="success">{Publr.t("Approved")}</Status>}
-                  {item.state === "refused" && <Status tone="neutral">{Publr.t("Refused")}</Status>}
-                  {item.state === "taken_back" && <Status tone="neutral">{Publr.t("Taken back")}</Status>}
-                  {item.decided !== "" && <Text as="span" variant="body-xs" tone="muted">{item.decided}</Text>}
-                </div>
+                {item.state === "waiting" && <Status tone="warning">{Publr.t("Waiting for you")}</Status>}
+                {item.state === "approved" && <Status tone="success">{Publr.t("Approved")}</Status>}
+                {item.state === "refused" && <Status tone="error">{Publr.t("Refused")}</Status>}
+                {item.state === "taken_back" && <Status tone="neutral">{Publr.t("Taken back")}</Status>}
               </TableCell>
+              <TableCell>{item.decided_by === "" ? <Text as="span" variant="body-sm" tone="muted">—</Text> : item.decided_by}</TableCell>
+              <TableCell>{item.decided_at === "" ? <Text as="span" variant="body-sm" tone="muted">—</Text> : item.decided_at}</TableCell>
               <TableCell>{item.created}</TableCell>
             </TableRow>
           ))}

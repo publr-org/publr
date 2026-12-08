@@ -265,8 +265,8 @@ export function Chrome({ title, parents = [], focus = false, bar, bar_end, child
                 </div>
               </div>
               <div data-slot="top_bar" class="flex shrink-0 items-center gap-4 max-md:gap-2">
-                {Publr.request.admin.top_bar}
                 {bar_end}
+                {Publr.request.admin.top_bar}
               </div>
             </div>
           )}
