@@ -166,6 +166,10 @@
   let session = null;
   let myPrivate = null;
   let myPublic = null;
+  let myKeyId = "";
+  // A key's id: the first 16 bytes of the SHA-256 of its base64 text, hex (the server's).
+  const keyIdOf = async (publicKey) =>
+    hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(publicKey)))).slice(0, 32);
   const opened = new Map();
   const rolesOpened = new Map();
 
@@ -216,27 +220,24 @@
     const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
     await keepHere(session.user_id, { privateKey: pair.privateKey, publicKey });
     myPublic = publicKey;
-    await api("vault.set_my_key", {
-      public_key: publicKey,
-      locked: "this-browser",
-      credential: "this-browser",
-      salt: "this-browser",
-    }, true);
+    myKeyId = (await api("vault.set_my_key", { public_key: publicKey }, true)).key;
     myPrivate = pair.privateKey;
     return myPrivate;
   }
 
-  // This person's private key, from this browser; made the first time. A key kept on the site
-  // that this browser does not hold (another browser's) is replaced: the other members let
-  // them in again.
+  // This person's private key, from this browser; made the first time. Each browser has its
+  // own, kept beside the others: a vault is opened for this one by the next member's browser
+  // that opens it (`waiting`), theirs included.
   async function myKey() {
     if (myPrivate) return myPrivate;
     const kept = await api("vault.my_key", {});
     if (!session.user_id) throw new Error("Sign in first.");
     const here = await keptHere(session.user_id);
-    if (here && kept.public_key === here.publicKey) {
+    const known = here && kept.keys.find((key) => key.public_key === here.publicKey);
+    if (known) {
       myPrivate = here.privateKey;
       myPublic = here.publicKey;
+      myKeyId = known.key;
       return myPrivate;
     }
     return makeMyKey();
@@ -267,7 +268,10 @@
   // Roles holding vaults: a role has a key pair of its own, its private half wrapped for
   // each person holding the role. A vault naming the role has its key wrapped for the role
   // too, so whoever holds the role opens it.
-  const roleKeys = (vault) => api("vault.role_keys", vault ? { vault } : {});
+  const roleKeys = async (vault) => {
+    await myKey();
+    return api("vault.role_keys", vault ? { vault, key: myKeyId } : { key: myKeyId });
+  };
 
   async function roleKey(entry) {
     if (rolesOpened.has(entry.role)) return rolesOpened.get(entry.role);
@@ -285,8 +289,28 @@
     const raw = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
     const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
     await api("vault.set_role_key", {
-      role, public_key: publicKey, wrapped: await wrapFor(myPublic, raw),
+      role, public_key: publicKey, wrapped: await wrapFor(myPublic, raw), key: myKeyId,
     }, true);
+  }
+
+  // A new key for a role someone no longer holds: every vault it holds sealed again for the
+  // new key, and copies for everyone holding the role now. The old key opens nothing after.
+  async function rotateRole(entry) {
+    const old = await roleKey(entry);
+    const held = await api("vault.role_vaults", { role: entry.role, limit: 2000 });
+    if (held.total > held.vaults.length) throw new Error(`${entry.role} holds too many vaults to seal again at once.`);
+    const pair = await crypto.subtle.generateKey(ecdh, true, ["deriveBits"]);
+    const raw = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const vaults = [];
+    for (const sealed of held.vaults) {
+      const vaultKey = await unwrapWith(old.privateKey, sealed.wrapped);
+      vaults.push({ vault: sealed.vault, instance: sealed.instance, wrapped: await wrapFor(publicKey, vaultKey) });
+    }
+    const copies = [];
+    for (const next of held.holders) copies.push({ user: next.user, key: next.key, wrapped: await wrapFor(next.public_key, raw) });
+    await api("vault.rotate_role", { role: entry.role, public_key: publicKey, copies, vaults }, true);
+    rolesOpened.delete(entry.role);
   }
 
   // For each role this person holds: its key made if nobody has yet, and a copy given to
@@ -298,12 +322,15 @@
     const missing = answer.roles.filter((entry) => entry.holds && (!entry.public_key || entry.orphaned));
     for (const entry of missing) await makeRoleKey(entry.role).catch(() => {});
     if (missing.length > 0) answer = await roleKeys();
+    const rotating = answer.roles.filter((entry) => entry.rotate && entry.wrapped);
+    for (const entry of rotating) await rotateRole(entry).catch(() => {});
+    if (rotating.length > 0) answer = await roleKeys();
     for (const entry of answer.roles) {
       const people = answer.waiting.filter((next) => next.role === entry.role);
       if (people.length === 0 || !entry.wrapped) continue;
       const { raw } = await roleKey(entry);
       const wraps = [];
-      for (const next of people) wraps.push({ user: next.user, wrapped: await wrapFor(next.public_key, raw) });
+      for (const next of people) wraps.push({ user: next.user, key: next.key, wrapped: await wrapFor(next.public_key, raw) });
       await api("vault.let_in_role", { role: entry.role, wraps }, true);
     }
   }
@@ -319,7 +346,10 @@
     if (!rawKey) {
       try {
         rawKey = await openVault(vault, instance);
-      } catch {
+      } catch (error) {
+        // Only a vault nobody holds yet is made here; one this browser is not let into yet
+        // keeps its key, so what was sealed with it still opens.
+        if (!error.unheld) throw error;
         rawKey = crypto.getRandomValues(new Uint8Array(32));
         everyone = [session.user_id, ...users.filter((user) => user !== session.user_id)];
         fresh = true;
@@ -329,7 +359,7 @@
     const missing = everyone.filter((user) => !keys.some((key) => key.user === user));
     if (missing.length > 0 && !fresh) throw new Error("Someone here has not made their key yet; they make it the first time they sign in.");
     const wraps = [];
-    for (const key of keys) wraps.push({ user: key.user, wrapped: await wrapFor(key.public_key, rawKey) });
+    for (const key of keys) wraps.push({ user: key.user, key: key.key, wrapped: await wrapFor(key.public_key, rawKey) });
     // The vault is held by the roles it names too, sealed for each role's current key: a
     // new vault needs every one; an older one is sealed again for a role whose key changed.
     for (const entry of (await roleKeys(vault)).roles) {
@@ -345,20 +375,52 @@
     return rawKey;
   }
 
-  // The vault's key, unwrapped with this person's key.
+  // Lets in members' browsers the vault is not wrapped for yet (`waiting`), with its key.
+  async function letInWaiting(vault, instance, rawKey, waiting) {
+    if (!waiting || waiting.length === 0) return;
+    const wraps = [];
+    for (const next of waiting) wraps.push({ user: next.user, key: next.key, wrapped: await wrapFor(next.public_key, rawKey) });
+    await api("vault.let_in", { vault, instance, wraps }, true).catch(() => {});
+  }
+  const servedAt = new Map();
+
+  // The vault's key, unwrapped with this person's key. While a page keeps it open, every few
+  // seconds it lets in members' browsers that have none yet (a member signing in elsewhere).
   async function openVault(vault, instance) {
     const known = opened.get(`${vault}/${instance}`);
-    if (known) return known;
-    const held = await api("vault.members", { vault, instance });
+    if (known) {
+      const at = servedAt.get(`${vault}/${instance}`) || 0;
+      if (Date.now() - at > 5000) {
+        servedAt.set(`${vault}/${instance}`, Date.now());
+        api("vault.members", { vault, instance, key: myKeyId })
+          .then((held) => letInWaiting(vault, instance, known, held.waiting))
+          .catch(() => {});
+      }
+      return known;
+    }
+    await myKey();
+    let held;
+    try {
+      held = await api("vault.members", { vault, instance, key: myKeyId });
+    } catch (error) {
+      // Nobody holds it, or not this person: either way it is not theirs to open yet.
+      error.unheld = true;
+      throw error;
+    }
     let rawKey;
     if (held.wrapped) {
       rawKey = await unwrap(held.wrapped);
-    } else {
+    } else if (held.role) {
       // Held by a role: the role's key, opened with this person's, opens the vault's.
       const entry = (await roleKeys()).roles.find((found) => found.role === held.role);
       if (!entry) throw new Error("This vault is not yours to open.");
       rawKey = await unwrapWith((await roleKey(entry)).privateKey, held.role_wrapped);
+    } else {
+      throw new Error("This browser is not let in yet: it is, the next time you or someone else in it opens it on a browser that is.");
     }
+    // Members' browsers not let in yet (theirs, or this person's other ones) are let in now.
+    await letInWaiting(vault, instance, rawKey, held.waiting);
+    servedAt.set(`${vault}/${instance}`, Date.now());
     opened.set(`${vault}/${instance}`, rawKey);
     return rawKey;
   }
@@ -455,6 +517,21 @@
       : (answer && answer.message) || "It was not sent; try again.";
   }
 
+  // The key a form was given back (`<input data-publr-key>`, pasted text or the key's file):
+  // null when none was, false when what was given is no key.
+  async function keptKeyOf(form) {
+    const input = form.querySelector("[data-publr-key]");
+    if (!input) return null;
+    if (input.type === "file") {
+      const file = input.files && input.files[0];
+      if (!file) return null;
+      return (await keyFrom(file)) || false;
+    }
+    const text = input.value.trim();
+    if (text === "") return null;
+    return unhex(text.split(/\s+/).find((word) => /^[0-9a-f]{64}$/i.test(word)) || "") || false;
+  }
+
   document.addEventListener("submit", async (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.dataset.publrSending) return;
@@ -476,11 +553,19 @@
       }
 
       const data = new FormData(form);
-      // A form for a vault a plugin opened (a chat's conversation) seals with its key.
+      // A form for a vault a plugin opened (a chat's conversation) seals with its key; one
+      // given a key its sender kept (`data-publr-key`) seals into the same vault as before,
+      // and offers no new key.
       const intoVault = form.dataset.publrVault && form.dataset.publrInstance;
+      const keptKey = await keptKeyOf(form);
+      if (keptKey === false) {
+        showProblem(form, { message: "That is not a key: paste the one you kept, or the file it came in, or leave it empty." });
+        return;
+      }
       const rawKey = intoVault
         ? await openVault(form.dataset.publrVault, form.dataset.publrInstance)
-        : crypto.getRandomValues(new Uint8Array(32));
+        : keptKey || crypto.getRandomValues(new Uint8Array(32));
+      for (const input of form.querySelectorAll("[data-publr-key]")) data.delete(input.name);
       for (const field of sealed) {
         if (field.record) {
           const { title, fields } = recordOf(data, field);
@@ -516,7 +601,7 @@
         return;
       }
 
-      if (intoVault) {
+      if (intoVault || keptKey) {
         form.reset();
         form.dispatchEvent(new CustomEvent("publr:sent", { bubbles: true }));
         return;

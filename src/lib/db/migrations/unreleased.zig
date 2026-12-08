@@ -65,7 +65,7 @@ pub fn up(connection: *db.Db) db.Error!void {
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));
-    std.debug.assert(try db.schema.has_column(connection, "vault_members", "wrapped"));
+    std.debug.assert(try db.schema.has_column(connection, "vault_members", "key_id"));
     std.debug.assert(try db.schema.has_column(connection, "vault_roles", "holder"));
 }
 
@@ -75,14 +75,25 @@ pub fn up(connection: *db.Db) db.Error!void {
 fn vault_holders(connection: *db.Db) db.Error!void {
     std.debug.assert(connection.transaction_depth <= 8);
 
+    // Made before a person could have a key per browser: each person's one key is kept, by
+    // its id, and so is everything wrapped for it.
+    const early = try db.schema.has_column(connection, "person_keys", "public_key") and
+        !try db.schema.has_column(connection, "person_keys", "key_id");
+
+    if (early) {
+        try keys_per_browser(connection);
+    }
+
     try connection.exec(
         \\CREATE TABLE IF NOT EXISTS person_keys (
-        \\    user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        \\    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    key_id     TEXT NOT NULL,
         \\    public_key TEXT NOT NULL,
         \\    locked     TEXT NOT NULL,
         \\    credential TEXT NOT NULL,
         \\    salt       TEXT NOT NULL,
-        \\    created_at INTEGER NOT NULL
+        \\    created_at INTEGER NOT NULL,
+        \\    PRIMARY KEY (user_id, key_id)
         \\) STRICT
     );
     try connection.exec(
@@ -90,16 +101,121 @@ fn vault_holders(connection: *db.Db) db.Error!void {
         \\    vault      TEXT NOT NULL,
         \\    instance   TEXT NOT NULL,
         \\    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    key_id     TEXT NOT NULL,
         \\    wrapped    TEXT NOT NULL,
         \\    added_by   TEXT NOT NULL,
         \\    added_at   INTEGER NOT NULL,
-        \\    PRIMARY KEY (vault, instance, user_id)
+        \\    PRIMARY KEY (vault, instance, user_id, key_id)
         \\) STRICT
     );
     try connection.exec(
         "CREATE INDEX IF NOT EXISTS vault_members_user ON vault_members(user_id, vault)",
     );
     try role_keys(connection);
+    try keys_per_browser_copied(connection);
+}
+
+/// Moves the early tables, one key per person, to a key per browser: each key named by its
+/// id (the first 16 bytes of the public key's SHA-256, hex), and the rows wrapped for it
+/// named by the same id.
+fn keys_per_browser(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    const tables = [_][]const u8{ "person_keys", "vault_members", "role_key_holders" };
+
+    inline for (tables) |table| {
+        if (try db.schema.has_column(connection, table, "user_id")) {
+            try connection.exec("ALTER TABLE " ++ table ++
+                " ADD COLUMN key_id TEXT NOT NULL DEFAULT ''");
+        }
+    }
+
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+
+    const Early = struct {
+        user_id: []const u8,
+        public_key: []const u8,
+    };
+    var found: std.ArrayList(Early) = .empty;
+
+    // Read whole before anything is written: the table read is one of those updated.
+    {
+        var select = try connection.prepare("SELECT user_id, public_key FROM person_keys");
+        defer select.finalize();
+
+        while (try select.step()) {
+            const row = try select.read(Early, arena_state.allocator());
+
+            found.append(arena_state.allocator(), row) catch return error.OutOfMemory;
+        }
+    }
+
+    for (found.items) |row| {
+        var digest: [32]u8 = undefined;
+
+        std.crypto.hash.sha2.Sha256.hash(row.public_key, &digest, .{});
+
+        const key_id = std.fmt.bytesToHex(digest[0..16].*, .lower);
+
+        inline for (tables) |table| {
+            if (try db.schema.has_column(connection, table, "user_id")) {
+                var statement = try connection.prepare("UPDATE " ++ table ++
+                    " SET key_id = ?1 WHERE user_id = ?2");
+                defer statement.finalize();
+
+                try statement.bind_text(1, &key_id);
+                try statement.bind_text(2, row.user_id);
+                try statement.exec();
+            }
+        }
+    }
+
+    // The keys of each table become part of its primary key: each table made again.
+    inline for (tables) |table| {
+        if (try db.schema.has_column(connection, table, "user_id")) {
+            try connection.exec("ALTER TABLE " ++ table ++ " RENAME TO " ++ table ++ "_early");
+        }
+    }
+
+    try connection.exec("DROP INDEX IF EXISTS vault_members_user");
+}
+
+/// Copies the early tables' rows into the new ones and drops them.
+fn keys_per_browser_copied(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    // Each table's columns, named: the early ones have `key_id` last.
+    const copies = [_][3][:0]const u8{
+        .{
+            "person_keys_early",
+            "INSERT OR IGNORE INTO person_keys (user_id, key_id, public_key, locked, " ++
+                "credential, salt, created_at) SELECT user_id, key_id, public_key, locked, " ++
+                "credential, salt, created_at FROM person_keys_early",
+            "DROP TABLE person_keys_early",
+        },
+        .{
+            "vault_members_early",
+            "INSERT OR IGNORE INTO vault_members (vault, instance, user_id, key_id, wrapped, " ++
+                "added_by, added_at) SELECT vault, instance, user_id, key_id, wrapped, " ++
+                "added_by, added_at FROM vault_members_early",
+            "DROP TABLE vault_members_early",
+        },
+        .{
+            "role_key_holders_early",
+            "INSERT OR IGNORE INTO role_key_holders (role, user_id, key_id, wrapped, " ++
+                "added_by, added_at) SELECT role, user_id, key_id, wrapped, added_by, " ++
+                "added_at FROM role_key_holders_early",
+            "DROP TABLE role_key_holders_early",
+        },
+    };
+
+    inline for (copies) |copy| {
+        if (try db.schema.has_column(connection, copy[0], "key_id")) {
+            try connection.exec(copy[1]);
+            try connection.exec(copy[2]);
+        }
+    }
 }
 
 /// Roles holding end-to-end vaults: each role's key pair (its private half wrapped for each
@@ -120,10 +236,11 @@ fn role_keys(connection: *db.Db) db.Error!void {
         \\CREATE TABLE IF NOT EXISTS role_key_holders (
         \\    role       TEXT NOT NULL,
         \\    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        \\    key_id     TEXT NOT NULL,
         \\    wrapped    TEXT NOT NULL,
         \\    added_by   TEXT NOT NULL,
         \\    added_at   INTEGER NOT NULL,
-        \\    PRIMARY KEY (role, user_id)
+        \\    PRIMARY KEY (role, user_id, key_id)
         \\) STRICT
     );
     try connection.exec(

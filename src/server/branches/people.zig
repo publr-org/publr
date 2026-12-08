@@ -330,12 +330,13 @@ const production_people = "INSERT INTO users (id, email, display_name, created_a
     "VALUES ('a1', 'cloud', 'd1', 'approved', 1); " ++
     "INSERT INTO approval_items (approval_id, position, plugin, key, sentence, input, state) " ++
     "VALUES ('a1', 1, 'jobs', 'users.read', 'Read accounts', '{}', 'granted'); " ++
-    "INSERT INTO person_keys (user_id, public_key, locked, credential, salt, created_at) " ++
-    "VALUES ('cloud', 'pk', 'this-browser', 'this-browser', 'this-browser', 1); " ++
-    "INSERT INTO vault_members (vault, instance, user_id, wrapped, added_by, added_at) " ++
-    "VALUES ('chat.conversations', 'c1', 'cloud', 'w', 'cloud', 1); " ++
-    "INSERT INTO role_key_holders (role, user_id, wrapped, added_by, added_at) " ++
-    "VALUES ('recruiting_recruiter', 'cloud', 'w', 'cloud', 1)";
+    "INSERT INTO person_keys (user_id, key_id, public_key, locked, credential, salt, " ++
+    "created_at) VALUES ('cloud', 'k1', 'pk', 'this-browser', 'this-browser', " ++
+    "'this-browser', 1); " ++
+    "INSERT INTO vault_members (vault, instance, user_id, key_id, wrapped, added_by, " ++
+    "added_at) VALUES ('chat.conversations', 'c1', 'cloud', 'k1', 'w', 'cloud', 1); " ++
+    "INSERT INTO role_key_holders (role, user_id, key_id, wrapped, added_by, added_at) " ++
+    "VALUES ('recruiting_recruiter', 'cloud', 'k1', 'w', 'cloud', 1)";
 
 test "a pushed branch has production's people only; a copy takes in newcomers" {
     var scratch = std.testing.tmpDir(.{});

@@ -1,7 +1,7 @@
 //! A chat encrypted end to end, on the test plugin `chat`: two people make their keys, the
 //! first lets both into the conversation's vault, a message sealed with its key is kept as
 //! it came and named by its sender; a stranger reads no member's key, lets nobody in and
-//! sends nothing there; a new key drops what was wrapped for the old one.
+//! sends nothing there; a second browser's key waits until a member's browser lets it in.
 const std = @import("std");
 const registry = @import("../registry.zig");
 const sdk = @import("../../sdk.zig");
@@ -37,17 +37,16 @@ fn person(scenario: *Scenario, email: []const u8, name: []const u8) !sdk.Caller 
     };
 }
 
-fn key_for(scenario: *Scenario, who: sdk.Caller, public_key: []const u8) !void {
+/// Keeps a browser's key for the person; its id.
+fn key_for(scenario: *Scenario, who: sdk.Caller, public_key: []const u8) ![]const u8 {
     std.debug.assert(public_key.len > 0);
 
     var ctx = scenario.ctx(who);
-
-    _ = try registry.SDK.dispatch(&ctx, vault.SetMyKey, .{
+    const kept = try registry.SDK.dispatch(&ctx, vault.SetMyKey, .{
         .public_key = public_key,
-        .locked = "locked-private-key",
-        .credential = "passkey-id",
-        .salt = "salt",
     });
+
+    return scenario.harness.fixed.allocator().dupe(u8, kept.key);
 }
 
 test "two people chat in a vault only they hold; a stranger gets nothing of it" {
@@ -76,9 +75,9 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
     const ben = try person(&scenario, "ben@example.com", "Ben");
     const eve = try person(&scenario, "eve@example.com", "Eve");
 
-    try key_for(&scenario, ann, "ann-public");
-    try key_for(&scenario, ben, "ben-public");
-    try key_for(&scenario, eve, "eve-public");
+    const anns_key = try key_for(&scenario, ann, "ann-public");
+    const bens_key = try key_for(&scenario, ben, "ben-public");
+    const eves_key = try key_for(&scenario, eve, "eve-public");
 
     // Ann starts a conversation with Ben and lets both into its vault.
     var as_ann = scenario.ctx(ann);
@@ -89,10 +88,12 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
     const wraps = [_]@import("../../publr/operations/vault.zig").Wrap{
         .{
             .user = ann.user.id,
+            .key = anns_key,
             .wrapped = "key-for-ann",
         },
         .{
             .user = ben.user.id,
+            .key = bens_key,
             .wrapped = "key-for-ben",
         },
     };
@@ -123,6 +124,7 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
 
     const sneaking = [_]@import("../../publr/operations/vault.zig").Wrap{.{
         .user = eve.user.id,
+        .key = eves_key,
         .wrapped = "key-for-eve",
     }};
     const sneaked = registry.SDK.dispatch(&as_eve, vault.LetIn, .{
@@ -217,18 +219,46 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
         registry.SDK.call_json(&as_eve, "chat.send", send_json),
     );
 
-    // A new key for Ben drops the key wrapped for his old one: Ann lets him in again.
+    // Ben's second browser has a key of its own beside the first: nothing is wrapped for it
+    // yet, his first still opens, and Ann's browser lets the second in.
+    const bens_second = try key_for(&scenario, ben, "ben-second-public");
     var again = scenario.ctx(ben);
-    const replaced = try registry.SDK.dispatch(&again, vault.SetMyKey, .{
-        .public_key = "ben-new-public",
-        .locked = "locked-private-key",
-        .credential = "passkey-id",
-        .salt = "salt",
-    });
-
-    try std.testing.expectEqual(@as(u32, 1), replaced.dropped);
-    try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&again, vault.Members, .{
+    const waiting = try registry.SDK.dispatch(&again, vault.Members, .{
         .vault = "chat.conversations",
         .instance = conversation,
-    }));
+        .key = bens_second,
+    });
+
+    try std.testing.expectEqualStrings("", waiting.wrapped);
+    try std.testing.expectEqual(@as(usize, 1), waiting.waiting.len);
+    try std.testing.expectEqualStrings(bens_second, waiting.waiting[0].key);
+
+    const first = try registry.SDK.dispatch(&again, vault.Members, .{
+        .vault = "chat.conversations",
+        .instance = conversation,
+        .key = bens_key,
+    });
+
+    try std.testing.expectEqualStrings("key-for-ben", first.wrapped);
+
+    const second_in = [_]@import("../../publr/operations/vault.zig").Wrap{.{
+        .user = ben.user.id,
+        .key = bens_second,
+        .wrapped = "key-for-bens-second",
+    }};
+
+    _ = try registry.SDK.dispatch(&as_ann, vault.LetIn, .{
+        .vault = "chat.conversations",
+        .instance = conversation,
+        .wraps = &second_in,
+    });
+
+    const opened = try registry.SDK.dispatch(&again, vault.Members, .{
+        .vault = "chat.conversations",
+        .instance = conversation,
+        .key = bens_second,
+    });
+
+    try std.testing.expectEqualStrings("key-for-bens-second", opened.wrapped);
+    try std.testing.expectEqual(@as(usize, 0), opened.waiting.len);
 }

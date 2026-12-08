@@ -1701,14 +1701,20 @@ operation takes one in a `publr.Sealed` field, its rule naming the type (`.field
 Publr checks only its layout and size, keeps it before the operation runs and hands over
 `.id` and `.title`. The page's form names the record's fields under the input's
 (`letter.name`, `letter.body`) and includes `/_app/vault.js`, which seals them and gives
-the sender the key; they open what they sent at `/_app/vault`. Nobody here reads it: staff
+the sender the key; they open what they sent at `/_app/vault`. A form with a field marked
+`data-publr-key` (text to paste the key into, or a file input for the key's file) lets them
+bring it back: what they send then is sealed with that key, into the same vault, and no new
+key is offered. Nobody here reads it: staff
 see its title, its references and which fields are sealed, on its page and in the drawer a
 card opens, and nobody but Publr and its plugin writes to it. The build refuses such a type
 with a `.lookup` or a field `.encrypted` of its own, and a settings type sealed so.
 
 A vault may also be **held by members**, such as a chat's two people. Each person makes a
-key pair in their browser when they first sign in to a page that includes the script
-(`PublrVault.myKey()`), the private half kept in that browser alone. The plugin opens a
+key pair in each browser they sign in from, on a page that includes the script
+(`PublrVault.myKey()`; the admin and the site are two browsers to it, being two addresses),
+the private half kept in that browser alone. A vault opened in one of their browsers is let
+into their others by whichever member's browser opens it next, theirs included, so a new
+browser waits a moment and never loses what came before. The plugin opens a
 vault for something, by an id of its own (a conversation's), and the first member's
 browser makes its key and lets the others in (`PublrVault.letIn(vault, id, users)`, the
 key wrapped for each one's public key; [`vault`](cli/vault.md)). Someone who has not
@@ -1726,7 +1732,10 @@ people given the role since, from the browser of anyone holding one. Each vault'
 wrapped for the role too, so everyone holding the role opens every application, those sent
 before they were given it included, and nobody else does: applicants never read each
 other's. In the admin, a record sealed in such a vault opens in the holder's own browser.
-The test plugin `recruiting` is a whole example. A form marked
+When someone loses the role, a holder's browser gives the role a new key pair on its next
+admin page, seals every vault the role holds again for it and gives copies to those holding
+the role now; who lost it gets nothing more. The test plugin `recruiting` is a whole
+example. A form marked
 `data-publr-vault="<vault>" data-publr-instance="<id>"` seals its record with that key
 instead of a new one and offers no key to keep; `PublrVault.openAll(base, key)` opens
 everything sealed with it. Only members read it: never the site, its staff or the plugin,

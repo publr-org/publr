@@ -29,6 +29,8 @@ pub const operations = [_]type{
     roles.RoleKeys,
     roles.SetRoleKey,
     roles.LetInRole,
+    roles.RoleVaults,
+    roles.RotateRole,
 };
 
 pub const MyKey = struct {
@@ -51,15 +53,10 @@ pub const MyKey = struct {
         std.debug.assert(@sizeOf(In) == 0);
         _ = in;
 
-        const kept = try store.person_keys.of(ctx.db, ctx.arena, try person(ctx)) orelse {
-            return .{};
-        };
+        const kept = try store.person_keys.of(ctx.db, ctx.arena, try person(ctx));
 
         return .{
-            .public_key = kept.public_key,
-            .locked = kept.locked,
-            .credential = kept.credential,
-            .salt = kept.salt,
+            .keys = try public_keys_of(ctx, kept),
         };
     }
 };
@@ -93,16 +90,22 @@ pub const SetMyKey = struct {
             }
         }
 
-        const before = try store.person_keys.of(ctx.db, ctx.arena, user);
-        const same = before != null and std.mem.eql(u8, before.?.public_key, in.public_key);
-        const dropped = if (before == null or same)
-            0
-        else
-            try store.vault_members.drop_person(ctx.db, user) +
-                try store.role_keys.drop_person(ctx.db, user);
+        const key = try key_id_of(ctx, in.public_key);
+        const kept = try store.person_keys.of(ctx.db, ctx.arena, user);
+
+        // Past the most browsers one person keeps keys for, the oldest is forgotten, with
+        // every vault's and role's key wrapped for it.
+        if (kept.len >= store.person_keys.keys_max and !has_key(kept, key)) {
+            const oldest = kept[0].key_id;
+
+            _ = try store.vault_members.drop_key(ctx.db, user, oldest);
+            _ = try store.role_keys.drop_key(ctx.db, user, oldest);
+            try store.person_keys.forget(ctx.db, user, oldest);
+        }
 
         try store.person_keys.put(ctx.db, .{
             .user_id = user,
+            .key_id = key,
             .public_key = in.public_key,
             .locked = in.locked,
             .credential = in.credential,
@@ -111,7 +114,7 @@ pub const SetMyKey = struct {
         });
 
         return .{
-            .dropped = dropped,
+            .key = key,
         };
     }
 };
@@ -148,12 +151,9 @@ pub const PublicKeys = struct {
                 return error.Invalid;
             }
 
-            const kept = try store.person_keys.of(ctx.db, ctx.arena, user) orelse continue;
+            const kept = try store.person_keys.of(ctx.db, ctx.arena, user);
 
-            try keys.append(ctx.arena, .{
-                .user = kept.user_id,
-                .public_key = kept.public_key,
-            });
+            try keys.appendSlice(ctx.arena, try public_keys_of(ctx, kept));
         }
 
         return .{
@@ -184,28 +184,29 @@ pub const Members = struct {
 
         _ = try check_vault(ctx, in.vault, in.instance);
 
+        if (in.key.len > key_len) {
+            return error.Invalid;
+        }
+
         const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
-        const own = mine(members, user);
-        // Not a member: held through a role they hold a copy of the key of, or not at all.
+        const member = mine(members, user, "") != null;
+        const own = mine(members, user, in.key);
+        // Held through a role they hold a copy of the key of, or by none of their keys.
         const by_role = if (own == null)
-            try roles.held_by_role(ctx, user, in.vault, in.instance) orelse
-                return error.NotFound
+            try roles.held_by_role(ctx, user, in.key, in.vault, in.instance)
         else
             null;
-        const listed = try ctx.arena.alloc(public.Member, members.len);
 
-        for (members, listed) |member, *item| {
-            item.* = .{
-                .user = member.user_id,
-                .added_at = member.added_at,
-            };
+        if (!member and by_role == null) {
+            return error.NotFound;
         }
 
         return .{
-            .members = listed,
+            .members = try listed_people(ctx, members),
             .wrapped = if (own) |found| found.wrapped else "",
             .role = if (by_role) |found| found.role else "",
             .role_wrapped = if (by_role) |found| found.wrapped else "",
+            .waiting = try waiting_keys(ctx, members),
         };
     }
 };
@@ -245,8 +246,8 @@ pub const LetIn = struct {
             return error.Invalid;
         }
 
-        const holds = !opening and (mine(members, user) != null or
-            try roles.held_by_role(ctx, user, in.vault, in.instance) != null);
+        const holds = !opening and (mine(members, user, "") != null or
+            try roles.held_by_role(ctx, user, "", in.vault, in.instance) != null);
 
         if (!opening and !holds) {
             return error.Denied;
@@ -258,17 +259,18 @@ pub const LetIn = struct {
                 continue;
             }
 
-            if (!sized(wrap.user) or !sized(wrap.wrapped)) {
+            if (!sized(wrap.user) or !sized(wrap.wrapped) or !sized(wrap.key)) {
                 return error.Invalid;
             }
 
-            // A key is wrapped for a public key: someone with none cannot be let in.
-            _ = try store.person_keys.of(ctx.db, ctx.arena, wrap.user) orelse {
+            // A key is wrapped for one of their public keys: one they have.
+            _ = try store.person_keys.one(ctx.db, ctx.arena, wrap.user, wrap.key) orelse {
                 return error.Invalid;
             };
 
             try store.vault_members.put(ctx.db, in.vault, in.instance, .{
                 .user_id = wrap.user,
+                .key_id = wrap.key,
                 .wrapped = wrap.wrapped,
                 .added_by = user,
                 .added_at = ctx.now_ms,
@@ -278,7 +280,7 @@ pub const LetIn = struct {
         const now = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
 
         return .{
-            .members = @intCast(now.len),
+            .members = @intCast((try listed_people(ctx, now)).len),
         };
     }
 };
@@ -312,7 +314,7 @@ pub const RemoveMember = struct {
 
         const members = try store.vault_members.of(ctx.db, ctx.arena, in.vault, in.instance);
 
-        if (mine(members, user) == null) {
+        if (mine(members, user, "") == null) {
             return error.NotFound;
         }
 
@@ -339,15 +341,19 @@ pub fn sized(text: []const u8) bool {
     return text.len > 0 and text.len <= text_len_max;
 }
 
+/// The member's row for one of their keys (`key`), or for any when `key` is empty.
 fn mine(
     members: []const store.vault_members.Member,
     user: []const u8,
+    key: []const u8,
 ) ?store.vault_members.Member {
     std.debug.assert(user.len > 0);
     std.debug.assert(members.len <= people_max);
 
     for (members) |member| {
-        if (std.mem.eql(u8, member.user_id, user)) {
+        const same_key = key.len == 0 or std.mem.eql(u8, member.key_id, key);
+
+        if (std.mem.eql(u8, member.user_id, user) and same_key) {
             return member;
         }
     }
@@ -474,4 +480,99 @@ fn name_of(ctx: *Ctx, user: []const u8) Error![]const u8 {
     const found = try store.users.find_by_id(ctx.db, ctx.arena, user) orelse return user;
 
     return found.user.display_name;
+}
+
+/// A key's id, length in hex: the first 16 bytes of its SHA-256.
+pub const key_len: u32 = 32;
+
+/// The id of a public key: the first 16 bytes of the SHA-256 of its base64 text, hex, as
+/// every browser works it out.
+pub fn key_id_of(ctx: *Ctx, public_key: []const u8) Error![]const u8 {
+    std.debug.assert(public_key.len > 0);
+    std.debug.assert(key_len == 32);
+
+    var digest: [32]u8 = undefined;
+
+    std.crypto.hash.sha2.Sha256.hash(public_key, &digest, .{});
+
+    const hex = std.fmt.bytesToHex(digest[0..16].*, .lower);
+
+    return ctx.arena.dupe(u8, &hex);
+}
+
+fn has_key(kept: []const store.person_keys.Key, key: []const u8) bool {
+    std.debug.assert(key.len == key_len);
+
+    for (kept) |one| {
+        if (std.mem.eql(u8, one.key_id, key)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+fn public_keys_of(ctx: *Ctx, kept: []const store.person_keys.Key) Error![]const public.PublicKey {
+    std.debug.assert(kept.len <= store.person_keys.keys_max);
+
+    const out = try ctx.arena.alloc(public.PublicKey, kept.len);
+
+    for (kept, out) |one, *item| {
+        item.* = .{
+            .user = one.user_id,
+            .key = one.key_id,
+            .public_key = one.public_key,
+        };
+    }
+
+    return out;
+}
+
+/// The vault's members, each once, by when they were first let in.
+fn listed_people(
+    ctx: *Ctx,
+    members: []const store.vault_members.Member,
+) Error![]const public.Member {
+    std.debug.assert(members.len <= people_max);
+
+    var listed: std.ArrayList(public.Member) = .empty;
+
+    for (members) |member| {
+        const seen = for (listed.items) |item| {
+            if (std.mem.eql(u8, item.user, member.user_id)) break true;
+        } else false;
+
+        if (!seen) {
+            try listed.append(ctx.arena, .{
+                .user = member.user_id,
+                .added_at = member.added_at,
+            });
+        }
+    }
+
+    return listed.items;
+}
+
+/// The members' keys the vault is not wrapped for yet: their other browsers.
+fn waiting_keys(
+    ctx: *Ctx,
+    members: []const store.vault_members.Member,
+) Error![]const public.PublicKey {
+    std.debug.assert(members.len <= people_max);
+
+    var waiting: std.ArrayList(public.PublicKey) = .empty;
+
+    for (try listed_people(ctx, members)) |member| {
+        for (try store.person_keys.of(ctx.db, ctx.arena, member.user)) |key| {
+            if (mine(members, member.user, key.key_id) == null) {
+                try waiting.append(ctx.arena, .{
+                    .user = key.user_id,
+                    .key = key.key_id,
+                    .public_key = key.public_key,
+                });
+            }
+        }
+    }
+
+    return waiting.items;
 }

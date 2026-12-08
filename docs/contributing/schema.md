@@ -584,36 +584,41 @@ only its holders' devices have its keys.
 
 ## `person_keys`
 
-Each person's key pair for end-to-end vaults, made in their browser: the public half in
-clear, so others can wrap a vault's key for them. The private half stays in that browser
-(`locked`, `credential` and `salt` say `this-browser`); the columns also hold one locked
-with a passkey's PRF answer, for a browser that offers it. Publr never holds it open.
+Each person's key pairs for end-to-end vaults, one per browser they use, made there: the
+public half in clear, so others can wrap a vault's key for it. The private half stays in
+that browser (`locked`, `credential` and `salt` say `this-browser`). Publr never holds it
+open. At most 32 per person: past that the oldest is forgotten, with what was wrapped for it.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `user_id` | text, primary key, references `users` | The person; cascades on delete |
-| `public_key` | text | Their public key, base64 (an uncompressed P-256 point) |
+| `user_id` | text, references `users` | The person; cascades on delete |
+| `key_id` | text | The key's id: the first 16 bytes of the public key's SHA-256, hex |
+| `public_key` | text | The public key, base64 (an uncompressed P-256 point) |
 | `locked` | text | Their private key locked with the passkey, base64 (nonce and sealed PKCS #8) |
 | `credential` | text | The passkey that unlocks it, its id in base64 |
 | `salt` | text | What the passkey is asked with, base64 |
 | `created_at` | integer | When it was kept |
 
+Primary key `(user_id, key_id)`.
+
 ## `vault_members`
 
 Who holds each end-to-end vault a plugin opened for something (`instance`, a chat's
-conversation): the vault's key wrapped for each member's public key, so only their device
-unwraps it. A person's new key drops their rows: another member lets them in again.
+conversation): the vault's key wrapped for each of each member's keys, so only their
+browsers unwrap it. A key a member's browser has none for yet is let in by the next member's
+browser that opens the vault; a wrap once given is never replaced.
 
 | Column | Type | Meaning |
 |---|---|---|
 | `vault` | text | The vault, `<plugin>.<name>` |
 | `instance` | text | What it was opened for |
 | `user_id` | text, references `users` | The member; cascades on delete |
-| `wrapped` | text | The vault's key wrapped for them, base64 |
+| `key_id` | text | Which of their keys it is wrapped for |
+| `wrapped` | text | The vault's key wrapped for it, base64 |
 | `added_by` | text | The member who let them in |
 | `added_at` | integer | When |
 
-Primary key `(vault, instance, user_id)`. Index `vault_members_user (user_id, vault)`.
+Primary key `(vault, instance, user_id, key_id)`. Index `vault_members_user (user_id, vault)`.
 
 ## `role_keys`
 
@@ -631,18 +636,20 @@ vault's key for the role. Its private half is only in `role_key_holders`, wrappe
 ## `role_key_holders`
 
 A copy of a role's private key for each person holding the role (administrators too),
-wrapped for their own public key. A holder's browser gives the copies; a person's new key
-drops theirs, and when nobody holds one any more the next holder makes a new key pair.
+wrapped for each of their keys. A holder's browser gives the copies; when nobody holds one
+any more the next holder makes a new key pair, and when someone holding a copy loses the
+role a holder's browser replaces the key, sealing every vault the role holds again.
 
 | Column | Type | Meaning |
 |---|---|---|
 | `role` | text | The role |
 | `user_id` | text, references `users` | Who holds the copy; cascades on delete |
-| `wrapped` | text | The role's private key (PKCS #8) wrapped for them, base64 |
+| `key_id` | text | Which of their keys it is wrapped for |
+| `wrapped` | text | The role's private key (PKCS #8) wrapped for it, base64 |
 | `added_by` | text | Who gave it |
 | `added_at` | integer | When |
 
-Primary key `(role, user_id)`.
+Primary key `(role, user_id, key_id)`.
 
 ## `vault_roles`
 

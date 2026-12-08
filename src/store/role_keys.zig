@@ -126,23 +126,27 @@ pub fn replace(connection: *db.Db, key: RoleKey) db.Error!void {
     try statement.exec();
 }
 
-/// The role's private key wrapped for `user_id`; null when they hold no copy.
+/// The role's private key wrapped for one of `user_id`'s keys (`key_id`), or for any of
+/// theirs when `key_id` is empty; null when they hold no such copy.
 pub fn wrapped_for(
     connection: *db.Db,
     arena: std.mem.Allocator,
     name: []const u8,
     user_id: []const u8,
+    key_id: []const u8,
 ) db.Error!?[]const u8 {
     std.debug.assert(name.len > 0);
     std.debug.assert(user_id.len > 0);
 
     var select = try connection.prepare(
-        "SELECT wrapped FROM role_key_holders WHERE role = ?1 AND user_id = ?2",
+        "SELECT wrapped FROM role_key_holders WHERE role = ?1 AND user_id = ?2 " ++
+            "AND (?3 = '' OR key_id = ?3) LIMIT 1",
     );
     defer select.finalize();
 
     try select.bind_text(1, name);
     try select.bind_text(2, user_id);
+    try select.bind_text(3, key_id);
 
     if (!try select.step()) {
         return null;
@@ -155,55 +159,63 @@ pub fn wrapped_for(
     return row.wrapped;
 }
 
-/// Gives `user_id` the role's private key, wrapped for their public key.
-pub fn hold(
-    connection: *db.Db,
-    name: []const u8,
+/// A copy of the role's private key for one person's key, wrapped for it.
+pub const Copy = struct {
+    role: []const u8,
     user_id: []const u8,
+    key_id: []const u8,
     wrapped: []const u8,
     by: []const u8,
     at: i64,
-) db.Error!void {
-    std.debug.assert(name.len > 0 and user_id.len > 0);
-    std.debug.assert(wrapped.len > 0 and by.len > 0);
+};
+
+/// Gives one of a person's keys a copy of the role's private key.
+pub fn hold(connection: *db.Db, copy: Copy) db.Error!void {
+    std.debug.assert(copy.role.len > 0 and copy.user_id.len > 0);
+    std.debug.assert(copy.key_id.len > 0 and copy.wrapped.len > 0 and copy.by.len > 0);
 
     var statement = try connection.prepare(
-        "INSERT INTO role_key_holders (role, user_id, wrapped, added_by, added_at) " ++
-            "VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (role, user_id) " ++
-            "DO UPDATE SET wrapped = ?3, added_by = ?4, added_at = ?5",
+        "INSERT INTO role_key_holders (role, user_id, key_id, wrapped, added_by, added_at) " ++
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (role, user_id, key_id) " ++
+            "DO UPDATE SET wrapped = ?4, added_by = ?5, added_at = ?6",
     );
     defer statement.finalize();
 
-    try statement.bind_text(1, name);
-    try statement.bind_text(2, user_id);
-    try statement.bind_text(3, wrapped);
-    try statement.bind_text(4, by);
-    try statement.bind_int(5, at);
+    try statement.bind_text(1, copy.role);
+    try statement.bind_text(2, copy.user_id);
+    try statement.bind_text(3, copy.key_id);
+    try statement.bind_text(4, copy.wrapped);
+    try statement.bind_text(5, copy.by);
+    try statement.bind_int(6, copy.at);
     try statement.exec();
 }
 
-/// Drops every role key wrapped for a person: their key pair changed, so none opens.
-pub fn drop_person(connection: *db.Db, user_id: []const u8) db.Error!u32 {
+/// Drops every role key copy wrapped for one of a person's keys: that browser is forgotten.
+pub fn drop_key(connection: *db.Db, user_id: []const u8, key_id: []const u8) db.Error!u32 {
     std.debug.assert(user_id.len > 0);
-    std.debug.assert(connection.transaction_depth <= 8);
+    std.debug.assert(key_id.len > 0);
 
-    var statement = try connection.prepare("DELETE FROM role_key_holders WHERE user_id = ?1");
+    var statement = try connection.prepare(
+        "DELETE FROM role_key_holders WHERE user_id = ?1 AND key_id = ?2",
+    );
     defer statement.finalize();
 
     try statement.bind_text(1, user_id);
+    try statement.bind_text(2, key_id);
     try statement.exec();
 
     return connection.changes();
 }
 
-/// Someone holding a role, with a key of their own, who has no copy of the role's key yet.
+/// One key of someone holding a role that has no copy of the role's key yet.
 pub const Waiting = struct {
     user_id: []const u8,
+    key_id: []const u8,
     public_key: []const u8,
 };
 
-/// Who holds the role `name` (administrators with them), has made their own key and holds
-/// no copy of the role's key: those a holder's browser lets in next.
+/// The keys of those holding the role `name` (administrators with them) that hold no copy
+/// of the role's key: those a holder's browser gives one to next.
 pub fn waiting(
     connection: *db.Db,
     arena: std.mem.Allocator,
@@ -213,10 +225,11 @@ pub fn waiting(
     std.debug.assert(waiting_max > 0);
 
     var select = try connection.prepare(
-        "SELECT DISTINCT r.user_id, k.public_key FROM user_roles r " ++
+        "SELECT DISTINCT r.user_id, k.key_id, k.public_key FROM user_roles r " ++
             "JOIN person_keys k ON k.user_id = r.user_id " ++
             "WHERE r.role IN (?1, ?2) AND NOT EXISTS (SELECT 1 FROM role_key_holders h " ++
-            "WHERE h.role = ?1 AND h.user_id = r.user_id) ORDER BY r.user_id LIMIT ?3",
+            "WHERE h.role = ?1 AND h.user_id = r.user_id AND h.key_id = k.key_id) " ++
+            "ORDER BY r.user_id, k.key_id LIMIT ?3",
     );
     defer select.finalize();
 
@@ -324,5 +337,116 @@ pub fn put_vault_role(connection: *db.Db, given: VaultRole) db.Error!void {
     try statement.bind_text(5, given.holder);
     try statement.bind_text(6, given.added_by);
     try statement.bind_int(7, given.added_at);
+    try statement.exec();
+}
+
+/// How many copies of the role's key are held by people who no longer hold the role (nor
+/// administer the site): while any are, the role needs a new key.
+pub fn stale(connection: *db.Db, name: []const u8) db.Error!u32 {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare(
+        "SELECT count(*) FROM role_key_holders h WHERE h.role = ?1 AND NOT EXISTS " ++
+            "(SELECT 1 FROM user_roles r WHERE r.user_id = h.user_id AND r.role IN (?1, ?2))",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, name);
+    try select.bind_text(2, role.admin);
+
+    std.debug.assert(try select.step());
+
+    return @intCast(select.read_int());
+}
+
+/// Every key of those holding the role `name` (administrators with them): who a new key
+/// of the role is wrapped for.
+pub fn holder_keys(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    name: []const u8,
+) db.Error![]const Waiting {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(waiting_max > 0);
+
+    var select = try connection.prepare(
+        "SELECT DISTINCT r.user_id, k.key_id, k.public_key FROM user_roles r " ++
+            "JOIN person_keys k ON k.user_id = r.user_id WHERE r.role IN (?1, ?2) " ++
+            "ORDER BY r.user_id, k.key_id LIMIT ?3",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, name);
+    try select.bind_text(2, role.admin);
+    try select.bind_int(3, waiting_max);
+
+    var found: std.ArrayList(Waiting) = .empty;
+
+    while (try select.step()) {
+        found.append(arena, try select.read(Waiting, arena)) catch return error.OutOfMemory;
+    }
+
+    return found.items;
+}
+
+/// Most vaults one role's new key seals again in one write.
+pub const rotated_max: u32 = 2000;
+
+/// The vaults whose key is wrapped for the role, by vault and instance, `limit` from
+/// `offset`.
+pub fn role_vaults(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    name: []const u8,
+    offset: u32,
+    limit: u32,
+) db.Error![]const VaultRole {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(limit > 0 and limit <= rotated_max);
+
+    var select = try connection.prepare(
+        "SELECT vault, instance, role, wrapped, holder, added_by, added_at FROM vault_roles " ++
+            "WHERE role = ?1 ORDER BY vault, instance LIMIT ?2 OFFSET ?3",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, name);
+    try select.bind_int(2, limit);
+    try select.bind_int(3, offset);
+
+    var found: std.ArrayList(VaultRole) = .empty;
+
+    while (try select.step()) {
+        found.append(arena, try select.read(VaultRole, arena)) catch return error.OutOfMemory;
+    }
+
+    return found.items;
+}
+
+/// How many vaults' keys are wrapped for the role.
+pub fn role_vault_count(connection: *db.Db, name: []const u8) db.Error!u32 {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT count(*) FROM vault_roles WHERE role = ?1");
+    defer select.finalize();
+
+    try select.bind_text(1, name);
+
+    std.debug.assert(try select.step());
+
+    return @intCast(select.read_int());
+}
+
+/// Drops every copy of the role's key: a new key replaces it.
+pub fn drop_copies(connection: *db.Db, name: []const u8) db.Error!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var statement = try connection.prepare("DELETE FROM role_key_holders WHERE role = ?1");
+    defer statement.finalize();
+
+    try statement.bind_text(1, name);
     try statement.exec();
 }

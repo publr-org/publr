@@ -1,6 +1,6 @@
 //! Who holds each end-to-end vault a plugin opened (a chat's conversation, `instance`): one
-//! row per member, the vault's key wrapped for their public key. Only a member's device
-//! unwraps it; Publr keeps it as it came.
+//! row per member's key (one per browser they use), the vault's key wrapped for it. Only that
+//! browser unwraps it; Publr keeps it as it came.
 const std = @import("std");
 const db = @import("../lib/db.zig");
 
@@ -9,6 +9,7 @@ pub const members_max: u32 = 200;
 
 pub const Member = struct {
     user_id: []const u8,
+    key_id: []const u8,
     wrapped: []const u8,
     added_by: []const u8,
     added_at: i64,
@@ -25,8 +26,8 @@ pub fn of(
     std.debug.assert(instance.len > 0);
 
     var select = try connection.prepare(
-        "SELECT user_id, wrapped, added_by, added_at FROM vault_members " ++
-            "WHERE vault = ?1 AND instance = ?2 ORDER BY added_at, user_id LIMIT ?3",
+        "SELECT user_id, key_id, wrapped, added_by, added_at FROM vault_members " ++
+            "WHERE vault = ?1 AND instance = ?2 ORDER BY added_at, user_id, key_id LIMIT ?3",
     );
     defer select.finalize();
 
@@ -54,20 +55,22 @@ pub fn put(
 ) db.Error!void {
     std.debug.assert(vault.len > 0 and instance.len > 0);
     std.debug.assert(member.user_id.len > 0 and member.wrapped.len > 0);
+    std.debug.assert(member.key_id.len > 0);
 
     var statement = try connection.prepare(
-        "INSERT INTO vault_members (vault, instance, user_id, wrapped, added_by, added_at) " ++
-            "VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (vault, instance, user_id) " ++
-            "DO UPDATE SET wrapped = ?4, added_by = ?5, added_at = ?6",
+        "INSERT INTO vault_members (vault, instance, user_id, key_id, wrapped, added_by, " ++
+            "added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (vault, instance, " ++
+            "user_id, key_id) DO NOTHING",
     );
     defer statement.finalize();
 
     try statement.bind_text(1, vault);
     try statement.bind_text(2, instance);
     try statement.bind_text(3, member.user_id);
-    try statement.bind_text(4, member.wrapped);
-    try statement.bind_text(5, member.added_by);
-    try statement.bind_int(6, member.added_at);
+    try statement.bind_text(4, member.key_id);
+    try statement.bind_text(5, member.wrapped);
+    try statement.bind_text(6, member.added_by);
+    try statement.bind_int(7, member.added_at);
     try statement.exec();
 }
 
@@ -94,15 +97,19 @@ pub fn remove(
     return connection.changes() > 0;
 }
 
-/// Drops every key wrapped for a person: their key pair changed, so none opens any more.
-pub fn drop_person(connection: *db.Db, user_id: []const u8) db.Error!u32 {
+/// Drops every vault's key wrapped for one of a person's keys: the browser holding it is
+/// forgotten.
+pub fn drop_key(connection: *db.Db, user_id: []const u8, key_id: []const u8) db.Error!u32 {
     std.debug.assert(user_id.len > 0);
-    std.debug.assert(connection.transaction_depth <= 8);
+    std.debug.assert(key_id.len > 0);
 
-    var statement = try connection.prepare("DELETE FROM vault_members WHERE user_id = ?1");
+    var statement = try connection.prepare(
+        "DELETE FROM vault_members WHERE user_id = ?1 AND key_id = ?2",
+    );
     defer statement.finalize();
 
     try statement.bind_text(1, user_id);
+    try statement.bind_text(2, key_id);
     try statement.exec();
 
     return connection.changes();
@@ -129,10 +136,11 @@ pub fn page(
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT m.vault, m.instance, m.user_id, m.added_by, m.added_at FROM vault_members m " ++
-            "JOIN (SELECT DISTINCT vault, instance FROM vault_members ORDER BY vault, instance " ++
-            "LIMIT ?1 OFFSET ?2) p ON p.vault = m.vault AND p.instance = m.instance " ++
-            "ORDER BY m.vault, m.instance, m.added_at, m.user_id",
+        "SELECT m.vault, m.instance, m.user_id, m.added_by, min(m.added_at) AS added_at " ++
+            "FROM vault_members m JOIN (SELECT DISTINCT vault, instance FROM vault_members " ++
+            "ORDER BY vault, instance LIMIT ?1 OFFSET ?2) p ON p.vault = m.vault " ++
+            "AND p.instance = m.instance GROUP BY m.vault, m.instance, m.user_id " ++
+            "ORDER BY m.vault, m.instance, added_at, m.user_id",
     );
     defer select.finalize();
 
@@ -177,8 +185,9 @@ pub fn of_instance(
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT vault, instance, user_id, added_by, added_at FROM vault_members " ++
-            "WHERE instance = ?1 ORDER BY added_at, user_id LIMIT ?2",
+        "SELECT vault, instance, user_id, added_by, min(added_at) AS added_at " ++
+            "FROM vault_members WHERE instance = ?1 GROUP BY vault, user_id " ++
+            "ORDER BY added_at, user_id LIMIT ?2",
     );
     defer select.finalize();
 
