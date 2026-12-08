@@ -245,7 +245,7 @@ test "a role holds an applicant's vault: every recruiter opens it, nobody else" 
         .role = recruiter,
     });
 
-    try std.testing.expectEqual(@as(u32, 1), held.total);
+    try std.testing.expectEqual(@as(u32, 1), held.left);
     try std.testing.expectEqual(@as(usize, 1), held.holders.len);
 
     const copies = [_]shapes.Wrap{.{
@@ -254,27 +254,47 @@ test "a role holds an applicant's vault: every recruiter opens it, nobody else" 
         .wrapped = "new-role-for-adam",
     }};
     const none: []const shapes.RoleVault = &.{};
-    const partial = registry.SDK.dispatch(&as_adam, roles.RotateRole, .{
+
+    // In steps: the first names the new key and its copies, sealing nothing yet; the vault
+    // still opens with the old key until the last step.
+    const first = try registry.SDK.dispatch(&as_adam, roles.RotateRole, .{
         .role = recruiter,
         .public_key = "new-role-public",
         .copies = &copies,
         .vaults = none,
     });
 
-    try std.testing.expectError(error.Invalid, partial);
+    try std.testing.expect(!first.done);
+    try std.testing.expectEqual(@as(u32, 1), first.left);
+
+    const meanwhile = try registry.SDK.dispatch(&as_adam, vault.Members, .{
+        .vault = "recruiting.applications",
+        .instance = application,
+        .key = &key_of("Adam"),
+    });
+
+    try std.testing.expectEqualStrings("vault-for-role", meanwhile.role_wrapped);
+
+    const elsewhere = registry.SDK.dispatch(&as_adam, roles.RotateRole, .{
+        .role = recruiter,
+        .public_key = "another-public",
+        .vaults = none,
+    });
+
+    try std.testing.expectError(error.Conflict, elsewhere);
 
     const resealed = [_]shapes.RoleVault{.{
         .vault = "recruiting.applications",
         .instance = application,
         .wrapped = "vault-for-new-role",
     }};
-
-    _ = try registry.SDK.dispatch(&as_adam, roles.RotateRole, .{
+    const last = try registry.SDK.dispatch(&as_adam, roles.RotateRole, .{
         .role = recruiter,
         .public_key = "new-role-public",
-        .copies = &copies,
         .vaults = &resealed,
     });
+
+    try std.testing.expect(last.done);
 
     const after = try registry.SDK.dispatch(&as_adam, vault.Members, .{
         .vault = "recruiting.applications",
@@ -289,5 +309,18 @@ test "a role holds an applicant's vault: every recruiter opens it, nobody else" 
     });
 
     try std.testing.expect(!settled.roles[0].rotate);
+    try std.testing.expect(!settled.roles[0].rotating);
     try std.testing.expectEqualStrings("new-role-public", settled.roles[0].public_key);
+    try std.testing.expectEqualStrings("new-role-for-adam", settled.roles[0].wrapped);
+
+    // Ann forgets her only browser's key: nothing opens for it any more.
+    const forgot = try registry.SDK.dispatch(&as_ann, vault.ForgetMyKey, .{
+        .key = &key_of("Ann"),
+    });
+
+    try std.testing.expect(forgot.forgotten);
+    try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&as_ann, vault.Members, .{
+        .vault = "recruiting.applications",
+        .instance = application,
+    }));
 }

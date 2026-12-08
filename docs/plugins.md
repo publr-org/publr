@@ -1735,8 +1735,12 @@ wrapped for the role too, so everyone holding the role opens every application, 
 before they were given it included, and nobody else does: applicants never read each
 other's. In the admin, a record sealed in such a vault opens in the holder's own browser.
 When someone loses the role, a holder's browser gives the role a new key pair on its next
-admin page, seals every vault the role holds again for it and gives copies to those holding
-the role now; who lost it gets nothing more. The test plugin `recruiting` is a whole
+admin page, seals every vault the role holds again for it, 500 a step, and gives copies to
+those holding the role now; everything opens with the old key until the last step, and any
+holder's browser carries on a replacement another left; who lost the role gets nothing more.
+Each person sees their browsers' keys on their own page in the admin and forgets one they
+no longer use (`vault.forget_my_key`; `PublrVault.myKeys()` and `PublrVault.forgetKey(key)`
+give a site's own account page the same). The test plugin `recruiting` is a whole
 example. A form marked
 `data-publr-vault="<vault>" data-publr-instance="<id>"` seals its record with that key
 instead of a new one and offers no key to keep; `PublrVault.openAll(base, key)` opens

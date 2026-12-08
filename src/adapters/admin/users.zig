@@ -2,6 +2,7 @@
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
+const store = @import("../../store.zig");
 const user_operations = @import("../../operations/user.zig");
 const role_operations = @import("../../operations/role.zig");
 const settings_nav = @import("settings_nav.zig");
@@ -504,8 +505,85 @@ fn render_form(session: *Session, status: admin.Status, shape: Shape) Error!void
         .languages = try editor.languages_of(views.UserForm.LanguagesItem, session),
         .problems = shape.problems,
         .identities = if (mine) try identities_of(session, me) else &.{},
+        .browser_keys = if (mine) try browser_keys_of(session, own) else &.{},
         .connect = if (mine) try connect_of(session, own) else &.{},
     }, .{});
+}
+
+/// Your browsers' keys for end-to-end vaults, each with where to forget it.
+fn browser_keys_of(
+    session: *Session,
+    own: []const u8,
+) Error![]const views.UserForm.Browser_keysItem {
+    std.debug.assert(own.len > 0);
+    std.debug.assert(session.signed_in());
+
+    const arena = session.arena;
+    const vault_people = @import("../../operations/vault_people.zig");
+    const mine = registry.SDK.dispatch(&session.ctx, vault_people.MyKey, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else &.{};
+    };
+    const kept = store.person_keys.of(
+        session.ctx.db,
+        arena,
+        session.ctx.caller.user_id().?,
+    ) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else &.{};
+    const items = try arena.alloc(views.UserForm.Browser_keysItem, mine.keys.len);
+
+    for (mine.keys, items) |key, *item| {
+        const made = for (kept) |one| {
+            if (std.mem.eql(u8, one.key_id, key.key)) break one.created_at;
+        } else 0;
+
+        item.* = .{
+            .label = try session.translated("Key {id}", .{
+                .values = &.{.{
+                    .name = "id",
+                    .value = key.key[0..@min(key.key.len, 8)],
+                }},
+            }),
+            .detail = try session.translated("Made {when}", .{
+                .values = &.{.{
+                    .name = "when",
+                    .value = admin.time_text(arena, session.local_ms(made)),
+                }},
+            }),
+            .action = try std.fmt.allocPrint(arena, "{s}/vault-keys/{s}/forget", .{
+                own,
+                key.key,
+            }),
+        };
+    }
+
+    return items;
+}
+
+/// Forgets one of your browsers' keys, from your own page.
+pub fn forget_key(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .post);
+    std.debug.assert(ctx.user_data != null);
+
+    var post = try admin.accept(request, response, ctx, back) orelse return;
+    const session = &post.session;
+    const id = try admin.param(session, "id", back) orelse return;
+    const key = try admin.param(session, "key", back) orelse return;
+    const me = session.ctx.caller.user_id() orelse "";
+
+    // Only your own: someone else's browsers are theirs to forget.
+    if (!std.mem.eql(u8, id, me)) {
+        return admin.fail(session, error.Denied, back);
+    }
+
+    const vault_people = @import("../../operations/vault_people.zig");
+
+    _ = registry.SDK.dispatch(&session.ctx, vault_people.ForgetMyKey, .{
+        .key = key,
+    }) catch |err| return admin.fail(session, err, back);
+
+    try response.redirect(.see_other, try std.fmt.allocPrint(session.arena, "{s}/{s}", .{
+        back,
+        id,
+    }));
 }
 
 /// Your account's linked identities, by provider label: a passkey by its id, the rest by

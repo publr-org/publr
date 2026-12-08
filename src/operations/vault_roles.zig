@@ -70,6 +70,7 @@ pub const RoleKeys = struct {
                 .holds = holding,
                 .orphaned = key != null and try store.role_keys.copies(ctx.db, role_name) == 0,
                 .rotate = holding and try store.role_keys.stale(ctx.db, role_name) > 0,
+                .rotating = holding and key != null and key.?.next_public_key.len > 0,
             });
 
             // Only one holding a copy can give it on.
@@ -398,13 +399,10 @@ pub const RoleVaults = struct {
 
         try check_holder(ctx, in.role, user);
 
-        const rows = try store.role_keys.role_vaults(
-            ctx.db,
-            ctx.arena,
-            in.role,
-            in.offset,
-            in.limit,
-        );
+        const key = try store.role_keys.key_of(ctx.db, ctx.arena, in.role) orelse {
+            return error.NotFound;
+        };
+        const rows = try store.role_keys.role_vaults(ctx.db, ctx.arena, in.role, in.limit);
         const vaults = try ctx.arena.alloc(public.RoleVault, rows.len);
 
         for (rows, vaults) |row, *item| {
@@ -418,18 +416,19 @@ pub const RoleVaults = struct {
         const keys = try store.role_keys.holder_keys(ctx.db, ctx.arena, in.role);
         const holders = try ctx.arena.alloc(public.PublicKey, keys.len);
 
-        for (keys, holders) |key, *item| {
+        for (keys, holders) |one, *item| {
             item.* = .{
-                .user = key.user_id,
-                .key = key.key_id,
-                .public_key = key.public_key,
+                .user = one.user_id,
+                .key = one.key_id,
+                .public_key = one.public_key,
             };
         }
 
         return .{
             .vaults = vaults,
             .holders = holders,
-            .total = try store.role_keys.role_vault_count(ctx.db, in.role),
+            .left = try store.role_keys.role_vault_count(ctx.db, in.role),
+            .next_public_key = key.next_public_key,
         };
     }
 };
@@ -456,7 +455,7 @@ pub const RotateRole = struct {
 
         const user = try people.person(ctx);
         const sized = people.sized(in.role) and people.sized(in.public_key) and
-            in.copies.len > 0 and in.copies.len <= store.role_keys.waiting_max and
+            in.copies.len <= store.role_keys.waiting_max and
             in.vaults.len <= store.role_keys.rotated_max;
 
         if (!sized) {
@@ -465,69 +464,93 @@ pub const RotateRole = struct {
 
         try check_holder(ctx, in.role, user);
 
-        // Every vault the role holds is sealed again, or the old key would still open some.
-        if (in.vaults.len != try store.role_keys.role_vault_count(ctx.db, in.role)) {
-            return error.Invalid;
-        }
+        const key = try store.role_keys.key_of(ctx.db, ctx.arena, in.role) orelse {
+            return error.NotFound;
+        };
 
-        try store.role_keys.replace(ctx.db, .{
-            .role = in.role,
-            .public_key = in.public_key,
-            .made_by = user,
-            .made_at = ctx.now_ms,
-        });
-        try store.role_keys.drop_copies(ctx.db, in.role);
-
-        for (in.copies) |copy| {
-            const given = people.sized(copy.user) and people.sized(copy.key) and
-                people.sized(copy.wrapped);
-
-            if (!given or !try account_holds(ctx, copy.user, in.role)) {
+        // The first step names the new key and gives its copies; every later one carries on
+        // with that key, whoever's browser takes it.
+        if (key.next_public_key.len == 0) {
+            if (in.copies.len == 0) {
                 return error.Invalid;
             }
 
-            _ = try store.person_keys.one(ctx.db, ctx.arena, copy.user, copy.key) orelse {
-                return error.Invalid;
-            };
-
-            try store.role_keys.hold(ctx.db, .{
-                .role = in.role,
-                .user_id = copy.user,
-                .key_id = copy.key,
-                .wrapped = copy.wrapped,
-                .by = user,
-                .at = ctx.now_ms,
-            });
+            try store.role_keys.start_next(ctx.db, in.role, in.public_key);
+            try next_copies(ctx, in.role, in.copies, user);
+        } else if (!std.mem.eql(u8, key.next_public_key, in.public_key)) {
+            return error.Conflict;
+        } else if (in.copies.len > 0) {
+            try next_copies(ctx, in.role, in.copies, user);
         }
 
         for (in.vaults) |sealed| {
-            if (!people.sized(sealed.wrapped)) {
+            const given = people.sized(sealed.vault) and people.sized(sealed.instance) and
+                people.sized(sealed.wrapped);
+
+            if (!given) {
                 return error.Invalid;
             }
 
-            const before = try store.role_keys.vault_roles(
+            const known = try store.role_keys.seal_next(
                 ctx.db,
-                ctx.arena,
                 sealed.vault,
                 sealed.instance,
+                in.role,
+                sealed.wrapped,
             );
-            const row = for (before) |found| {
-                if (std.mem.eql(u8, found.role, in.role)) break found;
-            } else return error.Invalid;
 
-            var again = row;
+            if (!known) {
+                return error.Invalid;
+            }
+        }
 
-            again.wrapped = sealed.wrapped;
-            again.added_by = user;
-            again.added_at = ctx.now_ms;
-            try store.role_keys.put_vault_role(ctx.db, again);
+        const left = try store.role_keys.role_vault_count(ctx.db, in.role);
+
+        // The last vault sealed: the new key takes over in this same write.
+        if (left == 0) {
+            try store.role_keys.finish_next(ctx.db, in.role);
         }
 
         return .{
-            .vaults = @intCast(in.vaults.len),
+            .sealed = @intCast(in.vaults.len),
+            .left = left,
+            .done = left == 0,
         };
     }
 };
+
+/// The next key's copies, each for a key of someone holding the role now.
+fn next_copies(
+    ctx: *Ctx,
+    role_name: []const u8,
+    copies: []const public.Wrap,
+    by: []const u8,
+) Error!void {
+    std.debug.assert(role_name.len > 0);
+    std.debug.assert(by.len > 0);
+
+    for (copies) |copy| {
+        const given = people.sized(copy.user) and people.sized(copy.key) and
+            people.sized(copy.wrapped);
+
+        if (!given or !try account_holds(ctx, copy.user, role_name)) {
+            return error.Invalid;
+        }
+
+        _ = try store.person_keys.one(ctx.db, ctx.arena, copy.user, copy.key) orelse {
+            return error.Invalid;
+        };
+
+        try store.role_keys.hold_next(ctx.db, .{
+            .role = role_name,
+            .user_id = copy.user,
+            .key_id = copy.key,
+            .wrapped = copy.wrapped,
+            .by = by,
+            .at = ctx.now_ms,
+        });
+    }
+}
 
 /// Someone holding the role now and a copy of its key, or refused.
 fn check_holder(ctx: *Ctx, role_name: []const u8, user: []const u8) Error!void {

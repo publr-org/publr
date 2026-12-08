@@ -45,6 +45,8 @@ export type UserFormProps = {
    * email, a passkey), and the providers it can add, each opening `/auth/<provider>`. */
   identities?: Array<{ label: string; detail: string }>;
   connect?: Array<{ label: string; href: string; way: string }>;
+  /** Your browsers' keys for end-to-end vaults, each with where to forget it. */
+  browser_keys?: Array<{ label: string; detail: string; action: string }>;
 };
 
 /** One account: its name, email and roles. A new account is invited with a set-password
@@ -68,6 +70,7 @@ export function UserForm({
   problems,
   identities = [],
   connect = [],
+  browser_keys = [],
 }: UserFormProps) {
   return (
     <FormPage
@@ -120,6 +123,23 @@ export function UserForm({
                     ? Publr.t("Add a passkey")
                     : Publr.t("Connect {provider}", { provider: provider.label })}
                 </Button>
+              ))}
+            </EditorAsideSection>
+          )}
+          {is_me && browser_keys.length > 0 && (
+            <EditorAsideSection title={Publr.t("Browser keys")}>
+              <Text as="p" variant="body-sm" tone="muted">
+                {Publr.t("Each browser you use has its own key for end-to-end vaults. Forget one you no longer use: your other browsers still open everything.")}
+              </Text>
+              {browser_keys.map((key) => (
+                <form method="post" action={key.action} class="flex items-center justify-between gap-2">
+                  <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                  <div class="flex min-w-0 flex-col">
+                    <Text as="p" variant="body-sm">{key.label}</Text>
+                    <Text as="p" variant="body-sm" tone="muted">{key.detail}</Text>
+                  </div>
+                  <Button type="submit" hierarchy="tertiary" size="sm">{Publr.t("Forget")}</Button>
+                </form>
               ))}
             </EditorAsideSection>
           )}

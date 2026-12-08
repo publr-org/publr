@@ -632,6 +632,7 @@ vault's key for the role. Its private half is only in `role_key_holders`, wrappe
 | `public_key` | text | Its public key, base64 (an uncompressed P-256 point) |
 | `made_by` | text | Who made it |
 | `made_at` | integer | When |
+| `next_public_key` | text | While a new key is on its way, vault by vault: its public half; empty otherwise |
 
 ## `role_key_holders`
 
@@ -651,6 +652,23 @@ role a holder's browser replaces the key, sealing every vault the role holds aga
 
 Primary key `(role, user_id, key_id)`.
 
+## `role_key_next`
+
+The copies of a role's next key, while it is on its way: the same columns as
+`role_key_holders`, wrapped for each key of everyone holding the role when it began. They
+become `role_key_holders` in the write that seals the last vault.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `role` | text | The role |
+| `user_id` | text, references `users` | Who the copy is for; cascades on delete |
+| `key_id` | text | Which of their keys it is wrapped for |
+| `wrapped` | text | The next private key (PKCS #8) wrapped for it, base64 |
+| `added_by` | text | Who made it |
+| `added_at` | integer | When |
+
+Primary key `(role, user_id, key_id)`.
+
 ## `vault_roles`
 
 An end-to-end vault's key wrapped for each role it names, beside the fingerprint of that key
@@ -665,6 +683,7 @@ An end-to-end vault's key wrapped for each role it names, beside the fingerprint
 | `holder` | text | The first 16 bytes of the vault key's SHA-256, hex |
 | `added_by` | text | The member who wrapped it |
 | `added_at` | integer | When |
+| `next_wrapped` | text | While the role's next key is on its way: the vault's key wrapped for it; empty until this vault is sealed for it |
 
 Primary key `(vault, instance, role)`. Index `vault_roles_holder (holder)`.
 

@@ -31,6 +31,7 @@ pub const operations = [_]type{
     roles.LetInRole,
     roles.RoleVaults,
     roles.RotateRole,
+    ForgetMyKey,
 };
 
 pub const MyKey = struct {
@@ -115,6 +116,48 @@ pub const SetMyKey = struct {
 
         return .{
             .key = key,
+        };
+    }
+};
+
+pub const ForgetMyKey = struct {
+    pub const shape = public.ForgetMyKey;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const open = shape.open;
+    pub const example_signed_in = shape.example_signed_in;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        const user = try person(ctx);
+
+        if (!sized(in.key) or in.key.len > key_len) {
+            return error.Invalid;
+        }
+
+        _ = try store.person_keys.one(ctx.db, ctx.arena, user, in.key) orelse {
+            return .{
+                .forgotten = false,
+            };
+        };
+
+        // What was wrapped for the browser goes with its key: nothing opens for it again.
+        _ = try store.vault_members.drop_key(ctx.db, user, in.key);
+        _ = try store.role_keys.drop_key(ctx.db, user, in.key);
+        try store.person_keys.forget(ctx.db, user, in.key);
+
+        return .{
+            .forgotten = true,
         };
     }
 };

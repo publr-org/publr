@@ -371,6 +371,9 @@ pub const RoleKey = struct {
     /// Whether someone holding a copy no longer holds the role: a holder's browser gives the
     /// role a new key and seals its vaults again (`vault.rotate_role`)
     rotate: bool = false,
+    /// Whether a new key is on its way, some vaults sealed for it: a holder's browser seals
+    /// the rest (`vault.role_vaults`, `vault.rotate_role`)
+    rotating: bool = false,
 };
 
 /// One key of someone holding a role that has no copy of its key yet.
@@ -521,22 +524,23 @@ pub const RoleVaults = struct {
     pub const name = "vault.role_vaults";
     pub const description = "Read the vaults a role holds, to give the role a new key";
     pub const details =
-        \\Someone holding a copy of the role's key, while it needs a new one (`rotate`): each
-        \\vault's key wrapped for the role, for their browser to seal again with the new key,
-        \\and the keys of everyone holding the role now, for the new key's copies.
+        \\Someone holding the role and a copy of its key, while it needs a new one (`rotate`) or
+        \\one is on its way (`rotating`): the next vaults not yet sealed for the new key, each
+        \\one's key wrapped for the role, for their browser to seal again; the new key's public
+        \\half once one is on its way; and the keys of everyone holding the role now.
     ;
     pub const kind: operation.Kind = .read;
     pub const open = true;
     pub const example_signed_in = true;
     pub const In = struct {
         role: []const u8,
-        offset: u32 = 0,
         limit: u32 = 500,
     };
     pub const Out = struct {
         vaults: []const RoleVault,
         holders: []const PublicKey,
-        total: u32,
+        left: u32,
+        next_public_key: []const u8 = "",
     };
     pub const example: In = .{
         .role = "jobs.recruiter",
@@ -552,28 +556,30 @@ pub const RoleVaults = struct {
             .key = "5f1c0a9e2b7d4c3a8e6f1b2c3d4e5f60",
             .public_key = "BEx3…",
         }},
-        .total = 1,
+        .left = 1,
     };
     pub const field_docs: operation.Docs(In) = .{
         .role = "The role",
-        .offset = "How many vaults to skip",
-        .limit = "How many to list, at most 2000",
+        .limit = "How many vaults to list, at most 500",
     };
     pub const output_docs: operation.Docs(Out) = .{
-        .vaults = "Each vault's key wrapped for the role",
+        .vaults = "The next vaults to seal for the new key, each one's key wrapped for the role",
         .holders = "Every key of everyone holding the role now (administrators too)",
-        .total = "How many vaults the role holds",
+        .left = "How many vaults are not yet sealed for the new key",
+        .next_public_key = "The new key's public half, once one is on its way; empty before",
     };
 };
 
 pub const RotateRole = struct {
     pub const name = "vault.rotate_role";
-    pub const description = "Give a role a new key, sealing its vaults again";
+    pub const description = "Give a role a new key, sealing its vaults again in steps";
     pub const details =
-        \\Someone holding a copy of the role's key, once someone no longer holds the role: the
-        \\new key pair their browser made, its private key wrapped for every key of everyone
-        \\holding the role now, and every vault the role holds sealed again for the new key.
-        \\The old key and every copy of it are gone; who lost the role gets nothing new.
+        \\Someone holding the role and a copy of its key, once someone no longer holds the role.
+        \\The first step gives the new key's public half and its private half wrapped for every
+        \\key of everyone holding the role now (`copies`); every step seals up to 500 vaults
+        \\for it. Until the last one is sealed, everything opens with the old key; then the new
+        \\key replaces it, its copies the old ones, in the same write. Any holder's browser can
+        \\carry on what another started.
     ;
     pub const kind: operation.Kind = .write;
     pub const open = true;
@@ -582,11 +588,13 @@ pub const RotateRole = struct {
     pub const In = struct {
         role: []const u8,
         public_key: []const u8,
-        copies: []const Wrap,
+        copies: []const Wrap = &.{},
         vaults: []const RoleVault,
     };
     pub const Out = struct {
-        vaults: u32,
+        sealed: u32,
+        left: u32,
+        done: bool,
     };
     pub const example: In = .{
         .role = "jobs.recruiter",
@@ -603,15 +611,51 @@ pub const RotateRole = struct {
         }},
     };
     pub const example_out: Out = .{
-        .vaults = 1,
+        .sealed = 1,
+        .left = 0,
+        .done = true,
     };
     pub const field_docs: operation.Docs(In) = .{
         .role = "The role",
-        .public_key = "Its new public key, base64",
-        .copies = "Its new private key wrapped for each key of everyone holding the role",
-        .vaults = "Every vault the role holds, its key wrapped for the new public key",
+        .public_key = "The new public key, base64: the same on every step",
+        .copies = "On the first step: the new private key wrapped for each key of everyone " ++
+            "holding the role",
+        .vaults = "Up to 500 vaults, each one's key wrapped for the new public key",
     };
     pub const output_docs: operation.Docs(Out) = .{
-        .vaults = "How many vaults were sealed again",
+        .sealed = "How many vaults this step sealed",
+        .left = "How many are still to seal",
+        .done = "Whether the new key replaced the old one",
+    };
+};
+
+pub const ForgetMyKey = struct {
+    pub const name = "vault.forget_my_key";
+    pub const description = "Forget one of your browsers' keys";
+    pub const details =
+        \\Any signed-in account, for itself: a browser it no longer uses. Every vault's and
+        \\role's key wrapped for it goes with it; what that browser opened stays readable in the
+        \\person's other browsers. Used again, that browser makes a new key and is let in again.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const open = true;
+    pub const example_signed_in = true;
+    pub const In = struct {
+        key: []const u8,
+    };
+    pub const Out = struct {
+        forgotten: bool,
+    };
+    pub const example: In = .{
+        .key = "5f1c0a9e2b7d4c3a8e6f1b2c3d4e5f60",
+    };
+    pub const example_out: Out = .{
+        .forgotten = true,
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .key = "The key, by id (`vault my_key` lists them)",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .forgotten = "Whether it was one of yours",
     };
 };

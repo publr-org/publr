@@ -15,7 +15,7 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/settings/security/vaults";
-pub const routes_count: u32 = 2;
+pub const routes_count: u32 = 3;
 /// The sealing script, served on the admin's own address: staff make their key here, hold
 /// roles' keys and open what vaults their roles hold, in this browser.
 pub const script_path = "/admin/vault.js";
@@ -26,6 +26,11 @@ pub fn register(router: anytype) void {
 
     router.get(back, &list);
     router.get(script_path, &script);
+    // A person forgets one of their browsers' keys from their own page in Users.
+    router.post(
+        "/admin/settings/users/:id/vault-keys/:key/forget",
+        &@import("users.zig").forget_key,
+    );
 }
 
 fn script(request: *Request, response: *Response, ctx: *Context) Error!void {

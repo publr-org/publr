@@ -18,6 +18,8 @@ pub const RoleKey = struct {
     public_key: []const u8,
     made_by: []const u8,
     made_at: i64,
+    /// While the role's key is being replaced, vault by vault: the new public key.
+    next_public_key: []const u8 = "",
 };
 
 /// Most roles every vault on a site names together.
@@ -61,7 +63,8 @@ pub fn key_of(connection: *db.Db, arena: std.mem.Allocator, name: []const u8) db
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT role, public_key, made_by, made_at FROM role_keys WHERE role = ?1",
+        "SELECT role, public_key, made_by, made_at, next_public_key FROM role_keys " ++
+            "WHERE role = ?1",
     );
     defer select.finalize();
 
@@ -115,7 +118,8 @@ pub fn replace(connection: *db.Db, key: RoleKey) db.Error!void {
     std.debug.assert(key.made_by.len > 0);
 
     var statement = try connection.prepare(
-        "UPDATE role_keys SET public_key = ?2, made_by = ?3, made_at = ?4 WHERE role = ?1",
+        "UPDATE role_keys SET public_key = ?2, made_by = ?3, made_at = ?4, " ++
+            "next_public_key = '' WHERE role = ?1",
     );
     defer statement.finalize();
 
@@ -124,6 +128,20 @@ pub fn replace(connection: *db.Db, key: RoleKey) db.Error!void {
     try statement.bind_text(3, key.made_by);
     try statement.bind_int(4, key.made_at);
     try statement.exec();
+
+    // A replacement on its way for the old key is dropped with it.
+    const dropped = [_][:0]const u8{
+        "UPDATE vault_roles SET next_wrapped = '' WHERE role = ?1",
+        "DELETE FROM role_key_next WHERE role = ?1",
+    };
+
+    inline for (dropped) |step| {
+        var drop = try connection.prepare(step);
+        defer drop.finalize();
+
+        try drop.bind_text(1, key.role);
+        try drop.exec();
+    }
 }
 
 /// The role's private key wrapped for one of `user_id`'s keys (`key_id`), or for any of
@@ -190,10 +208,20 @@ pub fn hold(connection: *db.Db, copy: Copy) db.Error!void {
     try statement.exec();
 }
 
-/// Drops every role key copy wrapped for one of a person's keys: that browser is forgotten.
+/// Drops every role key copy wrapped for one of a person's keys, the next key's too: that
+/// browser is forgotten.
 pub fn drop_key(connection: *db.Db, user_id: []const u8, key_id: []const u8) db.Error!u32 {
     std.debug.assert(user_id.len > 0);
     std.debug.assert(key_id.len > 0);
+
+    var next = try connection.prepare(
+        "DELETE FROM role_key_next WHERE user_id = ?1 AND key_id = ?2",
+    );
+    defer next.finalize();
+
+    try next.bind_text(1, user_id);
+    try next.bind_text(2, key_id);
+    try next.exec();
 
     var statement = try connection.prepare(
         "DELETE FROM role_key_holders WHERE user_id = ?1 AND key_id = ?2",
@@ -390,16 +418,15 @@ pub fn holder_keys(
     return found.items;
 }
 
-/// Most vaults one role's new key seals again in one write.
-pub const rotated_max: u32 = 2000;
+/// Most vaults one write seals again for a role's next key; more take more writes.
+pub const rotated_max: u32 = 500;
 
-/// The vaults whose key is wrapped for the role, by vault and instance, `limit` from
-/// `offset`.
+/// The vaults whose key is wrapped for the role and not yet for its next key, by vault and
+/// instance, the first `limit`: every one while no new key is on its way.
 pub fn role_vaults(
     connection: *db.Db,
     arena: std.mem.Allocator,
     name: []const u8,
-    offset: u32,
     limit: u32,
 ) db.Error![]const VaultRole {
     std.debug.assert(name.len > 0);
@@ -407,13 +434,12 @@ pub fn role_vaults(
 
     var select = try connection.prepare(
         "SELECT vault, instance, role, wrapped, holder, added_by, added_at FROM vault_roles " ++
-            "WHERE role = ?1 ORDER BY vault, instance LIMIT ?2 OFFSET ?3",
+            "WHERE role = ?1 AND next_wrapped = '' ORDER BY vault, instance LIMIT ?2",
     );
     defer select.finalize();
 
     try select.bind_text(1, name);
     try select.bind_int(2, limit);
-    try select.bind_int(3, offset);
 
     var found: std.ArrayList(VaultRole) = .empty;
 
@@ -424,12 +450,14 @@ pub fn role_vaults(
     return found.items;
 }
 
-/// How many vaults' keys are wrapped for the role.
+/// How many vaults' keys are wrapped for the role and not yet for its next key.
 pub fn role_vault_count(connection: *db.Db, name: []const u8) db.Error!u32 {
     std.debug.assert(name.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 
-    var select = try connection.prepare("SELECT count(*) FROM vault_roles WHERE role = ?1");
+    var select = try connection.prepare(
+        "SELECT count(*) FROM vault_roles WHERE role = ?1 AND next_wrapped = ''",
+    );
     defer select.finalize();
 
     try select.bind_text(1, name);
@@ -439,14 +467,91 @@ pub fn role_vault_count(connection: *db.Db, name: []const u8) db.Error!u32 {
     return @intCast(select.read_int());
 }
 
-/// Drops every copy of the role's key: a new key replaces it.
-pub fn drop_copies(connection: *db.Db, name: []const u8) db.Error!void {
+/// Starts replacing the role's key: the new public key, which vaults are sealed for next.
+pub fn start_next(connection: *db.Db, name: []const u8, public_key: []const u8) db.Error!void {
     std.debug.assert(name.len > 0);
-    std.debug.assert(connection.transaction_depth <= 8);
+    std.debug.assert(public_key.len > 0);
 
-    var statement = try connection.prepare("DELETE FROM role_key_holders WHERE role = ?1");
+    var statement = try connection.prepare(
+        "UPDATE role_keys SET next_public_key = ?2 WHERE role = ?1",
+    );
     defer statement.finalize();
 
     try statement.bind_text(1, name);
+    try statement.bind_text(2, public_key);
     try statement.exec();
+}
+
+/// A copy of the role's next key for one person's key, kept aside until the key changes.
+pub fn hold_next(connection: *db.Db, copy: Copy) db.Error!void {
+    std.debug.assert(copy.role.len > 0 and copy.user_id.len > 0);
+    std.debug.assert(copy.key_id.len > 0 and copy.wrapped.len > 0);
+
+    var statement = try connection.prepare(
+        "INSERT INTO role_key_next (role, user_id, key_id, wrapped, added_by, added_at) " ++
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (role, user_id, key_id) " ++
+            "DO UPDATE SET wrapped = ?4",
+    );
+    defer statement.finalize();
+
+    try statement.bind_text(1, copy.role);
+    try statement.bind_text(2, copy.user_id);
+    try statement.bind_text(3, copy.key_id);
+    try statement.bind_text(4, copy.wrapped);
+    try statement.bind_text(5, copy.by);
+    try statement.bind_int(6, copy.at);
+    try statement.exec();
+}
+
+/// One vault's key wrapped for the role's next key; false when the vault holds no wrap for
+/// the role.
+pub fn seal_next(
+    connection: *db.Db,
+    vault: []const u8,
+    instance: []const u8,
+    name: []const u8,
+    wrapped: []const u8,
+) db.Error!bool {
+    std.debug.assert(vault.len > 0 and instance.len > 0);
+    std.debug.assert(name.len > 0 and wrapped.len > 0);
+
+    var statement = try connection.prepare(
+        "UPDATE vault_roles SET next_wrapped = ?4 WHERE vault = ?1 AND instance = ?2 " ++
+            "AND role = ?3",
+    );
+    defer statement.finalize();
+
+    try statement.bind_text(1, vault);
+    try statement.bind_text(2, instance);
+    try statement.bind_text(3, name);
+    try statement.bind_text(4, wrapped);
+    try statement.exec();
+
+    return connection.changes() > 0;
+}
+
+/// Every vault is sealed for the role's next key: it becomes the role's key, its copies the
+/// copies, and the old key and every copy of it are gone.
+pub fn finish_next(connection: *db.Db, name: []const u8) db.Error!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(connection.transaction_depth >= 1);
+
+    const steps = [_][:0]const u8{
+        "UPDATE vault_roles SET wrapped = next_wrapped, next_wrapped = '' WHERE role = ?1",
+        "UPDATE role_keys SET public_key = next_public_key, next_public_key = '' " ++
+            "WHERE role = ?1 AND next_public_key <> ''",
+        "DELETE FROM role_key_holders WHERE role = ?1",
+        "INSERT INTO role_key_holders (role, user_id, key_id, wrapped, added_by, added_at) " ++
+            "SELECT role, user_id, key_id, wrapped, added_by, added_at FROM role_key_next " ++
+            "WHERE role = ?1",
+        "DELETE FROM role_key_next WHERE role = ?1",
+    };
+
+    inline for (steps) |step| {
+        var statement = try connection.prepare(step);
+        defer statement.finalize();
+
+        try statement.bind_text(1, name);
+        try statement.exec();
+    }
 }

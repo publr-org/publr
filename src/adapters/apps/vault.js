@@ -265,6 +265,14 @@
       await hkdfKey(shared, sent, "publr vault key"), bytes.subarray(77)));
   }
 
+  // This person's keys, one per browser, the one this browser holds marked `here`; and one
+  // forgotten, for a page of their account to offer.
+  async function myKeys() {
+    await myKey();
+    return (await api("vault.my_key", {})).keys.map((key) => ({ ...key, here: key.key === myKeyId }));
+  }
+  const forgetKey = (key) => api("vault.forget_my_key", { key }, true);
+
   // Roles holding vaults: a role has a key pair of its own, its private half wrapped for
   // each person holding the role. A vault naming the role has its key wrapped for the role
   // too, so whoever holds the role opens it.
@@ -294,22 +302,31 @@
   }
 
   // A new key for a role someone no longer holds: every vault it holds sealed again for the
-  // new key, and copies for everyone holding the role now. The old key opens nothing after.
+  // new key, up to 500 a step, and copies for everyone holding the role now. Until the last
+  // step everything opens with the old key; a replacement another browser started is carried
+  // on with its new key. The old key opens nothing after.
   async function rotateRole(entry) {
     const old = await roleKey(entry);
-    const held = await api("vault.role_vaults", { role: entry.role, limit: 2000 });
-    if (held.total > held.vaults.length) throw new Error(`${entry.role} holds too many vaults to seal again at once.`);
-    const pair = await crypto.subtle.generateKey(ecdh, true, ["deriveBits"]);
-    const raw = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
-    const publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
-    const vaults = [];
-    for (const sealed of held.vaults) {
-      const vaultKey = await unwrapWith(old.privateKey, sealed.wrapped);
-      vaults.push({ vault: sealed.vault, instance: sealed.instance, wrapped: await wrapFor(publicKey, vaultKey) });
+    let held = await api("vault.role_vaults", { role: entry.role, limit: 500 });
+    let publicKey = held.next_public_key;
+    let copies = [];
+    if (!publicKey) {
+      const pair = await crypto.subtle.generateKey(ecdh, true, ["deriveBits"]);
+      const raw = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+      publicKey = b64(await crypto.subtle.exportKey("raw", pair.publicKey));
+      for (const next of held.holders) copies.push({ user: next.user, key: next.key, wrapped: await wrapFor(next.public_key, raw) });
     }
-    const copies = [];
-    for (const next of held.holders) copies.push({ user: next.user, key: next.key, wrapped: await wrapFor(next.public_key, raw) });
-    await api("vault.rotate_role", { role: entry.role, public_key: publicKey, copies, vaults }, true);
+    for (let steps = 0; steps < 10000; steps++) {
+      const vaults = [];
+      for (const sealed of held.vaults) {
+        const vaultKey = await unwrapWith(old.privateKey, sealed.wrapped);
+        vaults.push({ vault: sealed.vault, instance: sealed.instance, wrapped: await wrapFor(publicKey, vaultKey) });
+      }
+      const step = await api("vault.rotate_role", { role: entry.role, public_key: publicKey, copies, vaults }, true);
+      copies = [];
+      if (step.done) break;
+      held = await api("vault.role_vaults", { role: entry.role, limit: 500 });
+    }
     rolesOpened.delete(entry.role);
   }
 
@@ -322,7 +339,7 @@
     const missing = answer.roles.filter((entry) => entry.holds && (!entry.public_key || entry.orphaned));
     for (const entry of missing) await makeRoleKey(entry.role).catch(() => {});
     if (missing.length > 0) answer = await roleKeys();
-    const rotating = answer.roles.filter((entry) => entry.rotate && entry.wrapped);
+    const rotating = answer.roles.filter((entry) => (entry.rotate || entry.rotating) && entry.wrapped);
     for (const entry of rotating) await rotateRole(entry).catch(() => {});
     if (rotating.length > 0) answer = await roleKeys();
     for (const entry of answer.roles) {
@@ -617,7 +634,7 @@
 
   window.PublrVault = {
     seal, open, sealRecord, openRecord, keyFrom, holderOf, hex,
-    myKey, letIn, openVault, openAll, serveRoles,
+    myKey, letIn, openVault, openAll, serveRoles, myKeys, forgetKey,
   };
 
   // The admin includes this with `data-serve-roles`: each person's key is made where they

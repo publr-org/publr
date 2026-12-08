@@ -84,6 +84,9 @@ pub const owned = [_]Owned{
         .table = "role_key_holders",
     },
     .{
+        .table = "role_key_next",
+    },
+    .{
         .table = "rail_pins",
     },
     .{
@@ -336,6 +339,8 @@ const production_people = "INSERT INTO users (id, email, display_name, created_a
     "INSERT INTO vault_members (vault, instance, user_id, key_id, wrapped, added_by, " ++
     "added_at) VALUES ('chat.conversations', 'c1', 'cloud', 'k1', 'w', 'cloud', 1); " ++
     "INSERT INTO role_key_holders (role, user_id, key_id, wrapped, added_by, added_at) " ++
+    "VALUES ('recruiting_recruiter', 'cloud', 'k1', 'w', 'cloud', 1); " ++
+    "INSERT INTO role_key_next (role, user_id, key_id, wrapped, added_by, added_at) " ++
     "VALUES ('recruiting_recruiter', 'cloud', 'k1', 'w', 'cloud', 1)";
 
 test "a pushed branch has production's people only; a copy takes in newcomers" {
