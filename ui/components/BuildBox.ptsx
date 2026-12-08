@@ -24,6 +24,13 @@ import { BuildSessions } from "./BuildSessions.ptsx";
 export type Question = { name: string; label: string; kind: string; required: boolean; placeholder: string; said: string };
 /** A kind to start from, and what it asks first. */
 export type Preset = { name: string; label: string; questions: Question[] };
+/** A model to build with right here: its provider (empty for Publr AI), what the picker
+ * says, and whether conversations use it now. */
+type Model = { plugin: string; label: string; chosen: boolean };
+
+/** Whether the chosen way builds right here: a model, not an agent. */
+const builds_here = (id: string) => id.startsWith("here");
+
 /** An agent connected to this site: a device, and how it opens from here. */
 export type Agent = { id: string; tool: string; label: string; computer: string; opens: string; how: string };
 /** One of the person's sessions. */
@@ -39,7 +46,9 @@ export const state = Publr.reactive({
   placeholder: "",
   words: "",
   agents: [] as Agent[],
-  here: "",
+  /** The models to build with right here, one per provider that can answer: `OpenAI ·
+   * GPT-5`, the one in use marked. */
+  models: [] as Model[],
   desktop: false,
   site: "",
   csrf: "",
@@ -242,7 +251,7 @@ export const desktop_agents = () => {
 /** On a first visit, where the extension does not answer and this is no Publr Desktop
  * window, once per browser: the offer to add it, unless the person builds only here. */
 export const offer_once = () => {
-  if (in_desktop() || !in_chrome() || (state.agents.length === 0 && state.here !== "")) return;
+  if (in_desktop() || !in_chrome() || (state.agents.length === 0 && state.models.length > 0)) return;
   try {
     if (localStorage.getItem("publr.build.offered") === "1") return;
     localStorage.setItem("publr.build.offered", "1");
@@ -364,16 +373,20 @@ const choose_first = () => {
   } catch {
     kept = "";
   }
-  const known = state.agents.some((agent) => agent.id === kept) || (kept === "here" && state.here !== "");
-  choose(known ? kept : state.agents.length > 0 ? state.agents[0].id : state.here !== "" ? "here" : "");
+  const in_use = state.models.find((model) => model.chosen) ?? state.models[0];
+  const here = in_use ? "here-" + in_use.plugin : "";
+  const known = state.agents.some((agent) => agent.id === kept);
+  // Building here is always with the model in use, whichever one was picked before.
+  choose(known ? kept : builds_here(kept) && here !== "" ? here : state.agents.length > 0 ? state.agents[0].id : here);
 };
 
 /** Picks the agent sending opens; the pill shows it. */
 export const choose = (id: string) => {
   const agent = state.agents.find((one) => one.id === id);
   state.chosen = id;
-  state.chosen_tool = agent ? agent.tool : id === "here" ? "ai" : "";
-  state.chosen_label = agent ? agent.label : id === "here" ? state.here : Publr.t("Build with");
+  const model = state.models.find((one) => "here-" + one.plugin === id);
+  state.chosen_tool = agent ? agent.tool : model ? "ai" : "";
+  state.chosen_label = agent ? agent.label : model ? model.label : Publr.t("Build with");
   if (id === "") return;
   try {
     localStorage.setItem(chosen_key(), id);
@@ -383,7 +396,16 @@ export const choose = (id: string) => {
 };
 
 export const picked = (event: MouseEvent) => {
-  choose((event.currentTarget as HTMLElement).id.replace("build-with-", ""));
+  const id = (event.currentTarget as HTMLElement).id.replace("build-with-", "");
+  choose(id);
+  const model = state.models.find((one) => "here-" + one.plugin === id);
+  if (!model || model.chosen || model.plugin === "") return;
+  // Another model picked: conversations use its provider from now on, here and everywhere.
+  state.models = state.models.map((one) => ({ ...one, chosen: one.plugin === model.plugin }));
+  void Publr.send("ai.choose", { provider: model.plugin }, { csrf: state.csrf }).catch((error) => {
+    const refused = error as { message?: string };
+    state.note = refused.message ?? Publr.t("That provider could not be put in use.");
+  });
 };
 
 /** A kind chosen from Start from: it goes in the box, its questions under it. */
@@ -473,12 +495,12 @@ export const removed = (event: MouseEvent) => {
 /** Send: the words, and the kind's message when one was chosen, go to the agent chosen.
  * Building here posts the form to the conversation; an agent opens on its own way. */
 export const submitted = (event: SubmitEvent) => {
-  const text = compose(state.chosen === "here");
+  const text = compose(builds_here(state.chosen));
   if (text === "") {
     event.preventDefault();
     return;
   }
-  if (state.chosen === "here") {
+  if (builds_here(state.chosen)) {
     if (prompt_field.current) prompt_field.current.value = text;
     return;
   }
@@ -519,7 +541,8 @@ export type BuildBoxProps = {
   kind: string;
   agents: Agent[];
   desktop: boolean;
-  here: string;
+  /** The models to build with right here; empty while no provider can answer. */
+  models: Model[];
   site: string;
   sessions: Session[];
   sessions_href: string;
@@ -532,12 +555,12 @@ export type BuildBoxProps = {
 /** Build's box: what to build, with a kind to start from and its questions, the agent it
  * goes to, and the person's sessions under it. Sending opens the agent the way it can be
  * opened from here, or builds here with the model provider. */
-export function BuildBox({ presets, kind, agents, desktop, here, site, sessions, sessions_href, csrf, email, asked, asked_on }: BuildBoxProps) {
+export function BuildBox({ presets, kind, agents, desktop, models, site, sessions, sessions_href, csrf, email, asked, asked_on }: BuildBoxProps) {
   state.presets = presets;
   state.kind = kind;
   state.agents = agents;
   state.desktop = desktop;
-  state.here = here;
+  state.models = models;
   state.site = site;
   state.sessions = sessions;
   state.csrf = csrf;
@@ -616,16 +639,18 @@ export function BuildBox({ presets, kind, agents, desktop, here, site, sessions,
                   </span>
                 </DropdownMenuItem>
               ))}
-              {here !== "" && (
-                <DropdownMenuItem id="build-with-here" size="lg" active={state.chosen === "here"} onClick={picked}>
+              {state.models.map((model) => (
+                <DropdownMenuItem key={model.plugin} id={"build-with-here-" + model.plugin} size="lg" active={state.chosen === "here-" + model.plugin} onClick={picked}>
                   <ToolMark tool="ai" size="md" />
                   <span class="flex min-w-0 flex-col">
-                    <span class="truncate">{here}</span>
-                    <Text as="span" variant="body-sm" tone="muted">{Publr.t("Builds right here")}</Text>
+                    <span class="truncate">{model.label}</span>
+                    <Text as="span" variant="body-sm" tone="muted">
+                      {model.chosen ? Publr.t("In use · builds right here") : Publr.t("Builds right here")}
+                    </Text>
                   </span>
                 </DropdownMenuItem>
-              )}
-              {(state.agents.length > 0 || here !== "") && <DropdownMenuSeparator />}
+              ))}
+              {(state.agents.length > 0 || state.models.length > 0) && <DropdownMenuSeparator />}
               <DropdownMenuItem size="lg" onClick={connect_clicked}>
                 <Icon name="plus" size="sm" />
                 {Publr.t("Connect an agent…")}

@@ -56,6 +56,9 @@ pub fn Shape(comptime Node: type) type {
             brand_mark: []const u8 = "",
             /// One of the pinned pages is the one shown: it is lit, not its area's.
             pinned_lit: bool = false,
+            /// The approvals and removal lists waiting for the person, beside Build on the
+            /// rail; empty for none.
+            build_waiting: []const u8 = "",
             /// The area's sidebar, drawn only when the chrome reaches it.
             sidebar: ?Node,
             /// The sidebar's heading, for a plugin's section; the admin's own otherwise.

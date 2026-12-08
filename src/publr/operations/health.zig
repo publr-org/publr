@@ -1,4 +1,4 @@
-//! Site Health: what is quietly wrong in the project, listed so it never spreads unseen, each
+//! Health: what is quietly wrong in the project, listed so it never spreads unseen, each
 //! case decided on its own. Its first section is broken references: records pointing at a
 //! record in the trash, gone for good, or of a type no longer shared with their app.
 const operation = @import("../operation.zig");
@@ -6,13 +6,13 @@ const operation = @import("../operation.zig");
 pub const MissingTranslations = translations.MissingTranslations;
 pub const Coverage = coverage.Coverage;
 pub const Covered = coverage.Covered;
-pub const PerVisitor = per_visitor.PerVisitor;
+pub const DynamicPages = dynamic_pages.DynamicPages;
 
 pub const namespace: operation.Namespace = .{
     .name = "health",
     .label = "Site health",
     .area = .site,
-    .summary = "Site Health: what is quietly wrong in the project, to decide case by case",
+    .summary = "Health: what is quietly wrong in the project, to decide case by case",
     .details =
     \\Broken references first: records that point at a record in the trash (`deleted`),
     \\one gone for good (`gone`), or one whose type is no longer shared with their app
@@ -20,14 +20,14 @@ pub const namespace: operation.Namespace = .{
     \\keep` leaves one as it is until something about it changes, `health unlink` takes
     \\the pointers out of the records that hold them. Restoring the record (`record
     \\transition --to draft`) or sharing its type again also settle a case. Then pages
-    \\drawn for each visitor (`health per_visitor`): pages that would be built files but
+    \\drawn for each visitor (`health dynamic_pages`): pages that would be built files but
     \\read gated content. Administrators only.
     ,
 };
 
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
-pub const per_visitor = @import("health/per_visitor.zig");
+pub const dynamic_pages = @import("health/dynamic_pages.zig");
 
 pub const Reason = enum { deleted, gone, not_shared };
 
@@ -101,7 +101,7 @@ pub const Count = struct {
     pub const name = "health.count";
     pub const description = "Count the broken references not kept as they are";
     pub const details =
-        \\What the Settings sidebar shows beside Site Health: the cases `health list`
+        \\What the Settings sidebar shows beside Health: the cases `health list`
         \\answers, without them.
     ;
     pub const kind: operation.Kind = .read;

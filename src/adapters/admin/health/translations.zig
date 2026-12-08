@@ -1,9 +1,10 @@
-//! Settings › Site Health › Translations: how much of each domain's messages (the core's,
+//! Settings › Health › Translations: how much of each domain's messages (the core's,
 //! each plugin's) a language covers, the missing ones as a `.pot`. Each domain's words are
 //! its own translation plugin's, so no two translations of a message disagree.
 const std = @import("std");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
+const page_tabs = @import("../page_tabs.zig");
 const translations = @import("../../../operations/health/translations.zig");
 const coverage = @import("../../../operations/health/coverage.zig");
 
@@ -15,7 +16,7 @@ const Session = admin.Session;
 const views = admin.views;
 const back = "/admin/health";
 
-/// Site Health › Translations: every language over every domain.
+/// Health › Translations: every language over every domain.
 pub fn page(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
@@ -40,6 +41,12 @@ pub fn page(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     try admin.screen(&session, .ok, views.HealthTranslations, .{
+        .tabs = try page_tabs.of(
+            views.HealthTranslations.TabsItem,
+            &page_tabs.health,
+            &session,
+            "/admin/health/translations",
+        ),
         .coverage = try coverage_of(&session, covered.items),
     }, .{});
 }

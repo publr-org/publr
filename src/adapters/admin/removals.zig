@@ -2,6 +2,7 @@
 //! with everything ticked; the person unticks what should stay and removes the rest, as
 //! themselves, or keeps everything.
 const std = @import("std");
+const page_tabs = @import("page_tabs.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const removal = @import("../../operations/removal.zig");
@@ -71,6 +72,7 @@ pub fn lists(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.Removals, .{
+        .tabs = try page_tabs.of(views.Removals.TabsItem, &page_tabs.build, &session, back),
         .lists = rows,
         .range = pages.range,
         .previous_href = pages.previous_href,

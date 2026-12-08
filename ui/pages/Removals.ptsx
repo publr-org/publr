@@ -1,4 +1,6 @@
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { AiSettingsLink } from "../components/AiSettingsLink.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
@@ -14,6 +16,8 @@ import { TableHeader } from "@publr/ui/TableHeader.ptsx";
 import { TableRow } from "@publr/ui/TableRow.ptsx";
 
 export type RemovalsProps = {
+  /** Build's tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   lists: Array<{
     href: string;
     /** "3 things, from your agent" */
@@ -28,12 +32,14 @@ export type RemovalsProps = {
 };
 
 /** Removal lists: what agents asked to remove for good, waiting for you, and those done. */
-export function Removals({ lists, range, previous_href, next_href }: RemovalsProps) {
+export function Removals({ tabs, lists, range, previous_href, next_href }: RemovalsProps) {
   return (
     <IndexPage
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
-      title={Publr.t("Removals")}
-      description={Publr.t("Agents never remove anything for good: they list it here, and you confirm.")}
+      title={Publr.t("Build")}
+      tabs={<PageTabs label={Publr.t("Build")} tabs={tabs} />}
+      tab_menu={<AiSettingsLink />}
+      untitled
       empty={
         lists.length === 0 && (
           <Empty>

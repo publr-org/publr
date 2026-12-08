@@ -2,10 +2,10 @@
 //! `publr.operation.define`, their `run` made here: `describe` (who it is, its models, how
 //! its key is made), `complete` (a request in, a response out, both as `publr_ai`'s JSON),
 //! optionally `transcribe` and `read_page`, and registers them as a provider. Core lists the
-//! providers under Settings › AI and has a conversation's agent call the one chosen. A
-//! provider calls its model through `http.fetch`, its key written `{secret:NAME}`, so it
-//! never holds the key; while it reads a reply as a stream it passes the words on with
-//! `ai.progress`, which only the provider being asked reaches.
+//! providers under Settings › AI › BYOK and has a conversation's agent call the
+//! one chosen. A provider calls its model through `http.fetch`, its key written
+//! `{secret:NAME}`, so it never holds the key; while it reads a reply as a stream it passes
+//! the words on with `ai.progress`, which only the provider being asked reaches.
 //!
 //! ```zig
 //! const Complete = publr.operation.define(ai.Completion.In, ai.Completion.Out, .{

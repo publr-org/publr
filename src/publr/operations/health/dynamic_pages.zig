@@ -1,4 +1,4 @@
-//! Site Health's pages drawn for each visitor: pages that would be built files, drawn on
+//! Health's pages drawn for each visitor: pages that would be built files, drawn on
 //! every request instead because what they read is open to some readers and not others.
 const operation = @import("../../operation.zig");
 
@@ -12,8 +12,8 @@ pub const Page = struct {
     lists: []const []const u8,
 };
 
-pub const PerVisitor = struct {
-    pub const name = "health.per_visitor";
+pub const DynamicPages = struct {
+    pub const name = "health.dynamic_pages";
     pub const description = "The pages drawn for each visitor because they read gated content";
     pub const details =
         \\Administrators only. A page that would be a built file but reads content open to

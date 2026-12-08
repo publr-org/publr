@@ -9,6 +9,9 @@ pub const Offered = struct {
     summary: []const u8,
     /// Whether it is installed already.
     installed: bool,
+    /// Where its key is made, and what to do there; empty when the catalog does not say.
+    key_url: []const u8 = "",
+    key_steps: []const []const u8 = &.{},
 };
 
 pub const Catalog = struct {
@@ -41,7 +44,8 @@ pub const Catalog = struct {
         .reached = true,
     };
     pub const output_docs: operation.Docs(Out) = .{
-        .offered = "Each provider: its plugin's name, label, summary, and whether it is installed",
+        .offered = "Each provider: its plugin's name, label, summary, whether it is installed, " ++
+            "and where its key is made",
         .reached = "Whether the list of official plugins could be read",
         .looking = "Whether the list is being read for the first time: ask again shortly",
         .offline = "Whether this server's host keeps it off the internet, so nothing is read",

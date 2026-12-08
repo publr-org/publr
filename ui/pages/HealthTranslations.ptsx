@@ -1,11 +1,10 @@
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Table } from "@publr/ui/Table.ptsx";
 import { TableBody } from "@publr/ui/TableBody.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
@@ -15,6 +14,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type HealthTranslationsProps = {
+  /** The tabs of the page this is one of, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** Each language over each domain's messages (the core's, each plugin's). */
   coverage: Array<{
     label: string;
@@ -31,20 +32,14 @@ export type HealthTranslationsProps = {
   }>;
 };
 
-/** Site Health › Translations: how much of each plugin's words each language translates;
+/** Health › Translations: how much of each plugin's words each language translates;
  * each plugin's words are its own translation plugin's. */
-export function HealthTranslations({ coverage }: HealthTranslationsProps) {
+export function HealthTranslations({ tabs, coverage }: HealthTranslationsProps) {
   return (
     <IndexPage
-      title={Publr.t("Site Health")}
+      title={Publr.t("Health")}
       description={Publr.t("How much of each plugin's words each language translates. Each plugin's words come from its own translation plugin.")}
-      tabs={
-        <TabNav label={Publr.t("Site Health")}>
-          <TabNavLink href="/admin/health" active={false}>{Publr.t("Broken references")}</TabNavLink>
-          <TabNavLink href="/admin/health/translations" active={true}>{Publr.t("Translations")}</TabNavLink>
-          <TabNavLink href="/admin/health/per-visitor" active={false}>{Publr.t("Drawn per visitor")}</TabNavLink>
-        </TabNav>
-      }
+      tabs={<PageTabs label={Publr.t("Health")} tabs={tabs} />}
       empty={
         coverage.length === 0 && (
           <Empty>

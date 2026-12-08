@@ -1,0 +1,13 @@
+import { Button } from "@publr/ui/Button.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+
+/** Build's way to its setup: Settings › AI, where the agents and the models are. Words on a
+ * wide screen, the settings icon alone on a phone, where Build's tabs need the room. */
+export function AiSettingsLink() {
+  return (
+    <Button href="/admin/settings/ai" hierarchy="tertiary" size="sm" label={Publr.t("AI settings")} title={Publr.t("AI settings")}>
+      <Icon name="settings" size="sm" classes="md:hidden" />
+      <span class="max-md:hidden">{Publr.t("AI settings")}</span>
+    </Button>
+  );
+}

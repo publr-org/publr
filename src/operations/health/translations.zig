@@ -1,4 +1,4 @@
-//! Site Health's translations: the messages a language does not translate yet in one domain,
+//! Health's translations: the messages a language does not translate yet in one domain,
 //! as a template to fill. Each domain's words are its own translation plugin's, so no two
 //! translations of a message can disagree.
 const std = @import("std");

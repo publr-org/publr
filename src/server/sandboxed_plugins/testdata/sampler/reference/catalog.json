@@ -1308,13 +1308,13 @@
       }
     ],
     "see": [
-      "Open Settings, then Secrets."
+      "Open Settings, then Security, then Secrets."
     ],
     "look_for": "SAMPLER_KEY, used by sampler, Missing until someone sets its value.",
     "options": [],
     "tour": [
       {
-        "go": "/admin/settings/security",
+        "go": "/admin/settings/security/secrets",
         "find": "SAMPLER_KEY",
         "say": "The key the sampler declares, used by sampler, Missing until it is set."
       }

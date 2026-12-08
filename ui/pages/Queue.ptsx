@@ -1,4 +1,5 @@
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
@@ -17,6 +18,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type QueueProps = {
+  /** The tabs of the page this is one of, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** Waiting jobs first, soonest due first, then the failed ones. */
   jobs: Array<{
     plugin: string;
@@ -56,12 +59,12 @@ export type QueueProps = {
 };
 
 /** The work plugins queued that waits to run, and what failed for good with why, each
- * with Run again. Reached from the menu beside System settings' tabs. */
-export function Queue({ jobs, repeating, time_zone, notice, problem }: QueueProps) {
+ * with Run again. A tab of Health. */
+export function Queue({ tabs, jobs, repeating, time_zone, notice, problem }: QueueProps) {
   return (
     <IndexPage
-      title={Publr.t("Queued work")}
-      parents={[{ label: Publr.t("System settings"), href: "/admin/settings/system" }]}
+      title={Publr.t("Health")}
+      tabs={<PageTabs label={Publr.t("Health")} tabs={tabs} />}
       description={Publr.t("Work plugins run between requests. A run that fails tries again later, up to eight times; after the last it waits here until you run it again.")}
       notice={
         (problem !== "" || notice !== "" || repeating.length > 0) && (
@@ -75,7 +78,7 @@ export function Queue({ jobs, repeating, time_zone, notice, problem }: QueueProp
             {repeating.length > 0 && (
               <div class="flex flex-col gap-2" data-part="repeating">
                 <Text variant="body-sm" tone="muted">
-                  {Publr.t("Repeating work runs by the site's clock, {zone}. Change the time zone in System settings.", { zone: time_zone })}
+                  {Publr.t("Repeating work runs by the site's clock, {zone}. Change the time zone in Settings › General.", { zone: time_zone })}
                 </Text>
                 <Table>
                   <TableHeader>
@@ -103,7 +106,7 @@ export function Queue({ jobs, repeating, time_zone, notice, problem }: QueueProp
                           )}
                         </TableCell>
                         <TableCell>
-                          <form method="post" action="/admin/settings/system/queue/repeat" class="flex items-center justify-end gap-2">
+                          <form method="post" action="/admin/health/queue/repeat" class="flex items-center justify-end gap-2">
                             <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
                             <input type="hidden" name="plugin" value={job.plugin} />
                             <input type="hidden" name="name" value={job.name} />

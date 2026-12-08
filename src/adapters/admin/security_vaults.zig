@@ -5,6 +5,7 @@ const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const vault_people = @import("../../operations/vault_people.zig");
 const vault_roles = @import("../../operations/vault_roles.zig");
+const page_tabs = @import("page_tabs.zig");
 const time = @import("../../lib/time.zig");
 
 const Request = admin.Request;
@@ -120,6 +121,12 @@ fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.SecurityVaults, .{
+        .tabs = try page_tabs.of(
+            views.SecurityVaults.TabsItem,
+            &page_tabs.security,
+            &session,
+            back,
+        ),
         .vaults = rows,
         .narrowed = instance.len > 0,
         .range = pages.range,

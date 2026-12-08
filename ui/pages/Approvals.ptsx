@@ -1,4 +1,6 @@
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { AiSettingsLink } from "../components/AiSettingsLink.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
@@ -15,6 +17,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type ApprovalsProps = {
+  /** Build's tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   approvals: Array<{
     href: string;
     /** "Claude Code asked 2 permissions" */
@@ -32,12 +36,14 @@ export type ApprovalsProps = {
 };
 
 /** Every approval an agent asked of you: what it asked, and who decided it and when. */
-export function Approvals({ approvals, range, previous_href, next_href }: ApprovalsProps) {
+export function Approvals({ tabs, approvals, range, previous_href, next_href }: ApprovalsProps) {
   return (
     <IndexPage
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
-      title={Publr.t("Approvals")}
-      description={Publr.t("What agents asked plugins to be granted that only you may grant, and what you decided.")}
+      title={Publr.t("Build")}
+      tabs={<PageTabs label={Publr.t("Build")} tabs={tabs} />}
+      tab_menu={<AiSettingsLink />}
+      untitled
       empty={
         approvals.length === 0 && (
           <Empty>

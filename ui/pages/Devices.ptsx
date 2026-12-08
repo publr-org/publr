@@ -1,4 +1,5 @@
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { ConnectTool } from "../components/ConnectTool.ptsx";
 import { DeviceAccess } from "../components/DeviceAccess.ptsx";
@@ -31,6 +32,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
 
 export type DevicesProps = {
+  /** AI's tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** What the last decision here left to say: a device approved or turned away. */
   notice: string;
   /** This site's MCP address, `<admin address>/mcp`, which an app adds. */
@@ -73,11 +76,12 @@ export type DevicesProps = {
 /** The agents and tools acting for an account, each under the scope its person chose, and a
  * way to stop each one. An agent connects itself from the prompt in the Connect a tool
  * dialog, and is approved in the browser. */
-export function Devices({ notice, mcp_address, mcp_name, mcp_site, cursor_link, reachable, proxied, copies, everyone, devices, range, previous_href, next_href }: DevicesProps) {
+export function Devices({ tabs, notice, mcp_address, mcp_name, mcp_site, cursor_link, reachable, proxied, copies, everyone, devices, range, previous_href, next_href }: DevicesProps) {
   return (
     <IndexPage
       footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
-      title={Publr.t("Devices")}
+      title={Publr.t("AI")}
+      tabs={<PageTabs label={Publr.t("AI")} tabs={tabs} />}
       description={Publr.t("Agents and tools that act for an account. Each does only what its person approved, and never deletes anything for good.")}
       actions={
         <Dialog>

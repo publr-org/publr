@@ -1,10 +1,10 @@
-//! Settings › AI › Agent sessions: every building session, from every tool, the newest
-//! first (`build/sessions.zig`), as Build shows its newest: each branch open for review, the
+//! Build › Sessions: every building session, from every tool, the newest first
+//! (`build/sessions.zig`), as Build shows its newest: each branch open for review, the
 //! branches merged since, and the person's conversations here; each opens its review or its
-//! conversation. The AI page's first tab where branches are kept.
+//! conversation.
 const std = @import("std");
 const admin = @import("../../admin.zig");
-const frame_pages = @import("../frame/pages.zig");
+const page_tabs = @import("../page_tabs.zig");
 const sessions = @import("../build/sessions.zig");
 
 const Request = admin.Request;
@@ -14,12 +14,12 @@ const Error = admin.Error;
 const Page = admin.views.MergeSessions;
 const Item = Page.SessionsItem;
 
-pub const path = frame_pages.ai_sessions_address;
+pub const path = "/admin/build/sessions";
 
 /// The most sessions the page lists.
 const listed_max: u32 = 200;
 
-/// Draws Settings › AI › Agent sessions: every session, the most recently changed first.
+/// Draws Build › Sessions: every session, the most recently changed first.
 pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
@@ -28,7 +28,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     const found = try sessions.list(&session);
 
     try admin.screen(&session, .ok, Page, .{
-        .tabs = try frame_pages.tabs_lit(Page.TabsItem, &session, frame_pages.ai, .lead),
+        .tabs = try page_tabs.of(Page.TabsItem, &page_tabs.build, &session, path),
         .sessions = try sessions.as(Item, &session, found, listed_max),
     }, .{});
 }

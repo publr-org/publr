@@ -100,7 +100,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .range = pages.range,
         .previous_href = pages.previous_href,
         .next_href = pages.next_href,
-        .plugin_tabs = try plugin_tabs_of(&session),
+        .tabs = try frame_pages.own_tabs_of(views.Users.TabsItem, &session, frame_pages.users),
     }, .{});
 }
 
@@ -189,24 +189,6 @@ fn cells_of(
     }
 
     return cells.items;
-}
-
-/// The pages plugins add as tabs of Users, after its own.
-fn plugin_tabs_of(session: *Session) Error![]const views.Users.Plugin_tabsItem {
-    std.debug.assert(session.signed_in());
-
-    const all = try frame_pages.all(session);
-    const found = try frame_pages.tabs_of(session.arena, all, frame_pages.users);
-    const items = try session.arena.alloc(views.Users.Plugin_tabsItem, found.len);
-
-    for (found, items) |page, *item| {
-        item.* = .{
-            .label = try session.declared_by(page.plugin, page.label),
-            .href = try page.href(session.arena),
-        };
-    }
-
-    return items;
 }
 
 pub fn new_page(request: *Request, response: *Response, ctx: *Context) Error!void {

@@ -1017,7 +1017,7 @@ rebuilt when it should be shows up locally, and a page too large for a request's
 still builds. `--dev` also sends `no-store` everywhere, tints every placed island, and marks a
 page drawn for each visitor (one reading content open to some readers only) with a note on
 the page; the server says so the moment a visit finds one. `publr serve` and `publr build`
-list such pages when they start or finish, and Site Health (`publr health per_visitor`)
+list such pages when they start or finish, and Health (`publr health dynamic_pages`)
 holds the full list.
 `--dynamic` is `--dev` with nothing built: every page and static island drawn per request,
 for telling a problem of the build or of the dependency index from a problem of the page.

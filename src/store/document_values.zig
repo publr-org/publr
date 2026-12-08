@@ -30,7 +30,7 @@ pub const Referrer = struct {
 };
 pub const Slots = enum { live, editing };
 /// A pointer a document holds (live or pending) at one that is gone, in the trash, or of
-/// another type: what Site Health works through.
+/// another type: what Health works through.
 pub const Link = struct {
     holder: []const u8,
     holder_type: []const u8,

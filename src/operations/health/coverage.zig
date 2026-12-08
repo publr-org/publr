@@ -1,4 +1,4 @@
-//! Site Health's translations tab, its other half: how much of each domain's messages each
+//! Health's translations tab, its other half: how much of each domain's messages each
 //! language translates, and by whom.
 const std = @import("std");
 const public = @import("../../publr/operations/health/coverage.zig");

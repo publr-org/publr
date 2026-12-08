@@ -6,14 +6,12 @@ import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Switch } from "@publr/ui/Switch.ptsx";
-import { Table } from "@publr/ui/Table.ptsx";
-import { TableBody } from "@publr/ui/TableBody.ptsx";
-import { TableCell } from "@publr/ui/TableCell.ptsx";
-import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { Textarea } from "@publr/ui/Textarea.ptsx";
 
 export type PluginRequestsProps = {
+  /** Edge to edge, as on a plugin's page: each row padded from the sheet's edges. */
+  inset?: boolean;
   requests: Array<{
     key: string;
     sentence: string;
@@ -59,13 +57,13 @@ export type PluginRequestsProps = {
  * `domains` the box of domains `http.fetch` may reach, one a line. Under `http.fetch`, a field
  * for each secret the plugin declares, posted as `secret:<NAME>`: optional, write-only ("Set"
  * with Replace, never the value). */
-export function PluginRequests({ requests }: PluginRequestsProps) {
+export function PluginRequests({ requests, inset = true }: PluginRequestsProps) {
   return (
-    <Table>
-      <TableBody>
+    <div class="flex flex-col" data-part="plugin-requests">
+      <div class="contents">
         {requests.map((request) => (
-          <TableRow>
-            <TableCell>
+          <div class={["flex items-start justify-between gap-6 border-b border-border py-4 last:border-b-0", inset ? "px-5" : "first:pt-0"]}>
+            <div class="min-w-0 flex-1">
               <div class="flex min-w-0 flex-col gap-1 py-1.5" data-key={request.key}>
                 <Text as="p" variant="body-md" classes="font-medium">{request.sentence}</Text>
                 {request.reason !== "" && (
@@ -144,8 +142,8 @@ export function PluginRequests({ requests }: PluginRequestsProps) {
                   </div>
                 )}
               </div>
-            </TableCell>
-            <TableCell align="right">
+            </div>
+            <div class="flex shrink-0 flex-col items-end">
               <div class="flex flex-wrap items-center justify-end gap-3">
                 {request.tier === "high" ? (
                   <Status tone="error">{Publr.t("High risk")}</Status>
@@ -165,10 +163,10 @@ export function PluginRequests({ requests }: PluginRequestsProps) {
                   </label>
                 )}
               </div>
-            </TableCell>
-          </TableRow>
+            </div>
+          </div>
         ))}
-      </TableBody>
-    </Table>
+      </div>
+    </div>
   );
 }

@@ -1,10 +1,9 @@
 import { Publr } from "publr-jsx";
 import { Button } from "@publr/ui/Button.ptsx";
-import { Card } from "@publr/ui/Card.ptsx";
-import { CardBody } from "@publr/ui/CardBody.ptsx";
-import { Heading } from "@publr/ui/Heading.ptsx";
+import { Modal } from "@publr/ui/Modal.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { default_key, keep_key, key_label, talk_key } from "./Talk.ptsx";
+import { talk_key_asked } from "./TalkMenuItem.ptsx";
 
 export const state = Publr.reactive({
   /** The key as kept; read once the page is in the browser. */
@@ -15,6 +14,8 @@ export const state = Publr.reactive({
   label: "Right Option",
   default_label: "Right Option",
   choosing: false,
+  /** The dialog, opened from the account menu. */
+  open: false,
 });
 
 const show = (code: string) => {
@@ -25,6 +26,8 @@ const show = (code: string) => {
 
 Publr.effect(() => {
   show(talk_key());
+  // The account menu's Push to talk asks for the dialog (`TalkMenuItem`).
+  window.addEventListener(talk_key_asked, opened);
 });
 
 const chosen = (event: KeyboardEvent) => {
@@ -35,6 +38,18 @@ const chosen = (event: KeyboardEvent) => {
   if (event.code === "Escape" || event.code === "") return;
   keep_key(event.code);
   show(event.code);
+};
+
+export const opened = () => {
+  state.open = true;
+};
+
+export const closed = () => {
+  if (state.choosing) {
+    document.removeEventListener("keydown", chosen, true);
+    state.choosing = false;
+  }
+  state.open = false;
 };
 
 export const choose = () => {
@@ -52,43 +67,49 @@ export const reset = () => {
   show(default_key);
 };
 
-/** The key held to talk to Publr from any admin page, chosen for this browser. */
+/** The key held to talk to Publr from any admin page, chosen for this browser: a dialog the
+ * account menu opens. */
 export function TalkKey() {
   return (
-    <div data-part="talk-key">
-    <Card>
-      <CardBody>
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div class="flex min-w-0 flex-col gap-1">
-            <Heading level={2} size="sm">
-              {Publr.t("Talking")}
-            </Heading>
-            <Text as="p" variant="body-sm" tone="muted">
-              {state.choosing
-                ? Publr.t("Press the key you want to hold. Esc keeps the one you have.")
-                : state.key === ""
-                  ? Publr.t("Off in this browser. A dictation app's paste still asks.")
-                  : Publr.t("Hold {key}, speak, let go: anywhere in the admin, what you say is asked, or typed into the field you are in. Kept for this browser.", { key: state.label })}
-            </Text>
-          </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <Button type="button" hierarchy="secondary" size="md" onClick={choose} disabled={state.choosing}>
-              <span>{state.choosing ? Publr.t("Press a key…") : Publr.t("Change key")}</span>
-            </Button>
-            {state.key !== "" && !state.choosing && (
-              <Button type="button" hierarchy="tertiary" size="md" onClick={turn_off}>
-                <span>{Publr.t("Turn off")}</span>
-              </Button>
-            )}
-            {state.key !== state.default_key && !state.choosing && (
-              <Button type="button" hierarchy="tertiary" size="md" onClick={reset}>
-                <span>{Publr.t("Use {key}", { key: state.default_label })}</span>
-              </Button>
-            )}
-          </div>
-        </div>
-      </CardBody>
-    </Card>
+    <div class="contents" data-part="talk-key">
+      {state.open && (
+        <Modal
+          title={Publr.t("Push to talk")}
+          size="sm"
+          closeLabel={Publr.t("Close")}
+          onClose={closed}
+          footerAlign="between"
+          footer={
+            <>
+              {state.key !== "" && !state.choosing ? (
+                <Button type="button" hierarchy="tertiary" size="md" onClick={turn_off}>
+                  <span>{Publr.t("Turn off")}</span>
+                </Button>
+              ) : (
+                <span></span>
+              )}
+              <div class="flex items-center gap-2">
+                {state.key !== state.default_key && !state.choosing && (
+                  <Button type="button" hierarchy="tertiary" size="md" onClick={reset}>
+                    <span>{Publr.t("Use {key}", { key: state.default_label })}</span>
+                  </Button>
+                )}
+                <Button type="button" hierarchy="secondary" size="md" onClick={choose} disabled={state.choosing}>
+                  <span>{state.choosing ? Publr.t("Press a key…") : Publr.t("Change key")}</span>
+                </Button>
+              </div>
+            </>
+          }
+        >
+          <Text as="p" variant="body-md" tone="muted">
+            {state.choosing
+              ? Publr.t("Press the key you want to hold. Esc keeps the one you have.")
+              : state.key === ""
+                ? Publr.t("Off in this browser. A dictation app's paste still asks.")
+                : Publr.t("Hold {key}, speak, let go: anywhere in the admin, what you say is asked, or typed into the field you are in. Kept for this browser.", { key: state.label })}
+          </Text>
+        </Modal>
+      )}
     </div>
   );
 }

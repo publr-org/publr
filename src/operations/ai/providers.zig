@@ -1,6 +1,6 @@
 //! The model providers: every provider of core's `ai.model` contract that is on, compiled
 //! in or installed, in the administrator's order. Which one conversations use, and
-//! with which model, is a setting an administrator chooses under Settings › AI.
+//! with which model, is a setting an administrator chooses under Settings › AI › BYOK.
 
 const std = @import("std");
 const public = @import("../../publr/operations/ai/providers.zig");
@@ -178,6 +178,40 @@ pub fn find(ctx: *Ctx, plugin: []const u8) Error!?Listed {
     }
 
     return null;
+}
+
+/// The providers that can answer (each with its key set, or needing none), the one in use
+/// marked, and the model it answers with (empty for its default): what Build offers to
+/// build with.
+pub const Answering = struct {
+    providers: []const Listed,
+    model: []const u8,
+};
+
+pub fn answering(ctx: *Ctx) Error!Answering {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const chosen = try store.settings.get(ctx.db, ctx.arena, provider_key) orelse "";
+    const model = try store.settings.get(ctx.db, ctx.arena, model_key) orelse "";
+    var found: std.ArrayList(Listed) = .empty;
+    var in_use_model: []const u8 = "";
+
+    for (try in_use(ctx, chosen)) |one| {
+        if (!one.key_set) {
+            continue;
+        }
+
+        if (one.chosen and std.mem.eql(u8, one.plugin, chosen)) {
+            in_use_model = model;
+        }
+
+        try found.append(ctx.arena, one);
+    }
+
+    return .{
+        .providers = found.items,
+        .model = in_use_model,
+    };
 }
 
 /// Every provider registered, the one in use marked `chosen`: the one chosen while it is

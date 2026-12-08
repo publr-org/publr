@@ -1,0 +1,203 @@
+import { Publr } from "publr-jsx";
+import { FormPage } from "../layouts/FormPage.ptsx";
+import { ConfirmAction } from "../components/ConfirmAction.ptsx";
+import { ProviderTested } from "../components/ProviderTested.ptsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type SettingsAiProviderProps = {
+  /** Setup (this page) and Permissions. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
+  /** The provider's plugin. */
+  plugin: string;
+  label: string;
+  /** Where the form posts: its key and model. */
+  action: string;
+  /** Where Remove posts, asked first. */
+  remove_action: string;
+  /** An installed plugin, which can be removed; one compiled in cannot. */
+  removable: boolean;
+  /** Conversations use it. */
+  chosen: boolean;
+  /** What it asks for (sending requests out, its key) waits for approval. */
+  pending: boolean;
+  permissions_href: string;
+  /** It needs a key; false for a model on this machine. */
+  has_key: boolean;
+  /** The secret its key is kept under. */
+  key_secret: string;
+  /** Dots while a key is kept, never the key; empty while there is none. */
+  key_mask: string;
+  /** `kept` here, `environment` (the variable wins), or `missing`. */
+  key_source: string;
+  /** The day the kept key was saved. */
+  key_saved: string;
+  key_url: string;
+  /** What to do to get a key, a line each. */
+  key_steps: string[];
+  models: Array<{ id: string; label: string; selected: boolean }>;
+  notice: string;
+  problem: string;
+};
+
+/** One provider of Settings › AI › BYOK: its key (dots while one is kept, a new one pasted
+ * over them), its model, whether conversations use it, a test, its permissions, and Remove,
+ * which uninstalls it into the Trash and forgets its key. */
+export function SettingsAiProvider({
+  tabs,
+  plugin,
+  label,
+  action,
+  remove_action,
+  removable,
+  chosen,
+  pending,
+  permissions_href,
+  has_key,
+  key_secret,
+  key_mask,
+  key_source,
+  key_saved,
+  key_url,
+  key_steps,
+  models,
+  notice,
+  problem,
+}: SettingsAiProviderProps) {
+  return (
+    <FormPage
+      title={label}
+      parents={[
+        { label: Publr.t("AI"), href: "/admin/settings/ai" },
+        { label: Publr.t("BYOK"), href: "/admin/settings/ai/keys" },
+      ]}
+      description={Publr.t("A model provider on your own key: what it answers with, and what it may do.")}
+      tabs={<PageTabs label={label} tabs={tabs} />}
+    >
+      <div class="flex flex-col gap-7">
+      {problem !== "" && (
+        <Callout tone="error" title={Publr.t("That did not work")}>
+          {problem}
+        </Callout>
+      )}
+      {notice !== "" && <Callout title={notice} />}
+      {pending && (
+        <Callout tone="warning" title={Publr.t("Waiting for approval")}>
+          {Publr.t("It can call out only once you approve what it asks for: sending requests to its API, and using its key.")}{" "}
+          <Link href={permissions_href} variant="body-sm">
+            {Publr.t("Approve")}
+          </Link>
+        </Callout>
+      )}
+      <div class="flex flex-wrap items-center gap-3">
+        {chosen ? (
+          <Status tone="accent">{Publr.t("In use")}</Status>
+        ) : (
+          <Status tone="neutral">{Publr.t("Not in use")}</Status>
+        )}
+        {has_key && (key_mask !== "" ? (
+          <Status tone="success">{Publr.t("Key set")}</Status>
+        ) : (
+          <Status tone="warning">{Publr.t("Needs a key")}</Status>
+        ))}
+      </div>
+      <form id="provider" method="post" action={action} class="flex flex-col gap-7">
+        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+        {has_key && (
+          <Field>
+            <FieldLabel htmlFor="provider-key">{Publr.t("API key")}</FieldLabel>
+            <Input
+              id="provider-key"
+              type="password"
+              name="value"
+              value={key_mask}
+              autocomplete="off"
+              placeholder={Publr.t("Paste your {provider} key", { provider: label })}
+            />
+            <FieldDescription>
+              {key_source === "environment"
+                ? Publr.t("Set by the environment variable {name}, which wins over a key saved here.", { name: key_secret })
+                : key_mask !== ""
+                  ? key_saved !== ""
+                    ? Publr.t("Saved on {day}. Publr never shows it again; paste a new key over the dots to replace it.", { day: key_saved })
+                    : Publr.t("Saved. Publr never shows it again; paste a new key over the dots to replace it.")
+                  : Publr.t("Kept as the secret {name}, and never shown again.", { name: key_secret })}
+            </FieldDescription>
+            {key_steps.length > 0 && (
+              <ol class="mt-1 flex list-decimal flex-col gap-1 pl-5">
+                {key_steps.map((step) => (
+                  <li>
+                    <Text as="span" variant="body-sm" tone="muted">{step}</Text>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {key_url !== "" && (
+              <Link href={key_url} external variant="body-sm">
+                {Publr.t("Get a key from {provider}", { provider: label })}
+              </Link>
+            )}
+          </Field>
+        )}
+        <Field>
+          <FieldLabel htmlFor="provider-model">{Publr.t("Model")}</FieldLabel>
+          <NativeSelect id="provider-model" name="model" label={Publr.t("Model")}>
+            {models.map((model) => (
+              <option value={model.id} selected={model.selected}>
+                {model.label}
+              </option>
+            ))}
+          </NativeSelect>
+          <FieldDescription>
+            {chosen
+              ? Publr.t("What conversations are answered with.")
+              : Publr.t("What conversations are answered with once it is in use.")}
+          </FieldDescription>
+        </Field>
+      </form>
+      <form id="provider-test" method="post" action="/admin/settings/ai/test" class="hidden">
+        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+        <input type="hidden" name="provider" value={plugin} />
+      </form>
+      <div class="flex flex-col gap-2">
+        <Text as="p" variant="body-sm" classes="font-medium">{Publr.t("Connection")}</Text>
+        <Text as="p" variant="body-sm" tone="muted">
+          {Publr.t("One short call with its key, answered here.")}
+        </Text>
+        <ProviderTested />
+        <div>
+          <Button type="submit" form="provider-test" hierarchy="secondary">
+            {Publr.t("Test connection")}
+          </Button>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button type="submit" form="provider">{Publr.t("Save")}</Button>
+        {!chosen && (
+          <Button type="submit" form="provider" name="use" value="1" hierarchy="secondary">
+            {Publr.t("Use for conversations")}
+          </Button>
+        )}
+        {removable && (
+          <ConfirmAction
+            inline
+            label={Publr.t("Remove provider")}
+            title={Publr.t("Remove {name}?", { name: label })}
+            description={Publr.t("It is uninstalled into the Trash, where it can be restored, and its key is forgotten. Conversations stop using it.")}
+            action={remove_action}
+          />
+        )}
+      </div>
+      </div>
+    </FormPage>
+  );
+}

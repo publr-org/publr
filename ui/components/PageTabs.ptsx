@@ -1,0 +1,22 @@
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+
+export type PageTabsProps = {
+  /** What the tab bar is, for screen readers: the page's name. */
+  label: string;
+  /** The tabs the viewer may open, the open one active. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
+};
+
+/** The tab bar of a page that gathers several pages under one entry. */
+export function PageTabs({ label, tabs }: PageTabsProps) {
+  return (
+    <TabNav label={label}>
+      {tabs.map((tab) => (
+        <TabNavLink href={tab.href} active={tab.active}>
+          {tab.label}
+        </TabNavLink>
+      ))}
+    </TabNav>
+  );
+}

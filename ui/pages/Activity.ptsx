@@ -1,11 +1,10 @@
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Code } from "@publr/ui/Code.ptsx";
 import { CodeBlock } from "@publr/ui/CodeBlock.ptsx";
 import { Dialog } from "@publr/ui/Dialog.ptsx";
@@ -23,6 +22,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
 
 export type ActivityProps = {
+  /** The tabs of the page this is one of, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** The log shown: `activity`, or `errors`. */
   tab: string;
   /** The entries, newest first. */
@@ -51,24 +52,14 @@ export type ActivityProps = {
   older_href: string;
 };
 
-/** One of the two logs, read only: what was done, or what was refused or failed. Reached
- * from the menu beside System settings' tabs. */
-export function Activity({ tab, entries, older_href }: ActivityProps) {
+/** One of the two logs, read only: what was done, or what was refused or failed. A tab of
+ * Health. */
+export function Activity({ tabs, tab, entries, older_href }: ActivityProps) {
   return (
     <IndexPage
-      title={Publr.t("Logs")}
-      parents={[{ label: Publr.t("System settings"), href: "/admin/settings/system" }]}
+      title={Publr.t("Health")}
       description={Publr.t("Every change made, and every call refused or failed, kept for good. Nothing here can be changed.")}
-      tabs={
-        <TabNav label={Publr.t("Logs")}>
-          <TabNavLink href="/admin/settings/system/activity" active={tab === "activity"}>
-            {Publr.t("Activity log")}
-          </TabNavLink>
-          <TabNavLink href="/admin/settings/system/errors" active={tab === "errors"}>
-            {Publr.t("Error log")}
-          </TabNavLink>
-        </TabNav>
-      }
+      tabs={<PageTabs label={Publr.t("Health")} tabs={tabs} />}
       empty={
         entries.length === 0 && (
           <Empty>

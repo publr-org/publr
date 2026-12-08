@@ -383,15 +383,17 @@ models, default model, and its key: the secret it is kept under, where it is mad
 do there, how it starts), and `complete`, whose run hands its `request` to
 `publr.ai.completed(ctx, in.request, complete)`, where `complete` turns a
 `publr.ai.Request` into a `publr.ai.Response` by calling its API through `http.fetch`. Core lists every provider of
-the contract that is on under Settings › AI, and has a conversation's agent
+the contract that is on under Settings › AI › BYOK, and has a conversation's agent
 call the one chosen, in the agent's own process. Publr's official providers are published at
 `https://plugins.publr.app` (a `catalog.json` and the built modules it lists;
 `PUBLR_PLUGIN_CATALOG` names another folder or address). From the web, a module is
 installed only when its version's manifest carries the signature of Publr's plugins key and
 names the module's SHA-256 and size; any other is refused (`NotSigned`). A folder is read as
-it is. Build and Settings › AI
-install the ones ticked: each module is added, as uploading it does, enabled, and granted
-its requests out, its key and its raised limits, so the key pasted next is all it needs.
+it is. Settings › AI › BYOK's Add provider installs the one picked (`ai set_up`): its module
+is added, as uploading it does, enabled, and granted its requests out, its key and its raised
+limits; the key pasted in the dialog is then kept under the name the installed plugin
+declares. A catalog entry may say where its key is made (`key_url`, `key_steps`), shown
+before it is installed.
 
 A message's parts are text, tool calls, tool results and images (a media type and base64
 bytes: screenshots the agent takes, pictures the person attaches); in a tool message the
@@ -472,7 +474,7 @@ the plugin shows it; a buyer opens it through a signed link answering `{ "file":
 email attaches it by its id with no `media.read`. The plugin holds one 256 KiB piece at a
 time, and a file is at most `.limits.file_mib` (4 MiB unless raised).
 
-Settings › Providers lists every contract's providers, compiled in or installed, in the
+Settings › Plugins › Providers lists every contract's providers, compiled in or installed, in the
 order they are tried: an administrator switches each on or off, moves it up or down, and
 opens its plugin's settings from there (`provider.list`, `provider.set`).
 
@@ -1498,10 +1500,10 @@ nothing else in the admin yet.
 
 A page with `.tabs = true` is a tabbed page: the admin draws its title and a tab bar, and
 other pages fill it by naming it in `.parent` (`&.{ "products.settings", "core.system" }`,
-the first that exists, else System settings). Core has three: System settings
-(`core.system`) and Users (`core.users`), each with its own tab first, and AI (`core.ai`),
-whose own tab, Bring your own key, comes after the plugins' (what agents did leads), and
-which `/admin/settings/ai` opens on its first tab. A tab is a form, or
+the first that exists, else General). Core has three: General
+(`core.system`) and Users (`core.users`), each with its own tab first (Users ends with
+Types), and AI (`core.ai`), which leads with Agents and then its own tab, BYOK, before
+the plugins', and which `/admin/settings/ai` opens on its first tab. A tab is a form, or
 a page drawn by its operation in the frame under the tab bar (Users › Roles); `.action =
 .{ .label = "Add role", .href = "/admin/roles/add" }` puts its primary action in the
 tabbed page's header.
@@ -2048,7 +2050,7 @@ Settings › Plugins › Translations lists each plugin with its languages (tran
 never show among the plugins) and, for each of the site's languages some plugin lacks,
 installs that language for every plugin the marketplace has it for, naming the rest
 (`plugin install_language`). Installing a plugin from the marketplace installs its
-translations into the site's languages with it. Site Health counts what each language still
+translations into the site's languages with it. Health counts what each language still
 misses against each plugin's words. See [Admin](contributing/admin.md#the-admins-language).
 
 ### Copies of a site

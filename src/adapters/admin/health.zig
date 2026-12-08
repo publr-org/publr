@@ -1,4 +1,4 @@
-//! Settings › Site Health: the broken references, each with what settles it (restore the
+//! Settings › Health: the broken references, each with what settles it (restore the
 //! record, share its type again, take the reference out, keep it as it is), one at a time
 //! or for the ticked ones.
 const std = @import("std");
@@ -10,7 +10,8 @@ const record_operations = @import("../../operations/record.zig");
 const types = @import("../../operations/content_type.zig");
 const values_of = @import("type_fields/settings.zig").values_of;
 const translations_tab = @import("health/translations.zig");
-const per_visitor_tab = @import("health/per_visitor.zig");
+const dynamic_pages_tab = @import("health/dynamic_pages.zig");
+const page_tabs = @import("page_tabs.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -31,7 +32,7 @@ pub fn register(router: anytype) void {
     router.post(back ++ "/act", &act);
     router.get(back ++ "/translations", &translations_tab.page);
     router.get(back ++ "/translations/missing", &translations_tab.missing);
-    router.get(back ++ "/per-visitor", &per_visitor_tab.page);
+    router.get(back ++ "/dynamic-pages", &dynamic_pages_tab.page);
 }
 
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -82,6 +83,7 @@ fn screen(session: *Session, notice: []const u8, problem: []const u8) Error!void
         });
 
     try admin.screen(session, .ok, views.Health, .{
+        .tabs = try page_tabs.of(views.Health.TabsItem, &page_tabs.health, session, back),
         .cases = items,
         .kept = @floatFromInt(listed.kept),
         .show_kept = show_kept,
@@ -318,7 +320,7 @@ fn fix(session: *Session, target: []const u8, app: []const u8) !void {
     });
 }
 
-/// The admin's context without the switcher's narrowing: Site Health is about every app,
+/// The admin's context without the switcher's narrowing: Health is about every app,
 /// and settling a case reaches what the app narrowed to does not (the type it lost).
 fn unfenced(session: *Session) @import("../../sdk.zig").Ctx {
     std.debug.assert(session.signed_in());

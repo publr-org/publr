@@ -13,10 +13,11 @@ import { TableHead } from "@publr/ui/TableHead.ptsx";
 import { TableHeader } from "@publr/ui/TableHeader.ptsx";
 import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 
 export type SecurityVaultsProps = {
+  /** Security's tabs the viewer may open, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   vaults: Array<{
     /** The kind of vault, `chat.conversations`. */
     vault: string;
@@ -35,16 +36,10 @@ export type SecurityVaultsProps = {
 
 /** Settings › Security › Vaults: every end-to-end vault on the site, the record it belongs to,
  * and who holds its key. What is sealed in one never shows: nobody here can open it. */
-export function SecurityVaults({ vaults, narrowed, range, previous_href, next_href }: SecurityVaultsProps) {
+export function SecurityVaults({ tabs, vaults, narrowed, range, previous_href, next_href }: SecurityVaultsProps) {
   return (
     <IndexPage
-      tabs={
-        <TabNav label={Publr.t("Security")}>
-          <TabNavLink href="/admin/settings/security" active={false}>{Publr.t("Secrets")}</TabNavLink>
-          <TabNavLink href="/admin/settings/security/key" active={false}>{Publr.t("Encryption")}</TabNavLink>
-          <TabNavLink href="/admin/settings/security/vaults" active={true}>{Publr.t("Vaults")}</TabNavLink>
-        </TabNav>
-      }
+      tabs={<PageTabs label={Publr.t("Security")} tabs={tabs} />}
       title={Publr.t("Security")}
       description={Publr.t("End-to-end vaults hold what only their members can read, such as a chat. Their key is wrapped for each member on their own device: this site can see who holds one, never what is in it.")}
       notice={

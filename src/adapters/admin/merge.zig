@@ -31,7 +31,7 @@ pub const prefix = "/admin/merge";
 /// Where a session is left for, or a refusal said: Build, which lists the sessions.
 const sessions_page = "/admin/build";
 
-/// Its pages, answered as the admin's own, and Settings › AI › Agent sessions.
+/// Its pages, answered as the admin's own, and Build › Sessions.
 pub const routes_count: u32 = routes.len + 1;
 
 pub fn register(router: anytype) void {

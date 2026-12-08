@@ -889,7 +889,7 @@ export type RecordEditorProps = {
   /** A settings set: the form and its Save button under the page's title and tabs, as
    * every settings page is; no status, versions or aside, no autosave. A save is live. */
   settings?: boolean;
-  /** The tabs over a settings set: System settings', this set's lit. */
+  /** The tabs over a settings set: General', this set's lit. */
   tabs?: Array<{ label: string; href: string; active: boolean }>;
   /** Sections of the aside the adapter draws: the record's terms, a term's parent. */
   aside?: JSX.Element;

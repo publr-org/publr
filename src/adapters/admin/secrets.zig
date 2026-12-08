@@ -6,6 +6,7 @@ const registry = @import("../../server/registry.zig");
 const secret = @import("../../operations/secret.zig");
 const encryption = @import("../../operations/encryption.zig");
 const time = @import("../../lib/time.zig");
+const page_tabs = @import("page_tabs.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -13,8 +14,8 @@ const Context = admin.Context;
 const Error = admin.Error;
 const views = admin.views;
 
-pub const back = "/admin/settings/security";
-const secrets_back = back ++ "/secrets";
+pub const back = "/admin/settings/security/secrets";
+const secrets_back = back;
 const page_size: u32 = 50;
 
 pub fn register(router: anytype) void {
@@ -82,6 +83,7 @@ fn screen(
     );
 
     try admin.screen(session, status, views.Secrets, .{
+        .tabs = try page_tabs.of(views.Secrets.TabsItem, &page_tabs.security, session, back),
         .secrets = rows,
         .key = listed.key,
         .key_fits = listed.key_fits,

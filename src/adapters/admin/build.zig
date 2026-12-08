@@ -5,11 +5,14 @@ const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const definitions = @import("definitions.zig");
 const hosts = @import("../../server/hosts.zig");
-const ai = @import("../../operations/ai.zig");
 const role = @import("../../model/role.zig");
 const presets = @import("../../server/presets.zig");
 const oauth = @import("../../server/oauth.zig");
 const identity = @import("../rest/identity.zig");
+const page_tabs = @import("page_tabs.zig");
+
+/// Build's own address, the first of its tabs.
+const page_path = "/admin/build";
 const frame_pages = @import("frame/pages.zig");
 const picker = @import("build/picker.zig");
 const sessions = @import("build/sessions.zig");
@@ -47,20 +50,21 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
     const admin_here = session.ctx.caller.holds(role.admin);
 
     return .{
+        .tabs = try page_tabs.of(admin.views.Build.TabsItem, &page_tabs.build, session, page_path),
         .presets = try picker.presets_as(Preset, Question, session),
         .kind = if (presets.find(kind) != null) kind else "",
         .agents = if (admin_here) try agents_as(session, found.agents) else &.{},
         .desktop = found.desktop,
-        .here = try picker.here_label(session, ai.connected(&session.ctx)),
+        .models = try picker.here_models(admin.views.Build.ModelsItem, session),
         .site = try site_of(session),
         .sessions = try sessions.as(SessionItem, session, listed, sessions_shown_max),
-        .sessions_href = frame_pages.ai_sessions_address,
+        .sessions_href = @import("merge/sessions.zig").path,
         .asked = admin.query_param(session, "ask") orelse "",
         .asked_on = admin.query_param(session, "page") orelse "",
     };
 }
 
-/// The sessions Build shows; Settings › AI › Agent sessions lists them all.
+/// The sessions Build shows; Build › Sessions lists them all.
 const sessions_shown_max: u32 = 3;
 
 fn agents_as(session: *admin.Session, found: []const picker.Agent) admin.Error![]AgentItem {

@@ -26,8 +26,8 @@ const views = admin.views;
 
 /// `GET /admin`: setup or login when needed, otherwise Content. Words handed over to build
 /// with (`?ask=`, `?page=`) and a kind to start from (`?kind=`) go on to Build, a tool to
-/// connect (`?tool=`) to its steps on Settings › Devices, through the login when there is one
-/// to pass.
+/// connect (`?tool=`) to its steps on Settings › AI › Agents, through the login when
+/// there is one to pass.
 pub fn home(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);

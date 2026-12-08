@@ -1,4 +1,4 @@
-//! Queued work, reached from the ⋯ menu beside System settings' tabs: the jobs waiting to
+//! Queued work, a tab of Health: the jobs waiting to
 //! run and the ones that failed for good, each failed one with Run again, and the repeating
 //! jobs, each with its time and Pause.
 const std = @import("std");
@@ -6,6 +6,7 @@ const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const job = @import("../../operations/job.zig");
 const activity_page = @import("activity.zig");
+const page_tabs = @import("page_tabs.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -13,7 +14,7 @@ const Context = admin.Context;
 const Error = admin.Error;
 const views = admin.views;
 
-pub const back = "/admin/settings/system/queue";
+pub const back = "/admin/health/queue";
 pub const routes_count: u32 = 3;
 
 pub fn register(router: anytype) void {
@@ -45,7 +46,7 @@ fn screen(session: *admin.Session, notice: []const u8, problem: []const u8) Erro
     std.debug.assert(notice.len == 0 or problem.len == 0);
 
     const listed = registry.SDK.dispatch(&session.ctx, job.List, .{}) catch |err| {
-        return admin.fail(session, err, "/admin/settings/system");
+        return admin.fail(session, err, "/admin/health");
     };
     const arena = session.arena;
     const rows = try arena.alloc(views.Queue.JobsItem, listed.jobs.len);
@@ -80,6 +81,7 @@ fn screen(session: *admin.Session, notice: []const u8, problem: []const u8) Erro
     }
 
     try admin.screen(session, .ok, views.Queue, .{
+        .tabs = try page_tabs.of(views.Queue.TabsItem, &page_tabs.health, session, back),
         .jobs = rows,
         .repeating = repeating,
         .time_zone = listed.time_zone,

@@ -1,5 +1,6 @@
 import type { IconName } from "@publr/ui/Icon.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
+import { Badge } from "@publr/ui/Badge.ptsx";
 
 export type RailItemProps = {
   href: string;
@@ -10,12 +11,14 @@ export type RailItemProps = {
   active: boolean;
   /** `_blank` for a link that leaves the admin, like the site. */
   target?: string;
+  /** What waits there, on the icon; empty for nothing. */
+  count?: string;
 };
 
 /** One section on the admin's dark rail: its icon and its name, lit when the page is in it.
  * On the collapsed rail the name is read but not shown until the pointer or the focus is on
  * the item; then its pill grows over the page to show it (`ui/styles/base.css`). */
-export function RailItem({ href, label, icon_name, custom_icon = "", active, target = "" }: RailItemProps) {
+export function RailItem({ href, label, icon_name, custom_icon = "", active, target = "", count = "" }: RailItemProps) {
   return (
     <a
       href={href}
@@ -29,7 +32,14 @@ export function RailItem({ href, label, icon_name, custom_icon = "", active, tar
           : "text-rail-muted hover:bg-rail-accent/60 hover:text-rail-foreground",
       ]}
     >
-      <Icon name={icon_name} custom_icon={custom_icon} size="md" />
+      <span class="relative flex shrink-0">
+        <Icon name={icon_name} custom_icon={custom_icon} size="md" />
+        {count !== "" && (
+          <Badge size="xs" tone="surface" classes="absolute -top-1.5 -right-2.5">
+            {count}
+          </Badge>
+        )}
+      </span>
       <span data-part="rail-label" class="truncate text-sm font-medium">{label}</span>
     </a>
   );

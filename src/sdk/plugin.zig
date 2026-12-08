@@ -65,7 +65,7 @@ pub const OwnedTranslation = struct {
     /// (`publr` for core's), or an app's own.
     domain: []const u8,
     /// An app's own words, the site's: they win over a plugin's translation of the same
-    /// text, and where the two differ Site Health lists it.
+    /// text, and where the two differ Health lists it.
     site_own: bool = false,
     translation: Translation,
 };

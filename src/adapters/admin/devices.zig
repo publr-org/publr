@@ -1,10 +1,12 @@
-//! Devices in the admin: the list under Settings, with Revoke and how to connect a tool, and
+//! Devices in the admin: Settings › AI › Agents, with Revoke and how to connect a tool, and
 //! the page a device's link opens, where its person approves or denies it.
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const device_operations = @import("../../operations/device.zig");
 const people = @import("../../operations/device/people.zig");
+const frame_pages = @import("frame/pages.zig");
+const ai_settings = @import("ai_settings.zig");
 const role = @import("../../model/role.zig");
 const build = @import("build.zig");
 
@@ -59,6 +61,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.Devices, .{
+        .tabs = try frame_pages.tabs_lit(views.Devices.TabsItem, &session, frame_pages.ai, .lead),
         .notice = try notice_of(&session),
         .mcp_address = mcp.address,
         .mcp_name = mcp.name,
@@ -72,7 +75,9 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .range = pages.range,
         .previous_href = pages.previous_href,
         .next_href = pages.next_href,
-    }, .{});
+    }, .{
+        .settings_path = ai_settings.tabbed,
+    });
 }
 
 /// What the last decision on this page left to say, from `?said=`: the device approved
@@ -190,7 +195,9 @@ pub fn approve_page(request: *Request, response: *Response, ctx: *Context) Error
         .chosen = first_choice(asked.scope),
         .copies = registry.copies_list != null,
         .returns_to = asked.returns_to,
-    }, .{});
+    }, .{
+        .settings_path = ai_settings.tabbed,
+    });
 }
 
 /// The person's decision: Approve with the access they chose, or Deny.

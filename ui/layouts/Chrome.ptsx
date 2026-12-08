@@ -2,6 +2,8 @@ import { Publr } from "publr-jsx";
 import { Document } from "./Document.ptsx";
 import { Mark } from "../components/Mark.ptsx";
 import { AskBubble } from "../components/AskBubble.ptsx";
+import { TalkKey } from "../components/TalkKey.ptsx";
+import { TalkMenuItem } from "../components/TalkMenuItem.ptsx";
 import { Crumbs } from "../components/Crumbs.ptsx";
 import { GetPublr } from "../components/GetPublr.ptsx";
 import { RailItem } from "../components/RailItem.ptsx";
@@ -25,6 +27,10 @@ export type ChromeProps = {
   parents?: Array<{ label: string; href: string }>;
   /** Editing one record: no sidebar, the sheet to itself. */
   focus?: boolean;
+  /** Drawn in the top bar instead of the crumbs (a page's tabs), and at its end after the
+   * plugins' items (the tabs' menu). */
+  bar?: JSX.Element;
+  bar_end?: JSX.Element;
   children?: JSX.Element;
 };
 
@@ -36,7 +42,7 @@ export type ChromeProps = {
  * it all says whose it is and that it is not live. The rail shows each section's
  * icon and name, or only its icon: collapsed by default, and as the person last left it on
  * every page (`RailToggle`). */
-export function Chrome({ title, parents = [], focus = false, children }: ChromeProps) {
+export function Chrome({ title, parents = [], focus = false, bar, bar_end, children }: ChromeProps) {
   const beside = !focus && !Publr.request.admin.framed && Publr.request.admin.sidebar;
   const railed = Publr.request.session.email !== "" && !Publr.request.admin.framed;
   return (
@@ -89,6 +95,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
               href="/admin/build"
               label={Publr.t("Build")}
               icon_name="sparkles"
+              count={Publr.request.admin.build_waiting}
               active={Publr.request.admin.area === "build" && !Publr.request.admin.pinned_lit}
             />
             {Publr.request.admin.rail}
@@ -131,6 +138,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                   </Text>
                 </div>
                 {Publr.request.admin.language_menu}
+                {Publr.request.admin.can_ask && <TalkMenuItem />}
                 {Publr.request.admin.view_as === "on" && (
                   <DropdownMenuItem href="/admin/view-as">
                     <Icon name="eye" size="sm" />
@@ -228,7 +236,16 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
           ]}
         >
           {!Publr.request.admin.framed && (
-            <div data-part="top-bar" class="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border bg-card/95 px-5 backdrop-blur">
+            <div
+              data-part="top-bar"
+              data-seamless={bar ? "" : undefined}
+              class={[
+                "sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b px-5",
+                // With a page's tabs in it, the bar lies over the page, which shows through it
+                // until the page scrolls under it (`[data-seamless]` in base.css).
+                bar ? "-mb-14 border-transparent" : "border-border bg-card/95 backdrop-blur",
+              ]}
+            >
               <div class="flex min-w-8 items-center gap-2 max-md:flex-1 md:min-w-0">
                 {Publr.request.session.email !== "" && (
                   <Button
@@ -243,12 +260,13 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
                     <Icon name="menu-03" size="sm" />
                   </Button>
                 )}
-                <div class="flex min-w-0 max-md:flex-1 max-md:overflow-hidden">
-                  <Crumbs title={title} parents={parents} />
+                <div class={["flex min-w-0 max-md:flex-1", bar ? "overflow-x-auto" : "max-md:overflow-hidden"]}>
+                  {bar ? bar : <Crumbs title={title} parents={parents} />}
                 </div>
               </div>
               <div data-slot="top_bar" class="flex shrink-0 items-center gap-4 max-md:gap-2">
                 {Publr.request.admin.top_bar}
+                {bar_end}
               </div>
             </div>
           )}
@@ -256,6 +274,7 @@ export function Chrome({ title, parents = [], focus = false, children }: ChromeP
         </main>
       </div>
       {Publr.request.admin.can_ask && <AskBubble csrf={Publr.request.session.csrf} base={Publr.request.admin.base} />}
+      {Publr.request.admin.can_ask && <TalkKey />}
     </Document>
   );
 }

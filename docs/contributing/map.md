@@ -503,7 +503,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `operations/record.zig` | 900 | The record domain (`document.Domain`), `record create/get/save/list/referrers/validate` declared over it, the record rules (kinds, `terms` fields name a taxonomy, assigned terms exist) + the tests |
 | `operations/record/lifecycle.zig` | 227 | `record transition/publish/discard_changes/delete/purge`, declared |
 | `operations/record/reach.zig` | 366 | `record reach`: why a record is out of the caller's reach (`access`, `not_shared`, `deleted`) and the payload that stands in its place; tests of what an app reaches |
-| `operations/health.zig` + `health/cases.zig` | 350 + 270 | `health list/count/keep/unlink`: Site Health's broken references, worked out from the references (`store.values.suspect_links`), kept ones in `health_kept` |
+| `operations/health.zig` + `health/cases.zig` | 350 + 270 | `health list/count/keep/unlink`: Health's broken references, worked out from the references (`store.values.suspect_links`), kept ones in `health_kept` |
 | `operations/health/translations.zig` | 380 | `health missing_translations`: a language's untranslated messages in one domain, as a `.pot` |
 | `operations/health/coverage.zig` | 80 | `health coverage`: how much of each domain's messages each language translates, a page at a time |
 | `operations/taxonomy.zig` | 330 | `taxonomy create/update/get/list/delete/validate`, declared over the term domain |
@@ -545,8 +545,8 @@ Grouped by kind. Lines are the whole file, tests included.
 | `adapters/admin/content/views.zig` | 108 | Saving the filters as a view: create, save, rename, delete |
 | `adapters/admin/app_scope.zig` | 310 | Which app the admin shows: the viewer's choice in a cookie and the switcher; narrowed, the admin reaches what the app does |
 | `adapters/admin/type_placement.zig` | 140 | A type's settings: where it lives, who it is shared with, Public or Private, drawn and read back |
-| `adapters/admin/health.zig` | 315 | Settings › Site Health: the cases and their actions, one row or the ticked ones |
-| `adapters/admin/health/translations.zig` | 160 | Site Health › Translations: coverage per language and domain, the missing `.pot` |
+| `adapters/admin/health.zig` | 315 | Settings › Health: the cases and their actions, one row or the ticked ones |
+| `adapters/admin/health/translations.zig` | 160 | Health › Translations: coverage per language and domain, the missing `.pot` |
 | `adapters/admin/top_bar.zig` | 44 | The top bar's items: each compiled-in plugin's, then the app switcher with what plugins join to it |
 | `adapters/admin/nav.zig` | 158 | The Content sidebar: recent, private and saved views, by status, by type |
 | `adapters/admin/revisions.zig` | 214 | Versions explorer + restore |

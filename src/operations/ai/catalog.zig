@@ -54,6 +54,11 @@ pub const Entry = struct {
     /// In a language's index: the plugin the translation plugin translates (`publr` for
     /// core's words).
     translates: []const u8 = "",
+    /// A model provider's key, said before it is installed: the page where one is made, and
+    /// what to do there. Only shown; the key is kept under the name the installed plugin
+    /// declares.
+    key_url: []const u8 = "",
+    key_steps: []const []const u8 = &.{},
 };
 
 pub const File = struct {

@@ -9,7 +9,7 @@ const report = @import("../lib/report.zig");
 const routes = @import("routes.zig");
 const apps_adapter = @import("../adapters/apps.zig");
 const sdk = @import("../sdk.zig");
-const per_visitor = @import("../operations/health/per_visitor.zig");
+const dynamic_pages = @import("../operations/health/dynamic_pages.zig");
 
 const Flags = struct {
     options: apps_adapter.Options = .{},
@@ -92,7 +92,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     };
 
     announce(refreshed, flags.options.output_dir);
-    name_per_visitor(&project);
+    name_dynamic_pages(&project);
 
     return if (refreshed.full.failed > 0) 1 else 0;
 }
@@ -251,15 +251,15 @@ test "build flags: an output folder and a base address without its trailing slas
 
 /// The pages drawn for each visitor instead of built, said once after a build: the first
 /// few with the types they list, and how to keep them built.
-pub fn name_per_visitor(project: *const routes.Project) void {
+pub fn name_dynamic_pages(project: *const routes.Project) void {
     std.debug.assert(project.apps.len > 0);
-    std.debug.assert(per_visitor_shown_max > 0);
+    std.debug.assert(shown_max > 0);
 
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    const found = per_visitor.pages(project.connection, arena, "", per_visitor_shown_max) catch {
+    const found = dynamic_pages.pages(project.connection, arena, "", shown_max) catch {
         return;
     };
 
@@ -283,7 +283,7 @@ pub fn name_per_visitor(project: *const routes.Project) void {
     }
 
     report.info("  Keep a page built: put the reader's part in a dynamic island " ++
-        "(<Part dynamic />). `publr health per_visitor` lists them all.\n", .{});
+        "(<Part dynamic />). `publr health dynamic_pages` lists them all.\n", .{});
 }
 
-const per_visitor_shown_max: u32 = 10;
+const shown_max: u32 = 10;

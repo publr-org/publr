@@ -41,10 +41,10 @@ pub const Page = struct {
     /// A tabbed page: the admin draws it, its title over a tab bar and the open tab, and
     /// other plugins' pages fill it by naming it in `.parent`. No operation or form.
     tabs: bool = false,
-    /// A tab of the first tabbed page named here that exists (`"products.settings"`, System
-    /// settings `"core.system"`, Users `"core.users"`, AI `"core.ai"`), else of System
-    /// settings. A tab is a `.form`, or drawn by its `operation` in the frame under the
-    /// tabbed page's tab bar.
+    /// A tab of the first tabbed page named here that exists (`"products.settings"`, General
+    /// `"core.system"`, Users `"core.users"`, AI `"core.ai"`), else of General. A tab
+    /// is a `.form`, or drawn by its `operation` in the frame under the tabbed page's tab
+    /// bar.
     parent: []const []const u8 = &.{},
     /// A tab's primary action, in its tabbed page's header while it is open: `.{ .label =
     /// "Add role", .href = "/admin/roles/add" }`, an address in the admin.
@@ -70,12 +70,12 @@ pub const Action = struct {
     href: []const u8,
 };
 
-/// System settings, the tabbed page every Publr has: a tab's parent when none named exists.
+/// General, the tabbed page every Publr has: a tab's parent when none named exists.
 pub const system_page = "core.system";
-/// Users, the other tabbed page of core's: its own Users tab first.
+/// Users, a tabbed page of core's: its own Users tab first, Types last.
 pub const users_page = "core.users";
-/// Settings › AI, a tabbed page of core's: plugins' tabs first (what agents did), then its
-/// own, the model providers on your own keys.
+/// AI, a tabbed page of core's under Settings: Agents first, then its own, BYOK (the model
+/// providers on your own keys), then plugins' tabs.
 pub const ai_page = "core.ai";
 
 pub const TopBar = struct {

@@ -1,0 +1,63 @@
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { FormPage } from "../layouts/FormPage.ptsx";
+
+export type SecuritySignInProps = {
+  /** Security's tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
+  /** Who may enter this copy of the site at all: `open`, `signed_in`, `staff`, `roles`. */
+  site_access: string;
+  /** Every role, the ones let in for `roles` ticked. */
+  site_roles: Array<{ value: string; label: string; checked: boolean }>;
+  /** Shown after a save. */
+  notice: string;
+};
+
+/** Security's Sign-in tab: who may enter this copy of the site. */
+export function SecuritySignIn({ tabs, site_access, site_roles, notice }: SecuritySignInProps) {
+  return (
+    <FormPage
+      title={Publr.t("Security")}
+      description={Publr.t("Who may sign in and enter this site, the devices and tools that act for people, and the secrets and key that protect its data.")}
+      tabs={<PageTabs label={Publr.t("Security")} tabs={tabs} />}
+    >
+      <form method="post" action="/admin/settings/security/sign-in" class="flex flex-col gap-7" data-part="site-access">
+        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+        {notice !== "" && <Callout title={notice} />}
+        <Field>
+          <FieldLabel htmlFor="site-access">{Publr.t("Who may enter this site")}</FieldLabel>
+          <NativeSelect id="site-access" name="site_access">
+            <option value="open" selected={site_access === "open"}>{Publr.t("Anyone")}</option>
+            <option value="signed_in" selected={site_access === "signed_in"}>{Publr.t("Signed-in people")}</option>
+            <option value="staff" selected={site_access === "staff"}>{Publr.t("Staff only")}</option>
+            <option value="roles" selected={site_access === "roles"}>{Publr.t("Roles")}</option>
+          </NativeSelect>
+          <div class="space-y-2 pt-2" data-part="site-roles">
+            {site_roles.map((role) => (
+              <CheckboxField
+                id={`site-role-${role.value}`}
+                name="site_roles"
+                value={role.value}
+                checked={role.checked}
+                label={role.label}
+              />
+            ))}
+          </div>
+          <FieldDescription>
+            {Publr.t("This copy of the site only: a staging copy can be Staff only while the live site stays open. With Roles, the roles ticked and staff. Visitors who are not let in are asked to sign in; nothing is cached for them.")}
+          </FieldDescription>
+        </Field>
+        <div>
+          <Button type="submit">{Publr.t("Save")}</Button>
+        </div>
+      </form>
+    </FormPage>
+  );
+}

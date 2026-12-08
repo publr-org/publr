@@ -1,145 +1,114 @@
-import { FormPage } from "../layouts/FormPage.ptsx";
 import { Publr } from "publr-jsx";
-import { Button } from "@publr/ui/Button.ptsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { AddProvider } from "../components/AddProvider.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
-import { Card } from "@publr/ui/Card.ptsx";
-import { CardBody } from "@publr/ui/CardBody.ptsx";
-import { Heading } from "@publr/ui/Heading.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
-import { NativeSelect } from "@publr/ui/NativeSelect.ptsx";
-import { SectionTitle } from "@publr/ui/SectionTitle.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
-import { TalkKey } from "../components/TalkKey.ptsx";
-import { ProviderKey } from "../components/ProviderKey.ptsx";
-import { OfferedProviders } from "../components/OfferedProviders.ptsx";
-import { ProviderTested } from "../components/ProviderTested.ptsx";
 
 export type SettingsAiProps = {
-  /** The AI page's tabs, plugins' first (what agents did), then this one, lit. */
+  /** The AI page's tabs, this one lit. */
   tabs: Array<{ label: string; href: string; active: boolean }>;
-  /** The providers installed, the one in use first. */
+  /** The providers added, in the order Publr lists them. */
   providers: Array<{
-    plugin: string;
     label: string;
+    /** Its own page, where its key and model are edited. */
+    href: string;
+    /** The model it answers with: the one chosen while in use, else its default. */
+    model: string;
+    /** `set`, `missing`, or `none` for a provider that needs no key. */
+    key: string;
+    /** Conversations use it. */
     chosen: boolean;
-    /** The secret its key is kept under; empty for a provider with no key. */
-    key_secret: string;
-    key_set: boolean;
-    key_url: string;
-    /** What to do to get a key, one sentence after another. */
-    key_steps: string;
-    models: Array<{ id: string; label: string; selected: boolean }>;
-    permissions_href: string;
     /** What it asks for (sending requests out, its key) waits for approval. */
     pending: boolean;
   }>;
   notice: string;
-  problem: string;
 };
 
-/** Settings › AI › Bring your own key: the providers installed, each with its key, its
- * model and a test; the one conversations use; and the ones that can be set up. */
-export function SettingsAi({ tabs, providers, notice, problem }: SettingsAiProps) {
+/** Settings › AI › BYOK: the providers added, a row each, leading to its own page; Add
+ * provider adds another (`AddProvider`). With none, an empty page whose one action adds the
+ * first. */
+export function SettingsAi({ tabs, providers, notice }: SettingsAiProps) {
   return (
-    <FormPage
-      title={Publr.t("AI")}
+    <IndexPage
+      title={Publr.t("BYOK (Bring Your Own Key)")}
+      parents={[{ label: Publr.t("AI"), href: "/admin/settings/ai" }]}
       description={Publr.t("Build with a model on your own key: its bill is yours, and Publr charges nothing. Conversations use the provider marked In use.")}
-      tabs={
-        tabs.length > 1 && (
-          <TabNav label={Publr.t("AI")}>
-            {tabs.map((tab) => (
-              <TabNavLink href={tab.href} active={tab.active}>
-                {tab.label}
-              </TabNavLink>
-            ))}
-          </TabNav>
+      actions={providers.length > 0 && <AddProvider csrf={Publr.request.session.csrf} />}
+      tabs={tabs.length > 1 && <PageTabs label={Publr.t("AI")} tabs={tabs} />}
+      notice={notice !== "" && <Callout title={notice} />}
+      empty={
+        providers.length === 0 && (
+          <Empty>
+            <EmptyTitle>{Publr.t("No providers yet")}</EmptyTitle>
+            <EmptyDescription>
+              {Publr.t("Add a model provider and paste its API key. Its bill is yours; Publr charges nothing.")}
+            </EmptyDescription>
+            <div class="mt-6">
+              <AddProvider csrf={Publr.request.session.csrf} />
+            </div>
+          </Empty>
         )
       }
-      notice={
-        <div class="flex flex-col gap-3">
-          {problem !== "" && (
-            <Callout tone="error" title={Publr.t("That did not work")}>
-              {problem}
-            </Callout>
-          )}
-          {notice !== "" && <Callout title={notice} />}
-          <ProviderTested />
-        </div>
-      }
     >
-      <div class="flex flex-col gap-6">
-        {providers.map((provider) => (
-          <Card key={provider.plugin}>
-            <CardBody>
-              <div class="flex flex-col gap-5">
-                <div class="flex items-center justify-between gap-4">
-                  <Heading level={2} size="sm">
-                    {provider.label}
-                  </Heading>
-                  <div class="flex items-center gap-3">
-                    {provider.pending && <Status tone="warning">{Publr.t("Waiting for approval")}</Status>}
-                    {provider.chosen && <Status tone="accent">{Publr.t("In use")}</Status>}
-                    {provider.key_set ? (
-                      <Status tone="success">{Publr.t("Key set")}</Status>
-                    ) : (
-                      <Status tone="warning">{Publr.t("Needs a key")}</Status>
-                    )}
-                  </div>
-                </div>
-                {provider.key_secret !== "" && (
-                  <ProviderKey
-                    key_secret={provider.key_secret}
-                    key_set={provider.key_set}
-                    key_url={provider.key_url}
-                    key_steps={provider.key_steps}
-                  />
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Provider")}</TableHead>
+            <TableHead>{Publr.t("Model")}</TableHead>
+            <TableHead>{Publr.t("Key")}</TableHead>
+            <TableHead>{Publr.t("Status")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {providers.map((provider) => (
+            <TableRow classes="relative">
+              <TableCell>
+                {/* The name's link covers the row: anywhere on it opens the provider. */}
+                <Link href={provider.href} variant="body-sm" tone="default" classes="after:absolute after:inset-0 after:content-['']">
+                  {provider.label}
+                </Link>
+              </TableCell>
+              <TableCell>
+                <Text as="span" variant="body-sm" tone="muted">
+                  {provider.model}
+                </Text>
+              </TableCell>
+              <TableCell>
+                {provider.key === "set" && <Status tone="success">{Publr.t("Key set")}</Status>}
+                {provider.key === "missing" && <Status tone="warning">{Publr.t("Needs a key")}</Status>}
+                {provider.key === "none" && (
+                  <Text as="span" variant="body-sm" tone="muted">
+                    {Publr.t("No key needed")}
+                  </Text>
                 )}
-                {provider.pending && (
-                  <div class="flex items-center justify-between gap-4">
-                    <Text as="p" variant="body-sm" tone="muted">
-                      {Publr.t("It can call out only once you approve what it asks for: sending requests to its API, and using its key.")}
-                    </Text>
-                    <Button hierarchy="primary" size="md" href={provider.permissions_href}>
-                      {Publr.t("Approve")}
-                    </Button>
-                  </div>
+              </TableCell>
+              <TableCell>
+                {provider.pending ? (
+                  <Status tone="warning">{Publr.t("Waiting for approval")}</Status>
+                ) : provider.chosen ? (
+                  <Status tone="accent">{Publr.t("In use")}</Status>
+                ) : (
+                  <Text as="span" variant="body-sm" tone="muted">
+                    {Publr.t("Not in use")}
+                  </Text>
                 )}
-                <div class="flex flex-wrap items-center gap-2">
-                  <form method="post" action="/admin/settings/ai/choose" class="flex items-center gap-2">
-                    <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-                    <input type="hidden" name="provider" value={provider.plugin} />
-                    <NativeSelect name="model" size="sm" label={Publr.t("Model")}>
-                      {provider.models.map((model) => (
-                        <option value={model.id} selected={model.selected}>
-                          {model.label}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                    <Button hierarchy={provider.chosen ? "secondary" : "primary"} size="md" type="submit">
-                      {provider.chosen ? Publr.t("Save model") : Publr.t("Use this provider")}
-                    </Button>
-                  </form>
-                  <form method="post" action="/admin/settings/ai/test">
-                    <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-                    <input type="hidden" name="provider" value={provider.plugin} />
-                    <Button hierarchy="secondary" size="md" type="submit">
-                      {Publr.t("Test")}
-                    </Button>
-                  </form>
-                  <Link href={provider.permissions_href} variant="body-sm">
-                    {Publr.t("Permissions")}
-                  </Link>
-                </div>
-              </div>
-            </CardBody>
-          </Card>
-        ))}
-        {providers.length > 0 && <TalkKey />}
-        <OfferedProviders title={providers.length === 0 ? Publr.t("Pick your providers") : Publr.t("Add another")} />
-      </div>
-    </FormPage>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </IndexPage>
   );
 }

@@ -102,6 +102,35 @@ form:has(#sensitive:checked) [data-when="sealed"] {
   .drawer-enter { animation: drawer-enter 200ms ease-out; }
 }
 
+/* A seamless top bar (a page's tabs in it, Build's): the page runs under it, showing through
+   at rest; once the page scrolls under it, it takes the bar's usual ground and rule back. */
+@keyframes top-bar-solid {
+  from {
+    background-color: transparent;
+    border-color: transparent;
+  }
+  to {
+    background-color: color-mix(in oklab, var(--card) 95%, transparent);
+    border-color: var(--border);
+    backdrop-filter: blur(8px);
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  [data-part="top-bar"][data-seamless] {
+    animation: top-bar-solid linear both;
+    animation-timeline: scroll();
+    animation-range: 0 1rem;
+  }
+}
+
+/* Where scrolling cannot drive it, a blur keeps the tabs readable over what passes under. */
+@supports not (animation-timeline: scroll()) {
+  [data-part="top-bar"][data-seamless] {
+    backdrop-filter: blur(8px);
+  }
+}
+
 [data-group-position="sidebar"] {
   max-width: 22rem;
   margin-left: auto;

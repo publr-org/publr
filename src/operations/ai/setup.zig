@@ -58,6 +58,8 @@ pub const Catalog = struct {
                 .label = plugin.label,
                 .summary = plugin.summary,
                 .installed = try providers.find(ctx, plugin.name) != null,
+                .key_url = plugin.key_url,
+                .key_steps = plugin.key_steps,
             }) catch return error.OutOfMemory;
         }
 

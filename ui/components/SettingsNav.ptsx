@@ -21,7 +21,7 @@ export type SettingsNavProps = {
     pinned: boolean;
     /** Pinned by an administrator for everyone. */
     shared: boolean;
-    /** What waits there, as a number (Site Health's cases); empty when nothing does. */
+    /** What waits there, as a number (Health's cases); empty when nothing does. */
     count: string;
     /** Over the first page of a group, the group's name; empty for the rest. */
     group: string;
@@ -35,7 +35,7 @@ export type SettingsNavProps = {
 
 export function SettingsNav({ pages, csrf, back, admin }: SettingsNavProps) {
   return (
-    <div data-slot="pages" class="flex flex-col">
+    <div data-slot="pages" class="flex flex-col pt-2">
       {pages.map((page) => (
         <div class="contents">
           {page.group !== "" && <SidebarNavEyebrow>{page.group}</SidebarNavEyebrow>}

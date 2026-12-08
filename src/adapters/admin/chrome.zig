@@ -43,7 +43,11 @@ pub fn area_of(path: []const u8) Area {
     std.debug.assert(path.len > 0);
     std.debug.assert(path[0] == '/');
 
-    if (under(path, "/admin/build") or under(path, "/admin/ai") or under(path, "/admin/merge")) {
+    const building = under(path, "/admin/build") or under(path, "/admin/ai") or
+        under(path, "/admin/merge");
+    const agents_asked = under(path, "/admin/approvals") or under(path, "/admin/removals");
+
+    if (building or agents_asked) {
         return .build;
     }
 
@@ -203,6 +207,7 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
             .session_bar = session_bar(session),
             .rail = rail.node,
             .pinned_lit = rail.lit,
+            .build_waiting = try @import("build/waiting.zig").count(session),
             .sidebar = if (in) |section|
                 try sections.sidebar_of(session, section, options.content, section_page)
             else

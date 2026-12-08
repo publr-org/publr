@@ -1940,12 +1940,12 @@ const frame_panels = @import("frame/panels.zig");
 const frame_pages = @import("frame/pages.zig");
 const settings_operations = @import("../../operations/settings.zig");
 
-/// A settings set is a tab of System settings: its header and address.
-const system_title = "System settings";
+/// A settings set is a tab of General: its header and address.
+const system_title = "General";
 const system_description = "How this Publr runs, and the conventions the site follows.";
 const system_address = "/admin/settings/system";
 
-/// System settings' tabs over a settings set's values, the set lit; none for content, or in
+/// General' tabs over a settings set's values, the set lit; none for content, or in
 /// a drawer.
 fn set_tabs_of(
     session: *Session,

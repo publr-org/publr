@@ -1,5 +1,6 @@
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Checkbox } from "@publr/ui/Checkbox.ptsx";
@@ -14,10 +15,10 @@ import { TableHead } from "@publr/ui/TableHead.ptsx";
 import { TableHeader } from "@publr/ui/TableHeader.ptsx";
 import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 
 export type HealthProps = {
+  /** The tabs of the page this is one of, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   cases: Array<{
     /** `<target>|<app>`: what an action names. */
     key: string;
@@ -49,23 +50,15 @@ export type HealthProps = {
   unplaced?: Array<{ group: string; href: string; rule: string }>;
 };
 
-/** Site Health: what is quietly wrong in the project, each case decided on its own. Broken
+/** Health: what is quietly wrong in the project, each case decided on its own. Broken
  * references first: records pointing at a record in the trash, gone for good, or of a type
  * no longer shared with their app. Every action posts the one form: a row's button names
  * its case (`one`), the band's buttons the ticked ones (`case`). */
-export function Health({ cases, kept, show_kept, next_href, notice, problem, unplaced = [] }: HealthProps) {
+export function Health({ tabs, cases, kept, show_kept, next_href, notice, problem, unplaced = [] }: HealthProps) {
   return (
     <IndexPage
-      tabs={
-        <TabNav label={Publr.t("Site Health")}>
-          <TabNavLink href="/admin/health" active={true}>{Publr.t("Broken references")}</TabNavLink>
-          <TabNavLink href="/admin/health/translations" active={false}>
-            {Publr.t("Translations")}
-          </TabNavLink>
-          <TabNavLink href="/admin/health/per-visitor" active={false}>{Publr.t("Drawn per visitor")}</TabNavLink>
-        </TabNav>
-      }
-      title={Publr.t("Site Health")}
+      tabs={<PageTabs label={Publr.t("Health")} tabs={tabs} />}
+      title={Publr.t("Health")}
       description={Publr.t("What is quietly wrong in the project, so it never spreads unseen. Decide each case: fix it, take it out, or keep it as it is.")}
       notice={
         (problem !== "" || notice !== "" || kept > 0 || unplaced.length > 0) && (

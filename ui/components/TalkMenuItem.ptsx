@@ -1,0 +1,26 @@
+import { Publr } from "publr-jsx";
+import { DropdownMenuItem } from "@publr/ui/DropdownMenuItem.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+
+/** The menu item lives in the account menu, its dialog (`TalkKey`) beside the page: the
+ * item asks for the dialog with an event, which the dialog listens for. */
+export const state = Publr.reactive({});
+
+/** The event `TalkKey` opens on. */
+export const talk_key_asked = "publr-talk-key";
+
+export const asked = () => {
+  window.dispatchEvent(new CustomEvent(talk_key_asked));
+};
+
+/** Push to talk in the account menu: opens its dialog (`TalkKey`). */
+export function TalkMenuItem() {
+  return (
+    <div class="contents" data-part="talk-menu">
+      <DropdownMenuItem onClick={asked}>
+        <Icon name="audio" size="sm" />
+        {Publr.t("Push to talk…")}
+      </DropdownMenuItem>
+    </div>
+  );
+}

@@ -153,7 +153,7 @@ that header instead of redirecting. While the provider is available:
   opening the admin again signs them in.
 
 Accounts, roles and devices stay in this database. Removing someone at the proxy does not
-revoke their devices: an administrator does that under Settings › Devices.
+revoke their devices: an administrator does that under Settings › AI › Agents.
 
 ## Devices
 
@@ -179,7 +179,7 @@ sequenceDiagram
 
 `publr login <address>` does all of this. The token is `id.secret`; only the hash of the
 secret is stored. A device never expires: its person, or an administrator, revokes it
-under **Settings › Devices**, and it stops working at once.
+under **Settings › AI › Agents**, and it stops working at once.
 
 A device acts as its account, with that account's roles, narrowed by the **scope** its
 person approved:
@@ -193,7 +193,7 @@ person approved:
 
 The admin offers them as Read only or Read and write, then Write on production (a Publr that
 keeps copies only) and Publish, each only under the one before; Read and write is chosen to
-begin with. **Settings › Devices** has Edit access beside Revoke (`device update`): an
+begin with. **Settings › AI › Agents** has Edit access beside Revoke (`device update`): an
 account changes its own devices, an administrator anyone's, never a device itself, and it
 counts from the device's next call.
 
@@ -305,7 +305,7 @@ customer of the shop, and a customer an affiliate. An account is staff when it h
 type, or a role no type gives.
 
 - **Which apps.** A type opens the apps its people may sign in to, a setting on the type:
-  what the plugin declared until an administrator chooses (Settings › User types, or
+  what the plugin declared until an administrator chooses (Settings › Users › Types, or
   `user_type set`). An account that is not staff is nobody in any other app, given no
   reason, as an app sees an account holding none of its roles; staff reach every app their
   roles reach.
@@ -317,7 +317,7 @@ type, or a role no type gives.
   The grants decide, never the name. A type gives member roles only: one naming `admin`,
   `editor` or `contributor` is refused at build and at install, one naming any role that is
   staff now is refused at enable, and meanwhile signs nobody up and is given to nobody
-  (`user add_type`; Settings › User types and the plugin's page say why). When a plugin's
+  (`user add_type`; Settings › Users › Types and the plugin's page say why). When a plugin's
   update (installed, or a new build compiled in) takes an operation from members, a role a
   type gives loses its grant of that operation by name (`role.grant_dropped`; at boot, a
   line in the log), so a type never holds staff power. The roles editor refuses grants that would make a role a type gives

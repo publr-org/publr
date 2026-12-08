@@ -333,7 +333,7 @@ runnable example.
 | [`connection`](cli/connection.md) | A plugin's connections to accounts elsewhere (OAuth): approved once, kept as its secret |
 | [`removal`](cli/removal.md) | Removal lists: what an agent asked to remove for good, for its person to confirm |
 | [`trash`](cli/trash.md) | The trash: what was removed, restorable until it goes for good |
-| [`health`](cli/health.md) | Site Health: broken references to review case by case |
+| [`health`](cli/health.md) | Health: broken references to review case by case |
 | [`design`](cli/design.md) | An app's design system and moodboard |
 | [`http`](cli/http.md) | Requests a plugin sends out, its secrets filled in as they leave |
 | [`mail`](cli/mail.md) | Email a plugin hands to a mail server over SMTP |

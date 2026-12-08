@@ -1,7 +1,10 @@
-//! Settings › Providers: each contract's providers, compiled in or installed, in the order
-//! the owner tries them, each with a switch and a link to its plugin's settings. Core's own
-//! contracts are listed even with no provider, so the page says what then happens.
+//! Settings › Plugins › Providers: each contract's providers, compiled in or installed, in
+//! the order the owner tries them, each with a switch and a link to its plugin's settings.
+//! Core's own contracts are listed even with no provider, so the page says what then
+//! happens.
 const std = @import("std");
+const page_tabs = @import("page_tabs.zig");
+const ai_models = @import("ai_settings.zig").back;
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const contract = @import("../../sdk/contract.zig");
@@ -106,15 +109,24 @@ fn screen(
             else
                 try session.translated("No provider.", .{}),
             .action = try std.fmt.allocPrint(arena, "{s}/{s}", .{ back, name }),
+            .manage_href = if (std.mem.eql(u8, name, "ai.model")) ai_models else "",
             .providers = rows,
         };
     }
 
     try admin.screen(session, status, views.Providers, .{
+        .tabs = try page_tabs.of(
+            views.Providers.TabsItem,
+            &page_tabs.plugins,
+            session,
+            "/admin/settings/providers",
+        ),
         .contracts = shown,
         .notice = notice,
         .problem = problem,
-    }, .{});
+    }, .{
+        .settings_path = "/admin/settings/plugins",
+    });
 }
 
 /// Core's contracts, then every other one a provider registered into, as first met.

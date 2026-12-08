@@ -1,6 +1,7 @@
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { IndexSection } from "../components/IndexSection.ptsx";
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
@@ -16,6 +17,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type UserTypesProps = {
+  /** Users' tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   types: Array<{
     /** The type's name: `customer`. */
     name: string;
@@ -38,10 +41,11 @@ export type UserTypesProps = {
 };
 
 /** Each type of user a plugin registers, and the apps its people may sign in to. */
-export function UserTypes({ types, notice }: UserTypesProps) {
+export function UserTypes({ tabs, types, notice }: UserTypesProps) {
   return (
     <IndexPage
-      title={Publr.t("User types")}
+      title={Publr.t("Users")}
+      tabs={<PageTabs label={Publr.t("Users")} tabs={tabs} />}
       description={Publr.t("People with an account on the site who are not staff, such as customers. Each type signs in only to the apps switched on here.")}
       empty={
         types.length === 0 && (

@@ -1,4 +1,4 @@
-//! Site Health: what is quietly wrong in the project, listed so it never spreads unseen, each
+//! Health: what is quietly wrong in the project, listed so it never spreads unseen, each
 //! case decided on its own. Its first section is broken references: records pointing at a
 //! record in the trash, gone for good, or of a type no longer shared with their app.
 
@@ -21,14 +21,14 @@ pub const namespace = public.namespace;
 
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
-pub const per_visitor = @import("health/per_visitor.zig");
+pub const dynamic_pages = @import("health/dynamic_pages.zig");
 pub const operations = [_]type{
     List,
     Count,
     Keep,
     Unlink,
     coverage.Coverage,
-    per_visitor.PerVisitor,
+    dynamic_pages.DynamicPages,
     translations.MissingTranslations,
 };
 

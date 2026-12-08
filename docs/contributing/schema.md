@@ -529,8 +529,8 @@ Index: `(removed_at)`.
 
 ## `health_kept`
 
-Site Health's "Keep as is": a broken reference someone chose to leave. Everything else
-Site Health lists is worked out from the references themselves. A row keeps its case out
+Health's "Keep as is": a broken reference someone chose to leave. Everything else
+Health lists is worked out from the references themselves. A row keeps its case out
 of the list until something about it changes (the reason, or how many records point).
 
 | Column | Type | Meaning |

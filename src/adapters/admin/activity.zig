@@ -1,4 +1,4 @@
-//! The two logs, read only, reached from the ⋯ menu beside System settings' tabs:
+//! The two logs, read only, tabs of Health:
 //! Activity log and Error log, newest first, a page at a time (`?before=<id>`).
 
 const std = @import("std");
@@ -9,12 +9,13 @@ const activity = @import("../../operations/activity.zig");
 const errors = @import("../../operations/errors.zig");
 const settings_nav = @import("settings_nav.zig");
 const devices = @import("../../operations/device/people.zig");
+const page_tabs = @import("page_tabs.zig");
 
 const views = admin.views;
 const Entry = views.Activity.EntriesItem;
 const page_size: u32 = 50;
-const activity_path = "/admin/settings/system/activity";
-const errors_path = "/admin/settings/system/errors";
+const activity_path = "/admin/health/activity";
+const errors_path = "/admin/health/errors";
 
 pub fn show_activity(
     request: *admin.Request,
@@ -125,7 +126,10 @@ fn render(
     std.debug.assert(tab.len > 0);
     std.debug.assert(session.signed_in());
 
+    const path = if (std.mem.eql(u8, tab, "errors")) errors_path else activity_path;
+
     try admin.screen(session, .ok, views.Activity, .{
+        .tabs = try page_tabs.of(views.Activity.TabsItem, &page_tabs.health, session, path),
         .tab = tab,
         .entries = entries,
         .older_href = older_href,

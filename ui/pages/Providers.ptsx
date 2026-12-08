@@ -1,6 +1,7 @@
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { IndexSection } from "../components/IndexSection.ptsx";
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Code } from "@publr/ui/Code.ptsx";
@@ -15,6 +16,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type ProvidersProps = {
+  /** Plugins' tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   contracts: Array<{
     /** The contract's name: `messaging`, `ai.model`. */
     name: string;
@@ -25,6 +28,8 @@ export type ProvidersProps = {
     empty: string;
     /** Where its form posts. */
     action: string;
+    /** A page of core's own for the contract (the AI models' keys); empty for none. */
+    manage_href: string;
     /** In the order they are tried. */
     providers: Array<{
       name: string;
@@ -46,10 +51,11 @@ export type ProvidersProps = {
 
 /** Every contract's providers, in the order the owner tries them: each switched on or off,
  * moved up or down, and a link to its plugin's settings. */
-export function Providers({ contracts, notice, problem }: ProvidersProps) {
+export function Providers({ tabs, contracts, notice, problem }: ProvidersProps) {
   return (
     <IndexPage
-      title={Publr.t("Providers")}
+      title={Publr.t("Plugins")}
+      tabs={<PageTabs label={Publr.t("Plugins")} tabs={tabs} />}
       description={Publr.t("Plugins that do one job for the site, such as sending its email. The first one switched on is used.")}
       notice={
         (problem !== "" || notice !== "") && (
@@ -69,6 +75,13 @@ export function Providers({ contracts, notice, problem }: ProvidersProps) {
           title={contract.label}
           description={contract.description}
           empty={contract.providers.length === 0 ? contract.empty : ""}
+          actions={
+            contract.manage_href !== "" && (
+              <Button href={contract.manage_href} hierarchy="secondary" size="sm">
+                {Publr.t("Keys and models")}
+              </Button>
+            )
+          }
         >
           {contract.providers.length > 0 && (
             <form method="post" action={contract.action} data-contract={contract.name}>

@@ -726,7 +726,7 @@ fn save_settings(ctx: *publr.Ctx, in: SettingsOut) publr.Error!SettingsOut {
     return in;
 }
 
-/// Shop › Settings › Workshops, or a tab of System settings without the shop.
+/// Shop › Settings › Workshops, or a tab of General without the shop.
 const settings_page: publr.plugin.Page = .{
     .path = "settings",
     .label = publr.t("Workshops"),
@@ -789,7 +789,7 @@ frame, looking like the admin's own. Keep it that way:
   an item's `.parent`), the first that exists: `.parent = &.{"products.shop"}` sits under
   the shop's Shop and is a part of the admin of its own without it. The names other plugins' items carry are in their
   `main.zig`; the shop's are `products.shop` (Shop) and the tabbed page `products.settings`
-  (Shop › Settings); core's tabbed pages are `core.system` (System settings), `core.users`
+  (Shop › Settings); core's tabbed pages are `core.system` (General), `core.users`
   and `core.ai`. An item with no parent is a part of the admin of its own, its children
   headings in its sidebar.
 - **Entries, not chrome.** To put a page in the top bar, the page says `.top_bar = .{
@@ -924,7 +924,7 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
     members-only record in a listed type makes every page listing that type per visitor.
     Publr names such pages: `publr serve` and `publr build` list them when they start or
     finish, `--dev` says so the moment a visit finds one and marks the page itself, and
-    `publr health per_visitor` (Site Health › Drawn per visitor) lists them all. A page
+    `publr health dynamic_pages` (Health › Dynamic pages) lists them all. A page
     meant for each visitor (a members area) can stay; anything else, move its reader's
     part into an island.
   - So keep what everyone sees apart from what depends on the reader: the page built, the

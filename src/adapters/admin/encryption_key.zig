@@ -7,6 +7,7 @@ const secret = @import("../../operations/secret.zig");
 const encryption = @import("../../operations/encryption.zig");
 const time = @import("../../lib/time.zig");
 const secrets_page = @import("secrets.zig");
+const page_tabs = @import("page_tabs.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -15,7 +16,7 @@ const Error = admin.Error;
 const views = admin.views;
 
 const back = secrets_page.back;
-pub const key_back = back ++ "/key";
+pub const key_back = @import("security.zig").door ++ "/key";
 
 pub const routes_count: u32 = 7;
 
@@ -102,6 +103,7 @@ fn key_screen(
     }
 
     try admin.screen(session, status, views.SecretsKey, .{
+        .tabs = try page_tabs.of(views.SecretsKey.TabsItem, &page_tabs.security, session, key_back),
         .key = listed.key,
         .key_fits = listed.key_fits,
         .passkeys = rows,

@@ -1917,7 +1917,7 @@ one identity system (sign-in, passwords, set-password links, sessions, sign-in p
 An account holds any number of types, staff accounts included: an administrator may also be
 a customer of the shop. An account holding types and no role but the ones they give is
 somebody only in the apps one of its types opens, a setting administrators change under
-Settings › User types and agents with `user_type set`; staff reach every app their roles
+Settings › Users › Types and agents with `user_type set`; staff reach every app their roles
 reach. The admin is reached by roles alone. The plugin makes its accounts with
 `user.create` and `.user_type = "shop_customer"`, gives its type to an account that has one
 (`user.add_type`, with the type's roles) or takes it (`user.remove_type`), and draws its

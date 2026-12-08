@@ -3,6 +3,7 @@
 //! where each permission and each of its flags is switched on or off and a version rolled
 //! back. A built-in plugin has the same page, read only.
 const std = @import("std");
+const page_tabs = @import("page_tabs.zig");
 const plugin_define = @import("../../sdk/plugin/bound.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
@@ -100,6 +101,12 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.Plugins, .{
+        .tabs = try page_tabs.of(
+            views.Plugins.TabsItem,
+            &page_tabs.plugins,
+            &session,
+            "/admin/settings/plugins",
+        ),
         .tab = "installed",
         .translated = &.{},
         .languages = &.{},
@@ -151,6 +158,12 @@ pub fn built_in(request: *Request, response: *Response, ctx: *Context) Error!voi
     }
 
     try admin.screen(&session, .ok, views.Plugins, .{
+        .tabs = try page_tabs.of(
+            views.Plugins.TabsItem,
+            &page_tabs.plugins,
+            &session,
+            "/admin/settings/plugins/built-in",
+        ),
         .tab = "built_in",
         .translated = &.{},
         .languages = &.{},
@@ -289,13 +302,18 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .grants_action = try std.fmt.allocPrint(arena, "{s}/grants", .{base}),
         .remove_action = try std.fmt.allocPrint(arena, "{s}/remove", .{base}),
         .restore_action = try std.fmt.allocPrint(arena, "{s}/restore-data", .{base}),
-        .requests = try with_approvals(&session, detail.name, try rows.requests(
+        .requests = try with_approvals(
             views.Plugin.RequestsItem,
             &session,
-            detail.requests,
-            detail.secrets,
-            if (compiled_in) .read_only else .switches,
-        )),
+            detail.name,
+            try rows.requests(
+                views.Plugin.RequestsItem,
+                &session,
+                detail.requests,
+                detail.secrets,
+                if (compiled_in) .read_only else .switches,
+            ),
+        ),
         .missing = try rows.missing(&session, detail.secrets),
         .pieces = pieces.items,
         .kept = try kept_of(&session, pieces.items),
@@ -857,6 +875,16 @@ pub fn switch_grants(request: *Request, response: *Response, ctx: *Context) Erro
     }
 
     try set_secrets(session, &post.form, detail.secrets);
+
+    // Shown on another page (a model provider's), the switches go back there.
+    if (post.form.text("back_to")) |page| {
+        if (std.mem.startsWith(u8, page, "/admin/settings/ai/keys/") and
+            std.mem.indexOf(u8, page, "//") == null)
+        {
+            return session.response.redirect(.see_other, page);
+        }
+    }
+
     try redirect_to(session, name);
 }
 
@@ -927,6 +955,42 @@ const update = Change(plugin_operations.Update).handle;
 const cancel_update = Change(plugin_operations.CancelUpdate).handle;
 const rollback = Change(plugin_operations.Rollback).handle;
 
+/// A plugin's permissions as its page shows them, for another page to show too (a model
+/// provider's, under Settings › AI › BYOK): each request as `Row`, switches unless it is
+/// compiled in, and where the switches post. Null after the page that says why.
+pub fn Permissions(comptime Row: type) type {
+    return struct {
+        requests: []const Row,
+        built_in: bool,
+        action: []const u8,
+    };
+}
+
+pub fn permissions_of(
+    comptime Row: type,
+    session: *Session,
+    name: []const u8,
+) Error!?Permissions(Row) {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(session.signed_in());
+
+    const detail = try get(session, name) orelse return null;
+    const compiled_in = detail.mode == .native;
+    const listed = try rows.requests(
+        Row,
+        session,
+        detail.requests,
+        detail.secrets,
+        if (compiled_in) .read_only else .switches,
+    );
+
+    return .{
+        .requests = try with_approvals(Row, session, detail.name, listed),
+        .built_in = compiled_in,
+        .action = try std.fmt.allocPrint(session.arena, "{s}/{s}/grants", .{ back, name }),
+    };
+}
+
 /// The plugin called `name`, or null after the page that says why.
 fn get(session: *Session, name: []const u8) Error!?plugin_operations.Detail {
     std.debug.assert(name.len > 0);
@@ -957,15 +1021,16 @@ test {
 /// Each granted request an agent's approval granted says so under its key: "Approved for
 /// <device>'s session by <person>".
 fn with_approvals(
+    comptime Row: type,
     session: *admin.Session,
     plugin: []const u8,
-    given: []const views.Plugin.RequestsItem,
-) Error![]const views.Plugin.RequestsItem {
+    given: []const Row,
+) Error![]const Row {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(given.len <= 256);
 
     const arena = session.arena;
-    const shown = try arena.dupe(views.Plugin.RequestsItem, given);
+    const shown = try arena.dupe(Row, given);
 
     for (shown) |*row| {
         if (!std.mem.eql(u8, row.state, "granted")) {

@@ -9,7 +9,7 @@ import { SessionActions } from "./SessionActions.ptsx";
 import { state } from "./BuildBox.ptsx";
 
 export type BuildSessionsProps = {
-  /** Every session: Settings › AI › Agent sessions. */
+  /** Every session: Build › Sessions. */
   sessions_href: string;
 };
 

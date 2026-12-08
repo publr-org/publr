@@ -6,6 +6,8 @@ const registry = @import("../../../server/registry.zig");
 const presets = @import("../../../server/presets.zig");
 const people = @import("../../../operations/device/people.zig");
 const tools = @import("tools.zig");
+const ai = @import("../../../operations/ai.zig");
+const providers = @import("../../../operations/ai/providers.zig");
 
 const Session = admin.Session;
 const Error = admin.Error;
@@ -134,19 +136,79 @@ fn how_of(session: *const Session, opens: []const u8) Error![]const u8 {
     return session.translated("Copy to paste", .{});
 }
 
-/// What Build's picker says for building here: `Publr AI` on Publr's hosting, `Your key`
-/// elsewhere; empty while no model provider is connected.
-pub fn here_label(session: *const Session, connected: bool) Error![]const u8 {
+/// The models Build's picker builds with right here, as `Item`s (`plugin`, `label`,
+/// `chosen`): on Publr's hosting, Publr AI alone; elsewhere each provider that can answer,
+/// named with its model (`OpenAI · GPT-5`), the one in use marked. Who may not choose the
+/// provider (`ai.choose`) sees only the one in use. Empty while none can answer.
+pub fn here_models(comptime Item: type, session: *Session) Error![]const Item {
     std.debug.assert(session.signed_in());
 
-    if (!connected) {
-        return "";
+    const arena = session.arena;
+
+    if (registry.hosted) {
+        if (!ai.connected(&session.ctx)) {
+            return &.{};
+        }
+
+        const one = try arena.alloc(Item, 1);
+
+        one[0] = .{
+            .plugin = "",
+            .label = try session.translated("Publr AI", .{}),
+            .chosen = true,
+        };
+
+        return one;
     }
 
-    return if (registry.hosted)
-        session.translated("Publr AI", .{})
-    else
-        session.translated("Your key", .{});
+    const answering = providers.answering(&session.ctx) catch |err| {
+        // Build still draws, without building here: the log says why.
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        std.log.warn("build: the model providers could not be read: {t}", .{err});
+
+        return &.{};
+    };
+    const may_choose = registry.SDK.may(&session.ctx, providers.Choose);
+    var items: std.ArrayList(Item) = .empty;
+
+    for (answering.providers) |provider| {
+        if (!provider.chosen and !may_choose) {
+            continue;
+        }
+
+        const description = provider.description;
+        const wanted = if (provider.chosen and answering.model.len > 0)
+            answering.model
+        else
+            description.default_model;
+
+        try items.append(arena, .{
+            .plugin = provider.plugin,
+            .label = try std.fmt.allocPrint(arena, "{s} · {s}", .{
+                description.label,
+                model_label(description.models, wanted),
+            }),
+            .chosen = provider.chosen,
+        });
+    }
+
+    return items.items;
+}
+
+/// A model's name as its provider gives it; the id when the provider does not list it.
+fn model_label(models: anytype, id: []const u8) []const u8 {
+    std.debug.assert(id.len <= 1 << 10);
+
+    for (models) |model| {
+        if (std.mem.eql(u8, model.id, id)) {
+            return model.label;
+        }
+    }
+
+    return id;
 }
 
 /// The presets, as `Shown` items with their questions as `Question` items: what Start from

@@ -33,6 +33,7 @@ const device_pages = @import("admin/devices.zig");
 const secret_pages = @import("admin/secrets.zig");
 const encryption_key_page = @import("admin/encryption_key.zig");
 const security_vaults_page = @import("admin/security_vaults.zig");
+const security_pages = @import("admin/security.zig");
 const provider_pages = @import("admin/providers.zig");
 const user_type_pages = @import("admin/user_types.zig");
 const live_pages = @import("admin/live.zig");
@@ -205,7 +206,7 @@ pub const views = @import("views");
 pub const form_pairs_max = Form.pairs_max;
 pub const page_bytes_max: u32 = 4 << 20;
 pub const routes_count: u32 = 177 + encryption_key_page.routes_count + assets.routes_count +
-    security_vaults_page.routes_count +
+    security_pages.routes_count + security_vaults_page.routes_count +
     @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
     removal_pages.routes_count + trash_pages.routes_count + health_pages.routes_count +
@@ -250,8 +251,8 @@ pub fn register(router: *http.Router) void {
     router.get("/admin/settings", &settings_pages.show);
     router.get("/admin/settings/system", &settings_pages.system);
     router.post("/admin/settings/system", &settings_pages.save);
-    router.get("/admin/settings/system/activity", &activity_pages.show_activity);
-    router.get("/admin/settings/system/errors", &activity_pages.show_errors);
+    router.get("/admin/health/activity", &activity_pages.show_activity);
+    router.get("/admin/health/errors", &activity_pages.show_errors);
 
     router.get("/admin/settings/users", &user_pages.list);
     router.get("/admin/settings/users/new", &user_pages.new_page);
@@ -357,6 +358,7 @@ fn register_settings_pages(router: *http.Router) void {
 
     @import("admin/merge.zig").register(router);
     design_pages.register(router);
+    security_pages.register(router);
     secret_pages.register(router);
     encryption_key_page.register(router);
     security_vaults_page.register(router);
@@ -1362,7 +1364,7 @@ test "admin over http: setup, login, types and content through plain forms" {
     const settings_again = try flow.call("GET", "/admin/content?type=homepage", "");
     try std.testing.expectEqualStrings(settings_location, settings_again.header("Location").?);
 
-    // Approvals: the list, empty, and Settings' sidebar leading to it.
+    // Approvals: the list, empty, and Build's tabs leading to it.
     const approvals_page = try flow.call("GET", "/admin/approvals", "");
     try std.testing.expectEqual(.ok, approvals_page.status);
     try std.testing.expect(std.mem.indexOf(u8, approvals_page.body, "No approvals yet") != null);
@@ -1620,7 +1622,7 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expect(std.mem.startsWith(u8, sent.header("Location").?, issuer));
 }
 
-test "a settings set is a tab of System settings, saved live only after a guarded write" {
+test "a settings set is a tab of General, saved live only after a guarded write" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -1694,7 +1696,7 @@ test "a settings set is a tab of System settings, saved live only after a guarde
     const page = try flow.call("GET", "/admin/settings/website", "");
     try std.testing.expectEqual(.ok, page.status);
     try std.testing.expect(std.mem.indexOf(u8, page.body, "Hero title") != null);
-    // System settings has it as a tab: reachable by clicking.
+    // General has it as a tab: reachable by clicking.
     const system_page = try flow.call("GET", "/admin/settings/system", "");
     const link = "href=\"/admin/settings/website\"";
 

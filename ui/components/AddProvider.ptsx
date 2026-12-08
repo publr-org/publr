@@ -1,0 +1,262 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Modal } from "@publr/ui/Modal.ptsx";
+import { SearchField } from "@publr/ui/SearchField.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { landed } from "./QueuedWork.ptsx";
+
+type Offered = {
+  name: string;
+  label: string;
+  summary: string;
+  installed: boolean;
+  key_url?: string;
+  key_steps?: string[];
+};
+
+type Catalog = { offered: Offered[]; reached: boolean; looking?: boolean; offline?: boolean };
+
+type Providers = {
+  providers: Array<{ plugin: string; description: { key?: { secret: string } | null } }>;
+  provider: string;
+};
+
+/** Adding a provider: the dialog's step, what Publr's plugin server offers, the one picked
+ * and the key pasted for it. The key stays in this page until its plugin is installed, then
+ * is kept under the name the installed plugin declares. */
+export const state = Publr.reactive({
+  open: false,
+  /** `pick` a provider, paste its `key`, or `adding` while it installs and its key is kept. */
+  step: "pick",
+  looked: false,
+  reached: true,
+  offline: false,
+  offered: [] as Offered[],
+  /** The ones the search matches, not added yet. */
+  shown: [] as Offered[],
+  query: "",
+  picked: { name: "", label: "", summary: "", installed: false, key_url: "", key_steps: [] } as Offered,
+  key: "",
+  problem: "",
+  csrf: "",
+});
+
+const matching = () => {
+  const words = state.query.trim().toLowerCase();
+  state.shown = state.offered.filter(
+    (one) => words === "" || one.label.toLowerCase().includes(words) || one.summary.toLowerCase().includes(words),
+  );
+};
+
+/** The catalog as Publr last read it, asked again while its first read is on its way. */
+const look = async () => {
+  try {
+    const found = (await Publr.send("ai.catalog", {})) as Catalog;
+    if (found.looking) {
+      window.setTimeout(look, 1000);
+      return;
+    }
+    state.reached = found.reached;
+    state.offline = found.offline === true;
+    state.offered = found.offered.filter((one) => !one.installed);
+  } catch {
+    state.reached = false;
+  }
+  state.looked = true;
+  matching();
+};
+
+export const opened = () => {
+  state.open = true;
+  state.step = "pick";
+  state.query = "";
+  state.key = "";
+  state.problem = "";
+  if (!state.looked) void look();
+  matching();
+};
+
+export const closed = () => {
+  if (state.step === "adding") return;
+  state.open = false;
+};
+
+export const searched = (event: Event) => {
+  state.query = (event.currentTarget as HTMLInputElement).value;
+  matching();
+};
+
+export const picked = (event: Event) => {
+  const name = (event.currentTarget as HTMLButtonElement).value;
+  const found = state.offered.find((one) => one.name === name);
+  if (!found) return;
+  state.picked = found;
+  state.key = "";
+  state.problem = "";
+  state.step = "key";
+};
+
+export const back = () => {
+  state.step = "pick";
+  state.problem = "";
+};
+
+export const typed = (event: Event) => {
+  state.key = (event.currentTarget as HTMLInputElement).value;
+};
+
+/** Install the provider and wait for it, keep its key under the name it declares, and put it
+ * in use when none is: then the page again, the provider on its list. */
+export const confirmed = async (event: Event) => {
+  event.preventDefault();
+  const key = state.key.trim();
+  if (key === "") return;
+  const csrf = { csrf: state.csrf };
+  const name = state.picked.name;
+  state.step = "adding";
+  state.problem = "";
+  try {
+    const asked = (await Publr.send("ai.set_up", { names: [name] }, csrf)) as { asked: string };
+    const done = await landed(asked.asked);
+    if (done.state !== "done") throw new Error(done.problem ?? Publr.t("It could not be installed."));
+    const listed = (await Publr.send("ai.providers", {})) as Providers;
+    const added = listed.providers.find((one) => one.plugin === name);
+    if (!added) throw new Error(Publr.t("It was installed, but it does not answer as a model provider."));
+    const secret = added.description.key?.secret ?? "";
+    if (secret !== "") await Publr.send("secret.set", { name: secret, value: key }, csrf);
+    if (listed.provider === "") await Publr.send("ai.choose", { provider: name }, csrf);
+    const url = new URL(window.location.href);
+    url.searchParams.set("said", "added");
+    window.location.replace(url.toString());
+  } catch (error) {
+    const refused = error as { message?: string; code?: string };
+    state.problem = refused.message ?? refused.code ?? Publr.t("It could not be added.");
+    state.step = "key";
+  }
+};
+
+export type AddProviderProps = {
+  /** The session's token, for the writes the dialog sends. */
+  csrf: string;
+  /** `primary` where it is the page's one action (no providers yet). */
+  hierarchy?: "primary" | "secondary";
+};
+
+/** Add provider: a button, and the dialog it opens. Search Publr's plugin server for a
+ * provider, pick it, paste its key, and confirm: it is installed, its key kept, and it shows
+ * on the list. */
+export function AddProvider({ csrf, hierarchy = "primary" }: AddProviderProps) {
+  state.csrf = csrf;
+  return (
+    <div class="contents">
+      <Button type="button" hierarchy={hierarchy} size="md" onClick={opened}>
+        {Publr.t("Add provider")}
+      </Button>
+      {state.open && state.step === "pick" && (
+        <Modal title={Publr.t("Add a provider")} size="md" closeLabel={Publr.t("Close")} onClose={closed} classes="text-left">
+          <div class="flex flex-col gap-4" data-part="add-provider">
+            <SearchField value={state.query} label={Publr.t("Search providers")} placeholder={Publr.t("Search providers")} onInput={searched} />
+            {!state.looked && (
+              <Text as="p" variant="body-sm" tone="muted">
+                {Publr.t("Looking up the providers…")}
+              </Text>
+            )}
+            {state.looked && state.offline && (
+              <Callout tone="warning" title={Publr.t("This site can't reach the internet yet")}>
+                {Publr.t("Its host keeps it offline, so no model provider can answer it. On Publr Cloud, verify your email to turn the internet on.")}
+              </Callout>
+            )}
+            {state.looked && !state.offline && !state.reached && (
+              <Callout tone="warning" title={Publr.t("Publr's plugin server could not be reached")}>
+                {Publr.t("Try again later, or upload a provider's .wasm under Plugins.")}
+              </Callout>
+            )}
+            {state.looked && state.reached && state.shown.length === 0 && (
+              <Text as="p" variant="body-sm" tone="muted">
+                {state.query === "" ? Publr.t("Every provider Publr offers is added already.") : Publr.t("No provider matches that.")}
+              </Text>
+            )}
+            {state.shown.length > 0 && (
+              <div class="flex max-h-96 flex-col overflow-y-auto rounded-lg border border-border">
+                {state.shown.map((one) => (
+                  <button
+                    key={one.name}
+                    type="button"
+                    value={one.name}
+                    onClick={picked}
+                    class="flex flex-col items-start gap-0.5 border-b border-border px-4 py-3 text-left last:border-b-0 hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                  >
+                    <Text as="span" variant="body-sm" classes="font-medium">{one.label}</Text>
+                    <Text as="span" variant="body-sm" tone="muted">{one.summary}</Text>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+      {state.open && state.step !== "pick" && (
+        <Modal
+          title={Publr.t("Add {provider}", { provider: state.picked.label })}
+          description={state.picked.summary}
+          size="md"
+          closeLabel={Publr.t("Close")}
+          onClose={closed}
+          classes="text-left"
+          footerAlign="between"
+          footer={
+            <>
+              <Button type="button" hierarchy="tertiary" size="md" onClick={back} disabled={state.step === "adding"}>
+                {Publr.t("Back")}
+              </Button>
+              <Button type="submit" form="add-provider-key" hierarchy="primary" size="md" disabled={state.step === "adding" || state.key.trim() === ""}>
+                {state.step === "adding" ? Publr.t("Adding…") : Publr.t("Add provider")}
+              </Button>
+            </>
+          }
+        >
+          <form id="add-provider-key" class="flex flex-col gap-4" onSubmit={confirmed}>
+            {state.problem !== "" && (
+              <Callout tone="error" title={Publr.t("That did not work")}>
+                {state.problem}
+              </Callout>
+            )}
+            {state.picked.key_steps && state.picked.key_steps.length > 0 && (
+              <ol class="flex list-decimal flex-col gap-1 pl-5">
+                {state.picked.key_steps.map((step) => (
+                  <li>
+                    <Text as="span" variant="body-sm" tone="muted">{step}</Text>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div class="flex flex-col gap-2">
+              <FieldLabel htmlFor="add-provider-key-value">{Publr.t("API key")}</FieldLabel>
+              <Input
+                id="add-provider-key-value"
+                type="password"
+                autocomplete="off"
+                value={state.key}
+                placeholder={Publr.t("Paste your {provider} key", { provider: state.picked.label })}
+                disabled={state.step === "adding"}
+                onInput={typed}
+              />
+              {state.picked.key_url && state.picked.key_url !== "" && (
+                <Link href={state.picked.key_url} external variant="body-sm">
+                  {Publr.t("Get a key from {provider}", { provider: state.picked.label })}
+                </Link>
+              )}
+            </div>
+            <Text as="p" variant="body-sm" tone="muted">
+              {Publr.t("It is installed from Publr's plugin server and may send requests to its API with this key. The key is kept as a secret and never shown again.")}
+            </Text>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

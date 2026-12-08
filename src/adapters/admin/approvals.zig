@@ -2,6 +2,7 @@
 //! person approves all of it or none, as themselves (`operations/approval.zig`), sees every
 //! one an agent asked for in Settings, and takes back what one granted.
 const std = @import("std");
+const page_tabs = @import("page_tabs.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const approval = @import("../../operations/approval.zig");
@@ -71,6 +72,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     );
 
     try admin.screen(&session, .ok, views.Approvals, .{
+        .tabs = try page_tabs.of(views.Approvals.TabsItem, &page_tabs.build, &session, back),
         .approvals = rows,
         .range = pages.range,
         .previous_href = pages.previous_href,

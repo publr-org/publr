@@ -13,14 +13,14 @@ export type SettingsDocumentProps = {
   description: string;
   has_fields: boolean;
   schema_href: string;
-  /** System settings' tabs, this set's lit; shown over the way to define its fields (the
+  /** General' tabs, this set's lit; shown over the way to define its fields (the
    * editor draws them over its values). */
   tabs?: Array<{ label: string; href: string; active: boolean }>;
   /** The section's values in the record editor (RecordEditor), drawn by the adapter. */
   editor: JSX.Element;
 };
 
-/** One settings set of the site, a tab of System settings: its values in the record
+/** One settings set of the site, a tab of General: its values in the record
  * editor, or, before its fields are defined, the way to define them. */
 export function SettingsDocument({
   title,

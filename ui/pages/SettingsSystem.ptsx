@@ -6,18 +6,10 @@ import { Callout } from "@publr/ui/Callout.ptsx";
 import { Publr } from "publr-jsx";
 import { FormPage } from "../layouts/FormPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
-import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
 import { TabNav } from "@publr/ui/TabNav.ptsx";
 import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
-import { Icon } from "@publr/ui/Icon.ptsx";
-import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
-import { DropdownMenuContent } from "@publr/ui/DropdownMenuContent.ptsx";
-import { DropdownMenuItem } from "@publr/ui/DropdownMenuItem.ptsx";
-import { DropdownMenuTrigger } from "@publr/ui/DropdownMenuTrigger.ptsx";
 
 export type SettingsSystemProps = {
-  /** Whether the viewer may read the activity and error logs: the menu beside the tabs. */
-  can_logs?: boolean;
   /** The tabs after General: the site's settings sets, then plugins' pages that are tabs
    * here; each draws its own page with these tabs over it. */
   plugin_tabs?: Array<{ label: string; href: string }>;
@@ -26,10 +18,6 @@ export type SettingsSystemProps = {
   languages?: Array<{ locale: string; label: string; selected: boolean }>;
   /** Every time zone, the site's selected: the admin's times and repeating work follow it. */
   time_zones?: Array<{ name: string; selected: boolean }>;
-  /** Who may enter this copy of the site at all: `open`, `signed_in`, `staff`, `roles`;
-   * the roles let in for `roles`. Empty for someone who may not change it. */
-  site_access?: string;
-  site_roles?: Array<{ value: string; label: string; checked: boolean }>;
   /** Shown after a save. */
   notice?: string;
 };
@@ -37,21 +25,17 @@ export type SettingsSystemProps = {
 /** The system's own settings, a tabbed page: General, then the site's settings sets and
  * the tabs plugins' pages add, each a form the admin draws. */
 export function SettingsSystem({
-  can_logs = false,
   plugin_tabs = [],
   languages = [],
   time_zones = [],
-  site_access = "",
-  site_roles = [],
   notice = "",
 }: SettingsSystemProps) {
   return (
     <FormPage
-      title={Publr.t("System settings")}
+      title={Publr.t("General")}
       description={Publr.t("How this Publr runs, and the conventions the site follows.")}
       tabs={
-        <div class="flex w-full items-center gap-4">
-          <TabNav label={Publr.t("System settings")}>
+        <TabNav label={Publr.t("General")}>
           <TabNavLink href="/admin/settings/system" active={true}>
             {Publr.t("General")}
           </TabNavLink>
@@ -61,23 +45,6 @@ export function SettingsSystem({
             </TabNavLink>
           ))}
         </TabNav>
-          {can_logs && (
-            <div class="ml-auto">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" hierarchy="tertiary" size="sm" label={Publr.t("More")} title={Publr.t("More")}>
-                <Icon name="more" size="sm" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="right">
-              <DropdownMenuItem href="/admin/settings/system/activity">{Publr.t("Activity log")}</DropdownMenuItem>
-              <DropdownMenuItem href="/admin/settings/system/errors">{Publr.t("Error log")}</DropdownMenuItem>
-              <DropdownMenuItem href="/admin/settings/system/queue">{Publr.t("Queued work")}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-            </div>
-          )}
-        </div>
       }
     >
       <form method="post" action="/admin/settings/system" class="flex flex-col gap-7" data-part="admin-language">
@@ -107,31 +74,6 @@ export function SettingsSystem({
                 {Publr.t("Times in the admin and repeating work follow this clock, summer time included.")}
               </FieldDescription>
             </Field>
-            {site_access !== "" && (
-              <Field>
-                <FieldLabel htmlFor="site-access">{Publr.t("Who may enter this site")}</FieldLabel>
-                <NativeSelect id="site-access" name="site_access">
-                  <option value="open" selected={site_access === "open"}>{Publr.t("Anyone")}</option>
-                  <option value="signed_in" selected={site_access === "signed_in"}>{Publr.t("Signed-in people")}</option>
-                  <option value="staff" selected={site_access === "staff"}>{Publr.t("Staff only")}</option>
-                  <option value="roles" selected={site_access === "roles"}>{Publr.t("Roles")}</option>
-                </NativeSelect>
-                <div class="space-y-2 pt-2" data-part="site-roles">
-                  {site_roles.map((role) => (
-                    <CheckboxField
-                      id={`site-role-${role.value}`}
-                      name="site_roles"
-                      value={role.value}
-                      checked={role.checked}
-                      label={role.label}
-                    />
-                  ))}
-                </div>
-                <FieldDescription>
-                  {Publr.t("This copy of the site only: a staging copy can be Staff only while the live site stays open. With Roles, the roles ticked and staff. Visitors who are not let in are asked to sign in; nothing is cached for them.")}
-                </FieldDescription>
-              </Field>
-            )}
             <div>
               <Button type="submit">{Publr.t("Save")}</Button>
             </div>

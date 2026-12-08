@@ -57,8 +57,8 @@ its own process, or after the time given ("nothing new").
 
 ## The admin
 
-People see a branch as a session. Build's Your sessions, and Settings › AI › **Agent
-sessions** (`/admin/settings/ai/sessions`), which lists every session Build lists (each open
+People see a branch as a session. Build's Your sessions, and Build › **Sessions**
+(`/admin/build/sessions`), which lists every session Build lists (each open
 for review, each merged since, and the person's conversations), offer each open one
 **Preview** (its site, signed in), **Review** (`/admin/merge/<branch>/approve`, in the
 branch: what it changed, its pages beside the live ones, its conversation, the verdict),

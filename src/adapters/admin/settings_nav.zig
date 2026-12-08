@@ -63,14 +63,16 @@ fn group_of(
     std.debug.assert(previous == null or @backingInt(previous.?.group) <=
         @backingInt(destination.group));
 
-    if (previous != null and previous.?.group == destination.group) {
+    const same = previous != null and previous.?.group == destination.group;
+
+    if (same or destination.group.label().len == 0) {
         return "";
     }
 
     return session.declared(destination.group.label());
 }
 
-/// Site Health's cases not kept as they are, as the badge shows them; empty for none.
+/// Health's cases not kept as they are, as the badge shows them; empty for none.
 fn health_count(session: *admin.Session) admin.Error![]const u8 {
     std.debug.assert(session.signed_in());
 

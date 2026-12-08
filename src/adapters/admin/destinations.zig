@@ -7,12 +7,12 @@ const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
 const rail = @import("../../operations/rail.zig");
-const secret = @import("../../operations/secret.zig");
 const types = @import("../../operations/content_type.zig");
 const update = @import("../../operations/update.zig");
 const chrome = @import("chrome.zig");
 const frame = @import("frame.zig");
 const sections = @import("sections.zig");
+const page_tabs = @import("page_tabs.zig");
 
 const Session = admin.Session;
 const Error = admin.Error;
@@ -249,12 +249,7 @@ fn sees(session: *const Session, who: model.admin_pages.Who) bool {
 
     return switch (who) {
         .everyone => true,
-        .secrets => registry.SDK.may(&session.ctx, secret.Set),
-        .providers => registry.SDK.may(&session.ctx, @import("../../operations/provider.zig").Set),
-        .user_types => registry.SDK.may(
-            &session.ctx,
-            @import("../../operations/user_type.zig").Set,
-        ),
+        .security => page_tabs.first(&page_tabs.security, session) != null,
         .structure => registry.SDK.may(&session.ctx, types.Create),
         .update => registry.SDK.may(&session.ctx, update.Status),
         .ledger => registry.SDK.may(&session.ctx, @import("../../operations/ledger.zig").Check),

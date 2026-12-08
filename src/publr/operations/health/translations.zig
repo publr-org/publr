@@ -1,4 +1,4 @@
-//! Site Health's translations: what a language leaves untranslated in each domain. Each
+//! Health's translations: what a language leaves untranslated in each domain. Each
 //! domain's words are its own translation plugin's, so two plugins never disagree.
 const operation = @import("../../operation.zig");
 

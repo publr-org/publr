@@ -1,4 +1,4 @@
-//! The `health_kept` table: the broken references Site Health was told to leave as they are.
+//! The `health_kept` table: the broken references Health was told to leave as they are.
 
 const std = @import("std");
 const db = @import("../lib/db.zig");

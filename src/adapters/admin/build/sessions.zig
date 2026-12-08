@@ -1,5 +1,5 @@
-//! The person's building sessions, from every tool, as Build and Settings › AI › Agent
-//! sessions list them: each branch an agent or a person works in (its merge review), each
+//! The person's building sessions, from every tool, as Build and Build › Sessions list
+//! them: each branch an agent or a person works in (its merge review), each
 //! branch merged into the live site since, and the person's conversations with the model
 //! provider here. The newest first.
 const std = @import("std");

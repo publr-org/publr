@@ -18,7 +18,7 @@ $ publr --as ada@example.com user_type list
 ## `set --user_type <name> --apps <list>`
 
 Replaces the apps the type's people may sign in to (`app.zon`'s `.name`); none: nowhere. It
-counts from the next request. Administrators only; Settings › User types is the same switch
+counts from the next request. Administrators only; Settings › Users › Types is the same switch
 per app. Not found for a type no plugin registers.
 
 ```

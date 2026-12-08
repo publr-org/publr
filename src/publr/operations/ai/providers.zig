@@ -1,6 +1,6 @@
 //! The model providers: every provider of core's `ai.model` contract that is on, compiled
 //! in or installed, in the administrator's order. Which one conversations use, and
-//! with which model, is a setting an administrator chooses under Settings › AI.
+//! with which model, is a setting an administrator chooses under Settings › AI › BYOK.
 const operation = @import("../../operation.zig");
 const lib_ai = @import("publr_ai");
 

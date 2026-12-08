@@ -368,7 +368,7 @@ pub const AppsHost = struct {
 
         // What the index already knows is drawn for each visitor; under `--dev` a page found
         // so on its first visit is said then.
-        build_command.name_per_visitor(host.project);
+        build_command.name_dynamic_pages(host.project);
     }
 
     /// What the `apps` operations reach: the folder, and `reload` with its reason.

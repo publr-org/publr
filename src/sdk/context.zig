@@ -85,7 +85,7 @@ pub const UpdateStatus = struct {
 pub const UpdateBackup = @import("../publr/model/release.zig").UpdateBackup;
 
 /// The installed translations, built once when the server started (and again when plugins
-/// or apps bring others): what `ctx.t` says and Site Health counts.
+/// or apps bring others): what `ctx.t` says and Health counts.
 pub const Translations = struct {
     context: *const anyopaque,
     /// How much of each domain's messages each language covers.

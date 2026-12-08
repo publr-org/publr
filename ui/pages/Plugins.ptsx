@@ -1,4 +1,5 @@
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Pager } from "../components/Pager.ptsx";
 import { UploadPlugin } from "../components/UploadPlugin.ptsx";
@@ -9,8 +10,6 @@ import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
 import { Field } from "@publr/ui/Field.ptsx";
 import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
@@ -27,6 +26,8 @@ import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 export type PluginsProps = {
+  /** Plugins' tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** `installed`: the ones loaded at runtime into the sandbox; `built_in`: the ones built
    * into this binary; `translations`: each plugin's languages. */
   tab: string;
@@ -76,7 +77,7 @@ export type PluginsProps = {
 /** Every plugin added, running or not: enable one to review what it asks for, update one
  * a newer module was uploaded for, stop one. Uninstalling one is on its own page; what an
  * uninstalled plugin left is listed last, to purge or bring back. */
-export function Plugins({ tab, translated, languages, built_in, off, plugins, uninstalled, range, previous_href, next_href }: PluginsProps) {
+export function Plugins({ tabs, tab, translated, languages, built_in, off, plugins, uninstalled, range, previous_href, next_href }: PluginsProps) {
   return (
     <IndexPage
       title={Publr.t("Plugins")}
@@ -96,19 +97,7 @@ export function Plugins({ tab, translated, languages, built_in, off, plugins, un
           </Callout>
         )
       }
-      tabs={
-        <TabNav label={Publr.t("Plugins")}>
-          <TabNavLink href="/admin/settings/plugins" active={tab === "installed"}>
-            {Publr.t("Installed")}
-          </TabNavLink>
-          <TabNavLink href="/admin/settings/plugins/built-in" active={tab === "built_in"}>
-            {Publr.t("Built-in")}
-          </TabNavLink>
-          <TabNavLink href="/admin/settings/plugins/translation-plugins" active={tab === "translations"}>
-            {Publr.t("Translations")}
-          </TabNavLink>
-        </TabNav>
-      }
+      tabs={<PageTabs label={Publr.t("Plugins")} tabs={tabs} />}
       empty={
         (tab === "built_in" && built_in.length === 0 && (
           <Empty>

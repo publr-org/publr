@@ -14,6 +14,15 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:health.per_visitor`
+
+Renamed `health.dynamic_pages`, as Health › Dynamic pages calls the list. Same input and
+output; the old name answers unknown operation.
+
+Before: `publr health per_visitor`
+
+After: `publr health dynamic_pages`
+
 ### `admin:/admin/settings/secrets`
 
 Secrets moved under Settings › Security. A plugin page linking to the Secrets page links to
@@ -21,7 +30,8 @@ the new address; the old one answers 404.
 
 Before: `<Link href="/admin/settings/secrets">Set it under Settings › Secrets</Link>`
 
-After: `<Link href="/admin/settings/security">Set it under Settings › Security › Secrets</Link>`
+After:
+`<Link href="/admin/settings/security/secrets">Set it under Settings › Security › Secrets</Link>`
 
 ### `call:record.list`
 

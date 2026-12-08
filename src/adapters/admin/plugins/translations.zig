@@ -1,6 +1,7 @@
 //! Settings › Plugins › Translations: each plugin and the languages it speaks, and for each
 //! language of the site some plugin lacks, the button that installs it for every plugin.
 const std = @import("std");
+const page_tabs = @import("../page_tabs.zig");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
 const translations = @import("../../../operations/plugin/translations.zig");
@@ -57,6 +58,12 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     try admin.screen(&session, .ok, views.Plugins, .{
+        .tabs = try page_tabs.of(
+            views.Plugins.TabsItem,
+            &page_tabs.plugins,
+            &session,
+            "/admin/settings/plugins/translation-plugins",
+        ),
         .tab = "translations",
         .translated = rows,
         .languages = offered.items,

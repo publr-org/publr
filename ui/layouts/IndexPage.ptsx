@@ -22,6 +22,9 @@ export type IndexPageProps = {
   footer?: JSX.Element;
   /** The list draws its own header because it redraws in place (IndexHeader). */
   own_header?: boolean;
+  /** No title band: the tabs and their menu take the crumbs' place in the top bar (Build's
+   * tabs); the title stays for screen readers. */
+  untitled?: boolean;
   /** The list, edge to edge; IndexSections when the page has several. */
   children?: JSX.Element;
 };
@@ -43,22 +46,33 @@ export function IndexPage({
   empty,
   footer,
   own_header = false,
+  untitled = false,
   children,
 }: IndexPageProps) {
   return (
-    <Chrome title={title} parents={parents}>
+    <Chrome
+      title={title}
+      parents={parents}
+      bar={untitled ? tabs : undefined}
+      bar_end={untitled ? tab_menu : undefined}
+    >
       <div class="flex flex-1 flex-col" data-part="index-page">
-        {!own_header && <IndexHeader title={title} description={description} actions={actions} />}
+        {!own_header && !untitled && (
+          <IndexHeader title={title} description={description} actions={actions} />
+        )}
+        {untitled && <h1 class="sr-only">{title}</h1>}
         {meta && (
           <div class="flex min-h-12 flex-wrap items-center gap-3 border-t border-border px-5 py-2.5">
             {meta}
           </div>
         )}
-        {tabs && (
-          <div class="flex items-center justify-between gap-4 border-t border-border px-5 py-2">
-            {tabs}
-            {tab_menu}
-          </div>
+        {!untitled && (
+          tabs && (
+            <div class="flex items-center justify-between gap-4 border-t border-border px-5 py-2">
+              {tabs}
+              {tab_menu}
+            </div>
+          )
         )}
         {notice && (
           <div class="flex flex-col gap-3 border-t border-border px-5 py-5">{notice}</div>
@@ -67,7 +81,14 @@ export function IndexPage({
           <div class="flex flex-wrap items-end gap-3 border-t border-border px-5 py-4">{filters}</div>
         )}
         {empty ? (
-          <div class={["flex flex-1 flex-col", meta || tabs || notice || filters ? "border-t border-border" : ""]}>
+          <div
+            class={[
+              "flex flex-1 flex-col",
+              untitled
+                ? meta || notice || filters ? "border-t border-border" : ""
+                : meta || tabs || notice || filters ? "border-t border-border" : "",
+            ]}
+          >
             {empty}
           </div>
         ) : (
@@ -75,7 +96,11 @@ export function IndexPage({
             class={[
               "flex flex-col",
               footer ? "" : "flex-1",
-              own_header ? "" : "border-t border-border",
+              own_header
+                ? ""
+                : untitled
+                  ? meta || notice || filters ? "border-t border-border" : "pt-14"
+                  : "border-t border-border",
             ]}
           >
             {children}

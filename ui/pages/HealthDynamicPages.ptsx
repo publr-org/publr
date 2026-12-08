@@ -1,10 +1,9 @@
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
-import { TabNav } from "@publr/ui/TabNav.ptsx";
-import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
 import { Table } from "@publr/ui/Table.ptsx";
 import { TableBody } from "@publr/ui/TableBody.ptsx";
 import { TableCell } from "@publr/ui/TableCell.ptsx";
@@ -13,7 +12,9 @@ import { TableHeader } from "@publr/ui/TableHeader.ptsx";
 import { TableRow } from "@publr/ui/TableRow.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export type HealthPerVisitorProps = {
+export type HealthDynamicPagesProps = {
+  /** The tabs of the page this is one of, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** Pages that would be built files, drawn for each visitor because they read gated content. */
   pages: Array<{
     /** The app's name as people see it. */
@@ -29,22 +30,14 @@ export type HealthPerVisitorProps = {
   more: boolean;
 };
 
-/** Site Health › Pages drawn per visitor: pages that read content open to some readers only,
+/** Health › Dynamic pages: pages that read content open to some readers only,
  * so every request draws them instead of serving a built file. */
-export function HealthPerVisitor({ pages, more }: HealthPerVisitorProps) {
+export function HealthDynamicPages({ tabs, pages, more }: HealthDynamicPagesProps) {
   return (
     <IndexPage
-      title={Publr.t("Site Health")}
+      title={Publr.t("Health")}
       description={Publr.t("Pages that read content open to some readers only (members-only records, a role's lessons), so every request draws them instead of serving a built file. Correct, but slower. Keep a page built by putting the reader's part in a dynamic island; a page meant for each visitor, like a members area, can stay.")}
-      tabs={
-        <TabNav label={Publr.t("Site Health")}>
-          <TabNavLink href="/admin/health" active={false}>{Publr.t("Broken references")}</TabNavLink>
-          <TabNavLink href="/admin/health/translations" active={false}>{Publr.t("Translations")}</TabNavLink>
-          <TabNavLink href="/admin/health/per-visitor" active={true}>
-            {pages.length > 0 ? Publr.t("Drawn per visitor ({count})", { count: pages.length }) : Publr.t("Drawn per visitor")}
-          </TabNavLink>
-        </TabNav>
-      }
+      tabs={<PageTabs label={Publr.t("Health")} tabs={tabs} />}
       empty={
         pages.length === 0 && (
           <Empty>
@@ -85,7 +78,7 @@ export function HealthPerVisitor({ pages, more }: HealthPerVisitorProps) {
         </TableBody>
       </Table>
       {more && (
-        <Text as="p" variant="body-sm" tone="muted">{Publr.t("More follow: publr health per_visitor lists them all.")}</Text>
+        <Text as="p" variant="body-sm" tone="muted">{Publr.t("More follow: publr health dynamic_pages lists them all.")}</Text>
       )}
     </IndexPage>
   );

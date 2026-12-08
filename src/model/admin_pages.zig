@@ -6,21 +6,19 @@ const std = @import("std");
 /// Who sees the page, beyond being signed in.
 pub const Who = enum {
     everyone,
-    secrets,
-    providers,
-    user_types,
+    security,
     structure,
     update,
     ledger,
 };
 
-/// The groups Settings lists its pages under, in order.
+/// The groups Settings lists its pages under, in order. The first has no heading.
 pub const Group = enum {
     general,
     site,
     plugins,
-    data,
-    apps,
+    records,
+    maintenance,
 
     pub fn label(group: Group) []const u8 {
         return groups[@backingInt(group)].label;
@@ -33,7 +31,7 @@ const Named = struct {
 
 const groups = [_]Named{
     .{
-        .label = "General",
+        .label = "",
     },
     .{
         .label = "Site",
@@ -42,10 +40,10 @@ const groups = [_]Named{
         .label = "Plugins",
     },
     .{
-        .label = "Data",
+        .label = "Records",
     },
     .{
-        .label = "Apps",
+        .label = "Maintenance",
     },
 };
 
@@ -61,7 +59,7 @@ pub const Page = struct {
 pub const all = [_]Page{
     .{
         .page = "settings/system",
-        .label = "System settings",
+        .label = "General",
         .icon = "settings",
         .group = .general,
     },
@@ -72,37 +70,16 @@ pub const all = [_]Page{
         .group = .general,
     },
     .{
-        .page = "settings/devices",
-        .label = "Devices",
-        .icon = "device-desktop",
+        .page = "settings/security",
+        .label = "Security",
+        .icon = "lock",
+        .who = .security,
         .group = .general,
     },
     .{
         .page = "settings/ai",
         .label = "AI",
         .icon = "sparkles",
-        .who = .secrets,
-        .group = .general,
-    },
-    .{
-        .page = "settings/providers",
-        .label = "Providers",
-        .icon = "stack",
-        .who = .providers,
-        .group = .general,
-    },
-    .{
-        .page = "settings/user-types",
-        .label = "User types",
-        .icon = "users",
-        .who = .user_types,
-        .group = .general,
-    },
-    .{
-        .page = "settings/security",
-        .label = "Security",
-        .icon = "lock",
-        .who = .secrets,
         .group = .general,
     },
     .{
@@ -113,17 +90,9 @@ pub const all = [_]Page{
         .group = .site,
     },
     .{
-        .page = "health",
-        .label = "Site Health",
-        .icon = "alert-hexagon",
-        .who = .structure,
-        .group = .site,
-    },
-    .{
-        .page = "settings/updates",
-        .label = "Updates",
-        .icon = "sync",
-        .who = .update,
+        .page = "settings/apps",
+        .label = "Apps",
+        .icon = "layout-grid",
         .group = .site,
     },
     .{
@@ -137,31 +106,27 @@ pub const all = [_]Page{
         .label = "Ledger",
         .icon = "chart",
         .who = .ledger,
-        .group = .data,
+        .group = .records,
     },
     .{
         .page = "trash",
         .label = "Trash",
         .icon = "trash",
-        .group = .data,
+        .group = .records,
     },
     .{
-        .page = "removals",
-        .label = "Removals",
-        .icon = "alert-triangle",
-        .group = .data,
+        .page = "health",
+        .label = "Health",
+        .icon = "alert-hexagon",
+        .who = .structure,
+        .group = .maintenance,
     },
     .{
-        .page = "approvals",
-        .label = "Approvals",
-        .icon = "check",
-        .group = .data,
-    },
-    .{
-        .page = "settings/apps",
-        .label = "Apps",
-        .icon = "layout-grid",
-        .group = .apps,
+        .page = "settings/updates",
+        .label = "Updates",
+        .icon = "sync",
+        .who = .update,
+        .group = .maintenance,
     },
 };
 

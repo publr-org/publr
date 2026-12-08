@@ -1,10 +1,14 @@
-import { HubPage } from "../layouts/HubPage.ptsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { BuildBox } from "../components/BuildBox.ptsx";
 import { Publr } from "publr-jsx";
 import { Heading } from "@publr/ui/Heading.ptsx";
 import { IsoField } from "@publr/ui/IsoField.ptsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { AiSettingsLink } from "../components/AiSettingsLink.ptsx";
 
 export type BuildProps = {
+  /** Build's tabs the viewer may open, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
   /** The kinds to start from (`preset.list`), each with what it asks first. */
   presets: Array<{
     name: string;
@@ -41,9 +45,9 @@ export type BuildProps = {
   }>;
   /** Some Publr Desktop is connected to this site. */
   desktop: boolean;
-  /** Building here with the model provider connected, named (`Your key`, `Publr AI`); empty
-   * while none is. */
-  here: string;
+  /** The models to build with right here, a provider each (`OpenAI · GPT-5`, or Publr AI on
+   * Publr's hosting), the one in use marked; empty while none can answer. */
+  models: Array<{ plugin: string; label: string; chosen: boolean }>;
   /** The admin's address, which an agent is told the work is for. */
   site: string;
   /** The person's newest sessions, from every tool. */
@@ -66,7 +70,7 @@ export type BuildProps = {
     /** Where it is discarded, asked first; empty once it is closed. */
     discard: string;
   }>;
-  /** Every session: Settings › AI › Agent sessions. */
+  /** Every session: Build › Sessions. */
   sessions_href: string;
   /** Words handed over from a site page (`?ask=`), in the box for the person to send. */
   asked?: string;
@@ -77,11 +81,12 @@ export type BuildProps = {
 /** Build: the one place to build. What to build, in one box: a kind to start from, the
  * agent it goes to; the person's sessions from every tool below. */
 export function Build({
+  tabs,
   presets,
   kind,
   agents,
   desktop,
-  here,
+  models,
   site,
   sessions,
   sessions_href,
@@ -89,11 +94,16 @@ export function Build({
   asked_on = "",
 }: BuildProps) {
   return (
-    <HubPage title={Publr.t("Build")} hero>
-      <div class="relative flex flex-1 flex-col">
+    <IndexPage
+      title={Publr.t("Build")}
+      untitled
+      tabs={<PageTabs label={Publr.t("Build")} tabs={tabs} />}
+      tab_menu={<AiSettingsLink />}
+    >
+      <div class="relative -mt-14 flex flex-1 flex-col">
         <IsoField />
-        <div class="relative mx-auto flex w-full max-w-5xl flex-1 flex-col items-center gap-8 px-5 pt-24 pb-16">
-          <Heading level={1} size="hero" classes="text-center">
+        <div class="relative mx-auto flex w-full max-w-5xl flex-1 flex-col items-center gap-8 px-5 pt-38 pb-16">
+          <Heading level={2} size="hero" classes="text-center">
             {Publr.t("What do you want to build?")}
           </Heading>
           {/* A page in a frame (an AI workspace's preview) never starts building itself. */}
@@ -102,7 +112,7 @@ export function Build({
             kind={kind}
             agents={agents}
             desktop={desktop}
-            here={here}
+            models={models}
             site={site}
             sessions={sessions}
             sessions_href={sessions_href}
@@ -113,6 +123,6 @@ export function Build({
           />}
         </div>
       </div>
-    </HubPage>
+    </IndexPage>
   );
 }

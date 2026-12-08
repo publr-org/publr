@@ -1,4 +1,4 @@
-//! Settings › User types: each type of user a plugin registers (customers, members), and the
+//! Settings › Users › Types: each type of user a plugin registers (customers, members), and the
 //! apps its people may sign in to, switched on or off per app.
 const std = @import("std");
 const admin = @import("../admin.zig");
@@ -65,10 +65,20 @@ fn screen(session: *admin.Session, notice: []const u8) Error!void {
         };
     }
 
+    const frame_pages = @import("frame/pages.zig");
+
     try admin.screen(session, .ok, views.UserTypes, .{
+        .tabs = try frame_pages.tabs_lit(
+            views.UserTypes.TabsItem,
+            session,
+            frame_pages.users,
+            .tail,
+        ),
         .types = shown,
         .notice = notice,
-    }, .{});
+    }, .{
+        .settings_path = "/admin/settings/users",
+    });
 }
 
 fn opened(apps: []const []const u8, name: []const u8) bool {

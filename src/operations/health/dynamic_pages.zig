@@ -1,9 +1,9 @@
-//! Site Health's pages drawn for each visitor: pages that would be built files, drawn on
+//! Health's pages drawn for each visitor: pages that would be built files, drawn on
 //! every request instead because what they read is open to some readers and not others.
 //! The dependency index knows them: such a page's reads stay recorded, the reader among
 //! them.
 const std = @import("std");
-const public = @import("../../publr/operations/health/per_visitor.zig");
+const public = @import("../../publr/operations/health/dynamic_pages.zig");
 const sdk = @import("../../sdk.zig");
 const deps = @import("../../lib/deps.zig");
 const db_module = @import("../../lib/db.zig");
@@ -72,8 +72,8 @@ pub fn pages(
     };
 }
 
-pub const PerVisitor = struct {
-    pub const shape = public.PerVisitor;
+pub const DynamicPages = struct {
+    pub const shape = public.DynamicPages;
     pub const name = shape.name;
     pub const description = shape.description;
     pub const details = shape.details;

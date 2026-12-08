@@ -1,0 +1,77 @@
+import { Publr } from "publr-jsx";
+import { FormPage } from "../layouts/FormPage.ptsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { PluginRequests } from "../components/PluginRequests.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type SettingsAiPermissionsProps = {
+  /** The provider's tabs, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
+  label: string;
+  /** What its plugin asks for, as its plugin page shows it. */
+  requests: Array<{
+    key: string;
+    sentence: string;
+    reason: string;
+    tier: string;
+    state: string;
+    note: string;
+    on: boolean;
+    editable: boolean;
+    flags: Array<{ name: string; label: string; on: boolean }>;
+    takes_domains: boolean;
+    domains: string;
+    anywhere: boolean;
+    secrets: Array<{ name: string; label: string; help: string; set: boolean; status: string }>;
+  }>;
+  /** Compiled in: its permissions are the build's, shown but not switched. */
+  built_in: boolean;
+  /** Where the switches post: the plugin's own grants. */
+  action: string;
+  /** This page, which the post comes back to. */
+  back_to: string;
+  /** The plugin's own page, which shows the same and more. */
+  plugin_href: string;
+};
+
+/** A provider's Permissions tab, under Settings › AI › BYOK: what its plugin may do, the
+ * switches its plugin page has, saved here as there. */
+export function SettingsAiPermissions({ tabs, label, requests, built_in, action, back_to, plugin_href }: SettingsAiPermissionsProps) {
+  return (
+    <FormPage
+      title={label}
+      parents={[
+        { label: Publr.t("AI"), href: "/admin/settings/ai" },
+        { label: Publr.t("BYOK"), href: "/admin/settings/ai/keys" },
+      ]}
+      description={Publr.t("A model provider on your own key: what it answers with, and what it may do.")}
+      tabs={<PageTabs label={label} tabs={tabs} />}
+    >
+      <form id="permissions" method="post" action={action} class="flex flex-col gap-7">
+        <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+        <input type="hidden" name="back_to" value={back_to} />
+        {requests.length === 0 ? (
+          <Text as="p" variant="body-sm" tone="muted">
+            {Publr.t("Nothing beyond its own operations and content types.")}
+          </Text>
+        ) : (
+          <PluginRequests requests={requests} inset={false} />
+        )}
+        {built_in && (
+          <Text as="p" variant="body-sm" tone="muted">
+            {Publr.t("Built in: its permissions come with this Publr.")}
+          </Text>
+        )}
+        <div class="flex flex-wrap items-center gap-2">
+          {requests.length > 0 && !built_in && (
+            <Button type="submit">{Publr.t("Save permissions")}</Button>
+          )}
+          <Button href={plugin_href} hierarchy="tertiary">
+            {Publr.t("Open the plugin page")}
+          </Button>
+        </div>
+      </form>
+    </FormPage>
+  );
+}

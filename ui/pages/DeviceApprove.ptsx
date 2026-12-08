@@ -29,7 +29,7 @@ export function DeviceApprove({ name, code, email, asked, chosen, copies, return
   return (
     <FormPage
       title={Publr.t("Approve a device")}
-      parents={[{ label: Publr.t("Devices"), href: "/admin/settings/devices" }]}
+      parents={[{ label: Publr.t("Agents"), href: "/admin/settings/devices" }]}
       description={returns_to === ""
         ? Publr.t("{name} asks to act for {email}. Approve it only if you just started it and it shows the code {code}.", { name, email, code })
         : Publr.t("{name} asks to act for {email}. Approve it only if you just added this site to it. Either way you go back to {address}.", { name, email, address: returns_to })}
