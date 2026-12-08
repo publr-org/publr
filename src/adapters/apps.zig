@@ -200,8 +200,6 @@ pub const Served = enum { file, memory, render };
 
 pub const Cache = struct {
     max_age: u32 = 0,
-    /// `stale-while-revalidate`: serve the stale copy while the revalidation runs.
-    stale: u32 = 0,
 };
 
 pub fn serve_as(response: *Response, app: *const App, served: Served) Error!void {
@@ -213,7 +211,7 @@ pub fn serve_as(response: *Response, app: *const App, served: Served) Error!void
 
 pub fn serve(response: *Response, app: *const App, served: Served, cache: Cache) Error!void {
     std.debug.assert(app.css.len > 0);
-    std.debug.assert(cache.stale == 0 or served == .file);
+    std.debug.assert(cache.max_age <= 365 * 24 * 60 * 60);
 
     try response.set_header("X-Publr-Served", @tagName(served));
 
@@ -222,10 +220,7 @@ pub fn serve(response: *Response, app: *const App, served: Served, cache: Cache)
     }
 
     const value = switch (served) {
-        .file => if (cache.stale > 0)
-            try std.fmt.allocPrint(response.arena, "public, max-age={d}, " ++
-                "stale-while-revalidate={d}", .{ cache.max_age, cache.stale })
-        else if (cache.max_age == 0)
+        .file => if (cache.max_age == 0)
             "public, no-cache"
         else
             try std.fmt.allocPrint(response.arena, "public, max-age={d}", .{cache.max_age}),
@@ -620,7 +615,7 @@ test "a public file is kept like a built page, then revalidated by its ETag" {
     try std.testing.expectEqual(@as(u16, 200), logo.status.code());
     try std.testing.expectEqualStrings("file", logo.header("X-Publr-Served").?);
     try std.testing.expectEqualStrings(
-        "public, max-age=60, stale-while-revalidate=86400",
+        "public, max-age=60",
         logo.header("Cache-Control").?,
     );
     try std.testing.expect(logo.body.len > 0);

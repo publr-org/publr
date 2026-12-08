@@ -202,7 +202,6 @@ fn serve_from(
 
             const cache: apps_adapter.Cache = .{
                 .max_age = pages.page_max_age,
-                .stale = pages.page_stale,
             };
 
             try apps_adapter.serve(response, app, .file, cache);

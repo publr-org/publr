@@ -37,10 +37,10 @@ const model_dimension = @import("../../model/dimension.zig");
 
 pub const Renderer = engine.Renderer(Context);
 
-/// How long a visitor may reuse a page without asking, and how long a shared cache may
-/// serve its copy while it revalidates: the same minute a static island is kept.
+/// How long a visitor may reuse a page without asking: the same minute a static island is
+/// kept. After it the browser asks again (by ETag) before it shows the page, never showing
+/// an old copy while it asks, so a change is on every page a minute later at most.
 pub const page_max_age: u32 = 60;
-pub const page_stale: u32 = 24 * 60 * 60;
 
 /// The renderer for a page or fragment in `place`'s language: its islands are asked for
 /// under the language's address, so they read in it too.
@@ -568,7 +568,6 @@ fn serve_built(
 
     const cache: apps_adapter.Cache = if (app.middleware != null) .{} else .{
         .max_age = page_max_age,
-        .stale = page_stale,
     };
 
     try edge.tag(response, app, ctx.arena, full_path);
@@ -626,7 +625,6 @@ pub fn not_found(
     if (build.built_404(app, ctx.arena)) |html| {
         const cache: apps_adapter.Cache = .{
             .max_age = page_max_age,
-            .stale = page_stale,
         };
 
         return apps_adapter.serve_file(request, response, app, .not_found, html, cache);
