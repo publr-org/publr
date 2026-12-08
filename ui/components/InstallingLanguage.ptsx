@@ -38,13 +38,20 @@ Publr.effect(() => {
 export function InstallingLanguage() {
   return (
     <div class="flex flex-col gap-4" data-part="installing-language">
-      {state.installing && <Waiting title={Publr.t("Installing the translations…")} />}
+      {state.installing && (
+        <div class="px-5 pt-5">
+          <Waiting title={Publr.t("Installing the translations…")} />
+        </div>
+      )}
       {state.problem !== "" && (
-        <Callout tone="error" title={Publr.t("The translations could not be installed")}>
-          {state.problem}
-        </Callout>
+        <div class="px-5 pt-5">
+          <Callout tone="error" title={Publr.t("The translations could not be installed")}>
+            {state.problem}
+          </Callout>
+        </div>
       )}
       {state.done && (
+        <div class="px-5 pt-5">
         <Callout
           tone="warning"
           title={Publr.tn("{count} translation installed", "{count} translations installed", state.installed)}
@@ -56,6 +63,7 @@ export function InstallingLanguage() {
             </Button>
           </div>
         </Callout>
+        </div>
       )}
     </div>
   );
