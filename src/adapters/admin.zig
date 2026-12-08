@@ -378,7 +378,7 @@ fn register_settings_pages(router: *http.Router) void {
 }
 
 fn register_schemas(router: *http.Router) void {
-    std.debug.assert(router.routes_len < 200);
+    std.debug.assert(router.routes_len < router.routes.len);
     register_definition(router, "/admin/types", types_pages);
     router.post("/admin/types/:handle/taxonomies", &types_pages.taxonomies);
     register_definition(router, taxonomy_pages.back, taxonomy_pages.Pages);
