@@ -132,6 +132,23 @@ pub fn person_speaks(ctx: *Ctx, user: []const u8) Error![]const u8 {
     return if (chosen.len > 0) chosen else stored(ctx, site_key, all);
 }
 
+/// The language a visitor of the site's main-language pages reads: the site's main content
+/// language when it has languages of its own (`en` on an English site with Polish beside),
+/// else `site_speaks`.
+pub fn visitor_speaks(ctx: *Ctx) Error![]const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    for (try @import("../dimensions.zig").addressed_values(ctx)) |value| {
+        if (value.main) {
+            std.debug.assert(value.code.len > 0);
+
+            return value.code;
+        }
+    }
+
+    return site_speaks(ctx);
+}
+
 /// The site's language, where nobody is asked (queued work queued with none): empty for
 /// English.
 pub fn site_speaks(ctx: *Ctx) Error![]const u8 {

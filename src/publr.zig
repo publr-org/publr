@@ -52,6 +52,7 @@ pub const SignInProvider = public.SignInProvider;
 pub const Time = public.Time;
 pub const Date = public.Date;
 pub const TimeZone = public.TimeZone;
+pub const Language = public.Language;
 pub const Decimal = public.Decimal;
 pub const Deprecated = public.Deprecated;
 pub const Problems = public.Problems;

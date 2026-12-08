@@ -296,6 +296,8 @@ pub const Ctx = struct {
     /// The code a page for a visitor or a preview is at in the dimension with pages of its
     /// own (its language), from the address; empty: the main one.
     address_code: []const u8 = "",
+    /// The site's main language as `speaks` read it for a visitor, once a call.
+    visitor_language: ?[]const u8 = null,
     /// The combination a page for a visitor or a preview reads documents in, highest
     /// priority first: the addressed dimension's code from the address, the others as the
     /// request chose them. Empty: the main values.
@@ -533,8 +535,9 @@ pub const Ctx = struct {
     }
 
     /// The language a plugin's `ctx.t` answers this call in: the person's (`language`), else
-    /// the page's (`address_code`), else, for a visitor of an app, the site's: a shop whose
-    /// site speaks Polish tells its buyers in Polish. Empty for English.
+    /// the page's (`address_code`), else, for a visitor of an app, the site's main language:
+    /// its main content language when it has languages, else the one it speaks (a shop whose
+    /// site speaks Polish tells its buyers in Polish). Empty for English.
     pub fn speaks(ctx: *Ctx) []const u8 {
         std.debug.assert(ctx.language.locale.len <= 64);
         std.debug.assert(ctx.address_code.len <= 64);
@@ -547,10 +550,18 @@ pub const Ctx = struct {
             return ctx.address_code;
         }
 
-        return @import("../operations/user/language.zig").site_speaks(ctx) catch |err| {
+        if (ctx.visitor_language) |known| {
+            return known;
+        }
+
+        const read = @import("../operations/user/language.zig").visitor_speaks(ctx) catch |err| {
             std.log.warn("ctx.t: the site's language not read: {t}", .{err});
             return "";
         };
+
+        ctx.visitor_language = read;
+
+        return read;
     }
 
     pub fn init(

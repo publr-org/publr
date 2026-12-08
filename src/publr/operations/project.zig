@@ -15,6 +15,7 @@ pub const namespace: operation.Namespace = .{
     \\project keeps it, ids kept: what keeps copies (environments, branches) in sync;
     \\`project get` reads it back the same way.
     \\`project set_clock` moves a test site's clock, to try time-driven work.
+    \\`project languages` lists the site's languages, the main one first.
     ,
 };
 
@@ -24,6 +25,8 @@ pub const impact = @import("project/impact.zig");
 pub const move_app = @import("project/move_app.zig");
 pub const Put = @import("project/put.zig").Put;
 pub const Get = @import("project/get.zig").Get;
+pub const Languages = @import("project/languages.zig").Languages;
+pub const Language = @import("project/languages.zig").Language;
 
 pub const Init = struct {
     pub const name = "project.init";

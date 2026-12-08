@@ -65,6 +65,7 @@ pub const Ctx = opaque {
     pub const make_file = calls.make_file;
     pub const random = calls.random;
     pub const time_zone = calls.time_zone;
+    pub const languages = calls.languages;
 
     pub const as_person = built_in.as_person;
 
@@ -138,6 +139,18 @@ pub const Ctx = opaque {
     /// The language the call speaks (`pl`, `en`): what `t` answers in.
     pub fn language(ctx: *const Ctx) []const u8 {
         return behind(ctx).language();
+    }
+
+    /// Text in one of the site's languages, whoever the call speaks to: the words a plugin
+    /// keeps per language (`ctx.locale_of(language.code).t(…)`, one of `ctx.languages()`).
+    /// An installed plugin's still speaks the call's language.
+    pub fn locale_of(ctx: *const Ctx, code: []const u8) LocaleOf {
+        std.debug.assert(code.len <= 64);
+
+        return .{
+            .ctx = ctx,
+            .code = if (code.len > 0) code else behind(ctx).language(),
+        };
     }
 
     /// Text for one person, in their own language, else the site's: a message composed in

@@ -10,6 +10,7 @@ const operation = @import("operation.zig");
 const Error = @import("operation.zig").Error;
 const http_operations = @import("operations/http.zig");
 const link = @import("operations/link.zig");
+const Language = @import("operations/project.zig").Language;
 
 pub const QueueCtx = struct {
     /// The plugin's `ctx`: what the SDK's own calls (record handles, queries) take.
@@ -145,6 +146,14 @@ pub const QueueCtx = struct {
 
     pub fn locale(self: *const QueueCtx, person: []const u8) Ctx.Locale {
         return self.base.locale(person);
+    }
+
+    pub fn locale_of(self: *const QueueCtx, code: []const u8) Ctx.Locale {
+        return self.base.locale_of(code);
+    }
+
+    pub fn languages(self: *QueueCtx) Error![]const Language {
+        return self.base.languages();
     }
 
     pub fn emit(self: *QueueCtx, comptime Event: type, payload: Event.Payload) void {

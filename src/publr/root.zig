@@ -305,6 +305,8 @@ pub const Time = @import("plugin/words.zig").Time;
 pub const Date = @import("model/calendar.zig").Date;
 /// The site's time zone, as `ctx.time_zone()` answers it.
 pub const TimeZone = @import("plugin/words.zig").TimeZone;
+/// One of the site's languages, as `ctx.languages()` answers them.
+pub const Language = @import("operations/project.zig").Language;
 /// An exact number with `places` decimal places, as a `decimal` field holds it:
 /// `publr.Decimal(3)` keeps `1.25` kg as 1250 units, never a binary fraction.
 pub const Decimal = @import("plugin/decimal.zig").Decimal;

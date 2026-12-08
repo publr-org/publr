@@ -170,6 +170,12 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
     sdk_ctx.app_plugins = ctx.app.spec.plugins;
     sdk_ctx.app_reach = ctx.app.spec.name;
     sdk_ctx.visitor = ctx.visitor_id;
+    sdk_ctx.address_code = ctx.place.code;
+
+    // The page's language: the plugin's `ctx.language()` and its words follow it.
+    if (ctx.place.locale.len > 0) {
+        sdk_ctx.language.locale = ctx.place.locale;
+    }
 
     // What the operation reads is what the render read: a followed island is drawn again
     // when it changes.

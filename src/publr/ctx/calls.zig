@@ -2,6 +2,7 @@
 const std = @import("std");
 const Ctx = @import("../ctx.zig").Ctx;
 const words = @import("../plugin/words.zig");
+const Language = @import("../operations/project.zig").Language;
 const files = @import("../files.zig");
 const link = @import("../operations/link.zig");
 const Error = @import("../operation.zig").Error;
@@ -79,4 +80,16 @@ pub fn time_zone(ctx: *Ctx) Error!words.TimeZone {
         .name = answered.name,
         .rule = answered.rule,
     };
+}
+
+/// The site's languages, the main one first: the codes `ctx.language()` answers, each
+/// language's name and the address its pages are under. One, the language it speaks, on a
+/// site without languages of its own.
+pub fn languages(ctx: *Ctx) Error![]const Language {
+    const answered = try ctx.call(@import("../operations/project.zig").Languages, .{});
+
+    std.debug.assert(answered.languages.len > 0);
+    std.debug.assert(answered.languages[0].main);
+
+    return answered.languages;
 }

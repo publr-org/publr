@@ -11,6 +11,7 @@ pub const impact = @import("project/impact.zig");
 pub const move_app = @import("project/move_app.zig");
 pub const Put = @import("project/put.zig").Put;
 pub const Get = @import("project/get.zig").Get;
+pub const Languages = @import("project/languages.zig").Languages;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -130,6 +131,7 @@ pub const operations = [_]type{
     @import("user/language.zig").SetSiteLanguage,
     Put,
     Get,
+    Languages,
 };
 pub const hooks = changes.hooks ++ @import("activity.zig").hooks;
 
