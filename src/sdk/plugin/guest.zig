@@ -281,9 +281,7 @@ pub const SandboxApi = struct {
     pub fn t(self: *const SandboxApi, comptime text: []const u8, values: anytype) []const u8 {
         comptime std.debug.assert(text.len > 0);
 
-        const said = translated(self.arena_allocator, text, "", null, false) orelse text;
-
-        return filled_in(self.arena_allocator, said, values) catch said;
+        return self.said_in("", text, "", null, values);
     }
 
     pub fn tn(
@@ -295,10 +293,7 @@ pub const SandboxApi = struct {
     ) []const u8 {
         comptime std.debug.assert(one.len > 0 and many.len > 0);
 
-        const source = if (count == 1) one else many;
-        const said = translated(self.arena_allocator, one, many, count, false) orelse source;
-
-        return filled_in(self.arena_allocator, said, values) catch said;
+        return self.said_in("", one, many, count, values);
     }
 
     /// Words marked where they were written (`publr.t`, `ctx.t`) and kept as written: a
@@ -311,7 +306,19 @@ pub const SandboxApi = struct {
             return text;
         }
 
-        return translated(self.arena_allocator, text, "", null, true) orelse text;
+        return self.translate_in("", text);
+    }
+
+    /// `translate` in the language `code` names; empty is the caller's.
+    pub fn translate_in(self: *const SandboxApi, code: []const u8, text: []const u8) []const u8 {
+        std.debug.assert(self.name.len > 0);
+        std.debug.assert(code.len <= 64);
+
+        if (text.len == 0) {
+            return text;
+        }
+
+        return translated(self.arena_allocator, code, text, "", null, true) orelse text;
     }
 
     /// The language the call speaks (`pl`, `en`): what `t` answers in.
@@ -332,7 +339,8 @@ pub const SandboxApi = struct {
         return self.language_code;
     }
 
-    /// `t` and `tn` for `ctx.locale(…)`: in the call's language, as `locale_code` says.
+    /// `t` and `tn` in the language `code` names (`ctx.locale_of(code)`), else (empty) the
+    /// call's.
     pub fn said_in(
         self: *const SandboxApi,
         code: []const u8,
@@ -342,13 +350,15 @@ pub const SandboxApi = struct {
         values: anytype,
     ) []const u8 {
         std.debug.assert(self.name.len > 0);
-        _ = code;
+        std.debug.assert(code.len <= 64);
 
-        if (comptime plural.len == 0) {
-            return self.t(text, values);
-        }
+        const counted: ?u64 = if (comptime plural.len == 0) null else count orelse 0;
+        const source = if (counted == null or counted.? == 1) text else plural;
+        const said = translated(self.arena_allocator, code, text, plural, counted, false) orelse
+            source;
 
-        return self.tn(text, plural, count orelse 0, values);
+        // Dropped error: with no room to fill in the values, the words still show unfilled.
+        return filled_in(self.arena_allocator, said, values) catch said;
     }
 
     /// Memory of its own for one step of an operation. From here until `end`, everything the
@@ -773,11 +783,20 @@ pub const SandboxApi = struct {
 };
 
 extern "env" fn publr_translate(asked: *const wire.Message, result: *wire.Result) u32;
+extern "env" fn publr_translate_in(
+    asked: *const wire.Message,
+    code: [*]const u8,
+    code_len: u32,
+    result: *wire.Result,
+) u32;
 
 /// One message in the call's language, as the host's catalogues have it; null for English
 /// or a message no translation has.
+/// `id` in the language `code` names, else (empty) the call's; null when there is no
+/// translation.
 fn translated(
     arena: std.mem.Allocator,
+    code: []const u8,
     id: []const u8,
     plural: []const u8,
     count: ?u64,
@@ -798,7 +817,12 @@ fn translated(
         .len = 0,
     };
 
-    if (publr_translate(&asked, &result) != wire.ok) {
+    const answered = if (code.len == 0)
+        publr_translate(&asked, &result)
+    else
+        publr_translate_in(&asked, code.ptr, @intCast(code.len), &result);
+
+    if (answered != wire.ok) {
         return null;
     }
 

@@ -364,7 +364,7 @@
 6 src/sdk/plugin/location_rules.zig
 1 src/sdk/plugin/back_references.zig
 2 src/sdk/plugin/guest_asks.zig
-17 src/sdk/plugin/guest.zig
+15 src/sdk/plugin/guest.zig
 1 src/sdk/plugin/bootstrap_run.zig
 1 src/sdk/plugin/mod_reads_laid.zig
 4 src/sdk/plugin/mod_reads.zig

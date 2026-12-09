@@ -101,6 +101,11 @@ pub const imports = [_]wasm.Import{
         .function = &drawing.publr_translate,
     },
     .{
+        .name = "publr_translate_in",
+        .signature = "(iiii)i",
+        .function = &drawing.publr_translate_in,
+    },
+    .{
         .name = "publr_call_alone",
         .signature = "(ii)i",
         .function = &asks.publr_call_alone,

@@ -145,23 +145,68 @@ pub fn publr_translate(env: *wasm.Env, asked_ptr: u32, result_ptr: u32) callconv
         return wire.code_of(error.Invalid);
     }
 
-    const named = asked_text(env, ctx, parts.domain, parts.domain_len, true) orelse {
+    const message = asked_of(env, ctx, parts, invocation.loaded.name()) orelse {
         return wire.code_of(error.Invalid);
     };
-    const message: Asked = .{
-        .domain = if (named.len > 0) named else invocation.loaded.name(),
+
+    return said_to_reader(env, ctx, message, result_ptr);
+}
+
+/// `publr_translate_in(asked, code)`: as `publr_translate`, in the language `code` names
+/// (`ctx.locale_of(code).t(…)`); empty is the call's.
+pub fn publr_translate_in(
+    env: *wasm.Env,
+    asked_ptr: u32,
+    code_ptr: u32,
+    code_len: u32,
+    result_ptr: u32,
+) callconv(.c) u32 {
+    const invocation = invoke.invocation_of(env) orelse {
+        return wire.code_of(error.Unavailable);
+    };
+    const ctx = invocation.ctx;
+    var parts: wire.Message = undefined;
+
+    std.debug.assert(invocation.loaded.name().len > 0);
+
+    if (!env.read(asked_ptr, std.mem.asBytes(&parts)) or code_len > 64) {
+        return wire.code_of(error.Invalid);
+    }
+
+    const message = asked_of(env, ctx, parts, invocation.loaded.name()) orelse {
+        return wire.code_of(error.Invalid);
+    };
+    const code = asked_text(env, ctx, code_ptr, code_len, true) orelse {
+        return wire.code_of(error.Invalid);
+    };
+
+    if (code.len == 0) {
+        return said_to_reader(env, ctx, message, result_ptr);
+    }
+
+    return said_in_language(env, ctx, message, code, result_ptr);
+}
+
+/// The texts of a message, copied out of the plugin; null when one is not readable.
+fn asked_of(env: *wasm.Env, ctx: *sdk.Ctx, parts: wire.Message, plugin: []const u8) ?Asked {
+    std.debug.assert(plugin.len > 0);
+
+    const named = asked_text(env, ctx, parts.domain, parts.domain_len, true) orelse return null;
+
+    return .{
+        .domain = if (named.len > 0) named else plugin,
         .anywhere = parts.anywhere != 0,
-        .context = asked_text(env, ctx, parts.context, parts.context_len, true) orelse {
-            return wire.code_of(error.Invalid);
-        },
-        .id = asked_text(env, ctx, parts.id, parts.id_len, false) orelse {
-            return wire.code_of(error.Invalid);
-        },
-        .plural = asked_text(env, ctx, parts.plural, parts.plural_len, true) orelse {
-            return wire.code_of(error.Invalid);
-        },
+        .context = asked_text(env, ctx, parts.context, parts.context_len, true) orelse return null,
+        .id = asked_text(env, ctx, parts.id, parts.id_len, false) orelse return null,
+        .plural = asked_text(env, ctx, parts.plural, parts.plural_len, true) orelse return null,
         .count = if (parts.counted != 0) parts.count else null,
     };
+}
+
+/// A message in the language of whoever is looking: the render's, else the call's.
+fn said_to_reader(env: *wasm.Env, ctx: *sdk.Ctx, message: Asked, result_ptr: u32) u32 {
+    std.debug.assert(message.id.len > 0);
+
     const pointer = ctx.language.translator orelse {
         return said_in_call(env, ctx, message, result_ptr);
     };
@@ -209,8 +254,18 @@ fn said_in_call(
     message: Asked,
     result_ptr: u32,
 ) u32 {
-    const locale = ctx.speaks();
+    return said_in_language(env, ctx, message, ctx.speaks(), result_ptr);
+}
 
+/// The message in the language `locale` names, from the catalogues a compiled-in plugin's
+/// `ctx.locale_of(code).t` reads; nothing for English or a message no translation has.
+fn said_in_language(
+    env: *wasm.Env,
+    ctx: *sdk.Ctx,
+    message: Asked,
+    locale: []const u8,
+    result_ptr: u32,
+) u32 {
     std.debug.assert(message.id.len > 0);
 
     if (locale.len == 0 or ctx.translations == null) {

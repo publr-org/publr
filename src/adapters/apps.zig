@@ -164,6 +164,7 @@ pub fn dispatch_sent(
 
         try choice.remember(project, target, request, response);
         try pages.dispatch(project, target, request, response, ctx);
+        try choice.vary(project, target, request, response);
     }
 }
 

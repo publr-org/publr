@@ -61,6 +61,37 @@ pub fn redirect(
     return true;
 }
 
+/// A page of the main language that was served, not sent on: another visitor's browser
+/// language or choice may send them on, so a cache keeps a copy per both, and a CDN, which
+/// ignores `Vary`, keeps none.
+pub fn vary(project: *const Project, target: Target, request: *Request, response: *Response) !void {
+    std.debug.assert(target.path.len > 0);
+
+    const reading = request.method() == .get or request.method() == .head;
+
+    if (!reading or target.place.code.len > 0) {
+        return;
+    }
+
+    const all = try languages.places(project, response.arena);
+
+    if (all.len < 2) {
+        return;
+    }
+
+    const asked = "Accept-Language, Cookie";
+    const value = if (response.header("Vary")) |held|
+        try std.fmt.allocPrint(response.arena, "{s}, {s}", .{ held, asked })
+    else
+        asked;
+
+    try response.set_header("Vary", value);
+
+    if (response.header("CDN-Cache-Control") != null) {
+        try response.set_header("CDN-Cache-Control", "no-store");
+    }
+}
+
 /// The first language the browser asks for, in its order, that the site has; null when
 /// that is the main one (nothing to do) or none.
 fn asked_of(all: []const Place, accepted: []const u8) ?Place {

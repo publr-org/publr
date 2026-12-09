@@ -82,8 +82,8 @@ pub fn failure_message(api: *const SandboxApi) []const u8 {
     return api.last_message;
 }
 
-/// `text`, marked where it was written (`publr.t`), in the call's language, each `{name}`
-/// filled from `values`.
+/// `text`, marked where it was written (`publr.t`), in the language `code` names (empty: the
+/// call's), each `{name}` filled from `values`.
 pub fn said_values(
     api: *const SandboxApi,
     code: []const u8,
@@ -92,9 +92,8 @@ pub fn said_values(
 ) error{OutOfMemory}![]const u8 {
     std.debug.assert(text.len > 0);
     std.debug.assert(values.len <= 64);
-    _ = code;
 
-    var out = api.translate(text);
+    var out = api.translate_in(code, text);
 
     for (values) |value| {
         const hole = try std.fmt.allocPrint(api.arena_allocator, "{{{s}}}", .{value.name});
