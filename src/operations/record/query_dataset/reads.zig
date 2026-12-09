@@ -37,8 +37,7 @@ pub fn of(arena: std.mem.Allocator, query: *const tree.Query) error{OutOfMemory}
 
     for (query.nodes, 0..) |node, index| {
         switch (node) {
-            .this, .parent => whole = true,
-            .everything => whole = whole or !taken_from(query, @intCast(index)),
+            .this, .parent, .everything => whole = whole or !taken_from(query, @intCast(index)),
             .this_attribute => |name| try add(arena, &names, name),
             .literal => |literal| if (literal == .string) {
                 try add(arena, &names, literal.string);
@@ -57,27 +56,84 @@ pub fn of(arena: std.mem.Allocator, query: *const tree.Query) error{OutOfMemory}
     };
 }
 
-/// Whether the `*` at `index` is the base of a traversal that takes something from each
-/// document (an attribute, a projection, a named `->`), so no whole one leaves it.
+/// Whether the documents the node at `index` gives (`*`, `@`, `^`) have something taken
+/// from each before they reach the answer: an attribute, a projection or a named `->`, or
+/// only their number. They are followed up through what leaves them documents: filters,
+/// slices and elements, a pipe (`| order(title)`), parentheses. Anything else hands on
+/// whole ones.
 fn taken_from(query: *const tree.Query, index: tree.Index) bool {
     std.debug.assert(index < query.nodes.len);
-    std.debug.assert(query.nodes[index] == .everything);
+    std.debug.assert(query.nodes[index] == .everything or query.nodes[index] == .this or
+        query.nodes[index] == .parent);
 
-    for (query.nodes) |node| {
-        if (node != .traversal or node.traversal.base != index) {
-            continue;
-        }
+    var at = index;
 
-        for (node.traversal.steps) |step| {
-            switch (step) {
-                .attribute, .projection => return true,
-                .dereference => |name| if (name != null) return true,
-                else => {},
-            }
+    // Each node has one node above it: the climb ends within the query's nodes.
+    for (0..query.nodes.len) |_| {
+        const above = above_of(query, at) orelse return false;
+
+        switch (query.nodes[above]) {
+            .traversal => |traversal| switch (steps_take(traversal.steps)) {
+                .taken => return true,
+                .documents => at = above,
+                .whole => return false,
+            },
+            .pipe, .group => at = above,
+            .call => |call| return counts(call),
+            else => return false,
         }
     }
 
     return false;
+}
+
+/// The traversal, pipe, parentheses or call that `index` is the base, inside or an
+/// argument of; null for any other place (the answer itself, an operand, an attribute).
+fn above_of(query: *const tree.Query, index: tree.Index) ?tree.Index {
+    std.debug.assert(index < query.nodes.len);
+
+    for (query.nodes, 0..) |node, above| {
+        const holds = switch (node) {
+            .traversal => |traversal| traversal.base == index,
+            .pipe => |pipe| pipe.base == index,
+            .group => |inner| inner == index,
+            .call => |call| std.mem.indexOfScalar(tree.Index, call.arguments, index) != null,
+            else => false,
+        };
+
+        if (holds) {
+            return @intCast(above);
+        }
+    }
+
+    return null;
+}
+
+const Taken = enum { taken, documents, whole };
+
+/// What a traversal's steps do to the documents at its base: take something from each,
+/// leave them documents (filters, slices, elements), or hand them on as they are.
+fn steps_take(steps: []const tree.Step) Taken {
+    std.debug.assert(steps.len < 1 << 16);
+
+    for (steps) |step| {
+        switch (step) {
+            .attribute, .projection => return .taken,
+            .dereference => |name| return if (name != null) .taken else .whole,
+            .filter, .slice, .element, .array_postfix, .bracket => {},
+        }
+    }
+
+    return .documents;
+}
+
+/// `count(...)` reads how many documents there are, never a field of one.
+fn counts(call: tree.Call) bool {
+    std.debug.assert(call.name.len > 0);
+
+    const global = call.namespace.len == 0 or std.mem.eql(u8, call.namespace, "global");
+
+    return global and std.mem.eql(u8, call.name, "count") and call.arguments.len == 1;
 }
 
 /// The names a traversal's steps read; true when a bare `->` hands on a whole document.
@@ -195,6 +251,27 @@ test "a projection reads its names; whole documents only where one can leave" {
     try std.testing.expect(!named_virtual.whole and named(named_virtual, "variants"));
 }
 
+test "ordered, counted and nested reads take their names, not whole documents" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const listing = "*[_type == \"product\"] | order(title asc){ title, slug }";
+    const ordered = try reads_of(arena, listing);
+
+    try std.testing.expect(!ordered.whole and !named(ordered, "variants"));
+
+    const paged = "(*[_type == \"product\"] | order(_createdAt desc))[0...20]{ title }";
+
+    try std.testing.expect(!(try reads_of(arena, paged)).whole);
+    try std.testing.expect(!(try reads_of(arena, "count(*[_type == \"product\"])")).whole);
+
+    const nested = "*[_type == \"product\"]{ title, \"n\": count(*[product == ^._id]) }";
+    const nested_reads = try reads_of(arena, nested);
+
+    try std.testing.expect(!nested_reads.whole and named(nested_reads, "_id"));
+}
+
 test "whole documents: a bare star, a spread, this, a bare reference" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
@@ -207,5 +284,10 @@ test "whole documents: a bare star, a spread, this, a bare reference" {
     const bare = "*[_type == \"variant\"]{ \"p\": product-> }";
 
     try std.testing.expect((try reads_of(arena, bare)).whole);
-    try std.testing.expect((try reads_of(arena, "count(*[_type == \"product\"])")).whole);
+
+    const ordered = "*[_type == \"product\"] | order(title asc)";
+
+    try std.testing.expect((try reads_of(arena, ordered)).whole);
+    try std.testing.expect((try reads_of(arena, "(*[_type == \"product\"])[0]")).whole);
+    try std.testing.expect((try reads_of(arena, "defined(*[_type == \"product\"][0])")).whole);
 }
