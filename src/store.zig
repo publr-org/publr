@@ -66,6 +66,7 @@ pub const ledger_accounts = @import("store/ledger_accounts.zig");
 pub const ledger_transfers = @import("store/ledger_transfers.zig");
 pub const scheduled_changes = @import("store/scheduled_changes.zig");
 pub const webhook_deliveries = @import("store/webhook_deliveries.zig");
+pub const background_work = @import("store/background_work.zig");
 pub const internal_record_values = @import("store/internal_record_values.zig");
 pub const sandboxed_plugins = @import("store/sandboxed_plugins.zig");
 

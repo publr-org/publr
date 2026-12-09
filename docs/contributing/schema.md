@@ -1364,6 +1364,20 @@ as they came (empty when refused), and how it ended (`result`: `waiting`, `ran`,
 `refused`, `unreadable`), with why (`problem`) and what its queued run logged (`lines`).
 Indexed by plugin, and by plugin, name and delivery id.
 
+## `background_work`
+
+Each run of work done away from a request (pages rebuilt after a change, a plugin's import):
+what it does (`label`), what started it (`cause`), the plugin that runs it (`owner`, empty
+for core), `state` (`running`, `done`, `failed`), how far it got (`done` of `total`, 0 while
+not known), how many items failed (`failed`), `started_at`, `updated_at` and `finished_at` (0
+while running). The newest 1,000 are kept. Indexed by state. Who read up to when is each
+person's setting `work.read_at.<user id>`.
+
+## `background_work_failures`
+
+A run's failed items (`work`, removed with it): what failed (`item`: a page's address, a
+row) and why (`reason`), up to 200 a run. Indexed by run.
+
 ## `ledger_accounts`
 
 The double-entry ledger's accounts ([Plugin API](../plugin-api.md#the-ledger)): each counts

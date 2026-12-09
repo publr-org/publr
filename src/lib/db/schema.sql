@@ -853,6 +853,29 @@ CREATE INDEX IF NOT EXISTS webhook_deliveries_plugin ON webhook_deliveries (plug
 CREATE INDEX IF NOT EXISTS webhook_deliveries_seen
     ON webhook_deliveries (plugin, name, delivery_id) WHERE delivery_id != '';
 
+-- Background work: each run of work done away from a request (pages rebuilt after a
+-- change, a plugin's import), how far it got, and the items that failed.
+CREATE TABLE IF NOT EXISTS background_work (
+    id          INTEGER PRIMARY KEY,
+    label       TEXT NOT NULL,
+    cause       TEXT NOT NULL DEFAULT '',
+    owner       TEXT NOT NULL DEFAULT '',
+    state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+    done        INTEGER NOT NULL DEFAULT 0,
+    total       INTEGER NOT NULL DEFAULT 0,
+    failed      INTEGER NOT NULL DEFAULT 0,
+    started_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX IF NOT EXISTS background_work_state ON background_work (state, id);
+CREATE TABLE IF NOT EXISTS background_work_failures (
+    work   INTEGER NOT NULL REFERENCES background_work(id) ON DELETE CASCADE,
+    item   TEXT NOT NULL,
+    reason TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS background_work_failures_work ON background_work_failures (work);
+
 -- The double-entry ledger: accounts, each one unit for one owner plugin, and the transfers
 -- between them, never changed or removed. Totals change in place in the write that moves
 -- them; a maker's own id is kept once, so a retry is one indexed read.

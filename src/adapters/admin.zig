@@ -219,7 +219,8 @@ pub const routes_count: u32 = 177 + encryption_key_page.routes_count + assets.ro
     @import("admin/connect.zig").routes_count + @import("admin/branches.zig").routes_count +
     @import("admin/merge.zig").routes_count + @import("admin/plugins/manage.zig").routes_count +
     @import("admin/plugins/webhooks.zig").routes_count +
-    @import("admin/plugins/scripts.zig").routes_count;
+    @import("admin/plugins/scripts.zig").routes_count +
+    @import("admin/background_work.zig").routes_count;
 pub const assets = @import("admin/assets.zig");
 
 const store = @import("../store.zig");
@@ -359,6 +360,7 @@ fn register_settings_pages(router: *http.Router) void {
     std.debug.assert(router.routes_len > 0);
 
     @import("admin/merge.zig").register(router);
+    @import("admin/background_work.zig").register(router);
     design_pages.register(router);
     security_pages.register(router);
     secret_pages.register(router);

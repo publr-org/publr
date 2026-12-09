@@ -11,6 +11,7 @@ pub const Who = enum {
     structure,
     update,
     ledger,
+    work,
 };
 
 /// The groups Settings lists its pages under, in order. The first has no heading.
@@ -128,6 +129,13 @@ pub const all = [_]Page{
         .label = "Updates",
         .icon = "sync",
         .who = .update,
+        .group = .maintenance,
+    },
+    .{
+        .page = "settings/background-work",
+        .label = "Background work",
+        .icon = "clock-check",
+        .who = .work,
         .group = .maintenance,
     },
 };

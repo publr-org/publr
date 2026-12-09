@@ -80,6 +80,8 @@ pub fn Shape(comptime Node: type) type {
             /// A paste with nothing focused asks the agent: a provider is connected and the
             /// person may ask, on a page that is not in a frame.
             can_ask: bool = false,
+            /// Administrators see background work in the top bar, outside a frame.
+            can_watch_work: bool = false,
             /// The language the admin speaks to the person (`pl`): `<html lang>`, and the
             /// catalogue the page's script loads; `en` needs none.
             locale: []const u8 = "en",

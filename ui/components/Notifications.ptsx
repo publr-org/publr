@@ -1,0 +1,185 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
+import { DropdownMenuContent } from "@publr/ui/DropdownMenuContent.ptsx";
+import { DropdownMenuTrigger } from "@publr/ui/DropdownMenuTrigger.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type WorkRun = {
+  id: number;
+  label: string;
+  cause: string;
+  owner: string;
+  /** `running`, `done` or `failed`. */
+  state: string;
+  done: number;
+  total: number;
+  failed: number;
+  started_at: number;
+  finished_at: number;
+  elapsed_ms: number;
+};
+
+export const state = Publr.reactive({
+  runs: [] as WorkRun[],
+  /** Runs that ended since this person last opened the list. */
+  unread: 0,
+  /** The change log's revision the runs were read at. */
+  since: "",
+  csrf: "",
+});
+
+const follow_ms = 3000;
+const list_href = "/admin/settings/background-work";
+
+/** The notifications read again. */
+const refresh = async () => {
+  try {
+    const read: any = await Publr.send("work.now", {}, { csrf: state.csrf });
+    state.runs = read.runs as WorkRun[];
+    state.unread = Number(read.unread) || 0;
+  } catch {
+    // Asked again on the next turn.
+  }
+};
+
+/** Whether anything changed since the last read: the change log's `background_work` key. */
+const look = async () => {
+  if (document.hidden) return;
+  const asked = `/admin/live?since=${state.since}&keys=background_work`;
+  const response = await fetch(Publr.url(asked), { credentials: "same-origin" }).catch(() => null);
+  const answer: any = response && response.ok ? await response.json().catch(() => null) : null;
+  if (!answer) return;
+  const first = state.since === "";
+  state.since = String(answer.revision ?? state.since);
+  // While a run goes on, its time moves on its own; and one crosses two seconds unannounced.
+  if (first || answer.changed || state.runs.some(running)) await refresh();
+};
+
+/** Opened: everything that ended until now is read, for this person. */
+export const opened = async () => {
+  if (state.unread === 0) return;
+  state.unread = 0;
+  await Publr.send("work.read", {}, { csrf: state.csrf }).catch(() => null);
+};
+
+/** Started once, when the page comes up: it reads nothing it follows, so it never runs again. */
+Publr.effect(() => {
+  // Looked at from a timer, so what `look` reads is not followed here.
+  const first = window.setTimeout(look, 0);
+  const timer = window.setInterval(look, follow_ms);
+  return () => {
+    window.clearTimeout(first);
+    window.clearInterval(timer);
+  };
+});
+
+const running = (run: WorkRun) => run.state === "running";
+const failing = (run: WorkRun) => run.state === "failed";
+const ended = (run: WorkRun) => run.state === "done";
+
+const share = (run: WorkRun) =>
+  run.total > 0 ? `${Math.min(100, Math.round((run.done / run.total) * 100))}%` : "0%";
+
+const count = (run: WorkRun) =>
+  run.total > 0
+    ? Publr.t("{done} / {total}", { done: run.done.toLocaleString(), total: run.total.toLocaleString() })
+    : run.done > 0
+      ? run.done.toLocaleString()
+      : "";
+
+const said = (run: WorkRun) =>
+  running(run)
+    ? run.label
+    : failing(run)
+      ? Publr.t("{label}: {count} failed", { label: run.label, count: run.failed.toLocaleString() })
+      : Publr.t("{label}: done", { label: run.label });
+
+const took = (run: WorkRun) => {
+  const seconds = Math.round(run.elapsed_ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+};
+
+const badge = (unread: number) => (unread > 9 ? "9+" : String(unread));
+
+const label_of = (unread: number) =>
+  unread > 0 ? Publr.t("Notifications, {count} unread", { count: unread }) : Publr.t("Notifications");
+
+/** The admin's notifications, at the far right of the top bar: a bell with how many are
+ * unread, and under it the latest background work, what is still going first with how far it
+ * got. Opening it reads them, for this person. */
+export function Notifications({ csrf }: { csrf: string }) {
+  state.csrf = csrf;
+
+  return (
+    <div class="contents" data-part="notifications">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            hierarchy="tertiary"
+            size="sm"
+            label={label_of(state.unread)}
+            title={label_of(state.unread)}
+            classes="relative"
+            onClick={opened}
+          >
+            <Icon name="bell" size="sm" />
+            {state.unread > 0 && (
+              <span
+                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-medium text-white tabular-nums"
+                data-part="notifications-badge"
+              >
+                {badge(state.unread)}
+              </span>
+            )}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="right" classes="w-96">
+          <div class="flex flex-col">
+            <div class="px-3 pt-2 pb-1">
+              <Text as="p" variant="body-sm" classes="font-medium">{Publr.t("Notifications")}</Text>
+            </div>
+            {state.runs.length === 0 && (
+              <div class="px-3 py-4">
+                <Text as="p" variant="body-sm" tone="muted">{Publr.t("Nothing yet. Background work shows here as it runs.")}</Text>
+              </div>
+            )}
+            {state.runs.map((run) => (
+              <a
+                key={run.id}
+                href={Publr.url(`${list_href}/${run.id}`)}
+                class="flex items-start gap-3 rounded-md px-3 py-2.5 hover:bg-muted"
+                data-part="notification"
+              >
+                {running(run) && <Icon name="sync" size="sm" classes="mt-0.5 shrink-0 animate-spin text-muted-foreground" />}
+                {failing(run) && <Icon name="alert-triangle" size="sm" classes="mt-0.5 shrink-0 text-warning" />}
+                {ended(run) && <Icon name="check" size="sm" classes="mt-0.5 shrink-0 text-success" />}
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                  <div class="flex items-baseline justify-between gap-3">
+                    <Text as="span" variant="body-sm" classes="truncate">{said(run)}</Text>
+                    <Text as="span" variant="body-xs" tone="muted" classes="shrink-0 tabular-nums">{count(run)}</Text>
+                  </div>
+                  {running(run) && run.total > 0 && (
+                    <span class="block h-1 overflow-hidden rounded-full bg-muted">
+                      <span class="block h-full bg-foreground" style={`width: ${share(run)}`}></span>
+                    </span>
+                  )}
+                  <div class="flex items-baseline justify-between gap-3">
+                    <Text as="span" variant="body-xs" tone="muted" classes="truncate">{run.cause}</Text>
+                    <Text as="span" variant="body-xs" tone="muted" classes="shrink-0 tabular-nums">{took(run)}</Text>
+                  </div>
+                </div>
+              </a>
+            ))}
+            <div class="mt-1 border-t border-border px-3 pt-2 pb-1">
+              <Link href={Publr.url(list_href)} variant="body-sm">{Publr.t("All background work")}</Link>
+            </div>
+          </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}

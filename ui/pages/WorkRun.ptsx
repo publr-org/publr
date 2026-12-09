@@ -1,0 +1,98 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { IndexSection } from "../components/IndexSection.ptsx";
+import { Progress } from "@publr/ui/Progress.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type WorkRunProps = {
+  label: string;
+  cause: string;
+  /** The plugin that ran it; empty for Publr itself. */
+  owner: string;
+  /** `running`, `done` or `failed`. */
+  state: string;
+  done: number;
+  total: number;
+  failed: number;
+  /** `120 / 4,300`, or how many when the total is not known. */
+  progress: string;
+  /** The filled share of its bar, as CSS: `3%`. */
+  width: string;
+  started: string;
+  took: string;
+  /** Up to 200 of its failed items, with why. */
+  failures: Array<{ item: string; reason: string }>;
+  list_href: string;
+};
+
+/** One run of background work: what it did and what started it, how far it got, how long
+ * it took, and each item that failed with why. Opening it takes its failures out of the top
+ * bar. */
+export function WorkRun({ label, cause, owner, state, done, total, failed, progress, width, started, took, failures, list_href }: WorkRunProps) {
+  return (
+    <IndexPage
+      title={label}
+      parents={[{ label: Publr.t("Background work"), href: list_href }]}
+      description={cause}
+      meta={
+        <div class="contents">
+          {state === "running" ? (
+            <Status tone="info">{Publr.t("Running")}</Status>
+          ) : state === "failed" ? (
+            <Status tone="warning">{Publr.t("{count} failed", { count: failed })}</Status>
+          ) : (
+            <Status tone="success">{Publr.t("Done")}</Status>
+          )}
+          <Text as="span" variant="body-sm" tone="muted">{started}</Text>
+          <Text as="span" variant="body-sm" tone="muted">{took}</Text>
+          {owner !== "" && <Text as="span" variant="body-sm" tone="muted">{owner}</Text>}
+        </div>
+      }
+      tabs={
+        <div>
+          <Button href={list_href} hierarchy="secondary" size="sm">
+            <Icon name="arrow-left" size="sm" />
+            {Publr.t("Back")}
+          </Button>
+        </div>
+      }
+    >
+      <IndexSection title={Publr.t("Progress")} padded>
+        <Progress value={done} max={total > 0 ? total : done} width={width} label={progress} size="lg" />
+      </IndexSection>
+      {failures.length > 0 && (
+        <IndexSection title={Publr.t("What failed")}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{Publr.t("Item")}</TableHead>
+                <TableHead>{Publr.t("Why")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {failures.map((failure) => (
+                <TableRow>
+                  <TableCell>
+                    <Text variant="body-sm" classes="break-all">{failure.item}</Text>
+                  </TableCell>
+                  <TableCell>
+                    <Text variant="body-sm" tone="muted">{failure.reason}</Text>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </IndexSection>
+      )}
+    </IndexPage>
+  );
+}

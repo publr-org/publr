@@ -61,6 +61,7 @@ pub fn up(connection: *db.Db) db.Error!void {
     try vaults(connection);
     try vault_holders(connection);
     try approvals(connection);
+    try background_work(connection);
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
@@ -478,4 +479,40 @@ fn sign_in_codes(connection: *db.Db) db.Error!void {
     );
 
     std.debug.assert(try db.schema.has_column(connection, "sign_in_codes", "asked"));
+}
+
+/// Background work: each run of work done away from a request, and its failed items.
+fn background_work(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS background_work (
+        \\    id          INTEGER PRIMARY KEY,
+        \\    label       TEXT NOT NULL,
+        \\    cause       TEXT NOT NULL DEFAULT '',
+        \\    owner       TEXT NOT NULL DEFAULT '',
+        \\    state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+        \\    done        INTEGER NOT NULL DEFAULT 0,
+        \\    total       INTEGER NOT NULL DEFAULT 0,
+        \\    failed      INTEGER NOT NULL DEFAULT 0,
+        \\    started_at  INTEGER NOT NULL,
+        \\    updated_at  INTEGER NOT NULL,
+        \\    finished_at INTEGER NOT NULL DEFAULT 0
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS background_work_state ON background_work (state, id)",
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS background_work_failures (
+        \\    work   INTEGER NOT NULL REFERENCES background_work(id) ON DELETE CASCADE,
+        \\    item   TEXT NOT NULL,
+        \\    reason TEXT NOT NULL
+        \\) STRICT
+    );
+    try connection.exec(
+        "CREATE INDEX IF NOT EXISTS background_work_failures_work " ++
+            "ON background_work_failures (work)",
+    );
+    std.debug.assert(try db.schema.has_column(connection, "background_work", "finished_at"));
 }

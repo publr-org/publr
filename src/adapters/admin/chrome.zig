@@ -222,6 +222,7 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
             .site_href = admin.app_scope.site_href(session),
             .framed = sheet_alone(session),
             .can_ask = can_ask(session),
+            .can_watch_work = can_watch_work(session),
             .vault = if (try vault_roles_named(session))
                 @import("security_vaults.zig").script_path
             else
@@ -318,6 +319,19 @@ fn brand_of(session: *const Session) AdminBrand {
     }
 
     return .{};
+}
+
+/// Whether the top bar follows background work: for whoever may read it, never in a frame.
+fn can_watch_work(session: *const Session) bool {
+    std.debug.assert(session.signed_in());
+
+    if (framed(session)) {
+        return false;
+    }
+
+    var asking = session.*;
+
+    return registry.SDK.may(&asking.ctx, @import("../../operations/work.zig").Now);
 }
 
 /// Whether a paste with nothing focused asks the agent here: never in a frame, nor on a

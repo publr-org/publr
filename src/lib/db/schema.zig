@@ -71,6 +71,8 @@ pub const tables = [_][]const u8{
     "job_due_internal",
     "scheduled_changes",
     "webhook_deliveries",
+    "background_work",
+    "background_work_failures",
     "ledger_accounts",
     "ledger_transfers",
     "merge_states",
