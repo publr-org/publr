@@ -154,6 +154,9 @@ test "a connection through a relay: the browser bound, the secret kept there, re
     defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
 
     const io = std.testing.io;
+    const held = try connected.ports_held(io);
+    defer held.close(io);
+
     const relay_address = try std.Io.net.IpAddress.parse("127.0.0.1", relay_port);
     var relay_server = relay_address.listen(io, .{
         .reuse_address = true,

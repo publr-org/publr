@@ -15,6 +15,23 @@ const module = @embedFile("sandboxed_plugin_calendar");
 /// Where `calendar` declares its provider: tokens and events alike.
 const provider_port: u16 = 47613;
 
+/// The stand-ins' ports (47613, and 47614 for the relay) are `calendar`'s, fixed when it
+/// builds, and taken with `reuse_address`, which on macOS and the BSDs is SO_REUSEPORT too:
+/// a second test run on this computer (another checkout's) binds them as well and gets this
+/// run's requests. Every run takes this lock first, so they take turns; closing the file
+/// lets the next one in, and a run that dies lets go of it with its process.
+pub fn ports_held(io: std.Io) !std.Io.File {
+    const path = "/tmp/publr-tests-ports-47613-47614.lock";
+
+    std.debug.assert(provider_port == 47613);
+    std.debug.assert(std.fs.path.isAbsolute(path));
+
+    return std.Io.Dir.createFileAbsolute(io, path, .{
+        .lock = .exclusive,
+        .truncate = false,
+    });
+}
+
 /// What the stand-in provider was sent, and answers.
 pub const Exchange = struct {
     reply: []const u8,
@@ -187,8 +204,11 @@ test "a connection: approved, swapped in queued work, carried, refreshed, discon
     try std.testing.expectEqualStrings("connecting", try status_of(&scenario));
 
     const io = std.testing.io;
+    const held = try ports_held(io);
+    defer held.close(io);
+
     const address = try std.Io.net.IpAddress.parse("127.0.0.1", provider_port);
-    // The stand-in's port is the plugin's, fixed when it builds: taken by another run here,
+    // Another test run waits on `ports_held`: the port taken here is another program's, and
     // the test is skipped rather than failed.
     var server = address.listen(io, .{
         .reuse_address = true,
