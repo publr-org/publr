@@ -264,6 +264,8 @@ pub const Window = struct {
     /// The roles the types of user give, a JSON list: an account holding a type and none
     /// but these is not staff.
     type_roles: []const u8 = "[]",
+    /// Only the accounts holding this role, staff or not; every account when empty.
+    role: []const u8 = "",
 };
 
 const staff = "(NOT EXISTS (SELECT 1 FROM user_types WHERE user_types.user_id = users.id) " ++
@@ -271,8 +273,11 @@ const staff = "(NOT EXISTS (SELECT 1 FROM user_types WHERE user_types.user_id = 
     "AND user_roles.role NOT IN (SELECT value FROM json_each(?6))))";
 const of_type = "EXISTS (SELECT 1 FROM user_types WHERE user_types.user_id = users.id " ++
     "AND user_types.user_type = ?5)";
-const matching = " WHERE (CASE WHEN ?5 = '' THEN " ++ staff ++ " ELSE " ++ of_type ++
-    " END) AND (?1 = '' OR " ++
+const holding = "EXISTS (SELECT 1 FROM user_roles WHERE user_roles.user_id = users.id " ++
+    "AND user_roles.role = ?7)";
+// A role asked for with no type: its holders, whoever they are.
+const matching = " WHERE (CASE WHEN ?5 = '' AND ?7 <> '' THEN 1 WHEN ?5 = '' THEN " ++ staff ++
+    " ELSE " ++ of_type ++ " END) AND (?7 = '' OR " ++ holding ++ ") AND (?1 = '' OR " ++
     "instr(lower(display_name), lower(?1)) > 0 OR instr(lower(email), lower(?1)) > 0)";
 
 pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Error![]User {
@@ -300,6 +305,7 @@ pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Err
     try select.bind_text(4, sort);
     try select.bind_text(5, window.user_type);
     try select.bind_text(6, window.type_roles);
+    try select.bind_text(7, window.role);
 
     var users: std.ArrayList(User) = .empty;
 
@@ -323,6 +329,7 @@ pub fn count_matching(connection: *db.Db, window: Window) db.Error!u32 {
     try select.bind_text(1, window.query);
     try select.bind_text(5, window.user_type);
     try select.bind_text(6, window.type_roles);
+    try select.bind_text(7, window.role);
 
     std.debug.assert(try select.step());
 
@@ -431,6 +438,14 @@ test "insert, count, find by email/id, list; emails are unique" {
     try std.testing.expectEqual(0, try count_matching(&fixture.connection, .{
         .query = "grace",
         .limit = 10,
+    }));
+    try std.testing.expectEqual(1, (try page(&fixture.connection, arena, .{
+        .limit = 10,
+        .role = "admin",
+    })).len);
+    try std.testing.expectEqual(0, try count_matching(&fixture.connection, .{
+        .limit = 10,
+        .role = "editor",
     }));
     try std.testing.expectEqual(0, (try page(&fixture.connection, arena, .{
         .offset = 1,

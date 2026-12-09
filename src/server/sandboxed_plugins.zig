@@ -295,6 +295,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_counted.zig");
     _ = @import("sandboxed_plugins/scenarios_page_hooks.zig");
     _ = @import("sandboxed_plugins/paged.zig");
+    _ = @import("sandboxed_plugins/scenarios_data_browse.zig");
     _ = files_module;
     _ = interface;
     _ = translations_module;

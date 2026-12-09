@@ -145,6 +145,7 @@ List users, oldest first, a page at a time. Admins only.
 | `--limit` | number | 50, up to 200 |
 | `--offset` | number | 0 |
 | `--user_type` | text | staff when empty (accounts holding no type, or a role no type gives); else the accounts holding that type |
+| `--role` | text | no filter when empty; else only the accounts holding that role, staff or not (with `--user_type`, that type's accounts holding it) |
 
 Output: `{ "users": [ { "id", "email", "display_name", "roles", "created_at", "active",
 "user_types" } ], "total" }`; `active` is false until a password is set, `total` counts every

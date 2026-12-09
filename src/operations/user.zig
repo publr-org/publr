@@ -291,10 +291,15 @@ pub const List = struct {
             return error.Invalid;
         }
 
+        if (in.role.len > role.name_len_max) {
+            return error.Invalid;
+        }
+
         try members.refuse_unread_type(ctx, in.user_type);
 
         window.sort = in.sort;
         window.user_type = in.user_type;
+        window.role = in.role;
         window.type_roles = try @import("../sdk/user_types.zig").roles_given_json(ctx);
 
         const rows = try store.users.page(ctx.db, ctx.arena, window);

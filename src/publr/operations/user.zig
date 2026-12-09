@@ -275,6 +275,7 @@ pub const List = struct {
         offset: u32 = 0,
         sort: []const u8 = "",
         user_type: []const u8 = "",
+        role: []const u8 = "",
     };
     pub const Out = struct {
         users: []const Summary,
@@ -302,6 +303,8 @@ pub const List = struct {
             "descending; oldest first when empty",
         .user_type = "Accounts holding this type of user (`customer`); staff when empty: " ++
             "accounts holding no type, or a role no type gives",
+        .role = "Only the accounts holding this role (`editor`), staff or not; with " ++
+            "`user_type`, its accounts holding it",
     };
     pub const example: In = .{};
     pub const example_out: Out = .{

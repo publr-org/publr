@@ -1,0 +1,104 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { PluginActions } from "../components/PluginActions.ptsx";
+import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { PluginTabs } from "../components/PluginTabs.ptsx";
+import type { PluginHead } from "../components/PluginMeta.ptsx";
+import { IndexSection } from "../components/IndexSection.ptsx";
+import { Pager } from "../components/Pager.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type PluginManageDataBrowseProps = {
+  head: PluginHead;
+  /** Its data where it is: what uninstalling decides. */
+  kept: Array<{ key: string; label: string; detail: string }>;
+  /** The piece: its name, and what it is and how much it holds. */
+  label: string;
+  detail: string;
+  /** Its data, every piece: the way back. */
+  data_href: string;
+  /** A page of what the piece holds. */
+  rows: Array<{
+    title: string;
+    /** Where it opens: the Content editor, a term's editor or an account's page; empty
+     * for an internal record, which has no editor. */
+    href: string;
+    /** Its status in the person's words; empty when it has none. */
+    status: string;
+    /** When it last changed, `YYYY-MM-DD HH:MM:SS`; empty when not known. */
+    changed: string;
+  }>;
+  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  range: string;
+  previous_href: string;
+  next_href: string;
+};
+
+/** One piece of a plugin's data, a page at a time, read only: its records, terms, internal
+ * records or the accounts holding its role. Nothing is removed here: uninstalling decides. */
+export function PluginManageDataBrowse({ head, kept, label, detail, data_href, rows, range, previous_href, next_href }: PluginManageDataBrowseProps) {
+  return (
+    <IndexPage
+      title={head.name}
+      parents={[
+        { label: Publr.t("Plugins"), href: head.plugins_href },
+        { label: head.name, href: head.overview_href },
+        { label: Publr.t("Its data"), href: data_href },
+      ]}
+      crumb={label}
+      description={head.summary}
+      actions={!head.built_in && <PluginActions head={head} kept={kept} />}
+      meta={<PluginMeta head={head} />}
+      tabs={
+        <PluginTabs
+          head={head}
+          back_href={data_href}
+          back_label={Publr.t("Back to {name} data", { name: head.name })}
+        />
+      }
+      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+    >
+      <IndexSection
+        title={label}
+        description={detail}
+        empty={rows.length === 0 ? Publr.t("Nothing here yet.") : undefined}
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{Publr.t("Title")}</TableHead>
+              <TableHead>{Publr.t("Status")}</TableHead>
+              <TableHead>{Publr.t("Last changed")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow>
+                <TableCell>
+                  {row.href !== "" ? <Link href={row.href}>{row.title}</Link> : <Text variant="body-sm">{row.title}</Text>}
+                </TableCell>
+                <TableCell>
+                  <Text variant="body-sm" tone="muted">
+                    {row.status}
+                  </Text>
+                </TableCell>
+                <TableCell classes="whitespace-nowrap">
+                  <Text variant="body-sm" tone="muted">
+                    {row.changed}
+                  </Text>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </IndexSection>
+    </IndexPage>
+  );
+}
