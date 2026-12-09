@@ -1,6 +1,7 @@
-//! The surgical rebuild that follows a change, planned by the dependency index every app
-//! shares: `flush` between the server's ticks, and `refresh` at startup, which brings each
-//! app's build up to date with the least work (nothing, the pending batches, or the app).
+//! What follows a change, planned by the dependency index every app shares: `flush` between
+//! the server's ticks drops the files of the pages the change reached, each built again on
+//! its first visit; `refresh` at startup and in `publr build` brings each app's build up to
+//! date with the least work (nothing, the pending batches rendered again, or the app).
 
 const std = @import("std");
 const report = @import("../../lib/report.zig");
@@ -10,22 +11,24 @@ const build = @import("build.zig");
 const public = @import("public.zig");
 const artifacts = @import("artifacts.zig");
 const rerender = @import("rerender.zig");
+const markers = @import("markers.zig");
+const edge = @import("edge.zig");
 const Project = @import("../../server/project.zig").Project;
 const state = @import("state.zig");
 const App = state.App;
 
-/// The file a full build leaves in an app's output folder: the stamp that built it.
-pub const marker_path = ".publr-build";
-/// The marker of a folder prepared for pages built on their first visit (`Options.on_demand`):
-/// its assets and public files current, its pages built as they are asked for.
-pub const on_demand_marker_path = ".publr-on-demand";
-pub const marker_len_max: u32 = state.version_len + 1;
 const batches_per_flush_max: u32 = 16;
 /// How many batches a startup replays before giving up on the queue and building whole.
 const batches_per_refresh_max: u32 = 1024;
 
 /// What `refresh` did: nothing, the artifacts the pending changes reached, or whole apps.
 pub const Outcome = enum { current, refreshed, built };
+
+pub const Mode = rerender.Mode;
+
+/// What `refresh` must leave: every page written (`publr build`, a static export), or the
+/// folder as `serve` keeps it, where a page a change dropped waits for its first visit.
+pub const Wanted = enum { every_page, as_served };
 
 pub const Refreshed = struct {
     outcome: Outcome,
@@ -41,10 +44,11 @@ pub const Refreshed = struct {
 
 /// Every app's build brought up to date: no work for an app whose marker carries its stamp
 /// while no change waits; the pending batches replayed when they do; an app built whole
-/// when it has no build, its templates or its address changed, or a batch is too wide to
-/// plan (`error.FanOutExceeded` is the index refusing, never a failure). An app whose build
-/// fails is marked unavailable; the others go on.
-pub fn refresh(project: *const Project) !Refreshed {
+/// when it has no build, its templates or its address changed, a batch is too wide to plan
+/// (`error.FanOutExceeded` is the index refusing, never a failure), or, for `every_page`,
+/// `serve` dropped pages from its folder. An app whose build fails is marked unavailable;
+/// the others go on.
+pub fn refresh(project: *const Project, wanted: Wanted) !Refreshed {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(project.apps.len > 0);
 
@@ -62,7 +66,9 @@ pub fn refresh(project: *const Project) !Refreshed {
             app.open_existing_output();
         }
 
-        if (app.output == null or !current(app)) {
+        const missing = app.output != null and wanted == .every_page and markers.dropped(app);
+
+        if (app.output == null or !markers.current(app) or missing) {
             add(&result.full, build.build_or_fail(app, project));
             stale += 1;
         } else {
@@ -135,7 +141,7 @@ fn replay(project: *const Project) !Replayed {
 
     while (batches < batches_per_refresh_max) : (batches += 1) {
         const batch = (try index.take(arena, later)) orelse return result;
-        const counts = try rebuild_batch(project, arena, batch);
+        const counts = try rebuild_batch(project, arena, batch, .rebuild);
 
         result.written += counts.written;
         result.removed += counts.removed;
@@ -146,65 +152,10 @@ fn replay(project: *const Project) !Replayed {
     return result;
 }
 
-/// Whether the app's output folder was built by this app, at this address.
-pub fn marker_matches(app: *const App) bool {
-    return marker_matches_at(app, marker_path);
-}
-
-/// Whether the folder is current for how the app is served: built whole, or, under `--dev`,
-/// prepared for pages built on their first visit. Neither takes the other's folder: a page
-/// `--dev` builds is not the one production serves (islands tinted, nothing kept).
-pub fn current(app: *const App) bool {
-    std.debug.assert(app.output != null);
-
-    if (app.options.on_demand) {
-        return marker_matches_at(app, on_demand_marker_path);
-    }
-
-    return marker_matches(app);
-}
-
-fn marker_matches_at(app: *const App, path: []const u8) bool {
-    std.debug.assert(app.output != null);
-    std.debug.assert(app.program != null);
-
-    var buffer: [marker_len_max]u8 = undefined;
-    const out = app.output.?;
-    const read = out.readFile(app.io, path, &buffer) catch return false;
-    const found = std.mem.trimEnd(u8, read, "\r\n");
-
-    std.debug.assert(read.len <= marker_len_max);
-
-    return std.mem.eql(u8, found, &app.build_stamp);
-}
-
-/// The folder's marker: built whole, or prepared for pages built on their first visit; the
-/// other one goes, so a folder is never taken for what it is not.
-pub fn write_marker(app: *const App) !void {
-    std.debug.assert(app.output != null);
-    std.debug.assert(app.program != null);
-
-    const written = if (app.options.on_demand) on_demand_marker_path else marker_path;
-    const other = if (app.options.on_demand) marker_path else on_demand_marker_path;
-
-    app.output.?.deleteFile(app.io, other) catch |err| switch (err) {
-        error.FileNotFound => {},
-        else => return err,
-    };
-
-    var buffer: [marker_len_max]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buffer, "{s}\n", .{&app.build_stamp});
-
-    std.debug.assert(line.len == marker_len_max);
-
-    try app.output.?.writeFile(app.io, .{
-        .sub_path = written,
-        .data = line,
-    });
-}
-
-/// Takes every due batch and rebuilds its plan. Best effort: a failure leaves a stale file
-/// and a line on stderr, never a failed request.
+/// Takes every due batch and drops the files of the pages its plan names, each built again
+/// on its first visit; static islands are rendered again. A batch too wide to plan drops
+/// every page of every app. Best effort: a failure leaves a line on stderr, never a failed
+/// request.
 pub fn flush(project: *const Project, now_ms: i64) void {
     std.debug.assert(now_ms >= 0);
     std.debug.assert(project.connection.transaction_depth == 0);
@@ -222,7 +173,13 @@ pub fn flush(project: *const Project, now_ms: i64) void {
     while (batches < batches_per_flush_max) : (batches += 1) {
         const batch = (index.take(arena, now_ms) catch return) orelse return;
 
-        const counts = rebuild_batch(project, arena, batch) catch |err| {
+        const counts = rebuild_batch(project, arena, batch, .drop) catch |err| {
+            if (err == error.FanOutExceeded) {
+                drop_apps(project);
+
+                return;
+            }
+
             report.err_reason(reason_of(project), "apps: rebuild refused: {s}", .{
                 @errorName(err),
             });
@@ -230,9 +187,51 @@ pub fn flush(project: *const Project, now_ms: i64) void {
             return;
         };
 
+        // A dropped page is missing from the folder until its first visit: a static
+        // export builds the folder whole.
+        if (counts.removed > 0) {
+            mark_dropped(project);
+        }
+
         // A change no built page read (an internal record nothing shows) writes nothing.
         if (counts.written > 0 or counts.removed > 0) {
             write_sitemaps(project);
+        }
+    }
+}
+
+/// A change too wide to plan: every app's pages dropped at once, each built again on its
+/// first visit, and the queue drained, since no file is left for it to reach. A CDN in
+/// front purges every app.
+fn drop_apps(project: *const Project) void {
+    std.debug.assert(project.apps.len > 0);
+    std.debug.assert(project.connection.transaction_depth == 0);
+
+    report.info("apps: a change too wide to plan: every page is built again on its " ++
+        "first visit\n", .{});
+
+    for (project.apps) |*app| {
+        if (app.output != null and app.program != null) {
+            _ = build.build_or_fail_pages(app, project, .on_visit);
+        }
+    }
+
+    build.drain(project) catch |err| {
+        // Dropped error: said; the batches left are planned again on the next tick.
+        report.err_reason(reason_of(project), "apps: queue not drained: {s}", .{
+            @errorName(err),
+        });
+    };
+    edge.publish_apps(project);
+}
+
+fn mark_dropped(project: *const Project) void {
+    std.debug.assert(project.apps.len > 0);
+    std.debug.assert(project.connection.transaction_depth == 0);
+
+    for (project.apps) |*app| {
+        if (app.output != null) {
+            markers.mark_dropped(app);
         }
     }
 }
@@ -270,10 +269,15 @@ const Counts = struct {
     removed: u32 = 0,
 };
 
-/// One batch through its plan and marked done: each artifact rendered again by the app
-/// that wrote it. A plan the index refuses (`error.FanOutExceeded`) leaves the batch
+/// One batch through its plan and marked done: each artifact rendered again, or dropped, by
+/// the app that wrote it. A plan the index refuses (`error.FanOutExceeded`) leaves the batch
 /// waiting for the caller to decide.
-fn rebuild_batch(project: *const Project, arena: std.mem.Allocator, batch: deps.Batch) !Counts {
+fn rebuild_batch(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    batch: deps.Batch,
+    mode: Mode,
+) !Counts {
     std.debug.assert(batch.no > 0);
     std.debug.assert(project.apps.len > 0);
 
@@ -288,14 +292,22 @@ fn rebuild_batch(project: *const Project, arena: std.mem.Allocator, batch: deps.
         }
 
         if (app.output != null and app.program != null and app.build_ready) {
-            counts.written += rerender.record_pages(app, project, arena, batch.keys);
+            const touched = rerender.record_pages(app, project, arena, batch.keys, mode);
+
+            switch (mode) {
+                .rebuild => counts.written += touched,
+                .drop => counts.removed += touched,
+            }
         }
     }
 
     const plan = try index.plan(arena, batch);
 
     for (plan) |artifact| {
-        const outcome = rebuild_artifact(project, arena, batch.no, artifact);
+        const outcome = rebuild_artifact(project, arena, .{
+            .batch = batch.no,
+            .mode = mode,
+        }, artifact);
 
         switch (outcome) {
             .written => counts.written += 1,
@@ -309,16 +321,21 @@ fn rebuild_batch(project: *const Project, arena: std.mem.Allocator, batch: deps.
     return counts;
 }
 
-/// The artifact's own app renders it again; an artifact of an app this project no longer
-/// has is forgotten.
+const Step = struct {
+    batch: u64,
+    mode: Mode,
+};
+
+/// The artifact's own app renders it again, or drops it; an artifact of an app this project
+/// no longer has is forgotten.
 fn rebuild_artifact(
     project: *const Project,
     arena: std.mem.Allocator,
-    batch: u64,
+    step: Step,
     artifact: []const u8,
 ) deps.Outcome {
     std.debug.assert(artifact.len > 0);
-    std.debug.assert(batch > 0);
+    std.debug.assert(step.batch > 0);
 
     const index = project.apps[0].index;
     const parts = artifacts.split(artifact);
@@ -338,7 +355,7 @@ fn rebuild_artifact(
         return .identical;
     }
 
-    return rerender.artifact(owner, project, arena, batch, parts.?.url);
+    return rerender.artifact(owner, project, arena, step.batch, parts.?.url, step.mode);
 }
 
 fn write_sitemaps(project: *const Project) void {
@@ -362,10 +379,4 @@ fn reason_of(project: *const Project) []const u8 {
     const reason = project.apps[0].options.diagnostic orelse return "";
 
     return reason.text();
-}
-
-test "the marker file can never be served as a page" {
-    // `built_page` refuses any path with a dot-segment, so the marker stays private.
-    try std.testing.expect(std.mem.startsWith(u8, marker_path, "."));
-    try std.testing.expect(std.mem.indexOfScalar(u8, marker_path, '/') == null);
 }

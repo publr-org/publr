@@ -14,6 +14,18 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `cli:serve`
+
+After a change that reaches built pages (a publish, a setting, a provider, a plugin turned
+on or off), `publr serve` drops their files instead of rendering them again; each is built
+on its next visit. A script that publishes and then reads `output/<app>/…/index.html`
+finds the file missing until the page is opened. Read the page over HTTP, or run
+`publr build`, which writes every page.
+
+Before: the page's file rewritten within a second of the publish.
+
+After: the file gone; the first request writes it (`X-Publr-Built: on-visit`).
+
 ### `call:health.per_visitor`
 
 Renamed `health.dynamic_pages`, as Health › Dynamic pages calls the list. Same input and

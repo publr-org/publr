@@ -19,14 +19,22 @@ const App = @import("state.zig").App;
 
 const islands_prefix = context_module.islands_prefix;
 
-/// Renders the page or the static island `url` names in `app` again. A page whose entry is
-/// gone, or an artifact the app no longer has, is removed and forgotten.
+/// What a change does to the pages it reached: renders them again now (a build: `publr
+/// build`, `serve` bringing its folder up to date at startup), or drops their files, each
+/// built again on its first visit (`serve` after a change). Static islands are rendered
+/// again either way.
+pub const Mode = enum { rebuild, drop };
+
+/// Renders the page or the static island `url` names in `app` again, or drops the page's
+/// file under `.drop`. A page whose entry is gone, or an artifact the app no longer has, is
+/// removed and forgotten.
 pub fn artifact(
     app: *App,
     project: *const Project,
     arena: std.mem.Allocator,
     batch: u64,
     url: []const u8,
+    mode: Mode,
 ) deps.Outcome {
     std.debug.assert(url.len > 0);
     std.debug.assert(batch > 0);
@@ -50,8 +58,9 @@ pub fn artifact(
         return report(app, batch, url, .removed, "rendered per request");
     }
 
-    // Built on its first visit: dropped now, built again when it is next asked for.
-    if (matched.route.isr or app.options.on_demand) {
+    // Built on its first visit: dropped now, built again when it is next asked for. Never
+    // served from a file older than the change.
+    if (matched.route.isr or app.options.on_demand or mode == .drop) {
         remove_url(app, arena, url);
 
         return report(app, batch, url, .removed, "built again on its next visit");
@@ -168,12 +177,15 @@ fn report(
 /// A record (or term) that was just published has a page no plan can name yet: for every
 /// changed record or term still readable by a visitor, its own routes in `app` are rendered
 /// outright (unchanged bytes are not written), before the batch is planned like any other.
-/// How many were written.
+/// Under `.drop` nothing is rendered: whatever stands at those addresses is dropped (a CDN
+/// purges the 404 it kept there), and the first visit builds the page. How many were
+/// written, or dropped.
 pub fn record_pages(
     app: *App,
     project: *const Project,
     arena: std.mem.Allocator,
     keys: []const []const u8,
+    mode: Mode,
 ) u32 {
     std.debug.assert(app.output != null);
     std.debug.assert(keys.len <= app.index.options.queue_cap);
@@ -198,7 +210,12 @@ pub fn record_pages(
             const got = live_of(&sdk_ctx, id, term, place) catch continue;
             const slug = got.slug orelse continue;
 
-            written += routes_of(app, project, arena, got.type, slug, place);
+            written += routes_of(app, project, arena, .{
+                .type_handle = got.type,
+                .slug = slug,
+                .place = place,
+                .mode = mode,
+            });
         }
     }
 
@@ -232,18 +249,21 @@ fn live_of(sdk_ctx: *sdk.Ctx, id: []const u8, term: bool, place: Place) !record_
     return got.record;
 }
 
-/// The record's pages again: each `[slug]` route whose template reads the record's type, never
-/// another type's route that happens to take the same slug.
-fn routes_of(
-    app: *App,
-    project: *const Project,
-    arena: std.mem.Allocator,
+const Own = struct {
     type_handle: []const u8,
     slug: []const u8,
     place: Place,
-) u32 {
+    mode: Mode,
+};
+
+/// The record's pages again: each `[slug]` route whose template reads the record's type, never
+/// another type's route that happens to take the same slug.
+fn routes_of(app: *App, project: *const Project, arena: std.mem.Allocator, own: Own) u32 {
+    const slug = own.slug;
+    const place = own.place;
+
     std.debug.assert(slug.len > 0);
-    std.debug.assert(type_handle.len > 0);
+    std.debug.assert(own.type_handle.len > 0);
     std.debug.assert(app.output != null);
 
     var written: u32 = 0;
@@ -256,12 +276,20 @@ fn routes_of(
 
         const read = build.entry_type_of(&app.pages().templates[route.template]) orelse continue;
 
-        if (!std.mem.eql(u8, read, type_handle)) {
+        if (!std.mem.eql(u8, read, own.type_handle)) {
             continue;
         }
 
         const in_app = engine.substitute(arena, route.pattern, slug) catch return written;
         const url = model_dimension.under(arena, place.address, in_app) catch return written;
+
+        if (own.mode == .drop) {
+            remove_url(app, arena, url);
+            written += 1;
+
+            continue;
+        }
+
         const params: context_module.Params = .{
             .slug = slug,
         };
@@ -288,14 +316,10 @@ fn remove_url(app: *App, arena: std.mem.Allocator, url: []const u8) void {
     std.debug.assert(url.len > 0);
     std.debug.assert(app.output != null);
 
-    const out = app.output.?;
+    // The page's own file only: `/posts` going leaves `/posts/hello` where it is.
+    const path = artifacts.page_path(arena, url) catch |err| return report_removal(url, err);
 
-    if (url.len <= 1) {
-        out.deleteFile(app.io, "index.html") catch |err| report_removal(url, err);
-    } else {
-        out.deleteTree(app.io, url[1..]) catch |err| report_removal(url, err);
-    }
-
+    app.output.?.deleteFile(app.io, path) catch |err| report_removal(url, err);
     forget(app, arena, url);
 }
 

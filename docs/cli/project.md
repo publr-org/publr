@@ -39,7 +39,8 @@ builds fill: every rendered page and fragment records the record ids and types
 it read, and a change to a record raises `record:<id>`, `type:<handle>` and
 `records`. Lists those keys for the record (without `--id`, for a record of the
 type that does not exist yet) and every artifact that recorded any of them,
-which is exactly what the next quiet moment rebuilds. Signed-in users may call
+which is exactly what the next quiet moment reaches (`publr serve` drops those pages, each
+built again on its next visit). Signed-in users may call
 it; nothing is written. An empty list means no build has recorded the keys yet:
 a fresh install, or apps that render live.
 

@@ -22,6 +22,7 @@ pub const spec = @import("apps/spec.zig");
 pub const context = @import("apps/context.zig");
 pub const build = @import("apps/build.zig");
 pub const rebuild = @import("apps/rebuild.zig");
+const markers = @import("apps/markers.zig");
 pub const middleware = @import("apps/middleware.zig");
 pub const edge = @import("apps/edge.zig");
 pub const artifacts = @import("apps/artifacts.zig");
@@ -312,6 +313,8 @@ test {
     std.testing.refAllDecls(islands);
     std.testing.refAllDecls(assets);
     std.testing.refAllDecls(rebuild);
+    std.testing.refAllDecls(markers);
+    std.testing.refAllDecls(@import("apps/rebuild_tests.zig"));
     std.testing.refAllDecls(middleware);
     std.testing.refAllDecls(edge);
     std.testing.refAllDecls(tried);
@@ -455,14 +458,14 @@ pub const Harness = struct {
         harness.inner.deinit();
     }
 
-    fn get(harness: *Harness, path: []const u8) !http.Response {
+    pub fn get(harness: *Harness, path: []const u8) !http.Response {
         const head = try harness.flow.head("GET {s} HTTP/1.1\r\nHost: h\r\n\r\n", .{path});
 
         return harness.flow.call(head, "");
     }
 
     /// A live post; its slug comes from the title.
-    fn publish(harness: *Harness, title: []const u8) ![]const u8 {
+    pub fn publish(harness: *Harness, title: []const u8) ![]const u8 {
         std.debug.assert(title.len > 0);
         std.debug.assert(title.len < 200);
 
@@ -1210,11 +1213,8 @@ test "behind a CDN: what is kept is tagged by app and path, purged once it is re
 
     const slug = try harness.publish("Tagged");
     _ = try build.build(harness.app, &harness.flow.project);
-    // The publish's own batch is replayed first: what follows is the next publish alone.
-    rebuild.flush(
-        &harness.flow.project,
-        sdk.context.wall_clock_ms(std.testing.io) + deps.quiet_ms + 1,
-    );
+    // The build holds the publish already: what follows is the next publish alone.
+    try build.drain(&harness.flow.project);
 
     const arena = harness.arena_state.allocator();
     const name = harness.app.spec.name;
@@ -1275,7 +1275,7 @@ test "behind a CDN: what is kept is tagged by app and path, purged once it is re
     try std.testing.expect(contains(reloaded.body, whole));
 }
 
-test "build writes the site, serve prefers the files, a publish rewrites what read the change" {
+test "build writes the site, serve prefers the files, a publish drops what read the change" {
     var harness: Harness = undefined;
     try harness.init(.{});
     defer harness.deinit();
@@ -1314,17 +1314,21 @@ test "build writes the site, serve prefers the files, a publish rewrites what re
     const not_modified = try harness.flow.call(revalidate, "");
     try std.testing.expectEqual(@as(u16, 304), not_modified.status.code());
 
-    // A second post: the queue holds its keys; after the quiet period the flush
-    // builds its page and rewrites the listing and the home page.
+    // A second post: the queue holds its keys; after the quiet period the flush drops
+    // the listing and the home page, and their next visits build them with it.
     _ = try harness.publish("Second");
 
     const later = sdk.context.wall_clock_ms(std.testing.io) + deps.quiet_ms + 1;
     try std.testing.expect(rebuild.due(project, later));
     rebuild.flush(project, later);
     try std.testing.expect(!rebuild.due(project, later));
+    try std.testing.expect(build.built_page(harness.app, arena, "/posts") == null);
 
-    const second = build.built_page(harness.app, arena, "/posts/second").?;
-    try std.testing.expect(contains(second, "<code>second</code>"));
+    const second = try harness.get("/posts/second");
+    try std.testing.expectEqualStrings("on-visit", second.header("X-Publr-Built").?);
+    try std.testing.expect(contains(second.body, "<code>second</code>"));
+
+    _ = try harness.get("/posts");
 
     const listing = build.built_page(harness.app, arena, "/posts").?;
     try std.testing.expect(contains(listing, "Second"));
@@ -1348,20 +1352,20 @@ test "refresh: a current build is left alone, a publish rebuilds its pages, anot
     const io = std.testing.io;
 
     // No marker: the folder is built whole, and the marker is left behind.
-    const first = try rebuild.refresh(project);
+    const first = try rebuild.refresh(project, .every_page);
     try std.testing.expectEqual(rebuild.Outcome.built, first.outcome);
     try std.testing.expect(first.full.pages >= 6);
-    try std.testing.expect(rebuild.marker_matches(harness.app));
+    try std.testing.expect(markers.marker_matches(harness.app));
 
     // Nothing changed: nothing is rendered, nothing written.
-    const again = try rebuild.refresh(project);
+    const again = try rebuild.refresh(project, .every_page);
     try std.testing.expectEqual(rebuild.Outcome.current, again.outcome);
     try std.testing.expectEqual(@as(u32, 0), again.written);
 
     // A publish while no server ran: only what read the change is rendered again.
     _ = try harness.publish("Second");
 
-    const after = try rebuild.refresh(project);
+    const after = try rebuild.refresh(project, .every_page);
     try std.testing.expectEqual(rebuild.Outcome.refreshed, after.outcome);
     try std.testing.expect(after.written >= 1);
     try std.testing.expect(after.written < first.full.pages);
@@ -1370,20 +1374,20 @@ test "refresh: a current build is left alone, a publish rebuilds its pages, anot
     const arena = harness.arena_state.allocator();
     const second = build.built_page(harness.app, arena, "/posts/second").?;
     try std.testing.expect(contains(second, "<code>second</code>"));
-    const settled = try rebuild.refresh(project);
+    const settled = try rebuild.refresh(project, .every_page);
     try std.testing.expectEqual(rebuild.Outcome.current, settled.outcome);
 
     // A folder another app (or address) built is another site: built whole.
     const foreign = "0000000000000000\n";
     try scratch.dir.writeFile(io, .{
-        .sub_path = rebuild.marker_path,
+        .sub_path = markers.marker_path,
         .data = foreign,
     });
-    try std.testing.expect(!rebuild.marker_matches(harness.app));
+    try std.testing.expect(!markers.marker_matches(harness.app));
 
-    const other = try rebuild.refresh(project);
+    const other = try rebuild.refresh(project, .every_page);
     try std.testing.expectEqual(rebuild.Outcome.built, other.outcome);
-    try std.testing.expect(rebuild.marker_matches(harness.app));
+    try std.testing.expect(markers.marker_matches(harness.app));
 }
 
 test "a path mount answers below its path, with its own islands, assets and 404" {
@@ -1741,7 +1745,7 @@ test "a [slug] page whose record only members read is drawn for each visitor, ne
     const page = try harness.get(path);
     try std.testing.expectEqualStrings("render", page.header("X-Publr-Served").?);
 
-    // Open to everyone again: the page depends on that record, so it is built once more.
+    // Open to everyone again: the page depends on that record, so its next visit builds it.
     _ = try registry.SDK.dispatch(&system, access_operations.Remove, .{
         .id = given.access.id,
     });
@@ -1750,6 +1754,8 @@ test "a [slug] page whose record only members read is drawn for each visitor, ne
         sdk.context.wall_clock_ms(std.testing.io) + deps.quiet_ms + 1,
     );
 
+    const opened = try harness.get(path);
+    try std.testing.expectEqualStrings("on-visit", opened.header("X-Publr-Built").?);
     try std.testing.expect(build.built_page(harness.app, arena, path) != null);
 }
 

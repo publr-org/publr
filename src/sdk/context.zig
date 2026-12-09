@@ -183,6 +183,18 @@ pub const AppsFolder = struct {
     /// What the apps last loaded or checked do that loads but is likely not meant, each a line
     /// naming the app and the template, in `arena`.
     warnings: *const fn (context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8,
+    /// Every page the apps have, built yet or not, as the sitemap lists them, in `arena`;
+    /// null where the apps are not served.
+    pages: ?*const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+    ) anyerror![]const SitePage = null,
+};
+
+/// One page of the site: the facts its providers decide on, and its address in its app.
+pub const SitePage = struct {
+    page: @import("../publr/site.zig").Page,
+    address: []const u8,
 };
 
 /// What a view's `ctx` carries on the server: who is looking, and the page.

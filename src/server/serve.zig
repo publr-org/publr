@@ -750,7 +750,8 @@ const Plugins = struct {
 };
 
 /// A plugin may draw into any page (its display hooks), and no page records reading it: the
-/// built apps are built again, and published whole for a CDN in front.
+/// built apps' pages are dropped, each built again on its first visit, and the apps
+/// published whole for a CDN in front.
 fn rebuild_for_plugins(project: *const routes.Project) void {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(project.apps.len > 0);
@@ -774,7 +775,7 @@ fn rebuild_for_plugins(project: *const routes.Project) void {
             continue;
         }
 
-        _ = apps_adapter.build.build_or_fail(app, project);
+        _ = apps_adapter.build.build_or_fail_pages(app, project, .on_visit);
     }
 
     apps_adapter.edge.publish_apps(project);

@@ -19,7 +19,7 @@ const languages = @import("languages.zig");
 const model_dimension = @import("../../model/dimension.zig");
 const Place = model_dimension.Place;
 const pages = @import("pages.zig");
-const rebuild = @import("rebuild.zig");
+const markers = @import("markers.zig");
 const public = @import("public.zig");
 const artifacts = @import("artifacts.zig");
 const Project = @import("../../server/project.zig").Project;
@@ -44,6 +44,9 @@ pub const Summary = struct {
 };
 
 pub const Write = enum { always, when_changed };
+/// Whether a build writes the app's pages now, or leaves each to its first visit (`serve`
+/// after a change that reaches every page, such as a plugin turned on or off).
+pub const Pages = enum { ahead, on_visit };
 pub const Rendered = struct {
     bytes: u64,
     wrote: bool,
@@ -76,10 +79,15 @@ pub fn build_all(project: *const Project) !Summary {
 /// One app built, or marked unavailable when it cannot be: the other apps and the admin
 /// stay up, and a later write retries it.
 pub fn build_or_fail(app: *App, project: *const Project) Summary {
+    return build_or_fail_pages(app, project, .ahead);
+}
+
+/// `build_or_fail`, its pages written now or left to their first visits.
+pub fn build_or_fail_pages(app: *App, project: *const Project, page_build: Pages) Summary {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(app.css.len > 0);
 
-    const summary = build(app, project) catch |err| {
+    const summary = build_pages(app, project, page_build) catch |err| {
         fail(app, err);
 
         return .{
@@ -109,6 +117,12 @@ pub fn fail(app: *App, err: anyerror) void {
 /// One app as files; the marker written last says what built the folder. An app without
 /// pages has nothing to build.
 pub fn build(app: *App, project: *const Project) !Summary {
+    return build_pages(app, project, .ahead);
+}
+
+/// `build`, its pages written now or, `on_visit`, left to their first visits: the folder is
+/// emptied and its 404, static islands, assets, public files and sitemap written as ever.
+pub fn build_pages(app: *App, project: *const Project, page_build: Pages) !Summary {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(app.css.len > 0);
 
@@ -138,9 +152,9 @@ pub fn build(app: *App, project: *const Project) !Summary {
 
     for (all) |place| {
         for (program.routes) |*route| {
-            // Drawn per request, or built on its first visit (`.isr`, or the whole app on
-            // demand): nothing to build now.
-            if (route.live or route.isr or app.options.on_demand) {
+            // Drawn per request, or built on its first visit (`.isr`, the whole app on
+            // demand, or every page after a change that reached them all): none built now.
+            if (route.live or route.isr or app.options.on_demand or page_build == .on_visit) {
                 continue;
             }
 
@@ -166,7 +180,11 @@ pub fn build(app: *App, project: *const Project) !Summary {
     summary.bytes += copied.bytes;
     try write_assets(app, &summary);
     try write_sitemap(app, project);
-    try rebuild.write_marker(app);
+    try markers.write_marker(app);
+
+    if (page_build == .on_visit) {
+        markers.mark_dropped(app);
+    }
 
     return summary;
 }
@@ -197,7 +215,8 @@ fn build_route(
         .dynamic => {
             const slugs = try slugs_of(app, project, arena, route, place);
 
-            for (slugs, 1..) |slug, done| {
+            for (slugs, 1..) |shown, done| {
+                const slug = shown.slug;
                 const in_app = try engine.substitute(arena, route.pattern, slug);
                 const url = try model_dimension.under(arena, place.address, in_app);
                 const params: context_module.Params = .{
@@ -234,23 +253,31 @@ fn report_progress(url: []const u8, done: u32, total: u32) void {
     }
 }
 
-/// The slugs a `[slug]` route has pages for: the live records of the type its template
+/// A record (or term) a `[slug]` route has a page for: its slug, and what the page shows.
+pub const Shown = struct {
+    slug: []const u8,
+    id: []const u8,
+    title: []const u8,
+    type: []const u8,
+};
+
+/// The records a `[slug]` route has pages for: the live records of the type its template
 /// reads with `getEntry()` (or a taxonomy's live terms, when it names one); none when it
 /// reads no entry.
-fn slugs_of(
+pub fn slugs_of(
     app: *const App,
     project: *const Project,
     arena: std.mem.Allocator,
     route: *const engine.Route,
     place: Place,
-) ![]const []const u8 {
+) ![]const Shown {
     std.debug.assert(route.kind == .dynamic);
     std.debug.assert(route.template < app.pages().templates.len);
 
     const template = app.pages().templates[route.template];
     const type_id = entry_type_of(&template) orelse return &.{};
     var sdk_ctx = identity_module.context(project, arena, .anonymous);
-    var slugs: std.ArrayList([]const u8) = .empty;
+    var slugs: std.ArrayList(Shown) = .empty;
     var offset: u32 = 0;
 
     while (offset < entries_per_route_max) : (offset += record_operations.list_max) {
@@ -269,9 +296,12 @@ fn slugs_of(
         };
 
         for (listed.records) |record| {
-            const slug = record.slug orelse continue;
-
-            try slugs.append(arena, slug);
+            try slugs.append(arena, .{
+                .slug = record.slug orelse continue,
+                .id = record.id,
+                .title = record.title,
+                .type = record.type,
+            });
         }
 
         if (listed.records.len < record_operations.list_max) {
@@ -289,11 +319,11 @@ fn term_slugs(
     arena: std.mem.Allocator,
     handle: []const u8,
     place: Place,
-) ![]const []const u8 {
+) ![]const Shown {
     std.debug.assert(handle.len > 0);
     std.debug.assert(sdk_ctx.caller == .anonymous);
 
-    var slugs: std.ArrayList([]const u8) = .empty;
+    var slugs: std.ArrayList(Shown) = .empty;
     var offset: u32 = 0;
 
     while (offset < entries_per_route_max) : (offset += term_operations.list_max) {
@@ -312,9 +342,12 @@ fn term_slugs(
         };
 
         for (listed.terms) |term| {
-            const slug = term.slug orelse continue;
-
-            try slugs.append(arena, slug);
+            try slugs.append(arena, .{
+                .slug = term.slug orelse continue,
+                .id = term.id,
+                .title = term.title,
+                .type = handle,
+            });
         }
 
         if (listed.terms.len < term_operations.list_max) {
@@ -503,7 +536,7 @@ pub fn render_island(
 const batches_per_drain_max: u32 = 1024;
 
 /// After a full build every pending batch is already reflected in the files.
-fn drain(project: *const Project) !void {
+pub fn drain(project: *const Project) !void {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(project.apps.len > 0);
 
@@ -569,7 +602,8 @@ fn sitemap_route(
             try sitemap_url(writer, base, url, if (route.live) "0.5" else priority);
         },
         .dynamic => {
-            for (try slugs_of(app, project, arena, route, place)) |slug| {
+            for (try slugs_of(app, project, arena, route, place)) |shown| {
+                const slug = shown.slug;
                 const in_app = try engine.substitute(arena, route.pattern, slug);
                 const url = try model_dimension.under(arena, place.address, in_app);
 
@@ -578,6 +612,65 @@ fn sitemap_route(
         },
         .catch_all => {},
     }
+}
+
+/// Every page of `app` the sitemap lists, built yet or not, with the facts its providers
+/// decide on (`site.Page`), and its not-found page: in every language, in `arena`.
+pub fn site_pages(
+    app: *const App,
+    project: *const Project,
+    arena: std.mem.Allocator,
+) ![]const sdk.context.SitePage {
+    std.debug.assert(app.url.len > 0);
+    std.debug.assert(app.spec.name.len > 0);
+
+    var found: std.ArrayList(sdk.context.SitePage) = .empty;
+    const listed = try languages.places(project, arena);
+    const all: []const Place = if (listed.len == 0) &.{.{}} else listed;
+
+    for (all) |place| {
+        for (app.pages().routes) |*route| {
+            switch (route.kind) {
+                .static => try found.append(arena, .{
+                    .page = .{
+                        .app = app.spec.name,
+                        .path = route.pattern,
+                        .language = place.code,
+                    },
+                    .address = try model_dimension.under(arena, place.address, route.pattern),
+                }),
+                .dynamic => for (try slugs_of(app, project, arena, route, place)) |shown| {
+                    const in_app = try engine.substitute(arena, route.pattern, shown.slug);
+
+                    try found.append(arena, .{
+                        .page = .{
+                            .app = app.spec.name,
+                            .path = in_app,
+                            .language = place.code,
+                            .type = shown.type,
+                            .record = shown.id,
+                            .title = shown.title,
+                        },
+                        .address = try model_dimension.under(arena, place.address, in_app),
+                    });
+                },
+                .catch_all => {},
+            }
+        }
+    }
+
+    if (app.pages().error_404 != null) {
+        try found.append(arena, .{
+            .page = .{
+                .app = app.spec.name,
+                .path = "/404",
+                .not_found = true,
+            },
+            .address = "/404",
+        });
+    }
+
+    return found.items;
 }
 
 fn sitemap_url(

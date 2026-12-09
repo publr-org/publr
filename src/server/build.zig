@@ -85,7 +85,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     };
     defer apps_adapter.load.close(&project);
 
-    const refreshed = bring_up_to_date(&project, flags.full) catch |err| {
+    const refreshed = bring_up_to_date(&project, flags.full, .every_page) catch |err| {
         report.err_reason(reason.text(), "publr build: {s}", .{@errorName(err)});
 
         return 1;
@@ -97,8 +97,13 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     return if (refreshed.full.failed > 0) 1 else 0;
 }
 
-/// Every app whole under `full`; otherwise only what the last build does not cover.
-pub fn bring_up_to_date(project: *const routes.Project, full: bool) !Refreshed {
+/// Every app whole under `full`; otherwise only what the last build does not cover: for a
+/// static export (`every_page`) that includes the pages `serve` dropped after a change.
+pub fn bring_up_to_date(
+    project: *const routes.Project,
+    full: bool,
+    wanted: apps_adapter.rebuild.Wanted,
+) !Refreshed {
     std.debug.assert(project.apps.len > 0);
     std.debug.assert(project.connection.transaction_depth == 0);
 
@@ -109,7 +114,7 @@ pub fn bring_up_to_date(project: *const routes.Project, full: bool) !Refreshed {
         };
     }
 
-    return apps_adapter.rebuild.refresh(project);
+    return apps_adapter.rebuild.refresh(project, wanted);
 }
 
 /// One line on stderr saying what the build did.

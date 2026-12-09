@@ -339,7 +339,7 @@
 4 src/adapters/apps/api.zig
 4 src/adapters/apps/media.zig
 1 src/adapters/apps/job_calls.zig
-3 src/adapters/apps/rebuild.zig
+2 src/adapters/apps/rebuild.zig
 3 src/adapters/apps/state.zig
 5 src/adapters/apps/folder.zig
 2 src/adapters/apps/islands.zig

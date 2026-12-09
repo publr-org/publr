@@ -434,8 +434,9 @@ Grouped by kind. Lines are the whole file, tests included.
 | `adapters/apps/public.zig` | 302 | `public/` at the mount: copied to the build's root, served from disk, the sitemap |
 | `adapters/apps/build.zig` | 444 | The static build of one app or all, the sitemap |
 | `adapters/apps/artifacts.zig` | 127 | Built files: their names in the index (`<app>:<url>`), their paths, reading and writing them |
-| `adapters/apps/rebuild.zig` | 314 | The project's rebuild: `refresh` at startup, `flush` between ticks, each batch's artifacts sent to their app |
-| `adapters/apps/rerender.zig` | 233 | One artifact rendered again, removed or forgotten; a changed record's own pages |
+| `adapters/apps/rebuild.zig` | 382 | What follows a change: `refresh` at startup and in `publr build` renders each batch again, `flush` between ticks drops the pages it reached |
+| `adapters/apps/markers.zig` | 125 | The files that say what made an app's folder: `.publr-build`, `.publr-on-demand`, `.publr-dropped` |
+| `adapters/apps/rerender.zig` | 362 | One artifact rendered again, dropped, removed or forgotten; a changed record's own pages |
 | `adapters/apps/middleware.zig` | 160 | An app's `middleware.zig` asked before core answers, its answer written as given |
 | `publr/app_middleware.zig` | 240 | What an app's `middleware.zig` sees (the path inside the app) and the answer it gives: `publr.Request`, `publr.Response` |
 | `adapters/apps/islands.js` | | The island loader: `<publr-island>` fetches its fragment and replaces itself |
