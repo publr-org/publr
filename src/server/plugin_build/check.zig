@@ -16,6 +16,14 @@ pub fn run(init: std.process.Init, args: []const []const u8) !u8 {
     }
 
     const arena = init.arena.allocator();
+
+    // Dropped error: any reason the folder cannot be opened is the same answer, its path.
+    std.Io.Dir.cwd().access(init.io, args[1], .{}) catch {
+        report.err("publr plugin check: no folder {s}; it is read from where the command " ++
+            "runs, a branch's own folder with --env", .{args[1]});
+        return 2;
+    };
+
     const read = try doc_reader.source_of(arena, try files_in(init, args[1]));
     const problems = try problems_of(arena, read);
 

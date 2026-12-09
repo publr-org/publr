@@ -470,7 +470,12 @@ fn validate_integer(
     const number = switch (value) {
         .integer => |number| number,
         else => {
-            problems.add(path, "expected a whole number");
+            const expected = if (kind.control == .datetime)
+                "expected a time as milliseconds since 1970 (UTC), a whole number"
+            else
+                "expected a whole number";
+
+            problems.add(path, expected);
 
             return;
         },

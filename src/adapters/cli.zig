@@ -192,6 +192,11 @@ pub fn CLI(comptime SDK: type) type {
 
                     return 0;
                 } else {
+                    if (std.mem.eql(u8, flag, "--env") and index + 1 < args.len) {
+                        return failf(invocation, "no branch or environment \"{s}\" here (merged " ++
+                            "or deleted?); \"publr branch list\" names them", .{args[index + 1]});
+                    }
+
                     return failf(invocation, "unknown flag \"{s}\"; run \"publr --help\"", .{flag});
                 }
             }
@@ -799,6 +804,18 @@ pub const Problem = struct {
         std.debug.assert(problem.len > 0);
     }
 
+    /// A flag the command does not take; `--env` named where it goes, before the command.
+    pub fn unknown_flag(problem: *Problem, flag: []const u8) void {
+        std.debug.assert(flag.len > 0);
+
+        if (std.mem.eql(u8, flag, "--env")) {
+            problem.set("unknown flag \"--env\"; it goes before the command: " ++
+                "publr --env <branch> <command>", .{});
+        } else {
+            problem.set("unknown flag \"{s}\"", .{flag});
+        }
+    }
+
     pub fn text(problem: *const Problem) []const u8 {
         std.debug.assert(problem.len <= message_len_max);
         return problem.buffer[0..problem.len];
@@ -1079,7 +1096,7 @@ pub fn parse_in(
         }
 
         if (!matched and !try gathered(In, arena, &in, &seen, flag[2..], value)) {
-            problem.set("unknown flag \"{s}\"", .{flag});
+            problem.unknown_flag(flag);
             return error.UnknownFlag;
         }
     }

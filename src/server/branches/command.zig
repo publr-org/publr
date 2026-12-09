@@ -18,7 +18,7 @@ pub fn before_command(command: *Command) anyerror!void {
         located.db_path = try command.arena.dupeSentinel(u8, path, 0);
     }
 
-    var args = if (given != null) command.args[2..] else command.args;
+    var args = try env_first(command.arena, if (given != null) command.args[2..] else command.args);
     const named = args.len >= 2 and std.mem.eql(u8, args[0], "--env");
     const inside = named and try enter(&located, args[1]);
 
@@ -54,6 +54,51 @@ fn prepend(
     @memcpy(joined[front.len..], rest);
 
     return joined;
+}
+
+/// The leading flags that take a value after them (`--as <who>`), so a value is never
+/// read as a flag.
+const valued_flags = [_][]const u8{ "--as", "--api", "--device", "--session", "--env" };
+
+/// `args` with a `--env <name>` among the leading flags put first (`--as-admin --env x
+/// branch list` as `--env x --as-admin branch list`); the rest in their order.
+fn env_first(arena: std.mem.Allocator, args: []const []const u8) ![]const []const u8 {
+    std.debug.assert(args.len < 1 << 16);
+
+    var index: usize = 0;
+
+    while (index + 1 < args.len and std.mem.startsWith(u8, args[index], "--")) {
+        if (std.mem.eql(u8, args[index], "--env")) {
+            if (index == 0) {
+                return args;
+            }
+
+            const moved = try arena.alloc([]const u8, args.len);
+
+            moved[0] = args[index];
+            moved[1] = args[index + 1];
+            @memcpy(moved[2 .. index + 2], args[0..index]);
+            @memcpy(moved[index + 2 ..], args[index + 2 ..]);
+
+            return moved;
+        }
+
+        index += if (valued(args[index])) 2 else 1;
+    }
+
+    return args;
+}
+
+fn valued(flag: []const u8) bool {
+    std.debug.assert(flag.len > 0);
+
+    for (valued_flags) |one| {
+        if (std.mem.eql(u8, one, flag)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /// The path of a leading `--db <path>`; null without one.
@@ -93,4 +138,28 @@ test "a leading --db names the project, and serve is still seen behind it" {
     try std.testing.expectEqualStrings("publr.db", given_db(&.{ "--db", "publr.db", "serve" }).?);
     try std.testing.expect(given_db(&.{ "serve", "--db", "x" }) == null);
     try std.testing.expect(given_db(&.{"--db"}) == null);
+}
+
+test "a --env among the leading flags is put first, a value never taken for it" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const moved = try env_first(arena, &.{ "--as-admin", "--env", "b", "branch", "list" });
+
+    try std.testing.expectEqual(@as(usize, 5), moved.len);
+    try std.testing.expectEqualStrings("--env", moved[0]);
+    try std.testing.expectEqualStrings("b", moved[1]);
+    try std.testing.expectEqualStrings("--as-admin", moved[2]);
+    try std.testing.expectEqualStrings("list", moved[4]);
+
+    const valued_one = try env_first(arena, &.{ "--as", "a@b.c", "--env", "b", "x" });
+
+    try std.testing.expectEqualStrings("--env", valued_one[0]);
+    try std.testing.expectEqualStrings("a@b.c", valued_one[3]);
+
+    const behind = [_][]const u8{ "merge", "status", "--env", "b" };
+
+    try std.testing.expectEqual(@as(usize, 4), (try env_first(arena, &behind)).len);
+    try std.testing.expectEqualStrings("merge", (try env_first(arena, &behind))[0]);
 }

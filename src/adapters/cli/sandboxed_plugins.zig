@@ -38,7 +38,7 @@ pub fn parse(
 
         const text = args[index + 1];
         const field = field_named(found.fields, flag[2..]) orelse {
-            problem.set("unknown flag \"{s}\"", .{flag});
+            problem.unknown_flag(flag);
             return error.UnknownFlag;
         };
         const value = value_of(arena, field, text) catch {

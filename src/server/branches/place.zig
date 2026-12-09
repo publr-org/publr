@@ -99,12 +99,20 @@ pub fn find(
     for ([_]Kind{ .branch, .environment }) |kind| {
         const path = try folder(arena, data_dir, kind, name);
 
-        if (exists(io, path)) {
+        if (try is_copy(io, arena, path)) {
             return path;
         }
     }
 
     return null;
+}
+
+/// Whether `path` is a copy's folder: a folder alone (left over after a merge or a delete,
+/// or made by hand) is not one.
+pub fn is_copy(io: std.Io, arena: std.mem.Allocator, path: []const u8) !bool {
+    std.debug.assert(path.len > 0);
+
+    return exists(io, try std.fs.path.join(arena, &.{ path, db_path }));
 }
 
 pub fn exists(io: std.Io, path: []const u8) bool {
@@ -140,7 +148,11 @@ pub fn list(
         }
 
         if (entry.kind == .directory and valid_name(entry.name)) {
-            try names.append(arena, try arena.dupe(u8, entry.name));
+            const name = try arena.dupe(u8, entry.name);
+
+            if (try is_copy(io, arena, try std.fs.path.join(arena, &.{ path, name }))) {
+                try names.append(arena, name);
+            }
         }
     }
 
@@ -166,7 +178,7 @@ test "names are lowercase words, never production or admin" {
     try std.testing.expect(!valid_name(&@as([64]u8, @splat('a'))));
 }
 
-test "folders list sorted, and names find their folders" {
+test "copies list sorted, names find their folders, and a folder without a database is none" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -177,8 +189,19 @@ test "folders list sorted, and names find their folders" {
     const first = try folder(arena, data, .branch, "first");
     const io = std.testing.io;
 
-    try std.Io.Dir.cwd().createDirPath(io, second);
-    try std.Io.Dir.cwd().createDirPath(io, first);
+    const stray = try folder(arena, data, .branch, "stray");
+
+    for ([_][]const u8{ second, first }) |made| {
+        const db = try std.fs.path.join(arena, &.{ made, db_path });
+
+        try std.Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(db).?);
+        try std.Io.Dir.cwd().writeFile(io, .{
+            .sub_path = db,
+            .data = "",
+        });
+    }
+
+    try std.Io.Dir.cwd().createDirPath(io, try std.fs.path.join(arena, &.{ stray, "plugins" }));
     const names = try list(io, arena, data, .branch);
     try std.testing.expectEqual(@as(usize, 2), names.len);
     try std.testing.expectEqualStrings("first", names[0]);
@@ -186,4 +209,5 @@ test "folders list sorted, and names find their folders" {
     try std.testing.expectEqualStrings(first, (try find(io, arena, data, "first")).?);
     try std.testing.expectEqualStrings(".", (try find(io, arena, data, "production")).?);
     try std.testing.expect(try find(io, arena, data, "missing") == null);
+    try std.testing.expect(try find(io, arena, data, "stray") == null);
 }

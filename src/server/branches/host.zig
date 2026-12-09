@@ -126,7 +126,7 @@ pub const Host = struct {
         for ([_]place.Kind{ .branch, .environment }) |kind| {
             const folder = try place.folder(arena, host.data(), kind, name);
 
-            if (place.exists(host.io, folder)) {
+            if (try place.is_copy(host.io, arena, folder)) {
                 const db_path = try std.fs.path.join(arena, &.{ folder, place.db_path });
 
                 return .{
