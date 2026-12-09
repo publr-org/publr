@@ -148,6 +148,8 @@ pub fn read(arena: std.mem.Allocator, json: []const u8) Error!Value {
 fn number_of(digits: []const u8) Value {
     std.debug.assert(digits.len > 0);
 
+    // Dropped error: the scanner passed only JSON numbers; one a float cannot hold reads
+    // as `null`, as GROQ holds any number it cannot.
     const number = std.fmt.parseFloat(f64, digits) catch return .null;
 
     return Value.of_number(number);

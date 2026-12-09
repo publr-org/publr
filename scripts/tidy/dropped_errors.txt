@@ -136,13 +136,11 @@
 1 src/operations/record/markers.zig
 2 src/operations/record/versions.zig
 5 src/operations/record/query_dataset.zig
-1 src/operations/record/remote_view.zig
 2 src/operations/record/query_tests.zig
 3 src/operations/record/query.zig
 1 src/operations/record/scheduled.zig
 1 src/operations/record/lifecycle.zig
 1 src/operations/record/help.zig
-2 src/operations/record/virtual.zig
 1 src/operations/snapshot.zig
 3 src/operations/identity/sign_in_steps.zig
 1 src/operations/identity/providers.zig
@@ -177,7 +175,7 @@
 2 src/operations/user/fields.zig
 1 src/operations/user/manage.zig
 5 src/operations/document/definition.zig
-3 src/operations/document/dimensions.zig
+1 src/operations/document/dimensions.zig
 4 src/operations/document/visibility.zig
 2 src/operations/document/many.zig
 3 src/operations/document/document.zig
