@@ -315,7 +315,19 @@ const site_scripts = .{
     .{
         .name = "pixel",
         .reason = "Counts page views for the sampler's made-up ad service",
-        .src = "https://cdn.sampler.example/pixel.js",
+        .src = "https://cdn.sampler.example/pixel.js?account={account}",
+        .settings = .{
+            .{
+                .name = "account",
+                .label = "Account ID",
+                .help = "Any text; the made-up ad service's account the views count for.",
+                .required = true,
+            },
+            .{
+                .name = "region",
+                .label = "Region",
+            },
+        },
     },
 };
 

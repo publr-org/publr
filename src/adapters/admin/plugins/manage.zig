@@ -1,6 +1,6 @@
 //! A plugin's Manage pages, each one part of it under the head every page of the plugin
 //! shares: its permissions (switches, flags, domains), its secrets, its connections, what it
-//! adds to every page, and its data by piece.
+//! adds to its pages' head and body, and its data by piece.
 const std = @import("std");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
@@ -8,6 +8,7 @@ const plugin_operations = @import("../../../operations/plugin.zig");
 const plugins = @import("../plugins.zig");
 const head = @import("head.zig");
 const rows = @import("rows.zig");
+const browse = @import("browse.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -18,7 +19,7 @@ const views = admin.views;
 
 const back = head.back;
 
-pub const routes_count: u32 = 6;
+pub const routes_count: u32 = 6 + browse.routes_count;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
@@ -29,6 +30,7 @@ pub fn register(router: anytype) void {
     router.get(back ++ "/:name/connections", &connections);
     router.get(back ++ "/:name/scripts", &scripts);
     router.get(back ++ "/:name/data", &data);
+    browse.register(router);
 }
 
 /// The plugin a Manage page is about, read; null when the failure page answered instead.
@@ -137,8 +139,8 @@ fn scripts(request: *Request, response: *Response, ctx: *Context) Error!void {
     try admin.screen(&session, .ok, Page, .{
         .head = try head.of(Page.Head, &session, detail, .none),
         .kept = try head.kept_of([]Page.KeptItem, &session, detail.name),
-        .action = try scripts_rows.action_of(&session, detail.name),
         .scripts = listed,
+        .decide_action = try scripts_rows.action_of(&session, detail.name),
     }, .{});
 }
 
@@ -159,7 +161,7 @@ fn data(request: *Request, response: *Response, ctx: *Context) Error!void {
             .label = piece.label,
             .detail = try head.detail_of_piece(&session, piece),
             .trash = piece.trash.len > 0,
-            .browse_href = "",
+            .browse_href = try browse.href_of(&session, detail.name, piece),
         };
     }
 

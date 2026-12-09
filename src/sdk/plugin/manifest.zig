@@ -2,6 +2,7 @@
 //! generated at build time from the plugin's declarations, read by the host before anything
 //! runs. One shape for both, so they cannot drift.
 const std = @import("std");
+const site_script_model = @import("../../model/site_script.zig");
 const admin_slots = @import("../../publr/plugin/admin_slots.zig");
 const plugin_define = @import("bound.zig");
 const runtime = @import("sandboxed.zig");
@@ -140,6 +141,10 @@ pub fn site_scripts_of(comptime Plugin: type) []const sandboxed_plugin.SiteScrip
                 .reason = given.reason,
                 .src = if (@hasField(Given, "src")) given.src else "",
                 .body = if (@hasField(Given, "file")) given.file else "",
+                .settings = if (@hasField(Given, "settings"))
+                    settings_of(given.settings)
+                else
+                    &.{},
             };
 
             if (site_script.problem(made)) |why| {
@@ -159,6 +164,32 @@ pub fn site_scripts_of(comptime Plugin: type) []const sandboxed_plugin.SiteScrip
 
         if (list.len > site_script.scripts_max) {
             @compileError("plugin " ++ Plugin.manifest.name ++ ": at most 8 site scripts");
+        }
+
+        const done = list[0..list.len].*;
+
+        return &done;
+    }
+}
+
+/// A site script's `.settings` tuple as the model's list: each `.name`, `.label`, and
+/// optionally `.help` and `.required`.
+fn settings_of(comptime given: anytype) []const site_script_model.Setting {
+    comptime {
+        const Setting = site_script_model.Setting;
+        var list: []const Setting = &.{};
+
+        std.debug.assert(given.len <= 64);
+
+        for (given) |one| {
+            const One = @TypeOf(one);
+
+            list = list ++ &[_]Setting{.{
+                .name = one.name,
+                .label = one.label,
+                .help = if (@hasField(One, "help")) one.help else "",
+                .required = if (@hasField(One, "required")) one.required else false,
+            }};
         }
 
         const done = list[0..list.len].*;

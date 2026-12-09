@@ -27,6 +27,17 @@ pub fn output_of(ctx: *const Context) !site_output.Output {
     var sdk_ctx = ctx.sdk_context();
     const output = try site_output.collect(&sdk_ctx, try page_of(ctx, page));
 
+    // Built, the page says which scripts it carries: the admin lists a script's pages.
+    if (ctx.deps) |deps| {
+        const site_scripts = @import("../../sdk/site_scripts.zig");
+
+        for (output.scripts) |placed| {
+            const key = try site_scripts.page_key(ctx.arena, placed.plugin, placed.script.name);
+
+            deps.record_key(key);
+        }
+    }
+
     if (ctx.memo) |memo| {
         memo.site_output = output;
     }

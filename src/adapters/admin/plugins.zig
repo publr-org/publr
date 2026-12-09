@@ -521,6 +521,7 @@ pub fn review_enable(request: *Request, response: *Response, ctx: *Context) Erro
             .review,
         ),
         .granted = &.{},
+        .scripts = try review_scripts(&session, detail.name),
         .secrets = try rows.secrets([]views.PluginReview.SecretsItem, &session, detail.secrets),
         .note_text = try session.translated(
             "What you leave switched on is granted when it starts; what you switch off is " ++
@@ -575,6 +576,7 @@ pub fn review_update(request: *Request, response: *Response, ctx: *Context) Erro
         .requests_title = try session.translated("This version also wants to", .{}),
         .requests = split.fresh,
         .granted = split.held,
+        .scripts = try scripts_of(arena, next.scripts),
         .secrets = &.{},
         .note_text = try update_note(&session),
         .stops_title = try session.translated(
@@ -616,6 +618,7 @@ const Review = struct {
     requests_title: []const u8,
     requests: []const views.PluginReview.RequestsItem,
     granted: []const views.PluginReview.GrantedItem,
+    scripts: []const views.PluginReview.ScriptsItem,
     secrets: []const views.PluginReview.SecretsItem,
     note_text: []const u8,
     stops_title: []const u8,
@@ -638,6 +641,7 @@ fn render_review(session: *Session, review: Review) Error!void {
         .requests_title = review.requests_title,
         .requests = review.requests,
         .granted = review.granted,
+        .scripts = review.scripts,
         .secrets = review.secrets,
         .note_text = review.note_text,
         .stops_title = review.stops_title,
@@ -663,6 +667,29 @@ pub fn enable(request: *Request, response: *Response, ctx: *Context) Error!void 
     }) catch |err| return admin.fail(session, err, back);
 
     if (!try set_secrets(session, &post.form, detail.secrets)) {
+        return;
+    }
+
+    if (!try approve_scripts(session, &post.form, name)) {
+        return;
+    }
+
+    try redirect_to(session, name);
+}
+
+/// Applies the newer version, then approves the scripts its review left switched on.
+fn update(request: *Request, response: *Response, ctx: *Context) Error!void {
+    var post = try admin.accept(request, response, ctx, back) orelse return;
+    const session = &post.session;
+    const name = try admin.param(session, "name", back) orelse return;
+
+    std.debug.assert(request.method() == .post);
+
+    _ = registry.SDK.dispatch(&session.ctx, plugin_operations.Update, .{
+        .name = name,
+    }) catch |err| return admin.fail(session, err, back);
+
+    if (!try approve_scripts(session, &post.form, name)) {
         return;
     }
 
@@ -774,7 +801,6 @@ fn disable(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     try redirect_to(session, name);
 }
-const update = Change(plugin_operations.Update).handle;
 const cancel_update = Change(plugin_operations.CancelUpdate).handle;
 const rollback = Change(plugin_operations.Rollback).handle;
 
@@ -853,4 +879,76 @@ pub fn redirect_under(session: *Session, name: []const u8, rest: []const u8) Err
     const location = try std.fmt.allocPrint(session.arena, "{s}/{s}{s}", .{ back, name, rest });
 
     try session.response.redirect(.see_other, location);
+}
+
+const ReviewScript = views.PluginReview.ScriptsItem;
+
+/// Enabling: its scripts not approved as they are now, for the review to switch.
+fn review_scripts(session: *Session, name: []const u8) Error![]const ReviewScript {
+    std.debug.assert(name.len > 0);
+
+    const site_script = @import("../../operations/site_script.zig");
+    const listed = registry.SDK.dispatch(&session.ctx, site_script.List, .{
+        .plugin = name,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return &.{},
+    };
+    var shown: std.ArrayList(ReviewScript) = .empty;
+
+    for (listed.scripts) |script| {
+        if (!script.approved) {
+            try shown.append(session.arena, .{
+                .name = script.name,
+                .reason = script.reason,
+                .src = script.src,
+                .file_bytes = @as(f64, @floatFromInt(script.file_bytes)),
+            });
+        }
+    }
+
+    return shown.items;
+}
+
+/// Updating: the newer version's scripts not approved as they are in it.
+fn scripts_of(
+    arena: std.mem.Allocator,
+    scripts: []const plugin_operations.Detail.Script,
+) Error![]const ReviewScript {
+    std.debug.assert(scripts.len <= 8);
+
+    const shown = try arena.alloc(ReviewScript, scripts.len);
+
+    for (scripts, shown) |script, *one| {
+        one.* = .{
+            .name = script.name,
+            .reason = script.reason,
+            .src = script.src,
+            .file_bytes = @as(f64, @floatFromInt(script.file_bytes)),
+        };
+    }
+
+    return shown;
+}
+
+/// Approves the scripts the review left switched on (`script`, one per name), as they are
+/// in the version now running. False when one was refused: the failure page answered.
+fn approve_scripts(session: *Session, form: *const admin.Form, name: []const u8) Error!bool {
+    std.debug.assert(name.len > 0);
+
+    const site_script = @import("../../operations/site_script.zig");
+    const chosen = try @import("type_fields/settings.zig").values_of(session.arena, form, "script");
+
+    for (chosen) |script| {
+        _ = registry.SDK.dispatch(&session.ctx, site_script.Approve, .{
+            .plugin = name,
+            .script = script,
+        }) catch |err| {
+            try admin.fail(session, err, back);
+
+            return false;
+        };
+    }
+
+    return true;
 }

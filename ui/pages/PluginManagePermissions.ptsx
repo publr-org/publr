@@ -38,7 +38,11 @@ export function PluginManagePermissions({ head, kept, action, requests }: Plugin
   return (
     <IndexPage
       title={head.name}
-      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      parents={[
+        { label: Publr.t("Plugins"), href: head.plugins_href },
+        { label: head.name, href: head.overview_href },
+      ]}
+      crumb={Publr.t("Permissions")}
       description={head.summary}
       actions={!head.built_in && <PluginActions head={head} kept={kept} />}
       meta={<PluginMeta head={head} />}
@@ -49,7 +53,6 @@ export function PluginManagePermissions({ head, kept, action, requests }: Plugin
         <PluginManageSection
           title={Publr.t("Permissions")}
           description={Publr.t("What this plugin may do, the riskiest first. A change takes effect on its next call.")}
-          overview_href={head.overview_href}
           empty={requests.length === 0 ? Publr.t("Nothing beyond its own operations and content types.") : undefined}
         >
           <PluginRequests requests={requests} />

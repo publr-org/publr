@@ -356,7 +356,8 @@ pub const AppsHost = struct {
             return;
         }
 
-        const refreshed = try build_command.bring_up_to_date(host.project, false);
+        // A page a change dropped stays so: its first visit builds it.
+        const refreshed = try build_command.bring_up_to_date(host.project, false, .as_served);
 
         if (host.mode.options.dev) {
             std.debug.print("publr: --dev: building each page on its first visit into ./{s}/\n", .{
@@ -385,7 +386,32 @@ pub const AppsHost = struct {
             .dir = dir,
             .reload = &reload_reason,
             .warnings = &warnings,
+            .pages = &site_pages,
         };
+    }
+
+    /// Every page of every app that built, as the sitemap lists them.
+    fn site_pages(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+    ) anyerror![]const sdk.context.SitePage {
+        const host: *AppsHost = @ptrCast(@alignCast(context));
+
+        std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
+
+        var found: std.ArrayList(sdk.context.SitePage) = .empty;
+
+        for (host.project.apps) |*app| {
+            if (app.program == null or !app.build_ready) {
+                continue;
+            }
+
+            const pages = try apps_adapter.build.site_pages(app, host.project, arena);
+
+            try found.appendSlice(arena, pages);
+        }
+
+        return found.items;
     }
 
     fn warnings(context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8 {

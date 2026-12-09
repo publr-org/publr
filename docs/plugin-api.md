@@ -1201,10 +1201,12 @@ library and its resized copies, in pages, API answers and the admin; an answer t
 an `http(s)` address without a query is left out. Nothing else uses it. It is asked once a
 page or a call, and a built page depends on it: call `publr.mod_changed` with
 `media.base` when the address the modifier answers from changes.
-`site.pieces` (`publr.site.Applied`: `{ page, pieces }`) is everything the `site.output`
-providers give one page, before core writes it into the page ([What a plugin adds to every
-page](plugins.md#what-a-plugin-adds-to-every-page)): a modifier may drop, add or change
-pieces; core still checks and escapes what it writes.
+`site.pieces` (`publr.site.Applied`: `{ page, pieces, scripts }`) is everything the
+`site.output` providers give one page, before core writes it into the page ([What a plugin
+adds to every page](plugins.md#what-a-plugin-adds-to-every-page)): a modifier may drop, add
+or change pieces; core still checks and escapes what it writes. `scripts` are the approved
+scripts placed on the page, each `{ plugin, name }`: a modifier may take some out, never add
+one.
 
 ```zig
 /// The value core applies as `media.base`.

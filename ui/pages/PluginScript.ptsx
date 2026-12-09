@@ -1,0 +1,226 @@
+import { Publr } from "publr-jsx";
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { IndexSection } from "../components/IndexSection.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
+import { Code } from "@publr/ui/Code.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { TabNav } from "@publr/ui/TabNav.ptsx";
+import { TabNavLink } from "@publr/ui/TabNavLink.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type PluginScriptProps = {
+  /** The script's name: `pixel`. */
+  name: string;
+  /** What it does, in the plugin's words. */
+  reason: string;
+  plugin: string;
+  plugins_href: string;
+  plugin_href: string;
+  /** The plugin's Page head and body list. */
+  list_href: string;
+  /** `setup` or `pages`. */
+  tab: string;
+  setup_href: string;
+  pages_href: string;
+  /** Where it loads from, settings filled in; empty for a file inside the plugin. */
+  address: string;
+  file_bytes: number;
+  approved: boolean;
+  /** Every required setting is filled in. */
+  ready: boolean;
+  settings: Array<{ name: string; label: string; help: string; required: boolean; value: string }>;
+  /** Where the settings post. */
+  settings_action: string;
+  /** Where Enable and Disable post. */
+  decide_action: string;
+  /** The pages it goes on, built yet or not, this page of them. */
+  pages: Array<{ app: string; path: string; url: string }>;
+  /** The next page of them; empty on the last. */
+  next_href: string;
+  notice: string;
+  problem: string;
+};
+
+const file_size = (bytes: number) =>
+  Publr.t("A file inside the plugin, {size} KB", { size: Math.max(1, Math.round(bytes / 1024)) });
+
+/** One script a plugin adds to its pages' head and body: its Setup (what it does, where it loads from, the
+ * settings the owner fills in, Enable or Disable) and Added to (every page it
+ * goes on, built yet or not). */
+export function PluginScript({
+  name,
+  reason,
+  plugin,
+  plugins_href,
+  plugin_href,
+  list_href,
+  tab,
+  setup_href,
+  pages_href,
+  address,
+  file_bytes,
+  approved,
+  ready,
+  settings,
+  settings_action,
+  decide_action,
+  pages,
+  next_href,
+  notice,
+  problem,
+}: PluginScriptProps) {
+  return (
+    <IndexPage
+      title={name}
+      parents={[
+        { label: Publr.t("Plugins"), href: plugins_href },
+        { label: plugin, href: plugin_href },
+        { label: Publr.t("Page head and body"), href: list_href },
+      ]}
+      description={reason}
+      actions={
+        <form method="post" action={decide_action}>
+          <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+          <input type="hidden" name="script" value={name} />
+          <input type="hidden" name="approve" value={approved ? "no" : "yes"} />
+          <Button type="submit">
+            {approved ? Publr.t("Disable") : Publr.t("Enable")}
+          </Button>
+        </form>
+      }
+      meta={
+        <div class="contents">
+          {!approved ? (
+            <Status tone="neutral">{Publr.t("Not on your pages")}</Status>
+          ) : !ready ? (
+            <Status tone="warning">{Publr.t("Needs settings")}</Status>
+          ) : (
+            <Status tone="success">{Publr.t("On your pages")}</Status>
+          )}
+        </div>
+      }
+      tabs={
+        <div class="flex items-center gap-3">
+          <Button href={list_href} hierarchy="secondary" size="sm">
+            <Icon name="arrow-left" size="sm" />
+            {Publr.t("Back")}
+          </Button>
+        <TabNav label={name}>
+          <TabNavLink href={setup_href} active={tab === "setup"}>
+            {Publr.t("Setup")}
+          </TabNavLink>
+          <TabNavLink href={pages_href} active={tab === "pages"}>
+            {Publr.t("Added to")}
+          </TabNavLink>
+        </TabNav>
+        </div>
+      }
+      notice={
+        problem !== "" || notice !== "" || (approved && !ready) ? (
+          <div class="flex flex-col gap-3">
+            {problem !== "" && <Callout tone="error" title={Publr.t("Not done")}>{problem}</Callout>}
+            {notice !== "" && <Callout title={notice} />}
+            {approved && !ready && (
+              <Callout tone="warning" title={Publr.t("Needs settings")}>
+                {Publr.t("It stays off your pages until every required setting below is filled in.")}
+              </Callout>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      {tab === "setup" ? (
+        <IndexSection title={Publr.t("Setup")} padded>
+          <form method="post" action={settings_action} class="flex max-w-4xl flex-col gap-6">
+            <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+            <Field>
+              <FieldLabel>{Publr.t("Loads from")}</FieldLabel>
+              {address !== "" ? (
+                <Code classes="break-all">{address}</Code>
+              ) : (
+                <Text as="p" variant="body-md">{file_size(file_bytes)}</Text>
+              )}
+              <FieldDescription>
+                {Publr.t("It runs in your visitors' browsers on every page the plugin puts it on. The plugin fixed this host when it was built; your settings fill in only the parts after it.")}
+              </FieldDescription>
+            </Field>
+            {settings.map((setting) => (
+              <Field>
+                <FieldLabel htmlFor={"setting-" + setting.name}>
+                  {setting.required ? setting.label : Publr.t("{label} (optional)", { label: setting.label })}
+                </FieldLabel>
+                <Input id={"setting-" + setting.name} name={"setting:" + setting.name} value={setting.value} />
+                {setting.help !== "" && <FieldDescription>{setting.help}</FieldDescription>}
+                <div class="flex items-center gap-2">
+                  <Code>{"{" + setting.name + "}"}</Code>
+                  <Text as="span" variant="body-xs" tone="muted">{Publr.t("Also on the script as data-{name}.", { name: setting.name })}</Text>
+                </div>
+              </Field>
+            ))}
+            {settings.length > 0 && (
+              <div>
+                <Button type="submit">{Publr.t("Save")}</Button>
+              </div>
+            )}
+          </form>
+        </IndexSection>
+      ) : pages.length === 0 ? (
+        <Empty>
+          <EmptyTitle>{Publr.t("Added to no page")}</EmptyTitle>
+          <EmptyDescription>
+            {!approved
+              ? Publr.t("Enable it to see where it goes.")
+              : !ready
+                ? Publr.t("It goes on your pages once every required setting is filled in.")
+                : Publr.t("The plugin puts it on none of your site's pages.")}
+          </EmptyDescription>
+        </Empty>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{Publr.t("Page")}</TableHead>
+              <TableHead>{Publr.t("App")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {pages.map((page) => (
+              <TableRow>
+                <TableCell>
+                  <Link href={page.url} variant="body-sm">{page.path}</Link>
+                </TableCell>
+                <TableCell>
+                  <Text variant="body-sm" tone="muted">{page.app}</Text>
+                </TableCell>
+              </TableRow>
+            ))}
+            {next_href !== "" && (
+              <TableRow>
+                <TableCell>
+                  <Button href={next_href} size="sm" hierarchy="secondary">{Publr.t("Next")}</Button>
+                </TableCell>
+                <TableCell> </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      )}
+    </IndexPage>
+  );
+}

@@ -105,10 +105,21 @@ pub const output = contract_module.define(.{
     },
 });
 
-/// What the mod `site.pieces` is handed: the page and every provider's pieces together.
+/// An approved script placed on the page, as the mod `site.pieces` sees it.
+pub const PlacedScript = struct {
+    /// The plugin whose script it is
+    plugin: []const u8,
+    /// Its name in that plugin's `.site_scripts`
+    name: []const u8,
+};
+
+/// What the mod `site.pieces` is handed: the page, every provider's pieces together, and
+/// the approved scripts placed on it. A mod may take scripts out (keep a pixel off
+/// `/checkout`), never add one: a script reaches a page only as its own plugin placed it.
 pub const Applied = struct {
     page: Page,
     pieces: Pieces,
+    scripts: []const PlacedScript = &.{},
 };
 
 /// The mod every page's pieces go through before they are written.

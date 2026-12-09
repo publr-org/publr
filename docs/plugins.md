@@ -528,7 +528,9 @@ attributes for what the script reads:
 ```zig
 .site_scripts = .{
     .{ .name = "pixel", .reason = "Counts page views for ads",
-       .src = "https://connect.example.net/pixel.js" },
+       .src = "https://connect.example.net/pixel.js?id={account}",
+       .settings = .{.{ .name = "account", .label = "Account ID", .required = true,
+                        .help = "In your ads dashboard, under Pixels" }} },
     .{ .name = "banner", .reason = "Asks visitors for consent",
        .file = @embedFile("scripts/banner.js") },
 },
@@ -539,13 +541,24 @@ attributes for what the script reads:
 
 `.src` is an `https://` address (`<script src defer>`); `.file` is the script's text, written
 into the page, at most 64 KiB and never holding `</script`. At most 8 per plugin, checked at
-build. Settings › Plugins › the plugin lists them under Adds to every page, each with Remove,
-or Add to pages for one not on them (`site_script.*`, administrators only; no plugin may
-approve one). Until approved, a script is left out and the provider's other pieces still go
-on the page. The approval holds the script as it was: a new version that changes its address
-or its file shows it as not approved again. Approving or revoking builds the pages again. A
-provider placing a name its plugin does not declare fails the page; the mod `site.pieces`
-never places a script.
+build. `.settings` (at most 8) are what the site owner fills in for the script, each with a
+`.label`, an optional `.help`, and `.required` or not: the address names one as `{name}`,
+only after its host, so the script always loads from the host the plugin declared; each value
+is filled in percent-encoded, and is on the tag as `data-<name>` too.
+
+The scripts are approved where the plugin is: enabling it lists the ones not approved yet,
+each switched on, and allowing approves those left on; an update lists the scripts its new
+version adds or changes the same way. Settings › Plugins › the plugin › Page head and body
+lists them: each opens its own page with its address as it loads, a field per setting, Enable
+or Disable, and Added to, every page it goes on, built yet or not (`site_script.*`,
+administrators only; no plugin may approve a script or fill in a setting). A script reaches
+a page once it is approved as it is now and every required setting is filled in; until then
+the provider's other pieces still go on the page. The approval holds the script as it was: a
+new version that changes its address or its file shows it as not approved again. Approving,
+removing or changing a setting builds the pages again. A provider placing a name its plugin
+does not declare fails the page. The mod `site.pieces` sees the scripts placed on the page
+(`scripts`, each `{ plugin, name }`) and may take some out, a pixel kept off `/checkout`,
+never add one.
 
 A provider decides which pages from the facts and answers nothing for the rest. It is asked
 as core, not as the visitor, so its pieces are the same for everyone who reads the page; it

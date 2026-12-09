@@ -243,7 +243,62 @@ fn next_of(ctx: *Ctx, decoded: state.Decoded) Error!?Detail.Next {
         .switches_off = effects.switches_off,
         .unseals = try unseals_of(ctx.arena, decoded.manifest.content_types, next.content_types),
         .requests = requests,
+        .scripts = try unapproved_of(
+            ctx,
+            decoded.row.name,
+            decoded.manifest.site_scripts,
+            next.site_scripts,
+        ),
     };
+}
+
+/// The scripts the next version adds or changes (its address or file) that are not
+/// approved as they are in it: what applying it would leave off the pages unless approved
+/// with it. One it keeps as the running version has it is the owner's decision already
+/// (on the pages, or removed), and is not asked again.
+fn unapproved_of(
+    ctx: *Ctx,
+    plugin: []const u8,
+    running: []const model.sandboxed_plugin.SiteScript,
+    declared: []const model.sandboxed_plugin.SiteScript,
+) Error![]const Detail.Script {
+    std.debug.assert(plugin.len > 0);
+
+    const site_scripts = @import("../../sdk/site_scripts.zig");
+    const site_script = @import("../../model/site_script.zig");
+    var unapproved: std.ArrayList(Detail.Script) = .empty;
+
+    for (declared) |script| {
+        if (site_script.problem(script) != null) {
+            continue;
+        }
+
+        const kept = for (running) |before| {
+            const same_name = std.mem.eql(u8, before.name, script.name);
+
+            if (same_name and site_script.problem(before) == null) {
+                const was = site_script.fingerprint(before);
+                const now = site_script.fingerprint(script);
+
+                break std.mem.eql(u8, &was, &now);
+            }
+        } else false;
+
+        if (kept) {
+            continue;
+        }
+
+        if (!try site_scripts.is_approved(ctx, plugin, script)) {
+            try unapproved.append(ctx.arena, .{
+                .name = script.name,
+                .reason = script.reason,
+                .src = script.src,
+                .file_bytes = @intCast(@min(script.body.len, std.math.maxInt(u32))),
+            });
+        }
+    }
+
+    return unapproved.items;
 }
 
 /// What the next version stops keeping sealed: a type of the running one in a vault (or

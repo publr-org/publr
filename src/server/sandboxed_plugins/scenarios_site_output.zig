@@ -120,12 +120,41 @@ test "site output: a script reaches pages once approved as it is, and leaves whe
 
     try script_call(&scenario, site_script.Approve, "pixel");
 
+    // Approved, but its required setting is empty: still off the page.
+    try std.testing.expect(!has((try written(&scenario, page)).end, "pixel.js"));
+
+    var owner = scenario.ctx(scenarios.admin);
+    const set = try registry.SDK.dispatch(&owner, site_script.Set, .{
+        .plugin = "sampler",
+        .script = "pixel",
+        .values = &.{.{
+            .name = "account",
+            .value = "A 1&",
+        }},
+    });
+
+    try std.testing.expect(set.ready);
+
     const both = try written(&scenario, page);
 
     try std.testing.expect(has(
         both.end,
-        "<script src=\"https://cdn.sampler.example/pixel.js\" defer></script>",
+        "<script src=\"https://cdn.sampler.example/pixel.js?account=A%201%26\" defer " ++
+            "data-account=\"A 1&amp;\"></script>",
     ));
+
+    // A setting the script does not declare is refused.
+    var stranger = scenario.ctx(scenarios.admin);
+    const unknown_setting = registry.SDK.dispatch(&stranger, site_script.Set, .{
+        .plugin = "sampler",
+        .script = "pixel",
+        .values = &.{.{
+            .name = "nope",
+            .value = "x",
+        }},
+    });
+
+    try std.testing.expectError(error.Invalid, unknown_setting);
 
     // An approval kept for another address or file reads as none.
     const stale: [64]u8 = @splat('0');
@@ -151,9 +180,15 @@ test "site output: a script reaches pages once approved as it is, and leaves whe
     try std.testing.expectEqual(2, listed.scripts.len);
     try std.testing.expect(!listed.scripts[0].approved and listed.scripts[0].file_bytes > 0);
     try std.testing.expectEqualStrings(
-        "https://cdn.sampler.example/pixel.js",
+        "https://cdn.sampler.example/pixel.js?account={account}",
         listed.scripts[1].src,
     );
+    try std.testing.expectEqualStrings(
+        "https://cdn.sampler.example/pixel.js?account=A%201%26",
+        listed.scripts[1].address,
+    );
+    try std.testing.expectEqual(2, listed.scripts[1].settings.len);
+    try std.testing.expect(listed.scripts[1].settings[0].required);
 }
 
 test "site output: no provider choice, the plugin's own switch is the only one" {
@@ -187,4 +222,151 @@ test "site output: no provider choice, the plugin's own switch is the only one" 
     });
 
     try std.testing.expectError(error.Invalid, refused);
+}
+
+/// A site of three pages, its not-found page among them, as the apps would list them.
+const FakeApps = struct {
+    const pages = [_]@import("../../sdk/context.zig").SitePage{
+        .{
+            .page = .{
+                .app = "www",
+                .path = "/",
+            },
+            .address = "/",
+        },
+        .{
+            .page = .{
+                .app = "www",
+                .path = "/posts/hello",
+                .type = "post",
+                .record = "r1",
+                .title = "Hello",
+            },
+            .address = "/posts/hello",
+        },
+        .{
+            .page = .{
+                .app = "www",
+                .path = "/404",
+                .not_found = true,
+            },
+            .address = "/404",
+        },
+    };
+
+    fn listed(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+    ) anyerror![]const @import("../../sdk/context.zig").SitePage {
+        _ = context;
+        _ = arena;
+
+        return &pages;
+    }
+
+    fn reload(context: *anyopaque) ?[]const u8 {
+        _ = context;
+
+        return null;
+    }
+
+    fn warnings(context: *anyopaque, arena: std.mem.Allocator) anyerror![]const []const u8 {
+        _ = context;
+        _ = arena;
+
+        return &.{};
+    }
+
+    fn folder(self: *FakeApps) @import("../../sdk/context.zig").AppsFolder {
+        return .{
+            .context = self,
+            .dir = "apps",
+            .reload = &reload,
+            .warnings = &warnings,
+            .pages = &listed,
+        };
+    }
+};
+
+test "site output: a script's pages are every page it goes on, built or not, once it is on" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenarios_remotes.put(&scenario, "sampler.wasm", module);
+    try scenarios_remotes.enable(&scenario, "sampler");
+
+    var apps: FakeApps = .{};
+    var off = scenario.ctx(scenarios.admin);
+
+    off.apps = apps.folder();
+
+    // Not enabled: on no page, though the plugin places it on two.
+    const none = try registry.SDK.dispatch(&off, site_script.Pages, .{
+        .plugin = "sampler",
+        .script = "hello",
+    });
+
+    try std.testing.expectEqual(0, none.pages.len);
+    try std.testing.expectEqualStrings("", none.next);
+
+    try script_call(&scenario, site_script.Approve, "hello");
+
+    var on = scenario.ctx(scenarios.admin);
+
+    on.apps = apps.folder();
+
+    // Every page it goes on, none built; the not-found page, where the plugin places none,
+    // left out.
+    const all = try registry.SDK.dispatch(&on, site_script.Pages, .{
+        .plugin = "sampler",
+        .script = "hello",
+    });
+
+    try std.testing.expectEqual(2, all.pages.len);
+    try std.testing.expectEqualStrings("/", all.pages[0].path);
+    try std.testing.expectEqualStrings("/posts/hello", all.pages[1].path);
+    try std.testing.expectEqualStrings("", all.next);
+
+    // A page at a time: the next starts after the pages asked.
+    var paged = scenario.ctx(scenarios.admin);
+
+    paged.apps = apps.folder();
+
+    const first = try registry.SDK.dispatch(&paged, site_script.Pages, .{
+        .plugin = "sampler",
+        .script = "hello",
+        .limit = 1,
+    });
+
+    try std.testing.expectEqual(1, first.pages.len);
+    try std.testing.expectEqualStrings("1", first.next);
+
+    var rest = scenario.ctx(scenarios.admin);
+
+    rest.apps = apps.folder();
+
+    const second = try registry.SDK.dispatch(&rest, site_script.Pages, .{
+        .plugin = "sampler",
+        .script = "hello",
+        .after = first.next,
+        .limit = 1,
+    });
+
+    try std.testing.expectEqual(1, second.pages.len);
+    try std.testing.expectEqualStrings("/posts/hello", second.pages[0].path);
+
+    // Approved, but missing a required setting: on no page.
+    try script_call(&scenario, site_script.Approve, "pixel");
+
+    var waiting = scenario.ctx(scenarios.admin);
+
+    waiting.apps = apps.folder();
+
+    const unset = try registry.SDK.dispatch(&waiting, site_script.Pages, .{
+        .plugin = "sampler",
+        .script = "pixel",
+    });
+
+    try std.testing.expectEqual(0, unset.pages.len);
 }

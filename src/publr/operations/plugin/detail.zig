@@ -104,6 +104,21 @@ pub const Detail = struct {
         /// The sensitive data it would stop keeping sealed: each type or field whose values
         /// go back to clear in the database once it is applied.
         unseals: []const []const u8 = &.{},
+        /// The scripts it would put on the site's pages that are not approved as they are in
+        /// it: new ones, and ones whose address or file changed. Updating leaves them off the
+        /// pages unless the administrator approves them with it.
+        scripts: []const Script = &.{},
+    };
+
+    /// A script a version would put on the site's pages, as its review shows it.
+    pub const Script = struct {
+        name: []const u8,
+        /// What it does, in the plugin's words
+        reason: []const u8,
+        /// Where it loads from as declared, `{name}` for each setting; empty for a file
+        src: []const u8 = "",
+        /// The size of the file inside the plugin; 0 for one loaded from `src`
+        file_bytes: u32 = 0,
     };
 };
 

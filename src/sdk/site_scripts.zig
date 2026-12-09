@@ -10,10 +10,24 @@ const registry = @import("../server/registry.zig");
 const deps = @import("../lib/deps.zig");
 
 pub const SiteScript = model.SiteScript;
+pub const Value = model.Value;
 
 /// What a built page writing site output depends on for the approvals: raised by every
 /// approve and revoke.
 pub const dependency_key = "site_scripts";
+
+/// The key a built page records for each script it carries: `site_script:<plugin>.<name>`,
+/// so the pages a script is on are listed from the dependency index.
+pub fn page_key(
+    arena: std.mem.Allocator,
+    plugin: []const u8,
+    name: []const u8,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(name.len > 0);
+
+    return std.mem.concat(arena, u8, &.{ "site_script:", plugin, ".", name });
+}
 
 /// The scripts `plugin` declares, compiled in or installed; none for a plugin not here.
 pub fn declared_of(ctx: *const sdk.Ctx, plugin: []const u8) []const SiteScript {
@@ -67,14 +81,33 @@ pub fn is_approved(ctx: *sdk.Ctx, plugin: []const u8, script: SiteScript) sdk.Er
     return std.mem.eql(u8, kept, &now);
 }
 
+/// A script that may be written on a page, with the settings filled in for it.
+pub const Placeable = struct {
+    script: SiteScript,
+    values: []const Value,
+};
+
 /// `plugin`'s script `name` if it may be written on a page: declared, well made, approved
-/// as it is now; null otherwise.
-pub fn approved(ctx: *sdk.Ctx, plugin: []const u8, name: []const u8) sdk.Error!?SiteScript {
+/// as it is now, every required setting filled in; null otherwise.
+pub fn approved(ctx: *sdk.Ctx, plugin: []const u8, name: []const u8) sdk.Error!?Placeable {
     std.debug.assert(plugin.len > 0);
 
     const script = find(ctx, plugin, name) orelse return null;
 
-    return if (try is_approved(ctx, plugin, script)) script else null;
+    if (!try is_approved(ctx, plugin, script)) {
+        return null;
+    }
+
+    const values = try values_of(ctx, plugin, script);
+
+    if (!model.ready(script, values)) {
+        return null;
+    }
+
+    return .{
+        .script = script,
+        .values = values,
+    };
 }
 
 /// Approves `plugin`'s script `name` as it is now; `error.NotFound` when there is none.
@@ -99,6 +132,87 @@ pub fn revoke(ctx: *sdk.Ctx, plugin: []const u8, name: []const u8) sdk.Error!voi
     }
 
     try store.settings.delete(ctx.db, try setting_key(ctx.arena, plugin, name));
+    raise(ctx);
+}
+
+fn values_key(arena: std.mem.Allocator, plugin: []const u8, name: []const u8) ![]const u8 {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(name.len > 0);
+
+    return std.mem.concat(arena, u8, &.{ "site_script_values.", plugin, ".", name });
+}
+
+/// The settings the owner filled in for `plugin`'s `script`, declared ones only, in their
+/// declared order; a setting with no value is left out.
+pub fn values_of(ctx: *sdk.Ctx, plugin: []const u8, script: SiteScript) sdk.Error![]const Value {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(script.settings.len <= model.settings_max);
+
+    if (script.settings.len == 0) {
+        return &.{};
+    }
+
+    const key = try values_key(ctx.arena, plugin, script.name);
+    const kept = try store.settings.get(ctx.db, ctx.arena, key) orelse return &.{};
+    const parsed = std.json.parseFromSliceLeaky([]const Value, ctx.arena, kept, .{
+        .ignore_unknown_fields = true,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // A value kept in another shape reads as none: the owner fills it in again.
+        else => return &.{},
+    };
+    var shown: std.ArrayList(Value) = .empty;
+
+    for (script.settings) |setting| {
+        for (parsed) |one| {
+            if (std.mem.eql(u8, one.name, setting.name) and one.value.len > 0) {
+                try shown.append(ctx.arena, one);
+                break;
+            }
+        }
+    }
+
+    return shown.items;
+}
+
+/// Keeps the owner's settings for `plugin`'s script `name`: each a declared setting and a
+/// value that fits, an empty value clearing it. `error.NotFound` for no such script,
+/// `error.Invalid` (with the problem) for a setting it does not declare or a value that
+/// does not fit.
+pub fn set_values(
+    ctx: *sdk.Ctx,
+    plugin: []const u8,
+    name: []const u8,
+    given: []const Value,
+) sdk.Error!void {
+    std.debug.assert(plugin.len > 0);
+
+    const script = find(ctx, plugin, name) orelse return error.NotFound;
+
+    if (given.len > model.settings_max) {
+        return error.Invalid;
+    }
+
+    for (given) |one| {
+        if (model.setting_of(script, one.name) == null) {
+            return ctx.refuse(&.{.{
+                .field = "values",
+                .message = "Only the settings the script declares",
+            }});
+        }
+
+        if (model.value_problem(one.value)) |why| {
+            return ctx.refuse(&.{.{
+                .field = "values",
+                .message = why,
+            }});
+        }
+    }
+
+    const key = try values_key(ctx.arena, plugin, script.name);
+    const text = try sdk.stringify(ctx.arena, given);
+
+    try store.settings.set(ctx.db, key, text, ctx.now_ms);
     raise(ctx);
 }
 

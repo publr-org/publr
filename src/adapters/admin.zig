@@ -218,7 +218,8 @@ pub const routes_count: u32 = 177 + encryption_key_page.routes_count + assets.ro
     design_pages.routes_count + @import("admin/plugins/translations.zig").routes_count +
     @import("admin/connect.zig").routes_count + @import("admin/branches.zig").routes_count +
     @import("admin/merge.zig").routes_count + @import("admin/plugins/manage.zig").routes_count +
-    @import("admin/plugins/webhooks.zig").routes_count;
+    @import("admin/plugins/webhooks.zig").routes_count +
+    @import("admin/plugins/scripts.zig").routes_count;
 pub const assets = @import("admin/assets.zig");
 
 const store = @import("../store.zig");

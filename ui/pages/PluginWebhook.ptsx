@@ -2,6 +2,7 @@ import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { IndexSection } from "../components/IndexSection.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { Code } from "@publr/ui/Code.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
@@ -106,6 +107,11 @@ export function PluginWebhook({
         </div>
       }
       tabs={
+        <div class="flex items-center gap-3">
+          <Button href={list_href} hierarchy="secondary" size="sm">
+            <Icon name="arrow-left" size="sm" />
+            {Publr.t("Back")}
+          </Button>
         <TabNav label={name}>
           <TabNavLink href={setup_href} active={tab === "setup"}>
             {Publr.t("Setup")}
@@ -114,6 +120,7 @@ export function PluginWebhook({
             {Publr.t("Webhook Logs")}
           </TabNavLink>
         </TabNav>
+        </div>
       }
       notice={
         problem !== "" || notice !== "" || (secret !== "" && !secret_set) ? (
@@ -135,8 +142,8 @@ export function PluginWebhook({
           <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
           <input type="hidden" name="next" value={"webhook:" + name} />
           <Field>
-            <FieldLabel htmlFor="webhook-url">{Publr.t("Address")}</FieldLabel>
-            <Input id="webhook-url" value={url} readOnly mono />
+            <FieldLabel>{Publr.t("Address")}</FieldLabel>
+            <Code classes="break-all">{url}</Code>
             <FieldDescription>
               {Publr.t("Paste it into the sending service's webhook settings. It takes POST only.")}
             </FieldDescription>

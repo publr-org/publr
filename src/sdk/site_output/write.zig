@@ -81,17 +81,25 @@ pub fn write_end(
     }
 
     for (output.scripts) |placed| {
-        try write_script(writer, placed);
+        try write_script(arena, writer, placed);
     }
 }
 
 /// `<script src defer data-*></script>`, or the file's text inside the tag.
-fn write_script(writer: *std.Io.Writer, placed: Placed) (sdk.Error || error{WriteFailed})!void {
+/// A placed script's tag: its address with the owner's settings filled in, each setting as
+/// `data-<name>` too, then the provider's own `data-*` (one a setting already names is left
+/// out), then its file's text.
+fn write_script(
+    arena: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    placed: Placed,
+) (sdk.Error || error{WriteFailed})!void {
     const script = placed.script;
+    const model = @import("../../model/site_script.zig");
 
     std.debug.assert(placed.data.len <= data_max);
 
-    if (@import("../../model/site_script.zig").problem(script) != null) {
+    if (model.problem(script) != null or !model.ready(script, placed.values)) {
         return error.Invalid;
     }
 
@@ -99,11 +107,21 @@ fn write_script(writer: *std.Io.Writer, placed: Placed) (sdk.Error || error{Writ
 
     if (script.src.len > 0) {
         try writer.writeAll(" src=\"");
-        try write_attribute(writer, script.src);
+        try write_attribute(writer, try model.filled_src(arena, script, placed.values));
         try writer.writeAll("\" defer");
     }
 
+    for (placed.values) |one| {
+        try writer.print(" data-{s}=\"", .{one.name});
+        try write_attribute(writer, one.value);
+        try writer.writeAll("\"");
+    }
+
     for (placed.data) |one| {
+        if (model.setting_of(script, one.name) != null) {
+            continue;
+        }
+
         try writer.print(" data-{s}=\"", .{one.name});
         try write_attribute(writer, one.value);
         try writer.writeAll("\"");

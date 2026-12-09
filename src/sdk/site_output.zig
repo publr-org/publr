@@ -35,10 +35,13 @@ pub const Output = struct {
     scripts: []const Placed = &.{},
 };
 
-/// An approved script a provider placed, with its tag's `data-*` attributes.
+/// An approved script a provider placed, with its tag's `data-*` attributes and the
+/// settings the owner filled in for it.
 pub const Placed = struct {
+    plugin: []const u8,
     script: site_scripts.SiteScript,
     data: []const public.Data = &.{},
+    values: []const site_scripts.Value = &.{},
 };
 
 /// Every enabled provider's pieces for `page`, as the mod `site.pieces` leaves them, and the
@@ -46,6 +49,22 @@ pub const Placed = struct {
 /// a script its plugin does not declare, fails the page: a page never goes out quietly
 /// missing its pieces. A script not approved as it is now is left out.
 pub fn collect(page_ctx: *sdk.Ctx, page: Page) sdk.Error!Output {
+    return gathered(page_ctx, page, .approved);
+}
+
+/// The scripts that go on `page`: each its plugin places there and the mod `site.pieces`
+/// leaves, approved yet or not, set up yet or not. What the admin shows as where a script
+/// lands; nothing is written.
+pub fn scripts_on(page_ctx: *sdk.Ctx, page: Page) sdk.Error![]const public.PlacedScript {
+    const output = try gathered(page_ctx, page, .placed);
+
+    return placed_view(page_ctx.arena, output.scripts);
+}
+
+/// Which placed scripts are kept: only those that go out now, or every one placed.
+const Which = enum { approved, placed };
+
+fn gathered(page_ctx: *sdk.Ctx, page: Page, which: Which) sdk.Error!Output {
     std.debug.assert(page.app.len > 0);
     std.debug.assert(page.path.len > 0);
 
@@ -68,7 +87,7 @@ pub fn collect(page_ctx: *sdk.Ctx, page: Page) sdk.Error!Output {
         };
         var given = try provider.call(ctx, .pieces, page);
 
-        try place(ctx, &placed, provider.registered.plugin, given.scripts);
+        try place(ctx, &placed, provider.registered.plugin, given.scripts, which);
         given.scripts = &.{};
         all = try joined(ctx.arena, all, given);
     }
@@ -83,6 +102,7 @@ pub fn collect(page_ctx: *sdk.Ctx, page: Page) sdk.Error!Output {
     const changed = try registry.SDK.modify_all(ctx, public.mod_name, public.Applied, &.{.{
         .page = page,
         .pieces = all,
+        .scripts = try placed_view(ctx.arena, placed.items),
     }});
     var pieces = changed[0].pieces;
 
@@ -92,16 +112,63 @@ pub fn collect(page_ctx: *sdk.Ctx, page: Page) sdk.Error!Output {
 
     return .{
         .pieces = pieces,
-        .scripts = placed.items,
+        .scripts = try kept_by_mod(ctx.arena, placed.items, changed[0].scripts),
     };
 }
 
-/// The scripts `plugin` placed, each that is approved added to `placed`.
+/// The placed scripts as the mod sees them: whose and which.
+fn placed_view(
+    arena: std.mem.Allocator,
+    placed: []const Placed,
+) error{OutOfMemory}![]const public.PlacedScript {
+    std.debug.assert(placed.len <= scripts_max);
+
+    const view = try arena.alloc(public.PlacedScript, placed.len);
+
+    for (placed, view) |one, *seen| {
+        seen.* = .{
+            .plugin = one.plugin,
+            .name = one.script.name,
+        };
+    }
+
+    return view;
+}
+
+/// The placed scripts the mod left: one it named back stays, as placed; anything it added
+/// is ignored, for a script reaches a page only as its own plugin placed it.
+fn kept_by_mod(
+    arena: std.mem.Allocator,
+    placed: []const Placed,
+    left: []const public.PlacedScript,
+) error{OutOfMemory}![]const Placed {
+    std.debug.assert(placed.len <= scripts_max);
+
+    var kept: std.ArrayList(Placed) = .empty;
+
+    for (placed) |one| {
+        for (left) |seen| {
+            const same = std.mem.eql(u8, seen.plugin, one.plugin) and
+                std.mem.eql(u8, seen.name, one.script.name);
+
+            if (same) {
+                try kept.append(arena, one);
+                break;
+            }
+        }
+    }
+
+    return kept.items;
+}
+
+/// The scripts `plugin` placed added to `placed`: each that is approved and set up, or under
+/// `.placed` every one.
 fn place(
     ctx: *sdk.Ctx,
     placed: *std.ArrayList(Placed),
     plugin: []const u8,
     uses: []const public.ScriptUse,
+    which: Which,
 ) sdk.Error!void {
     std.debug.assert(plugin.len > 0);
 
@@ -114,11 +181,23 @@ fn place(
             return error.Invalid;
         }
 
-        const script = try site_scripts.approved(ctx, plugin, use.name) orelse continue;
+        if (which == .placed) {
+            try placed.append(ctx.arena, .{
+                .plugin = plugin,
+                .script = site_scripts.find(ctx, plugin, use.name).?,
+                .data = use.data,
+            });
+
+            continue;
+        }
+
+        const ready = try site_scripts.approved(ctx, plugin, use.name) orelse continue;
 
         try placed.append(ctx.arena, .{
-            .script = script,
+            .plugin = plugin,
+            .script = ready.script,
             .data = use.data,
+            .values = ready.values,
         });
     }
 }
@@ -229,4 +308,44 @@ test "the first provider's meta tag stands; links, data and markup add up in ord
 
 test {
     _ = write;
+}
+
+test "site output: a mod takes a placed script out, and never adds one" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const placed = [_]Placed{
+        .{
+            .plugin = "ads",
+            .script = .{
+                .name = "pixel",
+                .reason = "Counts",
+                .src = "https://cdn.example.com/p.js",
+            },
+        },
+        .{
+            .plugin = "chat",
+            .script = .{
+                .name = "widget",
+                .reason = "Talks",
+                .src = "https://cdn.example.com/w.js",
+            },
+        },
+    };
+    const left = [_]public.PlacedScript{
+        .{
+            .plugin = "chat",
+            .name = "widget",
+        },
+        .{
+            .plugin = "evil",
+            .name = "miner",
+        },
+    };
+    const kept = try kept_by_mod(arena, &placed, &left);
+
+    try std.testing.expectEqual(1, kept.len);
+    try std.testing.expectEqualStrings("widget", kept[0].script.name);
+    try std.testing.expectEqual(2, (try placed_view(arena, &placed)).len);
 }

@@ -28,7 +28,7 @@ export function PluginActions({
       {head.enabled ? (
         <form method="post" action={head.disable_action}>
           <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-          <Button type="submit" hierarchy="secondary">{Publr.t("Disable")}</Button>
+          <Button type="submit">{Publr.t("Disable")}</Button>
         </form>
       ) : !head.can_enable ? null : head.enable_direct ? (
         <form method="post" action={head.enable_href}>

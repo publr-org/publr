@@ -29,7 +29,11 @@ export function PluginManageConnections({ head, kept, connections }: PluginManag
   return (
     <IndexPage
       title={head.name}
-      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      parents={[
+        { label: Publr.t("Plugins"), href: head.plugins_href },
+        { label: head.name, href: head.overview_href },
+      ]}
+      crumb={Publr.t("Connections")}
       description={head.summary}
       actions={!head.built_in && <PluginActions head={head} kept={kept} />}
       meta={<PluginMeta head={head} />}
@@ -39,7 +43,6 @@ export function PluginManageConnections({ head, kept, connections }: PluginManag
         plugin={head.name}
         connections={connections}
         csrf={Publr.request.session.csrf}
-        overview_href={head.overview_href}
       />
     </IndexPage>
   );

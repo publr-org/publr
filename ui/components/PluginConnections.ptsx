@@ -97,13 +97,10 @@ export function PluginConnections({
   plugin,
   connections,
   csrf,
-  overview_href,
 }: {
   plugin: string;
   connections: Connection[];
   csrf: string;
-  /** The plugin's overview, the way back from its Connections page. */
-  overview_href: string;
 }) {
   state.plugin = plugin;
   state.connections = connections;
@@ -115,7 +112,6 @@ export function PluginConnections({
       <PluginManageSection
         title={Publr.t("Connections")}
         description={Publr.t("Accounts elsewhere this plugin works with, connected with your approval at each one.")}
-        overview_href={overview_href}
         padded
       >
       <div class="flex flex-col gap-4">

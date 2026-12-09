@@ -9,23 +9,43 @@ pub const namespace: operation.Namespace = .{
     .summary = "The scripts plugins may put on pages, each approved by an administrator",
     .details =
     \\A plugin declares the scripts it may put on the site's pages: loaded from an https
-    \\address, or written from a file inside the plugin. Its `site.output` provider places
-    \\one on a page by name, and Publr writes it before `</body>` only once an
-    \\administrator approved it as it is now. A new version of the plugin that changes a
-    \\script's address or file shows it as not approved again. Approving or revoking builds
-    \\the pages again. Administrators only; no plugin may approve a script.
+    \\address, or written from a file inside the plugin, with the settings the owner fills
+    \\in (a container ID), each required or not. Its `site.output` provider places one on a
+    \\page by name, and Publr writes it before `</body>` only once an administrator approved
+    \\it as it is now and every required setting is filled in. A new version of the plugin
+    \\that changes a script's address or file shows it as not approved again. Approving,
+    \\revoking or changing a setting builds the pages again. Administrators only; no plugin
+    \\may approve a script or fill in its settings.
     ,
+};
+
+/// A setting of a script as the administrator reads it.
+pub const SettingShown = struct {
+    name: []const u8,
+    label: []const u8,
+    /// Where to find it, in the plugin's words
+    help: []const u8,
+    /// The script stays off the pages until it is filled in
+    required: bool,
+    /// What the owner filled in; empty for nothing yet
+    value: []const u8,
 };
 
 /// A script as the administrator reads it.
 pub const Shown = struct {
     name: []const u8,
     reason: []const u8,
-    /// Where it loads from; empty for a file inside the plugin
+    /// Where it loads from as declared, `{name}` for each setting; empty for a file inside
+    /// the plugin
     src: []const u8,
+    /// `src` with the settings filled in: where it loads from on the pages
+    address: []const u8 = "",
     /// The size of the file inside the plugin; 0 for one loaded from `src`
     file_bytes: u32,
     approved: bool,
+    /// Every required setting is filled in
+    ready: bool = true,
+    settings: []const SettingShown = &.{},
 };
 
 pub const List = struct {
@@ -59,8 +79,106 @@ pub const List = struct {
         .plugin = "The plugin's name",
     };
     pub const output_docs: operation.Docs(Out) = .{
-        .scripts = "Each script: its name, what it does, where it loads from (`src`, or " ++
-            "`file_bytes` for a file inside the plugin) and whether it is approved",
+        .scripts = "Each script: its name, what it does, where it loads from (`src` as " ++
+            "declared and `address` filled in, or `file_bytes` for a file inside the " ++
+            "plugin), whether it is approved, its settings and whether they are filled in",
+    };
+};
+
+/// A setting's value, as `site_script.set` takes it.
+pub const Value = struct {
+    name: []const u8,
+    /// Empty clears it
+    value: []const u8,
+};
+
+pub const Set = struct {
+    pub const name = "site_script.set";
+    pub const description = "Fill in a plugin's script settings (a container ID)";
+    pub const details =
+        \\Each value is kept for the script's setting of that name; an empty value clears it.
+        \\Only the settings the script declares, each at most 200 characters with no control
+        \\characters. A script with a required setting left empty stays off the pages. Pages
+        \\are built again. Administrators only; no plugin may fill in a setting.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const In = struct {
+        plugin: []const u8,
+        script: []const u8,
+        values: []const Value,
+    };
+    pub const Out = struct {
+        ready: bool,
+    };
+    pub const example: In = .{
+        .plugin = "gtm",
+        .script = "gtm",
+        .values = &.{.{
+            .name = "container",
+            .value = "GTM-ABC123",
+        }},
+    };
+    pub const example_out: Out = .{
+        .ready = true,
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .plugin = "The plugin's name",
+        .script = "The script's name in the plugin's `.site_scripts`",
+        .values = "Each `{ name, value }`: a setting the script declares and what goes in it",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .ready = "Whether every required setting is filled in now",
+    };
+};
+
+/// A built page a script is on.
+pub const Placed = struct {
+    app: []const u8,
+    path: []const u8,
+};
+
+pub const Pages = struct {
+    pub const name = "site_script.pages";
+    pub const description = "List the pages a plugin's script goes on";
+    pub const details =
+        \\Every page of the site its plugin places the script on and the mod `site.pieces`
+        \\leaves it on, built yet or not, by app and address, a page at a time in the
+        \\sitemap's order. Approving it or filling in its settings decides whether it goes
+        \\out: one not approved, or missing a required setting, is on none. A call asks up
+        \\to 500 of the site's pages, so a page may hold fewer than `limit` with a `next`
+        \\still to follow. Administrators only.
+    ;
+    pub const kind: operation.Kind = .read;
+    pub const In = struct {
+        plugin: []const u8,
+        script: []const u8,
+        after: []const u8 = "",
+        limit: u32 = 50,
+    };
+    pub const Out = struct {
+        pages: []const Placed,
+        next: []const u8,
+    };
+    pub const example: In = .{
+        .plugin = "pixels",
+        .script = "pixel",
+    };
+    pub const example_out: Out = .{
+        .pages = &.{.{
+            .app = "www",
+            .path = "/",
+        }},
+        .next = "",
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .plugin = "The plugin's name",
+        .script = "The script's name in the plugin's `.site_scripts`",
+        .after = "The last page of the page before (its `next`); empty for the first",
+        .limit = "How many at most; 50 when omitted, up to 200",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .pages = "Each page it goes on: the app and its address",
+        .next = "Where the next page starts; empty on the last",
     };
 };
 

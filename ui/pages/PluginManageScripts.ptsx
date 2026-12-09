@@ -2,36 +2,114 @@ import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { PluginActions } from "../components/PluginActions.ptsx";
 import { PluginMeta } from "../components/PluginMeta.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
 import { PluginTabs } from "../components/PluginTabs.ptsx";
+import { PluginManageSection } from "../components/PluginManageSection.ptsx";
 import type { PluginHead } from "../components/PluginMeta.ptsx";
-import { PluginScripts } from "../components/PluginScripts.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Status } from "@publr/ui/Status.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
 
 export type PluginManageScriptsProps = {
   head: PluginHead;
   /** Its data where it is: what uninstalling decides. */
   kept: Array<{ key: string; label: string; detail: string }>;
-  /** Where Remove and Add to pages post. */
-  action: string;
-  scripts: Array<{ name: string; reason: string; src: string; file_bytes: number; approved: boolean }>;
+  scripts: Array<{
+    name: string;
+    reason: string;
+    /** Where it loads from, settings filled in; empty for a file inside the plugin. */
+    address: string;
+    file_bytes: number;
+    approved: boolean;
+    /** Every required setting is filled in. */
+    ready: boolean;
+    /** Its own page: setup and where it shows. */
+    href: string;
+  }>;
+  /** Where Enable and Disable post. */
+  decide_action: string;
 };
 
-/** What a plugin adds to every page of the site: each script, with Remove or Add to pages. */
-export function PluginManageScripts({ head, kept, action, scripts }: PluginManageScriptsProps) {
+const where = (script: { address: string; file_bytes: number }) =>
+  script.address !== ""
+    ? script.address
+    : Publr.t("A file inside the plugin, {size} KB", { size: Math.max(1, Math.round(script.file_bytes / 1024)) });
+
+/** What a plugin adds to the head and body of the site's pages: each script in a row, with where it loads
+ * from and whether it is on the pages; a row opens its page. */
+export function PluginManageScripts({ head, kept, scripts, decide_action }: PluginManageScriptsProps) {
   return (
     <IndexPage
       title={head.name}
-      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      parents={[
+        { label: Publr.t("Plugins"), href: head.plugins_href },
+        { label: head.name, href: head.overview_href },
+      ]}
+      crumb={Publr.t("Page head and body")}
       description={head.summary}
       actions={!head.built_in && <PluginActions head={head} kept={kept} />}
       meta={<PluginMeta head={head} />}
       tabs={<PluginTabs head={head} />}
     >
-      <PluginScripts
-        scripts={scripts}
-        action={action}
-        csrf={Publr.request.session.csrf}
-        overview_href={head.overview_href}
-      />
+      <PluginManageSection title={Publr.t("Page head and body")} description={Publr.t("What it adds to the head and body of your site's pages: scripts, styles and tags, such as analytics or a chat widget.")}>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Script")}</TableHead>
+            <TableHead>{Publr.t("Loads from")}</TableHead>
+            <TableHead>{Publr.t("Status")}</TableHead>
+            <TableHead> </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {scripts.map((script) => (
+            <TableRow classes="relative">
+              <TableCell>
+                <div class="flex flex-col gap-0.5">
+                  {/* The name's link covers the row: anywhere on it opens the script. */}
+                  <Link href={script.href} variant="body-md" classes="after:absolute after:inset-0 after:content-['']">
+                    {script.name}
+                  </Link>
+                  <Text variant="body-sm" tone="muted">{script.reason}</Text>
+                </div>
+              </TableCell>
+              <TableCell>
+                <Text variant="body-sm" classes="break-all">{where(script)}</Text>
+              </TableCell>
+              <TableCell>
+                {!script.approved ? (
+                  <Status tone="neutral">{Publr.t("Not on your pages")}</Status>
+                ) : !script.ready ? (
+                  <Status tone="warning">{Publr.t("Needs settings")}</Status>
+                ) : (
+                  <Status tone="success">{Publr.t("On your pages")}</Status>
+                )}
+              </TableCell>
+              <TableCell>
+                <div class="relative z-10 flex justify-end gap-2">
+                  <form method="post" action={decide_action}>
+                    <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+                    <input type="hidden" name="script" value={script.name} />
+                    <input type="hidden" name="approve" value={script.approved ? "no" : "yes"} />
+                    <input type="hidden" name="from" value="list" />
+                    <Button type="submit" size="sm" hierarchy="secondary">
+                      {script.approved ? Publr.t("Disable") : Publr.t("Enable")}
+                    </Button>
+                  </form>
+                  <Button href={script.href} size="sm" hierarchy="tertiary">{Publr.t("Details")}</Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      </PluginManageSection>
     </IndexPage>
   );
 }

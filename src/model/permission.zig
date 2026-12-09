@@ -495,11 +495,12 @@ pub const never = [_][]const u8{
     "project.set_clock", "user.end_sessions",  "connection.list",    "connection.start",
     "connection.finish", "connection.remove",
 } ++ [_][]const u8{
-    "identity.ask",        "identity.sign_in_link", "identity.use_link",  "record.take_sealed",
-    "site_script.list",    "site_script.approve",   "site_script.revoke", "vault.my_key",
-    "vault.set_my_key",    "vault.public_keys",     "vault.members",      "vault.let_in",
-    "vault.remove_member", "vault.list",            "vault.role_keys",    "vault.set_role_key",
-    "vault.let_in_role",   "vault.role_vaults",     "vault.rotate_role",  "vault.forget_my_key",
+    "identity.ask",      "identity.sign_in_link", "identity.use_link",   "record.take_sealed",
+    "site_script.list",  "site_script.approve",   "site_script.revoke",  "site_script.set",
+    "site_script.pages", "vault.my_key",          "vault.set_my_key",    "vault.public_keys",
+    "vault.members",     "vault.let_in",          "vault.remove_member", "vault.list",
+    "vault.role_keys",   "vault.set_role_key",    "vault.let_in_role",   "vault.role_vaults",
+    "vault.rotate_role", "vault.forget_my_key",
 };
 
 /// The core permission `key` stands for, or null when it names none.

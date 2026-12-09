@@ -28,7 +28,11 @@ export function PluginManageData({ head, kept, restore_action, pieces }: PluginM
   return (
     <IndexPage
       title={head.name}
-      parents={[{ label: Publr.t("Plugins"), href: head.plugins_href }]}
+      parents={[
+        { label: Publr.t("Plugins"), href: head.plugins_href },
+        { label: head.name, href: head.overview_href },
+      ]}
+      crumb={Publr.t("Its data")}
       description={head.summary}
       actions={!head.built_in && <PluginActions head={head} kept={kept} />}
       meta={<PluginMeta head={head} />}
@@ -44,7 +48,6 @@ export function PluginManageData({ head, kept, restore_action, pieces }: PluginM
       <PluginManageSection
         title={Publr.t("Its data")}
         description={Publr.t("What this plugin keeps on your site, by piece.")}
-        overview_href={head.overview_href}
         empty={pieces.length === 0 ? Publr.t("It keeps no content types, internal records or field groups of its own.") : undefined}
         padded
       >

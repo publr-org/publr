@@ -5,6 +5,9 @@ import { TabBand } from "../components/TabBand.ptsx";
 export type IndexPageProps = {
   title: string;
   parents?: Array<{ label: string; href: string }>;
+  /** The last crumb and the window's title when it is not `title`: a part of the thing the
+   * title names (a plugin's Permissions under the plugin's head). */
+  crumb?: string;
   description?: string;
   /** The page's actions, its primary one last. */
   actions?: JSX.Element;
@@ -41,6 +44,7 @@ export type IndexPageProps = {
 export function IndexPage({
   title,
   parents = [],
+  crumb = "",
   description,
   actions,
   meta,
@@ -57,7 +61,7 @@ export function IndexPage({
 }: IndexPageProps) {
   return (
     <Chrome
-      title={title}
+      title={crumb !== "" ? crumb : title}
       parents={parents}
       bar={untitled ? tabs : undefined}
       bar_end={untitled ? tab_menu : undefined}

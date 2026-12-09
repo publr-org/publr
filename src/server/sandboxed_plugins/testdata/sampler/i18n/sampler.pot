@@ -238,6 +238,14 @@ msgid "Letters"
 msgstr ""
 
 #: main.zig
+msgid "Account ID"
+msgstr ""
+
+#: main.zig
+msgid "Region"
+msgstr ""
+
+#: main.zig
 msgid "A sample of every part of the plugin contract, for the two-mode check"
 msgstr ""
 

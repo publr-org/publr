@@ -7,7 +7,6 @@ import type { PluginHead } from "../components/PluginMeta.ptsx";
 import { PluginAbout } from "../components/PluginAbout.ptsx";
 import { PluginAnswers } from "../components/PluginAnswers.ptsx";
 import { IndexSection } from "../components/IndexSection.ptsx";
-import { where } from "../components/PluginScripts.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { PluginSummaryLine } from "../components/PluginSummaryLine.ptsx";
 import { PluginManageButton } from "../components/PluginManageButton.ptsx";
@@ -45,7 +44,7 @@ export type PluginProps = {
   secrets_href: string;
   connections: Array<{ label: string; status: string }>;
   connections_href: string;
-  scripts: Array<{ name: string; reason: string; src: string; file_bytes: number; approved: boolean }>;
+  scripts: Array<{ name: string; reason: string; address: string; file_bytes: number; approved: boolean; ready: boolean }>;
   scripts_href: string;
   /** Its data, each piece in a line: what it is and how much it holds, or in the trash. */
   pieces: Array<{ label: string; detail: string; trash: boolean }>;
@@ -58,6 +57,11 @@ export type PluginProps = {
     lines: Array<{ name: string; value: string }>;
   }>;
 };
+
+const where = (script: { address: string; file_bytes: number }) =>
+  script.address !== ""
+    ? Publr.t("Loads from {address}", { address: script.address })
+    : Publr.t("A file inside the plugin, {size} KB", { size: Math.max(1, Math.round(script.file_bytes / 1024)) });
 
 const state_word = (state: string) =>
   state === "granted"
@@ -79,7 +83,7 @@ const connection_word = (status: string) =>
 
 /** A plugin's overview: whether it runs, what it says about itself, and a summary of each
  * part of it, read only, each with Manage to the page where it changes: its permissions by
- * risk, its secrets, its connections, what it adds to every page, and its data. */
+ * risk, its secrets, its connections, what it adds to its pages' head and body, and its data. */
 export function Plugin({
   head,
   kept,
@@ -207,13 +211,22 @@ export function Plugin({
         </IndexSection>
       )}
       {scripts.length > 0 && (
-        <IndexSection title={Publr.t("Adds to every page")} actions={<PluginManageButton href={scripts_href} />} padded>
+        <IndexSection
+          title={Publr.t("Page head and body")}
+          description={Publr.t("What it adds to the head and body of your site's pages: scripts, styles and tags, such as analytics or a chat widget.")}
+          actions={<PluginManageButton href={scripts_href} />}
+          padded
+        >
           <div class="flex flex-col gap-3">
             {scripts.map((script) => (
               <PluginSummaryLine
                 end={
                   <Text as="span" variant="body-sm" tone="muted">
-                    {script.approved ? Publr.t("On your pages") : Publr.t("Not on your pages")}
+                    {!script.approved
+                      ? Publr.t("Not on your pages")
+                      : !script.ready
+                        ? Publr.t("Needs settings")
+                        : Publr.t("On your pages")}
                   </Text>
                 }
               >

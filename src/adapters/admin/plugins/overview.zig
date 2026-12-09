@@ -1,6 +1,6 @@
 //! A plugin's overview: whether it runs and what it says about itself, then a summary of each
 //! part of it, read only, each with Manage to the page where it changes: its permissions by
-//! risk, its secrets, its connections, what it adds to every page, its data.
+//! risk, its secrets, its connections, what it adds to its pages' head and body, its data.
 const std = @import("std");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
