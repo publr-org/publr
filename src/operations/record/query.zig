@@ -10,6 +10,7 @@ const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const access = @import("../document/access.zig");
 const query_dataset = @import("query_dataset.zig");
+const reads_module = @import("query_dataset/reads.zig");
 const internal_operations = @import("../internal.zig");
 const changes = @import("../project/changes.zig");
 const term_operations = @import("../term.zig");
@@ -68,11 +69,24 @@ pub const Query = struct {
             .strings_are_references = true,
             .work_steps = work_budget(ctx),
         };
-        // A prepared query comes parsed; any other is parsed here.
-        const answered = if (kept_of(ctx, in.query)) |prepared|
-            groq.run(arena, &prepared.query, source.dataset(), &problem, options)
-        else
-            groq.execute(arena, in.query, source.dataset(), &problem, options);
+        // A prepared query comes parsed; any other is parsed here, once.
+        const parsed = kept_parse_of(ctx, in.query) orelse blk: {
+            const made = groq.parse(arena, in.query, &problem) catch |err| {
+                return refused(ctx, err, problem, source.refused_type);
+            };
+            const kept = arena.create(groq.tree.Query) catch return error.OutOfMemory;
+
+            kept.* = made;
+
+            break :blk kept;
+        };
+        // Its virtual fields are worked out only where it reads them.
+        const reads = try reads_module.of(arena, parsed);
+
+        source.expand = reads.expands();
+        source.expand_fields = reads.expand_fields();
+
+        const answered = groq.run(arena, parsed, source.dataset(), &problem, options);
         const answer = answered catch |err| return refused(ctx, err, problem, source.refused_type);
         const text = groq.values.to_json(arena, answer.value) catch return error.OutOfMemory;
 
@@ -94,6 +108,12 @@ pub const Query = struct {
         };
     }
 };
+
+fn kept_parse_of(ctx: *const Ctx, text: []const u8) ?*const groq.tree.Query {
+    const prepared = kept_of(ctx, text) orelse return null;
+
+    return &prepared.query;
+}
 
 /// The parse `publr.query.prepare` kept for this very text, if it handed one over.
 fn kept_of(ctx: *const Ctx, text: []const u8) ?*const groq.Prepared {

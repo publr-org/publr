@@ -94,7 +94,9 @@ ids, saved like a multiple reference. Reads (`record get`, `record list` with do
 queries, templates) give the full records in that order, the ones not yet ordered after in
 the order they were made; only those the reader may read, one level deep, and the first 50
 of them. A record with more lists the rest with a query of their type (`*[_type ==
-"variant" && product == $id]`), a page at a time.
+"variant" && product == $id]`), a page at a time. A query works the field out only when it
+reads it: when it names `variants`, or when whole records reach its answer; `*[_type ==
+"product"]{ title, slug }` reads no variant at all.
 
 The editor shows it as a multiple reference: a card per record, reordered, removed,
 linked or created in the drawer. Saving the list writes the difference into the records

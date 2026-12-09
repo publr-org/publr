@@ -192,13 +192,50 @@ pub fn resolve(
     std.debug.assert(fields.len <= field.fields_max);
     std.debug.assert(wanted.len <= dimensions_max);
 
-    if (document != .object) {
+    // A document is assembled with `@` keys only for fields that vary: when none does, it
+    // reads the same in every combination and is handed back as it is, never copied.
+    if (document != .object or !varies(fields)) {
         return document;
     }
 
     const ranking: Ranking = .of(wanted);
 
     return resolve_object(arena, fields, document.object, &ranking);
+}
+
+/// Whether any field, at any depth, varies by a dimension. Past `depth_max` levels of
+/// groups it answers yes, so the document is read in full.
+pub fn varies(fields: []const Def) bool {
+    std.debug.assert(fields.len <= field.fields_max);
+
+    const depth_max = 32;
+    var stack: [depth_max][]const Def = undefined;
+    var depth: u32 = 1;
+
+    stack[0] = fields;
+
+    while (depth > 0) {
+        depth -= 1;
+
+        for (stack[depth]) |def| {
+            if (def.dimensions.len > 0) {
+                return true;
+            }
+
+            if (def.fields.len > 0) {
+                if (depth == depth_max) {
+                    return true;
+                }
+
+                stack[depth] = def.fields;
+                depth += 1;
+            }
+        }
+    }
+
+    std.debug.assert(depth == 0);
+
+    return false;
 }
 
 fn resolve_object(
@@ -255,7 +292,7 @@ fn resolve_value(
     std.debug.assert(def.name.len > 0);
     std.debug.assert(ranking.len <= dimensions_max);
 
-    if (def.fields.len == 0 or !field.is_container(def.kind)) {
+    if (def.fields.len == 0 or !field.is_container(def.kind) or !varies(def.fields)) {
         return value;
     }
 

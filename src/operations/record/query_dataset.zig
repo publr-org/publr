@@ -72,6 +72,12 @@ pub const Source = struct {
     /// What the caller may read of accounts, documents of `_type == "user"`.
     users: users.Reach = .none,
     read: u32 = 0,
+    /// Whether the query reads any virtual field (`query_dataset/reads.zig`), and which:
+    /// empty names every one.
+    expand: bool = true,
+    expand_fields: []const []const u8 = &.{},
+    /// What each `->` found, by id: a record followed from many rows is read once a query.
+    followed: std.StringHashMapUnmanaged(groq.Found) = .empty,
 
     const vtable: groq.Dataset.VTable = .{
         .everything = &everything,
@@ -334,6 +340,8 @@ pub const Source = struct {
             .limit = window.size,
             .offset = window.offset,
             .documents = true,
+            .expand = source.expand,
+            .expand_fields = source.expand_fields,
         }) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.NotFound, error.Denied, error.Invalid => return 0,
@@ -574,6 +582,28 @@ pub const Source = struct {
         if (id.len == 0 or id.len > 64) {
             return .missing;
         }
+
+        // The query's own arena holds what was found for as long as the query runs.
+        if (source.followed.get(id)) |known| {
+            return known;
+        }
+
+        const found = try source.find_new(arena, id);
+        const key = try arena.dupe(u8, id);
+
+        try source.followed.put(arena, key, found);
+
+        std.debug.assert(source.followed.count() > 0);
+
+        return found;
+    }
+
+    fn find_new(
+        source: *Source,
+        arena: std.mem.Allocator,
+        id: []const u8,
+    ) groq.DatasetError!groq.Found {
+        std.debug.assert(id.len > 0 and id.len <= 64);
 
         if (source.users != .none) {
             if (try users.one(source.ctx, arena, source.users, id)) |account| {

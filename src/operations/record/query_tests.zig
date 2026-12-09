@@ -442,6 +442,37 @@ test "virtual: an author's books are the books pointing at it, in the order kept
     try std.testing.expectEqualStrings(ada_id, nested.result.text);
 }
 
+test "virtual: a page of authors reads its books together, each placed with its own author" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+
+    admin.parent = admin.allocate_operation_id();
+
+    const grace = try create(&admin, "author", "{\"name\":\"Grace\"}", "published");
+
+    _ = try create(&admin, "book", try book(&admin, "Third", 7, grace), "published");
+
+    var visitor = library.harness.ctx(.anonymous);
+    const shelves = try ask(
+        &visitor,
+        "*[_type == \"author\"] | order(name asc){ name, \"titles\": books[].title }",
+    );
+
+    try std.testing.expectEqualStrings(
+        "[{\"name\":\"Ada\",\"titles\":[\"First\",\"Second\"]}," ++
+            "{\"name\":\"Grace\",\"titles\":[\"Third\"]}]",
+        shelves.result.text,
+    );
+
+    // A query that does not read `books` answers the same without them.
+    const names = try ask(&visitor, "*[_type == \"author\"] | order(name asc).name");
+
+    try std.testing.expectEqualStrings("[\"Ada\",\"Grace\"]", names.result.text);
+}
+
 test "virtual: saving the list repoints the records it adds and leaves out" {
     var library: Library = .{};
     try library.init();

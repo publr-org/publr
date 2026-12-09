@@ -46,7 +46,13 @@ fn with_placed(ctx: *Ctx, row: store.content_types.Row) Error!store.content_type
     std.debug.assert(row.def.fields.len <= model.field.fields_max);
 
     const placed = try on_type.of(ctx, row.def, .{});
-    var fields: std.ArrayList(model.field.Def) = .empty;
+    const groups = try placed_groups.fields_of(ctx, row.def.handle);
+    // Laid once at its full size: a field is large, and a list grown in an arena keeps every
+    // outgrown copy.
+    const most = @min(row.def.fields.len + placed.len + groups.len, model.field.fields_max);
+    var fields = std.ArrayList(model.field.Def).initCapacity(ctx.arena, most) catch {
+        return error.OutOfMemory;
+    };
 
     try fields.appendSlice(ctx.arena, row.def.fields);
 
@@ -69,7 +75,7 @@ fn with_placed(ctx: *Ctx, row: store.content_types.Row) Error!store.content_type
     }
 
     // Plugins' groups placed on the type's records, each under its own name.
-    for (try placed_groups.fields_of(ctx, row.def.handle)) |group| {
+    for (groups) |group| {
         if (fields.items.len == model.field.fields_max or has_field(fields.items, group.name)) {
             continue;
         }
@@ -417,10 +423,7 @@ pub const Get = struct {
         // What a site or the API reads shows virtual fields worked out; the editor gets
         // what they keep, to save it back.
         if (in.purpose == .delivery) {
-            var one = [_][]const u8{got.document.text};
-
-            try virtual.expand(ctx, &.{got.record}, &one, &.{});
-            got.document.text = one[0];
+            got.document.text = try virtual.expand_one(ctx, got.record, got.document.text);
         } else {
             const kept = got.document.text;
 
@@ -542,7 +545,8 @@ pub const List = struct {
             else
                 "",
         };
-        const listed = try crud.list(ctx, granted, input);
+        var found_types: @import("document/listed.zig").Types = .{};
+        const listed = try crud.list_typed(ctx, granted, input, &found_types);
         const total: ?u32 = if (in.count) try crud.count(ctx, granted, input) else null;
         const resolving = wanted != null and wanted.?.len > 0;
 
@@ -553,20 +557,28 @@ pub const List = struct {
             };
         }
 
+        // Each document is a value from here on, written as JSON once, as the answer; each
+        // listed type is found once and handed to every step.
         var told: @import("document/listed.zig").Told = .empty;
         const read = if (crud.reads_latest(ctx))
-            try domain.listed.edit_documents_of(ctx, granted, listed, &told)
+            try domain.listed.edit_values_of(ctx, granted, listed, &told, &found_types)
         else
-            try domain.listed.documents_of(ctx, listed, &told);
+            try domain.listed.values_of(ctx, listed, &told, &found_types);
         var records_shown: []const Record = listed;
         var documents = read;
 
         if (wanted) |pairs| {
             const kept = try domain.dimensions.kept_in(ctx, listed, read, pairs);
 
-            try domain.dimensions.resolve_listed(ctx, kept.records, kept.texts, pairs);
+            try domain.dimensions.resolve_values(
+                ctx,
+                kept.records,
+                kept.documents,
+                pairs,
+                &found_types,
+            );
             records_shown = kept.records;
-            documents = kept.texts;
+            documents = kept.documents;
         }
 
         if (!in.documents) {
@@ -577,17 +589,22 @@ pub const List = struct {
         }
 
         if (in.expand) {
-            const writable = @constCast(documents);
             const clauses = try virtual.kept_clauses(ctx.arena, in.filters);
 
-            try virtual.expand(ctx, records_shown, writable, clauses);
+            try virtual.expand(ctx, records_shown, documents, .{
+                .clauses = clauses,
+                .types = &found_types,
+                .only = in.expand_fields,
+            });
         }
 
-        try remote_view.view_all(ctx, granted, records_shown, @constCast(documents));
+        try remote_view.view_all(ctx, granted, records_shown, documents);
+
+        const texts = try domain.listed.texts_of(ctx, documents);
 
         return .{
             .records = records_shown,
-            .documents = try sdk.operation.Json.list(ctx.arena, documents),
+            .documents = try sdk.operation.Json.list(ctx.arena, texts),
             .restricted = try restricted_in(ctx, records_shown, &told),
             .total = total,
         };

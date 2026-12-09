@@ -287,6 +287,19 @@ pub fn Of(comptime Domain: type) type {
         pub const same_as_live = @import("save.zig").Of(Domain).same_as_live;
 
         pub fn list(ctx: *Ctx, granted: *const Grant, in: ListInput) Error![]const Record {
+            var types: @import("listed.zig").Types = .{};
+
+            return list_typed(ctx, granted, in, &types);
+        }
+
+        /// `list`, the one type it covers kept in `types` for the read's later steps: the
+        /// type is decoded once for the whole read.
+        pub fn list_typed(
+            ctx: *Ctx,
+            granted: *const Grant,
+            in: ListInput,
+            types: *@import("listed.zig").Types,
+        ) Error![]const Record {
             if (in.definitions.len > 64 << 10) {
                 return error.Invalid;
             }
@@ -312,6 +325,10 @@ pub fn Of(comptime Domain: type) type {
 
             if (span.briefs.len == 0) {
                 return &.{};
+            }
+
+            if (span.single) |single| {
+                types.keep(span.briefs[0].id, single);
             }
 
             var statuses_buffer: [model.status.statuses_max][]const u8 = undefined;

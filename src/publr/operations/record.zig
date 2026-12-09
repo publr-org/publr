@@ -263,6 +263,9 @@ pub const List = struct {
         documents: bool = false,
         /// With `documents`: virtual fields worked out (`false` reads what they keep).
         expand: bool = true,
+        /// With `expand`: only the virtual fields named here are worked out; empty works out
+        /// every one.
+        expand_fields: []const []const u8 = &.{},
         /// With `documents`: `edit` gives the pending copy of a record with changes.
         purpose: Purpose = .delivery,
         dimensions: Dimensions = .{},
@@ -324,6 +327,7 @@ pub const List = struct {
             "(before per-record checks a plugin's grant adds)",
         .documents = "Also return each record's live document, read with the page in one go",
         .expand = "With documents: virtual fields as the records they stand for (default)",
+        .expand_fields = "With expand: only these virtual fields (every one when empty)",
         .purpose = "With documents: `edit` reads pending copies where there are changes",
         .dimensions = "Titles, slugs and documents in a combination: `--language pl` (and a " ++
             "flag per other dimension); `slug` then matches that language's slug first",

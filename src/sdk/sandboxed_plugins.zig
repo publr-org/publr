@@ -237,6 +237,13 @@ pub const SandboxedPlugins = struct {
             plugin: []const u8,
         ) Error!?@import("plugin_access.zig").Access,
         hooked: *const fn (context: *anyopaque, hook_stage: Stage, name: []const u8) bool,
+        /// Whether a hook would hear a call of `name` whose input names the type `type_name`.
+        hooked_for: *const fn (
+            context: *anyopaque,
+            hook_stage: Stage,
+            name: []const u8,
+            type_name: []const u8,
+        ) bool,
         before: *const fn (
             context: *anyopaque,
             ctx: *Ctx,
@@ -614,6 +621,20 @@ pub const SandboxedPlugins = struct {
         std.debug.assert(name.len <= operation.name_len_max);
 
         return sandboxed.vtable.hooked(sandboxed.context, hook_stage, name);
+    }
+
+    /// Whether any hook at `hook_stage` on `name` hears a call about the type `type_name`:
+    /// one about no type, or about this one. Asked before the call is written out for them.
+    pub fn hooked_for(
+        sandboxed: *const SandboxedPlugins,
+        hook_stage: Stage,
+        name: []const u8,
+        type_name: []const u8,
+    ) bool {
+        std.debug.assert(name.len > 0);
+        std.debug.assert(type_name.len > 0);
+
+        return sandboxed.vtable.hooked_for(sandboxed.context, hook_stage, name, type_name);
     }
 
     pub fn before(

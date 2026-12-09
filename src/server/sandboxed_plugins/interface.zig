@@ -38,6 +38,7 @@ pub const vtable: sdk.sandboxed_plugins.SandboxedPlugins.VTable = .{
     .json_of = &json_of,
     .text_field = &text_field,
     .hooked = &hooks.hooked,
+    .hooked_for = &hooks.hooked_for,
     .before = &hooks.before,
     .after = &hooks.after,
     .event = &hooks.event,

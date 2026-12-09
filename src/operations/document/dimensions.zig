@@ -15,6 +15,7 @@ const Record = store.documents.Record;
 const Value = std.json.Value;
 const dimension = model.dimension;
 const Pair = dimension.Pair;
+const Types = @import("listed.zig").Types;
 
 pub fn Of(comptime Domain: type) type {
     return struct {
@@ -96,53 +97,33 @@ pub fn Of(comptime Domain: type) type {
             return "";
         }
 
-        /// One document read in `wanted`, as JSON text.
-        pub fn resolve_text(
-            ctx: *Ctx,
-            def: model.content_type.Def,
-            text: []const u8,
-            wanted: []const Pair,
-        ) Error![]const u8 {
-            std.debug.assert(text.len > 0);
-            std.debug.assert(wanted.len <= dimension.dimensions_max);
-
-            const parsed = @import("../../lib/json.zig").parse(Value, ctx.arena, text, .{}) catch {
-                return error.Invalid;
-            };
-            const resolved = try dimension.resolve.resolve(ctx.arena, def.fields, parsed, wanted);
-
-            return std.json.Stringify.valueAlloc(ctx.arena, resolved, .{}) catch {
-                return error.OutOfMemory;
-            };
-        }
-
         /// The listed documents read in `wanted`, each record's title and slug from its own,
-        /// each in what its record puts live of it (`read_as`).
-        pub fn resolve_listed(
+        /// each in what its record puts live of it (`read_as`): worked on in place, never
+        /// written out and read again. `types` holds the page's types the read found.
+        pub fn resolve_values(
             ctx: *Ctx,
             records: []Record,
-            texts: [][]const u8,
+            documents: []Value,
             wanted: []const Pair,
+            types: *Types,
         ) Error!void {
-            std.debug.assert(records.len == texts.len);
+            std.debug.assert(records.len == documents.len);
             std.debug.assert(wanted.len <= dimension.dimensions_max);
 
-            var cached_type: []const u8 = "";
-            var cached_def: model.content_type.Def = undefined;
             var out: [dimension.dimensions_max]Pair = undefined;
 
-            for (records, texts) |*record, *text| {
-                if (!std.mem.eql(u8, cached_type, record.type_id)) {
+            for (records, documents) |*record, *document| {
+                const def = types.known(record.type_id) orelse blk: {
                     const row = try definitions.find(ctx, record.type_id) orelse continue;
 
-                    cached_type = record.type_id;
-                    cached_def = row.def;
-                }
+                    types.keep(record.type_id, row.def);
 
+                    break :blk row.def;
+                };
                 const read = read_as(ctx, record.*, wanted, &out) orelse wanted;
 
-                text.* = try resolve_text(ctx, cached_def, text.*, read);
-                try retitle(ctx, cached_def, record, text.*);
+                document.* = try dimension.resolve.resolve(ctx.arena, def.fields, document.*, read);
+                retitle(def, record, document.*);
             }
         }
 
@@ -170,14 +151,14 @@ pub fn Of(comptime Domain: type) type {
         pub fn kept_in(
             ctx: *Ctx,
             records: []const Record,
-            texts: []const []const u8,
+            documents: []const Value,
             wanted: []const Pair,
         ) Error!Kept {
-            std.debug.assert(records.len == texts.len);
+            std.debug.assert(records.len == documents.len);
             std.debug.assert(wanted.len <= dimension.dimensions_max);
 
             var kept_records: std.ArrayList(Record) = .empty;
-            var kept_texts: std.ArrayList([]const u8) = .empty;
+            var kept_documents: std.ArrayList(Value) = .empty;
             // Only the site leaves held back records out: the admin lists every one.
             const for_site = ctx.delivery or ctx.preview;
             var out: [dimension.dimensions_max]Pair = undefined;
@@ -185,30 +166,30 @@ pub fn Of(comptime Domain: type) type {
             if (!for_site) {
                 return .{
                     .records = ctx.arena.dupe(Record, records) catch return error.OutOfMemory,
-                    .texts = ctx.arena.dupe([]const u8, texts) catch return error.OutOfMemory,
+                    .documents = ctx.arena.dupe(Value, documents) catch return error.OutOfMemory,
                 };
             }
 
-            for (records, texts) |record, text| {
+            for (records, documents) |record, document| {
                 if (read_as(ctx, record, wanted, &out) != null) {
                     kept_records.append(ctx.arena, record) catch return error.OutOfMemory;
-                    kept_texts.append(ctx.arena, text) catch return error.OutOfMemory;
+                    kept_documents.append(ctx.arena, document) catch return error.OutOfMemory;
                 }
             }
 
             return .{
                 .records = kept_records.items,
-                .texts = kept_texts.items,
+                .documents = kept_documents.items,
             };
         }
 
         pub const Kept = struct {
             records: []Record,
-            texts: [][]const u8,
+            documents: []Value,
         };
 
         /// One record's document read in `wanted`, its title and slug from it; not found
-        /// where it holds itself back.
+        /// where it holds itself back. Read once, written once.
         pub fn resolve_one(
             ctx: *Ctx,
             record: *Record,
@@ -221,26 +202,25 @@ pub fn Of(comptime Domain: type) type {
             const row = try definitions.find(ctx, record.type_id) orelse return error.NotFound;
             var out: [dimension.dimensions_max]Pair = undefined;
             const read = read_as(ctx, record.*, wanted, &out) orelse return error.NotFound;
+            const json = @import("../../lib/json.zig");
+            const parsed = json.parse(Value, ctx.arena, text.*, .{}) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
+            const resolved = try dimension.resolve.resolve(ctx.arena, row.def.fields, parsed, read);
 
-            text.* = try resolve_text(ctx, row.def, text.*, read);
-            try retitle(ctx, row.def, record, text.*);
+            retitle(row.def, record, resolved);
+            text.* = std.json.Stringify.valueAlloc(ctx.arena, resolved, .{}) catch {
+                return error.OutOfMemory;
+            };
         }
 
-        fn retitle(
-            ctx: *Ctx,
-            def: model.content_type.Def,
-            record: *Record,
-            text: []const u8,
-        ) Error!void {
-            std.debug.assert(text.len > 0);
+        /// The record's title and slug as its resolved document has them.
+        fn retitle(def: model.content_type.Def, record: *Record, document: Value) void {
             std.debug.assert(record.id.len > 0);
+            std.debug.assert(def.handle.len > 0);
 
-            const parsed = @import("../../lib/json.zig").parse(Value, ctx.arena, text, .{}) catch {
-                return error.Invalid;
-            };
-
-            record.title = model.document.title_of(def, parsed) catch record.title;
-            record.slug = model.document.slug_of(def, parsed) orelse record.slug;
+            record.title = model.document.title_of(def, document) catch record.title;
+            record.slug = model.document.slug_of(def, document) orelse record.slug;
         }
     };
 }

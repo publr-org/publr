@@ -143,9 +143,11 @@ pub fn Of(comptime Domain: type) type {
             }) catch "";
 
             const cache = ctx.definitions orelse return find_uncached(ctx, handle_or_id);
-            const arena = cache.arena_for(ctx.arena, ctx.scratch_set_aside) orelse {
+            // A read on the scratch or on the calls' scratch (children read within a query's
+            // page) keeps what it decodes in the request's arena all the same.
+            const arena = cache.arena_for(ctx.arena, ctx.scratch_set_aside) orelse
+                cache.arena_for(ctx.arena, ctx.calls_set_aside) orelse
                 return find_uncached(ctx, handle_or_id);
-            };
 
             if (key.len == 0) {
                 return find_uncached(ctx, handle_or_id);

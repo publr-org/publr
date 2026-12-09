@@ -2116,6 +2116,12 @@ pub fn SDK(comptime registry: Registry) type {
             std.debug.assert(ctx.parent != null);
             std.debug.assert(Operation.name.len > 0);
 
+            if (type_named(Operation.In, in)) |named| {
+                if (!sandboxed.hooked_for(.before, Operation.name, named)) {
+                    return in;
+                }
+            }
+
             const input = try stringify(ctx.arena, in);
             const answered = try sandboxed.before(ctx, Operation.name, .{
                 .json = input,
@@ -2127,6 +2133,25 @@ pub fn SDK(comptime registry: Registry) type {
             }) catch error.Invalid;
         }
 
+        /// The type a call's input names in its `type` field, when it names one.
+        fn type_named(comptime In: type, in: In) ?[]const u8 {
+            std.debug.assert(@typeInfo(In) == .@"struct");
+
+            if (comptime !@hasField(In, "type")) {
+                return null;
+            }
+
+            const FieldType = @TypeOf(@field(in, "type"));
+            const named: ?[]const u8 = if (comptime FieldType == []const u8)
+                in.type
+            else if (comptime FieldType == ?[]const u8)
+                in.type
+            else
+                null;
+
+            return if (named) |text| (if (text.len > 0) text else null) else null;
+        }
+
         pub fn runtime_after(
             ctx: *Ctx,
             sandboxed: *const sandboxed_plugins.SandboxedPlugins,
@@ -2136,6 +2161,13 @@ pub fn SDK(comptime registry: Registry) type {
         ) Error!void {
             std.debug.assert(ctx.parent != null);
             std.debug.assert(Operation.name.len > 0);
+
+            // A call about a type no hook here is about is never written out for them.
+            if (type_named(Operation.In, in)) |named| {
+                if (!sandboxed.hooked_for(.after, Operation.name, named)) {
+                    return;
+                }
+            }
 
             const input = try stringify(ctx.arena, in);
             const output = try stringify(ctx.arena, out);

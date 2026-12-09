@@ -15,6 +15,44 @@ const Record = store.documents.Record;
 /// The fields each record's reader is told were left out (`restricted`), by record id.
 pub const Told = std.StringHashMapUnmanaged([]const []const u8);
 
+/// The types of a page of records, each found once for the read and handed to every step
+/// that works on the page's documents (assembling, dimensions, virtual fields).
+pub const Types = struct {
+    ids: [types_max][]const u8 = undefined,
+    defs: [types_max]model.content_type.Def = undefined,
+    len: u32 = 0,
+
+    pub const types_max = 16;
+
+    /// The type `type_id` names, when the read found it already.
+    pub fn known(types: *const Types, type_id: []const u8) ?model.content_type.Def {
+        std.debug.assert(types.len <= types_max);
+        std.debug.assert(type_id.len > 0);
+
+        for (types.ids[0..types.len], types.defs[0..types.len]) |id, def| {
+            if (std.mem.eql(u8, id, type_id)) {
+                return def;
+            }
+        }
+
+        return null;
+    }
+
+    /// Kept for the read's later steps; past `types_max` types they find their own.
+    pub fn keep(types: *Types, type_id: []const u8, def: model.content_type.Def) void {
+        std.debug.assert(type_id.len > 0);
+        std.debug.assert(def.handle.len > 0);
+
+        if (types.len == types_max or types.known(type_id) != null) {
+            return;
+        }
+
+        types.ids[types.len] = type_id;
+        types.defs[types.len] = def;
+        types.len += 1;
+    }
+};
+
 pub fn Of(comptime Domain: type) type {
     return struct {
         const values = Domain.values;
@@ -26,20 +64,46 @@ pub fn Of(comptime Domain: type) type {
             records: []const Record,
             told: ?*Told,
         ) Error![]const []const u8 {
-            return documents_in(ctx, records, values.live, told);
+            var types: Types = .{};
+
+            return texts_of(ctx, try values_in(ctx, records, values.live, told, &types));
         }
 
-        /// What an editor sees: the pending copy of a record with unpublished changes, the
-        /// live document of the others and of a type `granted` reads live only.
+        /// What an editor sees, as JSON text (`edit_values_of`).
         pub fn edit_documents_of(
             ctx: *Ctx,
             granted: *const sdk.Grant,
             records: []const Record,
             told: ?*Told,
         ) Error![]const []const u8 {
+            var types: Types = .{};
+
+            return texts_of(ctx, try edit_values_of(ctx, granted, records, told, &types));
+        }
+
+        /// Each record's live document, in the records' order; the types found kept in
+        /// `types` for the read's later steps.
+        pub fn values_of(
+            ctx: *Ctx,
+            records: []const Record,
+            told: ?*Told,
+            types: *Types,
+        ) Error![]std.json.Value {
+            return values_in(ctx, records, values.live, told, types);
+        }
+
+        /// What an editor sees: the pending copy of a record with unpublished changes, the
+        /// live document of the others and of a type `granted` reads live only.
+        pub fn edit_values_of(
+            ctx: *Ctx,
+            granted: *const sdk.Grant,
+            records: []const Record,
+            told: ?*Told,
+            types: *Types,
+        ) Error![]std.json.Value {
             std.debug.assert(records.len <= 1024);
 
-            const live = try documents_in(ctx, records, values.live, told);
+            const live = try values_in(ctx, records, values.live, told, types);
             var changed: std.ArrayList(Record) = .empty;
             const pending_of = try ctx.arena.alloc(bool, records.len);
 
@@ -55,15 +119,31 @@ pub fn Of(comptime Domain: type) type {
                 return live;
             }
 
-            const pending = try documents_in(ctx, changed.items, values.pending, told);
-            const texts = @constCast(live);
+            const pending = try values_in(ctx, changed.items, values.pending, told, types);
             var next: u32 = 0;
 
-            for (pending_of, texts) |is_pending, *text| {
+            for (pending_of, live) |is_pending, *document| {
                 if (is_pending) {
-                    text.* = pending[next];
+                    document.* = pending[next];
                     next += 1;
                 }
+            }
+
+            return live;
+        }
+
+        /// Each value written as JSON text, once, where the read hands its documents on.
+        pub fn texts_of(ctx: *Ctx, documents: []const std.json.Value) Error![]const []const u8 {
+            std.debug.assert(documents.len <= 1024);
+
+            const texts = ctx.arena.alloc([]const u8, documents.len) catch {
+                return error.OutOfMemory;
+            };
+
+            for (documents, texts) |document, *text| {
+                text.* = std.json.Stringify.valueAlloc(ctx.arena, document, .{}) catch {
+                    return error.OutOfMemory;
+                };
             }
 
             return texts;
@@ -81,12 +161,13 @@ pub fn Of(comptime Domain: type) type {
             return granted.live_only_on(type_row.def.handle, type_row.def.public);
         }
 
-        fn documents_in(
+        fn values_in(
             ctx: *Ctx,
             records: []const Record,
             slot: []const u8,
             told: ?*Told,
-        ) Error![]const []const u8 {
+            types: *Types,
+        ) Error![]std.json.Value {
             std.debug.assert(records.len <= 1024);
             std.debug.assert(ctx.now_ms >= 0);
 
@@ -98,21 +179,20 @@ pub fn Of(comptime Domain: type) type {
 
             const owned = try values.read_many(ctx.db, ctx.arena, ids, slot);
             const grouped = try group(ctx, owned);
-            const texts = ctx.arena.alloc([]const u8, records.len) catch {
+            const documents = ctx.arena.alloc(std.json.Value, records.len) catch {
                 return error.OutOfMemory;
             };
-            var cached_type: []const u8 = "";
-            var cached_def: store.definitions.Def = undefined;
 
-            for (records, texts) |record, *text| {
-                if (!std.mem.eql(u8, cached_type, record.type_id)) {
+            for (records, documents) |record, *document| {
+                const cached_def = types.known(record.type_id) orelse blk: {
                     const found = try definitions.find(ctx, record.type_id) orelse {
                         return error.NotFound;
                     };
 
-                    cached_type = record.type_id;
-                    cached_def = found.def;
-                }
+                    types.keep(record.type_id, found.def);
+
+                    break :blk found.def;
+                };
 
                 const stored = grouped.get(record.id) orelse &.{};
                 const rows = try @import("sealing.zig").opened(ctx, cached_def, record.id, stored);
@@ -134,37 +214,32 @@ pub fn Of(comptime Domain: type) type {
                     into.put(ctx.arena, record.id, names) catch return error.OutOfMemory;
                 }
 
-                text.* = std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch {
-                    return error.OutOfMemory;
-                };
+                document.* = parsed;
             }
 
-            return texts;
+            return documents;
         }
 
-        /// The page's rows by record: they come grouped, so each record is one slice.
+        /// The page's rows by record: they come grouped, so each record's are one slice of
+        /// the rows read, taken where they lie.
         fn group(
             ctx: *Ctx,
-            owned: []const store.document_values.Owned,
+            many: store.document_values.Many,
         ) Error!std.StringHashMapUnmanaged([]const model.document.Row) {
-            std.debug.assert(owned.len < 1 << 24);
+            std.debug.assert(many.records.len == many.rows.len);
+            std.debug.assert(many.rows.len < 1 << 24);
 
             var map: std.StringHashMapUnmanaged([]const model.document.Row) = .empty;
-            const rows = ctx.arena.alloc(model.document.Row, owned.len) catch {
-                return error.OutOfMemory;
-            };
             var start: u32 = 0;
 
-            for (owned, rows, 0..) |item, *row, index| {
-                row.* = item.row;
-
-                const last = index + 1 == owned.len or
-                    !std.mem.eql(u8, owned[index + 1].record, item.record);
+            for (many.records, 0..) |record, index| {
+                const last = index + 1 == many.records.len or
+                    !std.mem.eql(u8, many.records[index + 1], record);
 
                 if (last) {
                     const end: u32 = @intCast(index + 1);
 
-                    map.put(ctx.arena, item.record, rows[start..end]) catch {
+                    map.put(ctx.arena, record, many.rows[start..end]) catch {
                         return error.OutOfMemory;
                     };
                     start = end;

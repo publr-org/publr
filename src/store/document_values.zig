@@ -121,9 +121,11 @@ pub fn sealing_context(
 }
 
 /// A value row with the record it belongs to, from a read of many records.
-pub const Owned = struct {
-    record: []const u8,
-    row: Row,
+/// Many records' rows, read together: `rows[index]` belongs to `records[index]`, each
+/// record's rows one after another, so a record's are one slice of `rows`.
+pub const Many = struct {
+    records: []const []const u8,
+    rows: []const Row,
 };
 
 pub fn Store(comptime tables: tables_module.Tables) type {
@@ -492,6 +494,25 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return rows.items;
         }
 
+        /// How many rows `read_many` reads for these records (`ids`, a JSON list) in `slot`.
+        fn count_many(connection: *db.Db, ids: []const u8, slot: []const u8) Error!u32 {
+            std.debug.assert(ids.len > 2);
+            std.debug.assert(slot.len > 0);
+
+            var select = try connection.prepare(
+                "SELECT count(*) FROM " ++ table ++ " WHERE record IN " ++
+                    "(SELECT value FROM json_each(?1)) AND slot = ?2",
+            );
+            defer select.finalize();
+
+            try select.bind_text(1, ids);
+            try select.bind_text(2, slot);
+
+            std.debug.assert(try select.step());
+
+            return @intCast(select.read_int());
+        }
+
         /// The rows of many records' copies in `slot`, one query for a page of them:
         /// grouped by record, each record's in `field, ordinal` order.
         pub fn read_many(
@@ -499,17 +520,22 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             arena: std.mem.Allocator,
             record_ids: []const []const u8,
             slot: []const u8,
-        ) Error![]const Owned {
+        ) Error!Many {
             std.debug.assert(slot.len > 0);
             std.debug.assert(record_ids.len <= 1024);
 
             if (record_ids.len == 0) {
-                return &.{};
+                return .{
+                    .records = &.{},
+                    .rows = &.{},
+                };
             }
 
             const ids = std.json.Stringify.valueAlloc(arena, record_ids, .{}) catch {
                 return error.OutOfMemory;
             };
+            // Counted first and laid once: a list grown in an arena keeps every outgrown copy.
+            const count = try count_many(connection, ids, slot);
             var select = try connection.prepare(
                 "SELECT record, field, ordinal, value FROM " ++ table ++ " WHERE record IN " ++
                     "(SELECT value FROM json_each(?1)) AND slot = ?2 " ++
@@ -526,10 +552,17 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 ordinal: i64,
                 value: db.Any,
             };
-            var rows: std.ArrayList(Owned) = .empty;
+            const records = try arena.alloc([]const u8, count);
+            const rows = try arena.alloc(Row, count);
+            var taken: u32 = 0;
 
             while (try select.step()) {
-                std.debug.assert(rows.items.len < rows_max * record_ids.len);
+                std.debug.assert(taken < rows_max * record_ids.len);
+
+                // A row written since the count is left out: what was counted is the page.
+                if (taken == count) {
+                    break;
+                }
 
                 const cell = try select.read(Cell, arena);
                 const stored: Stored = switch (cell.value) {
@@ -545,17 +578,19 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                     .blob, .null => unreachable,
                 };
 
-                rows.append(arena, .{
-                    .record = cell.record,
-                    .row = .{
-                        .field = cell.field,
-                        .ordinal = cell.ordinal,
-                        .value = stored,
-                    },
-                }) catch return error.OutOfMemory;
+                records[taken] = cell.record;
+                rows[taken] = .{
+                    .field = cell.field,
+                    .ordinal = cell.ordinal,
+                    .value = stored,
+                };
+                taken += 1;
             }
 
-            return rows.items;
+            return .{
+                .records = records[0..taken],
+                .rows = rows[0..taken],
+            };
         }
 
         /// The records pointing at the target: through their live values, or (`editing`)

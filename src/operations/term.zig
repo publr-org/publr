@@ -347,20 +347,27 @@ pub const List = struct {
         }
 
         // A signed-in caller's documents are the latest copies, as `record.list` reads them.
+        var types: @import("document/listed.zig").Types = .{};
         const read = if (in.documents and crud.reads_latest(ctx))
-            try domain.listed.edit_documents_of(ctx, granted, listed, null)
+            try domain.listed.edit_values_of(ctx, granted, listed, null, &types)
         else
-            try domain.listed.documents_of(ctx, listed, null);
+            try domain.listed.values_of(ctx, listed, null, &types);
 
         if (resolving) {
-            const writable = @constCast(read);
-
-            try domain.dimensions.resolve_listed(ctx, @constCast(listed), writable, wanted.?);
+            try domain.dimensions.resolve_values(ctx, @constCast(listed), read, wanted.?, &types);
         }
+
+        if (!in.documents) {
+            return .{
+                .terms = listed,
+            };
+        }
+
+        const texts = try domain.listed.texts_of(ctx, read);
 
         return .{
             .terms = listed,
-            .documents = if (in.documents) try sdk.operation.Json.list(ctx.arena, read) else &.{},
+            .documents = try sdk.operation.Json.list(ctx.arena, texts),
         };
     }
 };

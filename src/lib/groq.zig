@@ -18,6 +18,8 @@ pub const Found = groq.Found;
 pub const values = groq.values;
 pub const evaluation = groq.evaluation;
 pub const datetimes = groq.datetimes;
+pub const parse = groq.parse;
+pub const tree = groq.tree;
 
 /// Why a prepared query is refused, read before any parameter has a value: its syntax and
 /// the rules GROQ checks before a query runs (functions known, `asc` inside `order()`);

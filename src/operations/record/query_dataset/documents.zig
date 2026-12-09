@@ -76,10 +76,10 @@ pub fn document_of(
         try builder.put(arena, "parent", parent);
     }
 
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch |err| {
+    // Read straight into the query's values: the document crosses in one step.
+    const converted = @import("json_values.zig").read(arena, text) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else error.DatasetFailed;
     };
-    const converted = try groq.values.from_json(arena, parsed);
 
     if (converted == .object) {
         for (converted.object.keys, converted.object.values) |key, held| {

@@ -42,6 +42,43 @@ pub fn hooked(context: *anyopaque, hook_stage: sdk.sandboxed_plugins.Stage, name
     return host.hooks.contains(key);
 }
 
+/// Whether a hook at `hook_stage` on `name` hears a call whose input names `type_name`
+/// (`hears`): one about no type, or about this one. A modifier and an internal kind's hook
+/// are decided by `hears` on the call itself.
+pub fn hooked_for(
+    context: *anyopaque,
+    hook_stage: sdk.sandboxed_plugins.Stage,
+    name: []const u8,
+    type_name: []const u8,
+) bool {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(type_name.len > 0);
+
+    if (!hooked(context, hook_stage, name)) {
+        return false;
+    }
+
+    if (hook_stage == .modify or std.mem.startsWith(u8, name, "internal.")) {
+        return true;
+    }
+
+    const host = host_of(context);
+
+    for (targets_of(host, hook_stage, name)) |target| {
+        const manifest = &host.loaded.items[target.sandboxed_plugin].manifest;
+
+        std.debug.assert(target.entry >= manifest.operations.len);
+
+        const about = manifest.hooks[target.entry - manifest.operations.len].about;
+
+        if (about.len == 0 or std.mem.eql(u8, about, type_name)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 pub fn targets_of(
     host: *Host,
     hook_stage: sdk.sandboxed_plugins.Stage,

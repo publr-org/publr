@@ -27,8 +27,9 @@ pub fn view(
         }
     }
 
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, document, .{}) catch {
-        return error.Invalid;
+    const json = std.json;
+    const parsed = json.parseFromSliceLeaky(json.Value, ctx.arena, document, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
     };
 
     if (parsed != .object) {
@@ -48,12 +49,12 @@ pub fn view(
     });
 }
 
-/// `view` over a list's documents, in place.
+/// `view` over a list's documents, in place, each as the value it is.
 pub fn view_all(
     ctx: *Ctx,
     granted: *const Grant,
     records: []const @import("../record.zig").Record,
-    documents: [][]const u8,
+    documents: []std.json.Value,
 ) Error!void {
     std.debug.assert(records.len == documents.len);
 
@@ -62,7 +63,29 @@ pub fn view_all(
     }
 
     for (records, documents) |record, *document| {
-        document.* = try view(ctx, granted, record.type, document.*);
+        const fields = granted.remote_fields(record.type) orelse continue;
+
+        if (ctx.sandboxed_plugins) |sandboxed| {
+            if (sandboxed.remote_off(granted.remote_user, record.type)) {
+                return error.Unavailable;
+            }
+        }
+
+        if (document.* != .object) {
+            return error.Invalid;
+        }
+
+        var kept: std.json.ObjectMap = .empty;
+
+        for (fields) |field| {
+            if (document.object.get(field.name)) |value| {
+                kept.put(ctx.arena, field.name, value) catch return error.OutOfMemory;
+            }
+        }
+
+        document.* = .{
+            .object = kept,
+        };
     }
 }
 
