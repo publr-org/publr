@@ -68,7 +68,7 @@ pub fn call(
             response,
             .method_not_allowed,
             "MethodNotAllowed",
-            "Use POST: this operation changes something.",
+            "Use POST: every operation is called with POST, reads too.",
         );
     }
 

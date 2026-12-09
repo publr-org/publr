@@ -4,7 +4,8 @@
 //! it is. The other server serves under the prefix itself (its `--url` carries it), so the
 //! path goes on as it came. What goes on: the method, the path and query, every header but
 //! the hop-by-hop ones (the client's `Host` kept), `X-Forwarded-For` naming the visitor as
-//! this server sees them, and the body. What comes back: the status, every header but the
+//! this server sees them, and the body, read whole first even where a streamed route
+//! (`_actions`, uploads) would take it in pieces. What comes back: the status, every header but the
 //! framing ones (`Set-Cookie` as many times as it came), and the body.
 //!
 //! This server answers one request at a time, so it waits for the other one's whole answer:
@@ -69,6 +70,12 @@ pub fn Forwarding(comptime declared: []const route.DeclaredForward) type {
 
             inline for (declared) |one| {
                 if (std.mem.startsWith(u8, path, one.forward.prefix)) {
+                    // A streamed route under the prefix opens before the body is read:
+                    // the request comes back here with its body.
+                    if (ctx.whole_body()) {
+                        return;
+                    }
+
                     return answer(request, response, ctx, one.forward.port);
                 }
             }
@@ -427,6 +434,75 @@ test "a request under a forwarded prefix goes on as it came, and its answer come
     }
 
     try std.testing.expectEqual(@as(u32, 2), cookies);
+}
+
+/// A streamed route under the forwarded prefix, as `_actions` is under `/branches/`: never
+/// opened, since the forward takes the request whole.
+const never_streamed = struct {
+    fn open(_: *Request, _: *Response, _: *Context) anyerror!?*anyopaque {
+        return error.Opened;
+    }
+
+    fn write(_: *anyopaque, _: []const u8) anyerror!void {
+        return error.Opened;
+    }
+
+    fn finish(_: *anyopaque, _: *Response, _: *Context) anyerror!void {
+        return error.Opened;
+    }
+
+    fn abort(_: *anyopaque) void {}
+
+    const stream: http.Router.Stream = .{
+        .bytes_max = 1 << 20,
+        .open = &open,
+        .write = &write,
+        .finish = &finish,
+        .abort = &abort,
+    };
+};
+
+test "a body for a streamed route under a forwarded prefix goes on whole" {
+    const io = std.testing.io;
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const listen_at = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
+    var canned: Canned = .{
+        .server = try listen_at.listen(io, .{
+            .reuse_address = true,
+        }),
+        .answer_text = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+    };
+    defer canned.server.deinit(io);
+
+    const thread = try std.Thread.spawn(.{}, Canned.serve_once, .{&canned});
+    var harness: @import("../sdk.zig").testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    var project: Project = .{
+        .connection = &harness.fixture.connection,
+        .auth = &harness.auth,
+        .io = io,
+    };
+    var app = http.App.offline(.{});
+    app.user_data = &project;
+    app.router().use(&TestForwarding.middleware);
+    app.router().stream(.post, "/:language/:mount/_actions/:action", &never_streamed.stream);
+
+    const head = try std.fmt.allocPrint(arena, "POST /copies/{d}/_actions/app.w.ask HTTP/1.1\r\n" ++
+        "Host: h\r\nContent-Type: application/x-www-form-urlencoded\r\n" ++
+        "Content-Length: 9\r\n\r\n", .{canned.port()});
+    const answered = send(&app, arena, head, "lat=9&x=1");
+
+    thread.join();
+
+    const sent = canned.received[0..canned.received_len];
+
+    try std.testing.expectEqual(@as(u16, 200), answered.status.code());
+    try std.testing.expectEqualStrings("ok", answered.body);
+    try std.testing.expect(std.mem.indexOf(u8, sent, "Content-Length: 9\r\n") != null);
+    try std.testing.expect(std.mem.endsWith(u8, sent, "\r\n\r\nlat=9&x=1"));
 }
 
 test "a forwarded path no server answers is 404, and a path outside every prefix is core's" {
