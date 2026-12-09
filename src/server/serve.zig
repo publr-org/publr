@@ -1,6 +1,7 @@
 const std = @import("std");
 const transient_module = @import("sandboxed_plugins/transient.zig");
 const queue_worker = @import("queue_worker.zig");
+const pages_run = @import("pages_run.zig");
 const limits = @import("../model/limits.zig");
 const plugin_hooks = @import("plugin_hooks.zig");
 const server = @import("../server.zig");
@@ -227,14 +228,14 @@ fn serve_project(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !E
         update.served(init.io, init.arena.allocator(), db_path, version);
     }
 
-    var keeper = try keeper_of(init, db_path, &apps);
-    defer keeper.stop();
+    var beside = try beside_of(init, db_path, &apps, browser_dir == null);
+    defer beside.stop();
 
-    const worker = worker_of(init.io, &apps, &keeper, browser_dir == null, db_path, session);
+    const worker = worker_of(init.io, &apps, &beside, browser_dir == null, db_path, session);
     var plugins = try Plugins.of(&application);
 
     try listener.enable_shutdown_signals();
-    try run_loop(&listener, &project, worker, &plugins, flags.idle_stop_s);
+    try run_loop(&listener, &project, beside.running(worker), &plugins, flags.idle_stop_s);
 
     return if (project.restart_requested) .restart else .stopped;
 }
@@ -268,19 +269,83 @@ fn keeper_of(
     };
 }
 
+/// The processes `serve` keeps beside itself: the queue worker, and, where pages are built
+/// ahead (never under `--dev` or `--dynamic`), the builder of the pages a change dropped,
+/// started while pages wait (`pages_run.zig`).
+const Beside = struct {
+    keeper: queue_worker.Keeper,
+    builder: ?pages_run.Builder,
+
+    fn running(beside: *Beside, worker: ?*queue_worker.Keeper) Running {
+        std.debug.assert(beside.keeper.argv[0] != null);
+
+        return .{
+            .worker = worker,
+            .builder = if (beside.builder) |*builder| builder else null,
+        };
+    }
+
+    fn stop(beside: *Beside) void {
+        std.debug.assert(beside.keeper.argv[0] != null);
+
+        beside.keeper.stop();
+
+        if (beside.builder) |*builder| {
+            builder.stop();
+        }
+    }
+};
+
+/// What the loop ticks beside its requests.
+const Running = struct {
+    worker: ?*queue_worker.Keeper,
+    builder: ?*pages_run.Builder,
+};
+
+fn beside_of(
+    init: std.process.Init,
+    db_path: [:0]const u8,
+    apps: *const apps_host.AppsHost,
+    runs: bool,
+) !Beside {
+    std.debug.assert(db_path.len > 0);
+
+    const keeper = try keeper_of(init, db_path, apps);
+    const options = apps.mode.options;
+
+    if (!runs or options.on_demand or options.dynamic) {
+        return .{
+            .keeper = keeper,
+            .builder = null,
+        };
+    }
+
+    const executable = std.mem.span(keeper.argv[0].?);
+    const argv = try pages_run.argv_of(init.arena.allocator(), executable, db_path, options);
+
+    return .{
+        .keeper = keeper,
+        .builder = .{
+            .argv = argv.ptr,
+        },
+    };
+}
+
 /// The worker, where one runs (never beside the browser build), and with it what follows
 /// the site to another address while it runs (`site_moves.zig`): the session a command
 /// reads and the worker itself.
 fn worker_of(
     io: std.Io,
     apps: *apps_host.AppsHost,
-    keeper: *queue_worker.Keeper,
+    beside: *Beside,
     runs: bool,
     db_path: []const u8,
     session: ?operator.Session,
 ) ?*queue_worker.Keeper {
     std.debug.assert(db_path.len > 0);
     std.debug.assert(apps.follower == null);
+
+    const keeper = &beside.keeper;
 
     if (!runs) {
         return null;
@@ -750,8 +815,8 @@ const Plugins = struct {
 };
 
 /// A plugin may draw into any page (its display hooks), and no page records reading it: the
-/// built apps' pages are dropped, each built again on its first visit, and the apps
-/// published whole for a CDN in front.
+/// built apps' pages are dropped, each built again on its first visit and by the builder
+/// beside the server, and the apps published whole for a CDN in front.
 fn rebuild_for_plugins(project: *const routes.Project) void {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(project.apps.len > 0);
@@ -770,13 +835,10 @@ fn rebuild_for_plugins(project: *const routes.Project) void {
         }
     }
 
-    for (project.apps) |*app| {
-        if (app.output == null or app.program == null) {
-            continue;
-        }
-
-        _ = apps_adapter.build.build_or_fail_pages(app, project, .on_visit);
-    }
+    // Dropped error: said; each page is still built again on its next visit.
+    apps_adapter.rebuild.drop_every_app(project, "A plugin turned on or off") catch |err| {
+        std.log.err("apps: pages not dropped for the plugins: {t}", .{err});
+    };
 
     apps_adapter.edge.publish_apps(project);
 }
@@ -784,7 +846,7 @@ fn rebuild_for_plugins(project: *const routes.Project) void {
 fn run_loop(
     listener: *http.App,
     project: *routes.Project,
-    worker: ?*queue_worker.Keeper,
+    beside: Running,
     plugins: *Plugins,
     idle_stop_s: u32,
 ) !void {
@@ -805,9 +867,8 @@ fn run_loop(
     var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer scratch.deinit();
 
-    // The loop is the server's, interleaved with the apps' rebuild queue: a batch that
-    // went quiet (an admin's publish, a CLI's) is rebuilt between requests, never inside
-    // one.
+    // Between requests, never inside one: a batch that went quiet drops the pages it
+    // reached, which the builder beside the server writes again.
     while (listener.engine.phase != .stopped) {
         try listener.engine.tick(tick_ms);
 
@@ -820,8 +881,13 @@ fn run_loop(
             listener.engine.stop();
         }
 
-        if (worker) |keeper| {
+        if (beside.worker) |keeper| {
             keeper.tick(sdk.context.wall_clock_ms(project.io));
+        }
+
+        // Pages a change dropped are written by the builder beside the server, never here.
+        if (beside.builder) |builder| {
+            builder.tick(project.connection, sdk.context.wall_clock_ms(project.io));
         }
 
         if (plugins.changed()) {

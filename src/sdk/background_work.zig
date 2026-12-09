@@ -18,8 +18,6 @@ pub const Started = struct {
     label: []const u8,
     /// What started it: `Template edited: content/post.publr`.
     cause: []const u8 = "",
-    /// The plugin that runs it; empty for core.
-    owner: []const u8 = "",
     /// How many items it has; 0 when not known yet.
     total: u32 = 0,
 };
@@ -39,7 +37,8 @@ pub fn start(ctx: *sdk.Ctx, run: Started) sdk.Error!i64 {
     const id = store.background_work.start(ctx.db, .{
         .label = run.label,
         .cause = run.cause,
-        .owner = run.owner,
+        .owner = owner_of(ctx),
+        .for_person = ctx.caller.user_id() orelse "",
         .total = run.total,
         .now_ms = ctx.now_ms,
     }) catch |err| return failed(err);
@@ -93,7 +92,16 @@ pub fn finish(ctx: *sdk.Ctx, id: i64, state: State) sdk.Error!void {
     changed(ctx);
 }
 
-/// The run `id`, still running; `NotFound` for none, `Conflict` for one that ended.
+/// Who runs what the caller starts: the plugin whose code calls, empty for core's own.
+pub fn owner_of(ctx: *const sdk.Ctx) []const u8 {
+    return switch (ctx.caller) {
+        .plugin => |caller| caller.name,
+        else => ctx.plugin,
+    };
+}
+
+/// The run `id`, still running and the caller's; `NotFound` for none or another's,
+/// `Conflict` for one that ended.
 fn running(ctx: *sdk.Ctx, id: i64) sdk.Error!store.background_work.Run {
     std.debug.assert(id > 0);
 
@@ -102,6 +110,11 @@ fn running(ctx: *sdk.Ctx, id: i64) sdk.Error!store.background_work.Run {
         else => return error.Failed,
     };
     const run = found orelse return error.NotFound;
+
+    // Only the plugin that started a run reports on it; core's own, only core.
+    if (!std.mem.eql(u8, run.owner, owner_of(ctx))) {
+        return error.NotFound;
+    }
 
     if (!std.mem.eql(u8, run.state, "running")) {
         return error.Conflict;

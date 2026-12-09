@@ -28,6 +28,8 @@ pub const Claimed = struct {
     timeout_at: i64,
     /// The `job_answers` row it answers; empty for a job no one waits for.
     ticket: []const u8,
+    /// The run of background work it reports to (its `.work`); 0 for none yet.
+    work: i64,
 };
 
 pub const Queued = struct {
@@ -43,6 +45,8 @@ pub const Queued = struct {
     timeout_at_ms: i64 = 0,
     /// The `job_answers` row an `.ephemeral` job answers.
     ticket: []const u8 = "",
+    /// The run of background work it reports to, for a job with `.work`.
+    work: i64 = 0,
 };
 
 pub fn push(connection: *db.Db, job: Queued) db.Error!void {
@@ -51,7 +55,7 @@ pub fn push(connection: *db.Db, job: Queued) db.Error!void {
 
     var insert = try connection.prepare(
         "INSERT INTO job_queue (plugin, name, input, due_at, queued_at, language, timeout_at, " ++
-            "ticket) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "ticket, work) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     );
     defer insert.finalize();
 
@@ -63,6 +67,7 @@ pub fn push(connection: *db.Db, job: Queued) db.Error!void {
     try insert.bind_text(6, job.language);
     try insert.bind_int(7, job.timeout_at_ms);
     try insert.bind_text(8, job.ticket);
+    try insert.bind_int(9, job.work);
     try insert.exec();
 }
 
@@ -104,7 +109,7 @@ pub fn claim(
         "UPDATE job_queue SET claimed_until = ?1 + ?2 WHERE id IN (SELECT id FROM job_queue " ++
             "WHERE state = 'waiting' AND due_at <= ?1 AND claimed_until <= ?1 " ++
             "ORDER BY due_at, id LIMIT ?3) " ++
-            "RETURNING id, plugin, name, input, attempts, language, timeout_at, ticket",
+            "RETURNING id, plugin, name, input, attempts, language, timeout_at, ticket, work",
     );
     defer update.finalize();
 
@@ -120,6 +125,19 @@ pub fn claim(
     }
 
     return rows.items;
+}
+
+/// The run of background work a claimed job reports to from now on.
+pub fn set_work(connection: *db.Db, id: i64, work: i64) db.Error!void {
+    std.debug.assert(id > 0);
+    std.debug.assert(work > 0);
+
+    var update = try connection.prepare("UPDATE job_queue SET work = ?2 WHERE id = ?1");
+    defer update.finalize();
+
+    try update.bind_int(1, id);
+    try update.bind_int(2, work);
+    try update.exec();
 }
 
 /// A job that ran: gone from the queue.

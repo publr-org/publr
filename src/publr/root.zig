@@ -423,6 +423,8 @@ pub const html = @import("html.zig");
 /// Files: what `ctx.make_file` makes, and whether a key names a media file
 /// (`publr.files.valid_key(key)`).
 pub const files = @import("files.zig");
+/// Background work and notifications: what `ctx.work()` reports and `ctx.notify` sends.
+pub const work = @import("work.zig");
 /// What a write changed, unit by unit, for a built-in plugin's hooks:
 /// `publr.changed_units.hooks(&.{ .record }, changed)`.
 pub const changed_units = @import("changed_units.zig");

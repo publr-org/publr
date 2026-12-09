@@ -297,6 +297,8 @@ The same calls compiled in (direct) and installed (each call a message to the ho
 | `try ctx.as_plugin()` | a `*publr.Ctx` whose calls run as the plugin itself with nobody behind them, held to its own grants and never narrowed to the person who made the request: a provider's callback marking an order paid, a job's follow-up |
 | `ctx.emit(Event, payload)` | emits an event declared with `publr.event.define`: its `after` hooks run now, inside the write (a refusal rolls it back); its `on` hooks hear it from the queue once the write commits |
 | `ctx.enqueue(Job, in)`, `ctx.enqueue_at(Job, in, at)` | queues a job declared with `publr.job.define` |
+| `ctx.work()` | the plugin's runs of background work, shown live under the admin's bell: `start(.{ .label, .cause, .total })` answers the run's id, `step(id, done, total)`, `fail(id, item, reason)`, `finish(id, .done or .failed)`, `current()` (the run of a job declared with `.work`); see [Background work](#background-work-and-notifications) |
+| `ctx.notify(.{ .title, .text, .link, .person or .role })` | tells people in the admin something, under the bell, in the write of this call; see [Background work](#background-work-and-notifications) |
 | `ctx.make_file(type, filename)` | a file the plugin makes: `write(bytes)` as it goes (one 256 KiB piece held at a time, never the file), then `done()`, the file kept as a published file of one of the plugin's media types (`publr.media.define`): `.id` (for a `reference` field, a signed link, an email's attachment), `.key`, `.size`. Its bytes must be what its name says (a PDF, a CSV, a PNG); past `.limits.file_mib` it fails `FileTooLarge`. A file of a private type opens to whoever may read the type; a link the plugin signed whose operation answers `{ "file": id }` downloads it for anyone holding the link |
 | `ctx.arena()` | `std.mem.Allocator`, freed when the call ends |
 | `ctx.alloc(T, n)`, `ctx.print(fmt, args)` | memory and formatted text freed when the call ends |
@@ -1446,6 +1448,66 @@ try ctx.enqueue_at(Show, .{ .greeting = .{ .id = id } }, ctx.now().add_minutes(1
   when a run would start. Without one, a job keeps the tries above.
 - Installed plugins queue and run jobs as compiled-in ones do; their manifest lists them.
   `publr job list` shows what waits and what failed for good, `on` hooks' runs among them.
+
+### Background work and notifications
+
+Long work a person waits on (an import, a sync, labels for 50 orders) is reported as a run
+of background work: under the admin's bell, live ("Importing products 1,200 / 4,300"),
+unread when it shows and again when it ends, and in Settings › Background work with what
+started it and every item that failed with why. A run is the plugin's own: core keeps which
+plugin runs it, and shows it to the person whose call started it, or to the administrators
+when nobody did (a schedule, a webhook). Only the plugin that started a run steps, fails
+items of or ends it. Turning the plugin off or removing it ends its runs still going as
+stopped.
+
+A run is a record, not a job: one run spans as many jobs as the work takes. Carry its id in
+each job's input, do a batch, step the run, and queue the next:
+
+```zig
+pub const BatchIn = struct {
+    run: i64,
+    from: u32,
+};
+
+pub const ImportBatch = publr.job.define(BatchIn, .{
+    .name = "import_batch",
+    .run = import_batch,
+});
+
+// in the operation a person runs (Import):
+const run = try ctx.work().start(.{
+    .label = "Importing products",
+    .cause = "products.csv uploaded",
+    .total = 4300,
+});
+try ctx.enqueue(ImportBatch, .{ .run = run, .from = 0 });
+
+fn import_batch(ctx: *publr.QueueCtx, in: BatchIn) publr.Error!void {
+    // ... 200 rows from in.from; a row that fails: try ctx.work().fail(in.run, row, why);
+    const done = @min(in.from + 200, 4300);
+
+    try ctx.work().step(in.run, done, 0);
+
+    if (done < 4300) {
+        try ctx.enqueue(ImportBatch, .{ .run = in.run, .from = done });
+    } else {
+        try ctx.work().finish(in.run, .done);
+    }
+}
+```
+
+- A label is up to 120 characters, a cause up to 200. A run with failed items ends as
+  failed either way; up to 200 of them are kept with their reason.
+- A step is written with the job's write: a run that fails and is tried again steps again.
+- A job declared with `.work = "Syncing stock"` is reported with no code: its run starts
+  when it is queued (shown to whoever queued it) or, for a repeating or `.due` job, when it
+  runs (shown to the administrators); it ends done when the job ran, and failed with the
+  reason when the job failed for good. `ctx.work().current()` is its id, to step it.
+- `ctx.notify(.{ .title, .text, .link, .person })` (or `.role`, or neither for everyone in
+  the admin) sends a message under the bell, written in the call's write: it exists only
+  when what it tells of does. A title is up to 120 characters, a text up to 500, a link a
+  path on the site (`/admin/...`) or an https address.
+- Both are granted to every plugin, compiled in or installed.
 
 ### Jobs that answer someone waiting
 

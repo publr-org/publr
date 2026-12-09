@@ -117,6 +117,22 @@ pub fn mark_dropped(app: *const App) void {
     };
 }
 
+/// The folder holds every page again: the builder beside `serve` wrote each one dropped.
+pub fn clear_dropped(app: *const App) void {
+    std.debug.assert(app.output != null);
+    std.debug.assert(dropped_path[0] == '.');
+
+    app.output.?.deleteFile(app.io, dropped_path) catch |err| switch (err) {
+        error.FileNotFound => {},
+        // Dropped error: said; an export builds the folder whole, as it would have.
+        else => std.debug.print("apps: {s}: {s} not removed: {s}\n", .{
+            app.spec.name,
+            dropped_path,
+            @errorName(err),
+        }),
+    };
+}
+
 test "the markers can never be served as pages" {
     // `built_page` refuses any path with a dot-segment, so the markers stay private.
     for ([_][]const u8{ marker_path, on_demand_marker_path, dropped_path }) |path| {

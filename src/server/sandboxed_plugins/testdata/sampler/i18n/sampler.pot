@@ -104,11 +104,11 @@ msgid "the note as it is then."
 msgstr ""
 
 #: jobs/write_note.zig
-msgid "Writes a note the sampler was asked to keep for later, as a review"
+msgid "Writes a note the sampler was asked to keep for later, as a review; shown under the"
 msgstr ""
 
 #: jobs/write_note.zig
-msgid "Writes a note the sampler was asked to keep for later, as a review."
+msgid "admin's bell as it runs."
 msgstr ""
 
 #: jobs/write_note.zig
@@ -521,6 +521,10 @@ msgstr ""
 
 #: operations/wave.zig
 msgid "Who waves back"
+msgstr ""
+
+#: operations/work.zig
+msgid "Counting to three"
 msgstr ""
 
 #: records/baskets.zig

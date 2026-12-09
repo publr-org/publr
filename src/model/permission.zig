@@ -132,7 +132,9 @@ pub const always = [_][]const u8{
     "internal.sum",         "internal.holds_until",      "secret.digest",
     "access.rule_changed",  "settings.define",           "settings.get",
     "settings.save",        "settings.list",             "settings.remove",
-    "apps.list",            "project.languages",
+    "apps.list",            "project.languages",         "work.start",
+    "work.step",            "work.fail",                 "work.finish",
+    "work.current",         "notification.send",
 };
 
 /// The record operations a plugin reaches on its own content types without asking.
@@ -500,9 +502,8 @@ pub const never = [_][]const u8{
     "site_script.pages", "vault.my_key",          "vault.set_my_key",    "vault.public_keys",
     "vault.members",     "vault.let_in",          "vault.remove_member", "vault.list",
     "vault.role_keys",   "vault.set_role_key",    "vault.let_in_role",   "vault.role_vaults",
-    "vault.rotate_role", "vault.forget_my_key",   "work.start",          "work.step",
-    "work.fail",         "work.finish",           "work.now",            "work.list",
-    "work.get",          "work.read",
+    "vault.rotate_role", "vault.forget_my_key",   "work.list",           "work.get",
+    "notification.now",  "notification.read",
 };
 
 /// The core permission `key` stands for, or null when it names none.

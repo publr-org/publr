@@ -10,6 +10,7 @@ const caller_view = @import("caller_view.zig");
 const role = @import("../../model/role.zig");
 const job_define = @import("../../publr/plugin/job_define.zig");
 const job_queue = @import("../../store/job_queue.zig");
+const background_work = @import("../background_work.zig");
 const permission_model = @import("../../model/permission.zig");
 const owned_name = @import("../../model/owned_name.zig");
 const user_language = @import("../../operations/user/language.zig");
@@ -186,6 +187,11 @@ pub const HostApi = struct {
 
         const due_at_ms = @max(at.ms, self.inner.now_ms);
         const timeout_ms = job_define.timeout_of(Job);
+        const label = comptime job_define.work_of_job(Job);
+        // A job with `.work` is a run from when it is queued, shown to whoever queued it.
+        const work = if (label.len > 0) try background_work.start(self.inner, .{
+            .label = label,
+        }) else 0;
 
         try job_queue.push(self.inner.db, .{
             .plugin = self.inner.plugin,
@@ -196,6 +202,7 @@ pub const HostApi = struct {
             .language = self.inner.language_queued(),
             // Its time runs from when it is due.
             .timeout_at_ms = if (timeout_ms > 0) due_at_ms + timeout_ms else 0,
+            .work = work,
         });
     }
 

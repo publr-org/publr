@@ -18,7 +18,7 @@ export type WorkRunProps = {
   cause: string;
   /** The plugin that ran it; empty for Publr itself. */
   owner: string;
-  /** `running`, `done` or `failed`. */
+  /** `running`, `done`, `failed` or `stopped` (newer work took its place). */
   state: string;
   done: number;
   total: number;
@@ -47,6 +47,8 @@ export function WorkRun({ label, cause, owner, state, done, total, failed, progr
         <div class="contents">
           {state === "running" ? (
             <Status tone="info">{Publr.t("Running")}</Status>
+          ) : state === "stopped" ? (
+            <Status tone="neutral">{Publr.t("Stopped")}</Status>
           ) : state === "failed" ? (
             <Status tone="warning">{Publr.t("{count} failed", { count: failed })}</Status>
           ) : (

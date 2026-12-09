@@ -19,6 +19,7 @@ const zone = @import("../lib/zone.zig");
 const calendar = @import("../model/calendar.zig");
 const language = @import("../operations/user/language.zig");
 const JobWrite = @import("job_write.zig").JobWrite;
+const background_work = @import("background_work.zig");
 const plugin_memory = @import("plugin_memory.zig");
 
 const Ctx = sdk.Ctx;
@@ -146,11 +147,18 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 ctx.lines = &lines;
                 defer ctx.lines = null;
 
+                // A job with `.work` reports to its run, which the job reads as its current.
+                const run = try work_begun(ctx, job);
+
+                ctx.work_run = run;
+                defer ctx.work_run = 0;
+
                 // An `on` hook's run (`on:<event>`) logs as its event's.
                 const hook = hook_runs.target_of(job.name);
                 const problem = try run_written(ctx, job, hook != null);
 
                 try settle(ctx, job, problem);
+                work_settled(ctx, job, run, problem);
                 try follow_next_year(ctx, job, problem);
                 try settle_delivery(ctx, job, problem);
 
@@ -402,6 +410,112 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             const declared = sandboxed.job_of(plugin, name) orelse return null;
 
             return declared.due;
+        }
+
+        /// The label a claimed job's runs are reported under (its `.work`); empty for none.
+        fn work_label(ctx: *Ctx, job: job_queue.Claimed) []const u8 {
+            std.debug.assert(job.plugin.len > 0);
+
+            inline for (registry.jobs, registry.job_owners) |Job, owner| {
+                const same = std.mem.eql(u8, job.plugin, owner) and
+                    std.mem.eql(u8, job.name, Job.verb);
+
+                if (same) {
+                    return comptime job_define.work_of_job(Job);
+                }
+            }
+
+            const sandboxed = ctx.sandboxed_plugins orelse return "";
+            const declared = sandboxed.job_of(job.plugin, job.name) orelse return "";
+
+            return declared.work;
+        }
+
+        /// The run a job with `.work` reports to: the one started when it was queued, else
+        /// one started now (a repeating or `.due` job), shown to the administrators. 0 for a
+        /// job without `.work`, and for one whose run could not start, which still runs.
+        fn work_begun(ctx: *Ctx, job: job_queue.Claimed) job_queue.Error!i64 {
+            std.debug.assert(job.id > 0);
+            std.debug.assert(job.work >= 0);
+
+            if (job.work > 0) {
+                return job.work;
+            }
+
+            const label = work_label(ctx, job);
+
+            if (label.len == 0) {
+                return 0;
+            }
+
+            // The run is the job's plugin's.
+            const running = ctx.plugin;
+
+            ctx.plugin = job.plugin;
+            defer ctx.plugin = running;
+
+            const id = background_work.start(ctx, .{
+                .label = label,
+            }) catch |err| {
+                std.log.warn("job {s}.{s}: its run not started: {t}", .{
+                    job.plugin,
+                    job.name,
+                    err,
+                });
+
+                return 0;
+            };
+
+            try job_queue.set_work(ctx.db, job.id, id);
+
+            return id;
+        }
+
+        /// A job's run told how the job went: done when it ran, failed with the reason when
+        /// it failed for good; one tried again later goes on. A run the job ended itself
+        /// stays as it ended it.
+        fn work_settled(ctx: *Ctx, job: job_queue.Claimed, run: i64, problem: []const u8) void {
+            std.debug.assert(run >= 0);
+            std.debug.assert(job.attempts >= 0);
+
+            if (run == 0) {
+                return;
+            }
+
+            const attempts: u32 = @intCast(job.attempts);
+            const ends = problem.len == 0 or ends_after(attempts, problem) or past_time(ctx, job);
+
+            if (!ends) {
+                return;
+            }
+
+            const running = ctx.plugin;
+
+            ctx.plugin = job.plugin;
+            defer ctx.plugin = running;
+
+            if (problem.len > 0) {
+                background_work.fail_item(ctx, run, job.name, problem) catch |err| {
+                    work_unsettled(job, err);
+
+                    return;
+                };
+            }
+
+            background_work.finish(ctx, run, if (problem.len == 0) .done else .failed) catch |err| {
+                work_unsettled(job, err);
+            };
+        }
+
+        fn work_unsettled(job: job_queue.Claimed, err: sdk.Error) void {
+            std.debug.assert(job.id > 0);
+
+            // A run the job ended itself, or one gone: nothing more to say.
+            if (err == error.Conflict or err == error.NotFound) {
+                return;
+            }
+
+            std.log.warn("job {s}.{s}: its run not ended: {t}", .{ job.plugin, job.name, err });
         }
 
         /// The job's own words for why it failed; empty when it ran.

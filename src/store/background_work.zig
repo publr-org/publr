@@ -17,7 +17,9 @@ pub const list_max: u32 = 100;
 /// How many finished runs are kept; older ones are forgotten as new ones start.
 pub const kept_max: u32 = 1000;
 
-pub const State = enum { running, done, failed };
+/// `stopped`: ended before its last item, as newer work took its place (a template edited
+/// again while its pages were being written): nothing failed.
+pub const State = enum { running, done, failed, stopped };
 
 pub const Run = struct {
     id: i64,
@@ -25,6 +27,8 @@ pub const Run = struct {
     cause: []const u8,
     /// The plugin that runs it; empty for core.
     owner: []const u8,
+    /// Whom its notification is for: the person who started it; empty, administrators.
+    for_person: []const u8,
     state: []const u8,
     done: i64,
     total: i64,
@@ -39,13 +43,14 @@ pub const Failure = struct {
     reason: []const u8,
 };
 
-const columns = "id, label, cause, owner, state, done, total, failed, started_at, updated_at, " ++
-    "finished_at";
+const columns = "id, label, cause, owner, for_person, state, done, total, failed, started_at, " ++
+    "updated_at, finished_at";
 
 pub const Started = struct {
     label: []const u8,
     cause: []const u8,
     owner: []const u8,
+    for_person: []const u8 = "",
     total: u32,
     now_ms: i64,
 };
@@ -56,8 +61,8 @@ pub fn start(connection: *db.Db, run: Started) db.Error!i64 {
     std.debug.assert(run.cause.len <= cause_len_max);
 
     var insert = try connection.prepare(
-        "INSERT INTO background_work (label, cause, owner, state, total, started_at, " ++
-            "updated_at) VALUES (?1, ?2, ?3, 'running', ?4, ?5, ?5) RETURNING id",
+        "INSERT INTO background_work (label, cause, owner, for_person, state, total, " ++
+            "started_at, updated_at) VALUES (?1, ?2, ?3, ?6, 'running', ?4, ?5, ?5) RETURNING id",
     );
     defer insert.finalize();
 
@@ -66,6 +71,7 @@ pub fn start(connection: *db.Db, run: Started) db.Error!i64 {
     try insert.bind_text(3, run.owner);
     try insert.bind_int(4, run.total);
     try insert.bind_int(5, run.now_ms);
+    try insert.bind_text(6, run.for_person);
 
     if (!try insert.step()) {
         return error.Sqlite;
@@ -141,13 +147,53 @@ pub fn fail_item(
     try insert.exec();
 }
 
-/// A run ended: `done`, or `failed` when it stopped short or any item failed.
+/// Core's runs labelled `label` still running, ended as stopped: the process running them
+/// ended without saying so. How many.
+pub fn stop_left(connection: *db.Db, label: []const u8, now_ms: i64) db.Error!u32 {
+    std.debug.assert(label.len > 0);
+    std.debug.assert(now_ms >= 0);
+
+    var update = try connection.prepare(
+        "UPDATE background_work SET state = 'stopped', finished_at = ?2, updated_at = ?2 " ++
+            "WHERE state = 'running' AND owner = '' AND label = ?1",
+    );
+    defer update.finalize();
+
+    try update.bind_text(1, label);
+    try update.bind_int(2, now_ms);
+    try update.exec();
+
+    return connection.changes();
+}
+
+/// The plugin `owner`'s runs still running, ended as stopped: it was turned off or removed.
+/// How many.
+pub fn stop_owned(connection: *db.Db, owner: []const u8, now_ms: i64) db.Error!u32 {
+    std.debug.assert(owner.len > 0);
+    std.debug.assert(now_ms >= 0);
+
+    var update = try connection.prepare(
+        "UPDATE background_work SET state = 'stopped', finished_at = ?2, updated_at = ?2 " ++
+            "WHERE state = 'running' AND owner = ?1",
+    );
+    defer update.finalize();
+
+    try update.bind_text(1, owner);
+    try update.bind_int(2, now_ms);
+    try update.exec();
+
+    return connection.changes();
+}
+
+/// A run ended: `done`; `failed` when it stopped short or any item failed; `stopped` when
+/// newer work took its place, whatever failed before.
 pub fn finish(connection: *db.Db, id: i64, state: State, now_ms: i64) db.Error!void {
     std.debug.assert(id > 0);
     std.debug.assert(state != .running);
 
     var update = try connection.prepare(
-        "UPDATE background_work SET state = CASE WHEN failed > 0 THEN 'failed' ELSE ?2 END, " ++
+        "UPDATE background_work SET state = CASE WHEN ?2 = 'stopped' THEN ?2 " ++
+            "WHEN failed > 0 THEN 'failed' ELSE ?2 END, " ++
             "finished_at = ?3, updated_at = ?3 WHERE id = ?1 AND state = 'running'",
     );
     defer update.finalize();
@@ -194,6 +240,31 @@ pub fn list(
 
     try select.bind_int(1, before);
     try select.bind_int(2, limit);
+
+    return read_all(&select, arena);
+}
+
+/// The newest runs one person's notifications show: those they started, and, for an
+/// administrator, those nobody started (`for_person` empty).
+pub fn list_for(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    person: []const u8,
+    administrator: bool,
+    limit: u32,
+) Error![]const Run {
+    std.debug.assert(limit > 0 and limit <= list_max);
+    std.debug.assert(person.len > 0);
+
+    var select = try connection.prepare(
+        "SELECT " ++ columns ++ " FROM background_work WHERE for_person = ?1 OR " ++
+            "(?2 = 1 AND for_person = '') ORDER BY id DESC LIMIT ?3",
+    );
+    defer select.finalize();
+
+    try select.bind_text(1, person);
+    try select.bind_int(2, @intFromBool(administrator));
+    try select.bind_int(3, limit);
 
     return read_all(&select, arena);
 }

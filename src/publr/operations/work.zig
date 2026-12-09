@@ -1,6 +1,8 @@
 //! Background work: each run of work done away from a request (pages rebuilt after a
-//! change, an import), how far it got and what failed. The admin's top bar shows the runs
-//! in progress; Settings › Background work keeps them all.
+//! change, a plugin's import), how far it got and what failed. A plugin reports its own runs
+//! (`ctx.work()`); the admin's notifications show them live, to the person who started each
+//! or, for one nobody started, to the administrators; Settings › Background work keeps them
+//! all.
 const operation = @import("../operation.zig");
 
 pub const namespace: operation.Namespace = .{
@@ -10,10 +12,9 @@ pub const namespace: operation.Namespace = .{
     .summary = "Work done away from a request: its progress and what failed",
     .details =
     \\A run of background work says what it does and what started it, how many items it
-    \\has and how many are done, and the items that failed with why. The admin's
-    \\notifications list the latest runs that went on for two seconds or more; one that
-    \\ended since a person last opened them counts as unread for that person.
-    \\Administrators only.
+    \\has and how many are done, and the items that failed with why. Plugins report their
+    \\own runs: core sets the plugin and the person from the caller. The admin's
+    \\notifications (`notification.now`) show the runs that went on for two seconds or more.
     ,
 };
 
@@ -25,7 +26,9 @@ pub const Run = struct {
     cause: []const u8,
     /// The plugin that runs it; empty for core.
     owner: []const u8,
-    /// `running`, `done` or `failed`.
+    /// Whom it is shown to: the person who started it; empty, the administrators.
+    for_person: []const u8,
+    /// `running`, `done`, `failed`, or `stopped` when newer work took its place.
     state: []const u8,
     done: i64,
     /// 0 while not known.
@@ -49,6 +52,7 @@ const example_run: Run = .{
     .label = "Rebuilding pages",
     .cause = "Template edited: content/post.publr",
     .owner = "",
+    .for_person = "",
     .state = "running",
     .done = 120,
     .total = 4300,
@@ -60,11 +64,14 @@ const example_run: Run = .{
 
 pub const Start = struct {
     pub const name = "work.start";
+    pub const plugins_too = true;
     pub const description = "Start a run of background work";
     pub const details =
         \\Says what the run does and what started it, and how many items it has when that is
-        \\known. Answers its id, which `work.step`, `work.fail` and `work.finish` name.
-        \\Administrators only.
+        \\known. Answers its id, which `work.step`, `work.fail` and `work.finish` name. The run
+        \\is the calling plugin's (core's for anyone else), and it is shown to the person whose
+        \\call started it, or to the administrators when nobody did (a schedule, a webhook).
+        \\Administrators, and plugins.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
@@ -95,10 +102,12 @@ pub const Start = struct {
 
 pub const Step = struct {
     pub const name = "work.step";
+    pub const plugins_too = true;
     pub const description = "Say how far a run of background work got";
     pub const details =
         \\`done` items of `total` so far; a `total` of 0 keeps the one it had. Fails Conflict
-        \\for a run that already ended. Administrators only.
+        \\for a run that already ended, NotFound for another plugin's. Administrators, and
+        \\plugins for their own runs.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
@@ -122,10 +131,11 @@ pub const Step = struct {
 
 pub const Fail = struct {
     pub const name = "work.fail";
+    pub const plugins_too = true;
     pub const description = "Say an item of a run of background work failed";
     pub const details =
         \\The run goes on and ends as failed. Up to 200 failures are kept with their reason;
-        \\more are counted. Administrators only.
+        \\more are counted. Administrators, and plugins for their own runs.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
@@ -150,10 +160,11 @@ pub const Fail = struct {
 
 pub const Finish = struct {
     pub const name = "work.finish";
+    pub const plugins_too = true;
     pub const description = "End a run of background work";
     pub const details =
         \\Ends it as done, or as failed with `stopped`; a run whose items failed ends as failed
-        \\either way. Administrators only.
+        \\either way. Administrators, and plugins for their own runs.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
@@ -172,48 +183,27 @@ pub const Finish = struct {
     pub const output_docs: operation.Docs(Out) = .{};
 };
 
-pub const Now = struct {
-    pub const name = "work.now";
-    pub const description = "The runs of background work the admin's notifications list";
+pub const Current = struct {
+    pub const name = "work.current";
+    pub const plugins_only = true;
+    pub const description = "The run of background work the job running now reports to";
     pub const details =
-        \\The latest runs that went on for two seconds or more, those still going first, and
-        \\how many of those that ended since the caller last read them (`work.read`).
-        \\Changes nothing. Administrators only.
+        \\Plugins only. In a job declared with `.work`, the run core started for it, to step
+        \\(`work.step`) and to fail items of; 0 anywhere else.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {};
     pub const Out = struct {
-        runs: []const Run,
-        /// Runs that ended since the caller last read them.
-        unread: u32,
+        id: i64,
     };
     pub const example: In = .{};
     pub const example_out: Out = .{
-        .runs = &.{example_run},
-        .unread = 1,
+        .id = 7,
     };
     pub const field_docs: operation.Docs(In) = .{};
     pub const output_docs: operation.Docs(Out) = .{
-        .runs = "Each run: what it does and what started it, its state, done of total, " ++
-            "how many failed, when it started and ended, how long it ran",
-        .unread = "How many ended since the caller last read them",
+        .id = "The run's id; 0 outside a job declared with `.work`",
     };
-};
-
-pub const Read = struct {
-    pub const name = "work.read";
-    pub const description = "Mark the background work notifications read";
-    pub const details =
-        \\For the caller alone: runs that ended until now no longer count as unread.
-        \\Administrators only.
-    ;
-    pub const kind: operation.Kind = .write;
-    pub const In = struct {};
-    pub const Out = struct {};
-    pub const example: In = .{};
-    pub const example_out: Out = .{};
-    pub const field_docs: operation.Docs(In) = .{};
-    pub const output_docs: operation.Docs(Out) = .{};
 };
 
 pub const List = struct {

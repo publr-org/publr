@@ -458,6 +458,81 @@ pub fn render_url(
     };
 }
 
+/// Whether a page drawn in the background may still be written: asked inside the write's
+/// transaction, so no drop comes between the answer and the file.
+pub const Guard = struct {
+    context: *anyopaque,
+    holds: *const fn (context: *anyopaque) bool,
+};
+
+/// What `fill_url` did with a page: written; left, its file already there (its visit built
+/// it); not written as it reads what some readers only may (drawn for each visitor); or
+/// not written as a change dropped it while it was drawn.
+pub const Filled = enum { written, kept, per_reader, spoiled };
+
+/// `render_url` for the background build: the page drawn, then, in one transaction, written
+/// whole only when the guard holds and no visit built it meanwhile, with what it read.
+pub fn fill_url(
+    app: *App,
+    project: *const Project,
+    route: *const engine.Route,
+    url: []const u8,
+    params: context_module.Params,
+    place: Place,
+    guard: Guard,
+) !Filled {
+    std.debug.assert(url.len > 0);
+    std.debug.assert(url[0] == '/');
+
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var recorded: Deps = .{
+        .arena = arena,
+        .app = app.spec.name,
+    };
+
+    app.built_at = sdk.context.wall_clock_ms(project.io);
+
+    const html = try pages.render_page(arena, app, route.template, .{
+        .arena = arena,
+        .project = project,
+        .app = app,
+        .params = params,
+        .deps = &recorded,
+        .place = place,
+        .route = route,
+    });
+    const artifact = try artifacts.name(arena, app, url);
+    const path = try artifacts.page_path(arena, url);
+    const keys = try recorded.checked();
+
+    var transaction = try project.connection.transaction();
+    defer transaction.rollback();
+
+    if (!guard.holds(guard.context)) {
+        return .spoiled;
+    }
+
+    if (artifacts.exists(app, path)) {
+        return .kept;
+    }
+
+    try app.index.record(artifact, keys);
+
+    if (recorded.seen.contains(access_model.reader_key)) {
+        try transaction.commit();
+
+        return .per_reader;
+    }
+
+    _ = try app.index.unchanged(artifact, html);
+    try artifacts.write_whole(app, path, html);
+    try transaction.commit();
+
+    return .written;
+}
+
 /// The 404 page: built, never indexed, refreshed with every full build.
 fn render_404(app: *App, project: *const Project, index: u32) !u64 {
     std.debug.assert(index < app.pages().templates.len);

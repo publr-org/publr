@@ -19,7 +19,7 @@ export type WorkRunsProps = {
   runs: Array<{
     label: string;
     cause: string;
-    /** `running`, `done` or `failed`. */
+    /** `running`, `done`, `failed` or `stopped` (newer work took its place). */
     state: string;
     /** `120 / 4,300`, or how many when the total is not known. */
     progress: string;
@@ -75,6 +75,8 @@ export function WorkRuns({ runs, next_href }: WorkRunsProps) {
               <TableCell>
                 {run.state === "running" ? (
                   <Status tone="info">{Publr.t("Running")}</Status>
+                ) : run.state === "stopped" ? (
+                  <Status tone="neutral">{Publr.t("Stopped")}</Status>
                 ) : run.state === "failed" ? (
                   <Status tone="warning">{Publr.t("{count} failed", { count: run.failed })}</Status>
                 ) : (

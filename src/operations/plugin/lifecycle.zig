@@ -826,6 +826,17 @@ fn installed_version(ctx: *Ctx, name: []const u8) ?[]const u8 {
     return if (found) |row| row.version else null;
 }
 
+/// Its runs of background work still going, ended as stopped: nothing of it runs on.
+fn runs_stopped(ctx: *Ctx, name: []const u8) Error!void {
+    std.debug.assert(name.len > 0);
+
+    const stopped = try store.background_work.stop_owned(ctx.db, name, ctx.now_ms);
+
+    if (stopped > 0) {
+        @import("../../sdk/background_work.zig").changed(ctx);
+    }
+}
+
 /// Stops it: its operations and hooks unload; its grants, content types and records stay.
 pub fn disable(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     std.debug.assert(ctx.now_ms >= 0);
@@ -833,6 +844,7 @@ pub fn disable(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     var decoded = try state.load(ctx, name);
 
     try statuses.leave(ctx, name, null);
+    try runs_stopped(ctx, name);
     decoded.row.enabled = false;
     try state.save(ctx, decoded);
 
@@ -861,6 +873,7 @@ pub fn remove(ctx: *Ctx, name: []const u8) Error!void {
     }
 
     try statuses.leave(ctx, name, null);
+    try runs_stopped(ctx, name);
     try store.sandboxed_plugins.delete(ctx.db, name);
 }
 

@@ -113,7 +113,7 @@ fn option_of(args: []const []const u8, name: []const u8) []const u8 {
 
 /// Stopping takes a signal again: `serve` ignores SIGTERM and SIGINT (macOS) or blocks them
 /// (Linux) to hear them through its event loop, and a child starts with both.
-fn default_signals() void {
+pub fn default_signals() void {
     const action: std.posix.Sigaction = .{
         .handler = .{
             .handler = std.posix.SIG.DFL,

@@ -1,6 +1,7 @@
 //! Background work (`publr/operations/work.zig`): runs reported and read. Core's own work
-//! reports through `sdk/background_work.zig`; these are the same steps for whoever drives
-//! a run from outside (the CLI, an agent), and the reads the admin shows.
+//! reports through `sdk/background_work.zig`; these are the same steps for a plugin's code
+//! (`ctx.work()`) and for whoever drives a run from outside (the CLI, an agent), and the
+//! reads Settings › Background work shows. The bell reads them through `notification.now`.
 const std = @import("std");
 const sdk = @import("../sdk.zig");
 const store = @import("../store.zig");
@@ -12,12 +13,6 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 
 pub const namespace = public.namespace;
-
-/// A run is a notification once it has gone on this long.
-pub const shown_after_ms: i64 = 2000;
-/// How many runs the notifications list, and how many recent runs they look through.
-pub const shown_max: u32 = 10;
-const looked_max: u32 = 40;
 
 /// The operation `Shape` describes, run by `runner`.
 fn Operation(comptime Shape: type, comptime runner: anytype) type {
@@ -37,16 +32,51 @@ fn Operation(comptime Shape: type, comptime runner: anytype) type {
     };
 }
 
-pub const Start = Operation(public.Start, start);
-pub const Step = Operation(public.Step, step);
-pub const Fail = Operation(public.Fail, fail);
-pub const Finish = Operation(public.Finish, finish);
-pub const Now = Operation(public.Now, now);
+/// The same for one plugins reach beside administrators, for their own runs.
+fn Reported(comptime Shape: type, comptime runner: anytype) type {
+    comptime std.debug.assert(Shape.plugins_too);
+
+    return struct {
+        pub const shape = Shape;
+        pub const name = Shape.name;
+        pub const plugins_too = Shape.plugins_too;
+        pub const description = Shape.description;
+        pub const details = Shape.details;
+        pub const kind = Shape.kind;
+        pub const In = Shape.In;
+        pub const Out = Shape.Out;
+        pub const example = Shape.example;
+        pub const example_out = Shape.example_out;
+        pub const field_docs = Shape.field_docs;
+        pub const output_docs = Shape.output_docs;
+        pub const run = runner;
+    };
+}
+
+pub const Start = Reported(public.Start, start);
+pub const Step = Reported(public.Step, step);
+pub const Fail = Reported(public.Fail, fail);
+pub const Finish = Reported(public.Finish, finish);
+
+pub const Current = struct {
+    pub const shape = public.Current;
+    pub const name = shape.name;
+    pub const plugins_only = shape.plugins_only;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+    pub const run = current;
+};
 pub const List = Operation(public.List, list);
 pub const Get = Operation(public.Get, get);
-pub const Read = Operation(public.Read, read);
 
-pub const operations = [_]type{ Start, Step, Fail, Finish, Now, Read, List, Get };
+pub const operations = [_]type{ Start, Step, Fail, Finish, Current, List, Get };
 
 fn start(ctx: *Ctx, in: public.Start.In, granted: *const Grant) Error!public.Start.Out {
     std.debug.assert(granted.allows());
@@ -97,82 +127,14 @@ fn finish(ctx: *Ctx, in: public.Finish.In, granted: *const Grant) Error!public.F
     return .{};
 }
 
-fn now(ctx: *Ctx, in: public.Now.In, granted: *const Grant) Error!public.Now.Out {
+fn current(ctx: *Ctx, in: public.Current.In, granted: *const Grant) Error!public.Current.Out {
     std.debug.assert(granted.allows());
-    std.debug.assert(ctx.now_ms >= 0);
+    std.debug.assert(ctx.work_run >= 0);
     _ = in;
-
-    const found = store.background_work.list(ctx.db, ctx.arena, 0, looked_max) catch |err| {
-        return failed(err);
-    };
-    const read_at = try read_at_of(ctx);
-    var going: std.ArrayList(public.Run) = .empty;
-    var ended: std.ArrayList(public.Run) = .empty;
-    var unread: u32 = 0;
-
-    for (found) |run| {
-        const shown = shown_of(ctx, run);
-
-        // A run quicker than two seconds is no news.
-        if (shown.elapsed_ms < shown_after_ms) {
-            continue;
-        }
-
-        if (run.finished_at == 0) {
-            try going.append(ctx.arena, shown);
-
-            continue;
-        }
-
-        if (run.finished_at > read_at) {
-            unread += 1;
-        }
-
-        try ended.append(ctx.arena, shown);
-    }
-
-    try going.appendSlice(ctx.arena, ended.items);
 
     return .{
-        .runs = going.items[0..@min(going.items.len, shown_max)],
-        .unread = unread,
+        .id = ctx.work_run,
     };
-}
-
-fn read(ctx: *Ctx, in: public.Read.In, granted: *const Grant) Error!public.Read.Out {
-    std.debug.assert(granted.allows());
-    std.debug.assert(ctx.now_ms >= 0);
-    _ = in;
-
-    const key = try read_key(ctx) orelse return .{};
-    const value = try std.fmt.allocPrint(ctx.arena, "{d}", .{ctx.now_ms});
-
-    store.settings.set(ctx.db, key, value, ctx.now_ms) catch |err| return failed(err);
-    reporting.changed(ctx);
-
-    return .{};
-}
-
-/// Where the caller's last read is kept; null for a caller with no account (the CLI acting
-/// as the operator), for whom every run stays read.
-fn read_key(ctx: *const Ctx) Error!?[]const u8 {
-    const user = ctx.caller.user_id() orelse return null;
-
-    std.debug.assert(user.len > 0);
-
-    return try std.fmt.allocPrint(ctx.arena, "work.read_at.{s}", .{user});
-}
-
-/// When the caller last read the notifications; now for a caller with no account.
-fn read_at_of(ctx: *Ctx) Error!i64 {
-    std.debug.assert(ctx.now_ms >= 0);
-
-    const key = try read_key(ctx) orelse return ctx.now_ms;
-    const kept = store.settings.get(ctx.db, ctx.arena, key) catch |err| return failed(err);
-    const text = kept orelse return 0;
-
-    // Dropped error: a value that is not a time reads as never read.
-    return std.fmt.parseInt(i64, text, 10) catch 0;
 }
 
 fn list(ctx: *Ctx, in: public.List.In, granted: *const Grant) Error!public.List.Out {
@@ -237,6 +199,7 @@ fn shown_of(ctx: *const Ctx, run: store.background_work.Run) public.Run {
         .label = run.label,
         .cause = run.cause,
         .owner = run.owner,
+        .for_person = run.for_person,
         .state = run.state,
         .done = run.done,
         .total = run.total,

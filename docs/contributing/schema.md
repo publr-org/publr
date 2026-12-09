@@ -1317,7 +1317,9 @@ on it), the event's payload as `input`; one whose payload is over 64 KiB is kept
 without a run. `claimed_until` holds a job while it runs: a run lost to a crash is taken up again
 once it passes. `queued_at` is when it was queued. `timeout_at` is when the job is cancelled
 unfinished, retries included (its `.timeout_ms`; 0 for never). `ticket` names the
-`job_answers` row an `.ephemeral` job answers; empty otherwise. Indexed on `(state,
+`job_answers` row an `.ephemeral` job answers; empty otherwise. `work` is the run of background
+work a job declared with `.work` reports to (started when it is queued, or when a repeating
+one runs); 0 otherwise. Indexed on `(state,
 due_at)`, the read each pass makes.
 
 ## `job_answers`
@@ -1368,15 +1370,27 @@ Indexed by plugin, and by plugin, name and delivery id.
 
 Each run of work done away from a request (pages rebuilt after a change, a plugin's import):
 what it does (`label`), what started it (`cause`), the plugin that runs it (`owner`, empty
-for core), `state` (`running`, `done`, `failed`), how far it got (`done` of `total`, 0 while
-not known), how many items failed (`failed`), `started_at`, `updated_at` and `finished_at` (0
-while running). The newest 1,000 are kept. Indexed by state. Who read up to when is each
-person's setting `work.read_at.<user id>`.
+for core), whom its notification is for (`for_person`: the person whose call started it;
+empty, the administrators), `state` (`running`, `done`, `failed`, or `stopped` when newer
+work took its place or its plugin was turned off), how far it got (`done` of `total`, 0
+while not known), how many items failed (`failed`), `started_at`, `updated_at` and
+`finished_at` (0 while running). The newest 1,000 are kept. Indexed by state. A job
+declared with `.work` keeps its run in `job_queue.work`.
 
 ## `background_work_failures`
 
 A run's failed items (`work`, removed with it): what failed (`item`: a page's address, a
 row) and why (`reason`), up to 200 a run. Indexed by run.
+
+## `notifications`
+
+What a plugin or core tells the people in the admin, under the bell beside the runs of
+background work: the sender (`owner`, empty for core), `title`, `text`, where it leads
+(`link`: a path on the site or an https address), whom it is for (`for_person` an account,
+`for_role` a role, both empty for everyone in the admin) and `created_at`. Written in the
+transaction of what it tells of. The newest 1,000 are kept. Who read up to when is each
+person's setting `notifications.read_at.<user id>`: what came, started or ended later is
+unread.
 
 ## `ledger_accounts`
 

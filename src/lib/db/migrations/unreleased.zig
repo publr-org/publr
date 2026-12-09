@@ -42,6 +42,11 @@ pub fn up(connection: *db.Db) db.Error!void {
         try connection.exec("ALTER TABLE job_queue ADD COLUMN ticket TEXT NOT NULL DEFAULT ''");
     }
 
+    // The run of background work a job declared with `.work` reports to.
+    if (!try db.schema.has_column(connection, "job_queue", "work")) {
+        try connection.exec("ALTER TABLE job_queue ADD COLUMN work INTEGER NOT NULL DEFAULT 0");
+    }
+
     try connection.exec(
         \\CREATE TABLE IF NOT EXISTS job_answers (
         \\    ticket       TEXT PRIMARY KEY,
@@ -485,13 +490,29 @@ fn sign_in_codes(connection: *db.Db) db.Error!void {
 fn background_work(connection: *db.Db) db.Error!void {
     std.debug.assert(connection.transaction_depth <= 8);
 
+    // A table made before runs could be `stopped` or were for a person refuses those: made
+    // again, as what it held is only the runs' history.
+    var older = try connection.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'background_work' " ++
+            "AND sql NOT LIKE '%for_person%'",
+    );
+    const made_before = older.step();
+
+    older.finalize();
+
+    if (try made_before) {
+        try connection.exec("DROP TABLE IF EXISTS background_work_failures");
+        try connection.exec("DROP TABLE background_work");
+    }
+
     try connection.exec(
         \\CREATE TABLE IF NOT EXISTS background_work (
         \\    id          INTEGER PRIMARY KEY,
         \\    label       TEXT NOT NULL,
         \\    cause       TEXT NOT NULL DEFAULT '',
         \\    owner       TEXT NOT NULL DEFAULT '',
-        \\    state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+        \\    for_person  TEXT NOT NULL DEFAULT '',
+        \\    state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed', 'stopped')),
         \\    done        INTEGER NOT NULL DEFAULT 0,
         \\    total       INTEGER NOT NULL DEFAULT 0,
         \\    failed      INTEGER NOT NULL DEFAULT 0,
@@ -513,6 +534,18 @@ fn background_work(connection: *db.Db) db.Error!void {
     try connection.exec(
         "CREATE INDEX IF NOT EXISTS background_work_failures_work " ++
             "ON background_work_failures (work)",
+    );
+    try connection.exec(
+        \\CREATE TABLE IF NOT EXISTS notifications (
+        \\    id         INTEGER PRIMARY KEY,
+        \\    owner      TEXT NOT NULL DEFAULT '',
+        \\    title      TEXT NOT NULL,
+        \\    text       TEXT NOT NULL DEFAULT '',
+        \\    link       TEXT NOT NULL DEFAULT '',
+        \\    for_person TEXT NOT NULL DEFAULT '',
+        \\    for_role   TEXT NOT NULL DEFAULT '',
+        \\    created_at INTEGER NOT NULL
+        \\) STRICT
     );
     std.debug.assert(try db.schema.has_column(connection, "background_work", "finished_at"));
 }

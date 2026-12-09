@@ -595,6 +595,7 @@ fn jobs_of(comptime Plugin: type) []const sandboxed_plugin.Job {
                 .ephemeral = job_define.ephemeral_of(Job),
                 .timeout_ms = job_define.timeout_of(Job),
                 .answers = job_define.OutOf(Job) != void,
+                .work = job_define.work_of_job(Job),
             }};
         }
 

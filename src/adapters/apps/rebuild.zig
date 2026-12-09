@@ -1,7 +1,7 @@
 //! What follows a change, planned by the dependency index every app shares: `flush` between
 //! the server's ticks drops the files of the pages the change reached, each built again on
-//! its first visit; `refresh` at startup and in `publr build` brings each app's build up to
-//! date with the least work (nothing, the pending batches rendered again, or the app).
+//! its first visit and by the builder beside `serve` (`waiting.zig`, `fill.zig`); `refresh`
+//! at startup and in `publr build` brings each app's build up to date with the least work.
 
 const std = @import("std");
 const report = @import("../../lib/report.zig");
@@ -12,6 +12,7 @@ const public = @import("public.zig");
 const artifacts = @import("artifacts.zig");
 const rerender = @import("rerender.zig");
 const markers = @import("markers.zig");
+const waiting = @import("waiting.zig");
 const edge = @import("edge.zig");
 const Project = @import("../../server/project.zig").Project;
 const state = @import("state.zig");
@@ -67,9 +68,10 @@ pub fn refresh(project: *const Project, wanted: Wanted) !Refreshed {
         }
 
         const missing = app.output != null and wanted == .every_page and markers.dropped(app);
+        const first = app.output == null;
 
-        if (app.output == null or !markers.current(app) or missing) {
-            add(&result.full, build.build_or_fail(app, project));
+        if (first or !markers.current(app) or missing) {
+            add(&result.full, try build_stale(app, project, wanted, first));
             stale += 1;
         } else {
             result.copied += (try public.sync(app)).files;
@@ -80,10 +82,10 @@ pub fn refresh(project: *const Project, wanted: Wanted) !Refreshed {
         result.outcome = .built;
     }
 
-    const replayed = replay(project) catch |err| switch (err) {
+    const replayed = replay(project, wanted) catch |err| switch (err) {
         error.FanOutExceeded => return .{
             .outcome = .built,
-            .full = try build.build_all(project),
+            .full = try build_every_app(project, wanted),
         },
         else => return err,
     };
@@ -94,7 +96,7 @@ pub fn refresh(project: *const Project, wanted: Wanted) !Refreshed {
     if (replayed.too_many) {
         return .{
             .outcome = .built,
-            .full = try build.build_all(project),
+            .full = try build_every_app(project, wanted),
         };
     }
 
@@ -107,6 +109,42 @@ pub fn refresh(project: *const Project, wanted: Wanted) !Refreshed {
     }
 
     return result;
+}
+
+/// An app whose build is missing or out of date: built whole for an export; for `serve`,
+/// its pages dropped at once, each built on its first visit, and left to the builder
+/// beside it (`publr pages-run`) to write in the background.
+fn build_stale(app: *App, project: *const Project, wanted: Wanted, first: bool) !build.Summary {
+    std.debug.assert(project.connection.transaction_depth == 0);
+    std.debug.assert(app.program != null);
+
+    if (wanted == .every_page) {
+        return build.build_or_fail(app, project);
+    }
+
+    const now_ms = sdk.context.wall_clock_ms(project.io);
+
+    _ = try waiting.raise(project.connection, now_ms);
+
+    const summary = build.build_or_fail_pages(app, project, .on_visit);
+    const cause = if (first) "The site's first build" else "Templates changed";
+
+    try waiting.dropped(project.connection, cause, now_ms);
+
+    return summary;
+}
+
+/// Every app built whole, or for `serve` dropped whole and left to the builder.
+fn build_every_app(project: *const Project, wanted: Wanted) !build.Summary {
+    std.debug.assert(project.apps.len > 0);
+
+    if (wanted == .every_page) {
+        return build.build_all(project);
+    }
+
+    try drop_every_app(project, "A change reached every page");
+
+    return .{};
 }
 
 fn add(total: *build.Summary, summary: build.Summary) void {
@@ -126,8 +164,9 @@ const Replayed = struct {
     too_many: bool = false,
 };
 
-/// Every queued change, due now: a quiet period is for a server that keeps running.
-fn replay(project: *const Project) !Replayed {
+/// Every queued change, due now: a quiet period is for a server that keeps running. An
+/// export renders the pages each reached; `serve` drops them, for the builder to write.
+fn replay(project: *const Project, wanted: Wanted) !Replayed {
     std.debug.assert(project.apps.len > 0);
     std.debug.assert(batches_per_refresh_max > 0);
 
@@ -136,12 +175,17 @@ fn replay(project: *const Project) !Replayed {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const later = sdk.context.wall_clock_ms(project.io) + deps.quiet_ms;
+    const mode: Mode = if (wanted == .every_page) .rebuild else .drop;
     var result: Replayed = .{};
     var batches: u32 = 0;
 
     while (batches < batches_per_refresh_max) : (batches += 1) {
         const batch = (try index.take(arena, later)) orelse return result;
-        const counts = try rebuild_batch(project, arena, batch, .rebuild);
+        const counts = try rebuild_batch(project, arena, batch, mode);
+
+        if (mode == .drop and counts.removed > 0) {
+            try waiting.dropped(project.connection, waiting.cause_of(batch.keys), later);
+        }
 
         result.written += counts.written;
         result.removed += counts.removed;
@@ -187,10 +231,18 @@ pub fn flush(project: *const Project, now_ms: i64) void {
             return;
         };
 
-        // A dropped page is missing from the folder until its first visit: a static
-        // export builds the folder whole.
+        // A dropped page is missing from the folder until its first visit or the builder
+        // writes it: a static export builds the folder whole meanwhile.
         if (counts.removed > 0) {
             mark_dropped(project);
+            const cause = waiting.cause_of(batch.keys);
+
+            waiting.dropped(project.connection, cause, now_ms) catch |failure| {
+                // Dropped error: said; each page is still built on its first visit.
+                report.err_reason(reason_of(project), "apps: background build not asked: {s}", .{
+                    @errorName(failure),
+                });
+            };
         }
 
         // A change no built page read (an internal record nothing shows) writes nothing.
@@ -208,13 +260,15 @@ fn drop_apps(project: *const Project) void {
     std.debug.assert(project.connection.transaction_depth == 0);
 
     report.info("apps: a change too wide to plan: every page is built again on its " ++
-        "first visit\n", .{});
+        "first visit, and in the background\n", .{});
 
-    for (project.apps) |*app| {
-        if (app.output != null and app.program != null) {
-            _ = build.build_or_fail_pages(app, project, .on_visit);
-        }
-    }
+    drop_every_app(project, "A change reached every page") catch |err| {
+        report.err_reason(reason_of(project), "apps: pages not dropped: {s}", .{
+            @errorName(err),
+        });
+
+        return;
+    };
 
     build.drain(project) catch |err| {
         // Dropped error: said; the batches left are planned again on the next tick.
@@ -223,6 +277,26 @@ fn drop_apps(project: *const Project) void {
         });
     };
     edge.publish_apps(project);
+}
+
+/// Every built app's pages dropped, each built on its first visit and by the builder beside
+/// `serve`, `cause` saying why. What else a build writes (the 404, static islands, assets,
+/// the sitemap) is written now.
+pub fn drop_every_app(project: *const Project, cause: []const u8) !void {
+    std.debug.assert(project.apps.len > 0);
+    std.debug.assert(cause.len > 0);
+
+    const now_ms = sdk.context.wall_clock_ms(project.io);
+
+    _ = try waiting.raise(project.connection, now_ms);
+
+    for (project.apps) |*app| {
+        if (app.output != null and app.program != null) {
+            _ = build.build_or_fail_pages(app, project, .on_visit);
+        }
+    }
+
+    try waiting.dropped(project.connection, cause, now_ms);
 }
 
 fn mark_dropped(project: *const Project) void {
@@ -285,6 +359,17 @@ fn rebuild_batch(
     const started_ms = sdk.context.wall_clock_ms(project.io);
     var counts: Counts = .{};
 
+    // A drop is announced before any file goes, so a page the builder beside `serve` draws
+    // now is never written from what the change replaced. A batch that reaches no page (a
+    // run of background work stepping) announces nothing.
+    const early = if (mode == .drop) try index.plan(arena, batch) else null;
+
+    if (early) |planned| {
+        if (planned.len > 0 or names_records(batch.keys)) {
+            _ = try waiting.raise(project.connection, started_ms);
+        }
+    }
+
     for (project.apps) |*app| {
         // What this batch builds is built now: `Date.now()` in it says so.
         if (app.output != null) {
@@ -301,7 +386,7 @@ fn rebuild_batch(
         }
     }
 
-    const plan = try index.plan(arena, batch);
+    const plan = early orelse try index.plan(arena, batch);
 
     for (plan) |artifact| {
         const outcome = rebuild_artifact(project, arena, .{
@@ -319,6 +404,19 @@ fn rebuild_batch(
     try index.done(batch);
 
     return counts;
+}
+
+/// Whether a batch names a record or a term, whose pages it drops without a plan.
+fn names_records(keys: []const []const u8) bool {
+    std.debug.assert(keys.len <= 1 << 20);
+
+    for (keys) |key| {
+        if (std.mem.startsWith(u8, key, "record:") or std.mem.startsWith(u8, key, "term:")) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 const Step = struct {

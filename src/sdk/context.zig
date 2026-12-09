@@ -387,6 +387,8 @@ pub const Ctx = struct {
     job: []const u8 = "",
     /// The queued run's write (`sdk/job_write.zig`), while a job or an `on` hook runs.
     job_write: ?*@import("job_write.zig").JobWrite = null,
+    /// The run of background work the job running now reports to (its `.work`); 0 for none.
+    work_run: i64 = 0,
     /// What the `.ephemeral` job that just ran answered, as JSON; empty for none.
     job_answer: []const u8 = "",
     /// The parsed query `publr.query.prepare` keeps, handed to the `record.query` call it

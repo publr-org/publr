@@ -9,6 +9,7 @@ const registry = @import("../registry.zig");
 const model = @import("../../model.zig");
 const wire = @import("../../sdk/plugin/wire.zig");
 const job_queue = @import("../../store/job_queue.zig");
+const background_work = @import("../../sdk/background_work.zig");
 const invoke = @import("invoke.zig");
 const shaped_call = @import("shaped_call.zig");
 
@@ -108,6 +109,10 @@ pub fn publr_enqueue(env: *wasm.Env, sent_ptr: u32) callconv(.c) u32 {
     }
 
     const due_at_ms = @max(asked.due_ms, ctx.now_ms);
+    // A job with `.work` is a run from when it is queued, shown to whoever queued it.
+    const work = if (declared.work.len > 0) background_work.start(ctx, .{
+        .label = declared.work,
+    }) catch |err| return wire.code_of(err) else 0;
 
     job_queue.push(ctx.db, .{
         .plugin = loaded.name(),
@@ -118,6 +123,7 @@ pub fn publr_enqueue(env: *wasm.Env, sent_ptr: u32) callconv(.c) u32 {
         .language = ctx.language_queued(),
         // Its time runs from when it is due.
         .timeout_at_ms = if (declared.timeout_ms > 0) due_at_ms + declared.timeout_ms else 0,
+        .work = work,
     }) catch return wire.code_of(error.Unavailable);
 
     return wire.ok;

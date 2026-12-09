@@ -203,4 +203,12 @@ pub const QueueCtx = struct {
     ) Error!void {
         return self.base.enqueue_at(Job, in, at);
     }
+
+    pub fn work(self: *QueueCtx) @import("work.zig").Work {
+        return self.base.work();
+    }
+
+    pub fn notify(self: *QueueCtx, said: @import("work.zig").Notification) Error!void {
+        return self.base.notify(said);
+    }
 };

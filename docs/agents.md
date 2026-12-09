@@ -1085,7 +1085,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   is dropped and its next visit builds it again. Use it for routes with many pages that are
   rarely all read (`content/blog/[slug].isr.publr`): the build stays short. `publr serve`
   builds the rest ahead of time, and after a change drops the pages it reached, each built
-  again on its next visit; `publr serve --dev` builds every page on its first visit.
+  again on its next visit and in the background (a run under the admin's bell); `publr serve
+  --dev` builds every page on its first visit.
 - **Per request.** A page named `<name>.dynamic.publr` renders for each visitor and reads
   through `Publr.request`: every `Publr.build` read is there by the same name (`query`,
   `getCollection`, `settings`, `base`, `baseUrl`, `media`, ...), and what only a request

@@ -30,6 +30,7 @@ const clock = @import("../operations/clock.zig");
 const random_operations = @import("../operations/random.zig");
 const webhook = @import("../operations/webhook.zig");
 const work = @import("../operations/work.zig");
+const notification = @import("../operations/notification.zig");
 const role = @import("../operations/role.zig");
 const access_operations = @import("../operations/access.zig");
 const content_type = @import("../operations/content_type.zig");
@@ -231,6 +232,7 @@ const core_operations = heartbeat.operations ++ project.operations ++ custom_fie
     random_operations.operations ++
     webhook.operations ++
     work.operations ++
+    notification.operations ++
     role.operations ++
     access_operations.operations ++
     content_type.operations ++
@@ -269,6 +271,7 @@ const core_namespaces = [_]sdk.operation.Namespace{
     job.namespace,
     webhook.namespace,
     work.namespace,
+    notification.namespace,
     operation_operations.namespace,
     event_operations.namespace,
     mod_operations.namespace,

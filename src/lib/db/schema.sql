@@ -774,7 +774,9 @@ CREATE TABLE IF NOT EXISTS job_queue (
     -- When it is cancelled unfinished, retries included; 0 for never.
     timeout_at    INTEGER NOT NULL DEFAULT 0,
     -- The `job_answers` row an `.ephemeral` job answers; empty for a job no one waits for.
-    ticket        TEXT NOT NULL DEFAULT ''
+    ticket        TEXT NOT NULL DEFAULT '',
+    -- The run of background work a job declared with `.work` reports to; 0 for none yet.
+    work          INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX IF NOT EXISTS job_queue_due ON job_queue (state, due_at);
 
@@ -860,7 +862,10 @@ CREATE TABLE IF NOT EXISTS background_work (
     label       TEXT NOT NULL,
     cause       TEXT NOT NULL DEFAULT '',
     owner       TEXT NOT NULL DEFAULT '',
-    state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+    -- Whom its notification is for: the person who started it; empty, the people who manage
+    -- its plugin (administrators), or the site's for core's.
+    for_person  TEXT NOT NULL DEFAULT '',
+    state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed', 'stopped')),
     done        INTEGER NOT NULL DEFAULT 0,
     total       INTEGER NOT NULL DEFAULT 0,
     failed      INTEGER NOT NULL DEFAULT 0,
@@ -875,6 +880,20 @@ CREATE TABLE IF NOT EXISTS background_work_failures (
     reason TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS background_work_failures_work ON background_work_failures (work);
+
+-- What a plugin or core tells the people in the admin, under the bell: for a person, a role
+-- or everyone (both empty). Read per person: each person's last read is a moment, and what
+-- came after it is unread. The newest 1,000 are kept.
+CREATE TABLE IF NOT EXISTS notifications (
+    id         INTEGER PRIMARY KEY,
+    owner      TEXT NOT NULL DEFAULT '',
+    title      TEXT NOT NULL,
+    text       TEXT NOT NULL DEFAULT '',
+    link       TEXT NOT NULL DEFAULT '',
+    for_person TEXT NOT NULL DEFAULT '',
+    for_role   TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+) STRICT;
 
 -- The double-entry ledger: accounts, each one unit for one owner plugin, and the transfers
 -- between them, never changed or removed. Totals change in place in the write that moves

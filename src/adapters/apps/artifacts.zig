@@ -55,6 +55,37 @@ pub fn write(app: *const App, path: []const u8, data: []const u8) !void {
     });
 }
 
+/// `write`, the file swapped in whole: another process serving the folder reads the old
+/// bytes or the new ones, never a file half written.
+pub fn write_whole(app: *const App, path: []const u8, data: []const u8) !void {
+    std.debug.assert(path.len > 0);
+    std.debug.assert(app.output != null);
+
+    if (path.len > path_len_max) {
+        return error.NameTooLong;
+    }
+
+    var file = try app.output.?.createFileAtomic(app.io, path, .{
+        .make_path = true,
+        .replace = true,
+    });
+    defer file.deinit(app.io);
+
+    try file.file.writeStreamingAll(app.io, data);
+    try file.replace(app.io);
+}
+
+/// Whether the app's output folder holds a file at `path`.
+pub fn exists(app: *const App, path: []const u8) bool {
+    std.debug.assert(path.len > 0);
+    std.debug.assert(app.output != null);
+
+    // Dropped error: a file that cannot be looked at is taken as missing, and drawn again.
+    _ = app.output.?.statFile(app.io, path, .{}) catch return false;
+
+    return true;
+}
+
 /// Takes the built file at `path` out of the app's output folder, when it is there.
 pub fn remove(app: *const App, path: []const u8) !void {
     std.debug.assert(path.len > 0);

@@ -20,6 +20,9 @@ const site_moves = @import("site_moves.zig");
 /// How the apps are served: their options (`on_demand` under `--dev`).
 pub const Mode = struct {
     options: apps_adapter.Options,
+    /// Whether loading brings the builds up to date and announces the apps: `serve` does;
+    /// the builder beside it (`pages_run.zig`) only draws pages with them.
+    serves: bool = true,
 };
 
 pub const AppsHost = struct {
@@ -324,6 +327,11 @@ pub const AppsHost = struct {
         const apps = host.apps;
 
         try apps_adapter.load.open(project, specs, apps, host.gpa, host.index, now_ms, options);
+
+        if (!host.mode.serves) {
+            return;
+        }
+
         try host.serve_builds();
         // Loaded from the folder: anything a CDN keeps of these apps may be stale now.
         apps_adapter.edge.publish_apps(project);

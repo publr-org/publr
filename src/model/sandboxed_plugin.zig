@@ -527,6 +527,8 @@ pub const Job = struct {
     timeout_ms: u32 = 0,
     /// Its `run` returns an answer for whoever waits.
     answers: bool = false,
+    /// Each run reported as background work under this label (`.work`); empty for none.
+    work: []const u8 = "",
 };
 
 /// A plugin's webhook, at `/_webhooks/<plugin>.<name>`.

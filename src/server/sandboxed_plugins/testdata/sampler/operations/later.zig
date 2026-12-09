@@ -1,4 +1,4 @@
-//! Queues a note to be written later, by a job.
+//! Queues a note to be written later, by a job, and says so under the admin's bell.
 //!
 //! Example:
 //!   in: { "note": "Remember" }
@@ -24,6 +24,10 @@ fn run(ctx: *publr.Ctx, in: In) publr.Error!Out {
 
     try ctx.enqueue(WriteNote.job, .{
         .note = in.note,
+    });
+    try ctx.notify(.{
+        .title = "A note is on its way",
+        .text = in.note[0..@min(in.note.len, 500)],
     });
 
     return .{

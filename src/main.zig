@@ -317,6 +317,10 @@ fn tool(
             return try core.queue_worker.run(init, db_path, rest[1..]);
         }
 
+        if (std.mem.eql(u8, rest[0], core.pages_run.command)) {
+            return try core.pages_run.run(init, db_path, rest[1..]);
+        }
+
         if (std.mem.eql(u8, rest[0], "update-run")) {
             return try core.update.run(init, db_path, rest[1..]);
         }

@@ -10,6 +10,7 @@ const caller_view = @import("caller.zig");
 const calls = @import("ctx/calls.zig");
 const built_in = @import("ctx/built_in.zig");
 const free_value = @import("free_value.zig");
+const work_module = @import("work.zig");
 const operation = @import("operation.zig");
 const Error = operation.Error;
 const public_of = @import("../sdk/operation.zig").public_of;
@@ -92,6 +93,20 @@ pub const Ctx = opaque {
     /// `enqueue` with when it may run: never before `at`, about a minute after it at most.
     pub fn enqueue_at(ctx: *Ctx, comptime Job: type, in: Job.Input, at: words.Time) Error!void {
         return behind(ctx).enqueue_at(Job, in, at) catch |err| return public_of(err);
+    }
+
+    /// The plugin's runs of background work, shown live under the admin's bell:
+    /// `const run = try ctx.work().start(.{ .label = "Importing products", .total = n })`.
+    pub fn work(ctx: *Ctx) work_module.Work {
+        return .{
+            .ctx = ctx,
+        };
+    }
+
+    /// Tells people in the admin something, under the bell, in the write of this call:
+    /// `try ctx.notify(.{ .title = "Stock synced", .role = "shop_staff" })`.
+    pub fn notify(ctx: *Ctx, said: work_module.Notification) Error!void {
+        return work_module.notify(ctx, said);
     }
 
     /// Memory freed when the call ends.

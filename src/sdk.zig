@@ -933,10 +933,14 @@ pub fn SDK(comptime registry: Registry) type {
                 .answer = if (defined) Operation.answer else null,
                 // A ready answer decides past the roles, as `open` does; so does a plugin's
                 // own code calling what only plugins may (`request.read` from a compiled-in
-                // hook on a visitor's order), held then to the plugin's grants.
+                // hook on a visitor's order) or what plugins may beside administrators
+                // (`work.step` from an import a person started), held then to the plugin's
+                // grants.
                 .open = (@hasDecl(Operation, "open") and Operation.open) or
                     (defined and Operation.answer != null) or
                     ((comptime @hasDecl(Operation, "plugins_only") and Operation.plugins_only) and
+                        ctx.plugin_code) or
+                    ((comptime @hasDecl(Operation, "plugins_too") and Operation.plugins_too) and
                         ctx.plugin_code),
             });
 

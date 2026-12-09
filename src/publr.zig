@@ -85,6 +85,7 @@ pub const currency = public.currency;
 pub const environment = public.environment;
 pub const html = public.html;
 pub const files = public.files;
+pub const work = public.work;
 pub const changed_units = public.changed_units;
 pub const device = public.device;
 pub const sign_on_token = public.sign_on_token;

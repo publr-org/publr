@@ -7,42 +7,67 @@ import { Icon } from "@publr/ui/Icon.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export type WorkRun = {
-  id: number;
-  label: string;
-  cause: string;
+/** One line under the bell: a message, or a run of background work. */
+export type Notice = {
+  /** `message-<id>` or `work-<id>`. */
+  key: string;
+  /** `message` or `work`. */
+  kind: string;
+  /** A message's title; a run's label. */
+  title: string;
+  /** A message's text; what started a run. */
+  text: string;
+  link: string;
   owner: string;
-  /** `running`, `done` or `failed`. */
+  at: number;
+  unread: boolean;
+  /** A run's `running`, `done`, `failed` or `stopped`; empty for a message. */
   state: string;
   done: number;
   total: number;
   failed: number;
-  started_at: number;
-  finished_at: number;
   elapsed_ms: number;
 };
 
 export const state = Publr.reactive({
-  runs: [] as WorkRun[],
-  /** Runs that ended since this person last opened the list. */
+  notices: [] as Notice[],
+  /** How many came, started or ended since this person last opened the list. */
   unread: 0,
+  /** The keys of those shown as unread while the list is open: read by opening it, still marked. */
+  marked: [] as string[],
+  /** When the newest listed became news: what is read up to when it is seen. */
+  news_ms: 0,
   /** The change log's revision the runs were read at. */
   since: "",
   csrf: "",
 });
 
-const follow_ms = 3000;
+const follow_ms = 2000;
 const list_href = "/admin/settings/background-work";
+
+/** Whether the list is open now: what arrives while it is is seen. */
+const showing = () => document.querySelector('[data-part="notifications"] [aria-expanded="true"]') !== null;
+
+/** What is unread now is read, for this person; the rows keep their mark while open. */
+const mark_read = async () => {
+  const unread = state.notices.filter((notice) => notice.unread && !state.marked.includes(notice.key));
+  state.marked = [...state.marked, ...unread.map((notice) => notice.key)];
+  state.unread = 0;
+  await Publr.send("notification.read", { upto_ms: state.news_ms }, { csrf: state.csrf }).catch(() => null);
+};
 
 /** The notifications read again. */
 const refresh = async () => {
   try {
-    const read: any = await Publr.send("work.now", {}, { csrf: state.csrf });
-    state.runs = read.runs as WorkRun[];
+    const read: any = await Publr.send("notification.now", {}, { csrf: state.csrf });
+    state.notices = (read.notifications ?? []) as Notice[];
     state.unread = Number(read.unread) || 0;
+    state.news_ms = Number(read.news_ms) || 0;
   } catch {
     // Asked again on the next turn.
+    return;
   }
+  if (state.unread > 0 && showing()) await mark_read();
 };
 
 /** Whether anything changed since the last read: the change log's `background_work` key. */
@@ -55,14 +80,14 @@ const look = async () => {
   const first = state.since === "";
   state.since = String(answer.revision ?? state.since);
   // While a run goes on, its time moves on its own; and one crosses two seconds unannounced.
-  if (first || answer.changed || state.runs.some(running)) await refresh();
+  if (first || answer.changed || state.notices.some(running)) await refresh();
 };
 
-/** Opened: everything that ended until now is read, for this person. */
+/** Opened: everything there until now is read, for this person, and marked so while open. */
 export const opened = async () => {
+  state.marked = [];
   if (state.unread === 0) return;
-  state.unread = 0;
-  await Publr.send("work.read", {}, { csrf: state.csrf }).catch(() => null);
+  await mark_read();
 };
 
 /** Started once, when the page comes up: it reads nothing it follows, so it never runs again. */
@@ -76,30 +101,48 @@ Publr.effect(() => {
   };
 });
 
-const running = (run: WorkRun) => run.state === "running";
-const failing = (run: WorkRun) => run.state === "failed";
-const ended = (run: WorkRun) => run.state === "done";
+const running = (notice: Notice) => notice.state === "running";
+const failing = (notice: Notice) => notice.state === "failed";
+const ended = (notice: Notice) => notice.state === "done";
+const stopped = (notice: Notice) => notice.state === "stopped";
+const message = (notice: Notice) => notice.kind === "message";
+const fresh = (notice: Notice) => notice.unread || state.marked.includes(notice.key);
 
-const share = (run: WorkRun) =>
+/** Where a line leads: a path on the site under the admin's own address, or an https one. */
+const href = (notice: Notice) => (notice.link.startsWith("/") ? Publr.url(notice.link) : notice.link);
+
+const share = (run: Notice) =>
   run.total > 0 ? `${Math.min(100, Math.round((run.done / run.total) * 100))}%` : "0%";
 
-const count = (run: WorkRun) =>
+const count = (run: Notice) =>
   run.total > 0
     ? Publr.t("{done} / {total}", { done: run.done.toLocaleString(), total: run.total.toLocaleString() })
     : run.done > 0
       ? run.done.toLocaleString()
       : "";
 
-const said = (run: WorkRun) =>
-  running(run)
-    ? run.label
-    : failing(run)
-      ? Publr.t("{label}: {count} failed", { label: run.label, count: run.failed.toLocaleString() })
-      : Publr.t("{label}: done", { label: run.label });
+const said = (notice: Notice) =>
+  message(notice) || running(notice)
+    ? notice.title
+    : failing(notice)
+      ? Publr.t("{label}: {count} failed", { label: notice.title, count: notice.failed.toLocaleString() })
+      : stopped(notice)
+        ? Publr.t("{label}: stopped", { label: notice.title })
+        : Publr.t("{label}: done", { label: notice.title });
 
-const took = (run: WorkRun) => {
-  const seconds = Math.round(run.elapsed_ms / 1000);
+const took = (notice: Notice) => {
+  if (message(notice)) return when(notice.at);
+  const seconds = Math.round(notice.elapsed_ms / 1000);
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+};
+
+/** How long ago a message came: `now`, `5m`, `3h`, `2d`. */
+const when = (at: number) => {
+  const minutes = Math.floor((Date.now() - at) / 60000);
+  if (minutes < 1) return Publr.t("now");
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 };
 
 const badge = (unread: number) => (unread > 9 ? "9+" : String(unread));
@@ -108,8 +151,8 @@ const label_of = (unread: number) =>
   unread > 0 ? Publr.t("Notifications, {count} unread", { count: unread }) : Publr.t("Notifications");
 
 /** The admin's notifications, at the far right of the top bar: a bell with how many are
- * unread, and under it the latest background work, what is still going first with how far it
- * got. Opening it reads them, for this person. */
+ * unread, and under it the latest messages and background work, what is still going first
+ * with how far it got. Opening it reads them, for this person. */
 export function Notifications({ csrf }: { csrf: string }) {
   state.csrf = csrf;
 
@@ -135,31 +178,44 @@ export function Notifications({ csrf }: { csrf: string }) {
                 {badge(state.unread)}
               </span>
             )}
+            {state.unread === 0 && state.notices.some(running) && (
+              <span class="absolute top-0 right-0 flex size-2.5" data-part="notifications-working">
+                <span class="absolute inline-flex size-full animate-ping rounded-full bg-info opacity-75"></span>
+                <span class="relative inline-flex size-2.5 rounded-full bg-info"></span>
+              </span>
+            )}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="right" classes="w-96">
-          <div class="flex flex-col">
+          <div class="flex flex-col gap-0.5">
             <div class="px-3 pt-2 pb-1">
               <Text as="p" variant="body-sm" classes="font-medium">{Publr.t("Notifications")}</Text>
             </div>
-            {state.runs.length === 0 && (
+            {state.notices.length === 0 && (
               <div class="px-3 py-4">
-                <Text as="p" variant="body-sm" tone="muted">{Publr.t("Nothing yet. Background work shows here as it runs.")}</Text>
+                <Text as="p" variant="body-sm" tone="muted">{Publr.t("Nothing yet. Messages and background work show here.")}</Text>
               </div>
             )}
-            {state.runs.map((run) => (
+            {state.notices.map((run) => (
               <a
-                key={run.id}
-                href={Publr.url(`${list_href}/${run.id}`)}
-                class="flex items-start gap-3 rounded-md px-3 py-2.5 hover:bg-muted"
+                key={run.key}
+                href={href(run)}
+                class="flex items-start gap-3 border-l-2 border-transparent px-3 py-2.5 hover:bg-muted data-[unread=true]:border-info data-[unread=true]:bg-info/5 data-[unread=true]:hover:bg-info/10"
                 data-part="notification"
+                data-unread={fresh(run) ? "true" : "false"}
               >
                 {running(run) && <Icon name="sync" size="sm" classes="mt-0.5 shrink-0 animate-spin text-muted-foreground" />}
                 {failing(run) && <Icon name="alert-triangle" size="sm" classes="mt-0.5 shrink-0 text-warning" />}
                 {ended(run) && <Icon name="check" size="sm" classes="mt-0.5 shrink-0 text-success" />}
+                {stopped(run) && <Icon name="x-close" size="sm" classes="mt-0.5 shrink-0 text-muted-foreground" />}
+                {message(run) && <Icon name="bell" size="sm" classes="mt-0.5 shrink-0 text-muted-foreground" />}
                 <div class="flex min-w-0 flex-1 flex-col gap-1">
                   <div class="flex items-baseline justify-between gap-3">
-                    <Text as="span" variant="body-sm" classes="truncate">{said(run)}</Text>
+                    {fresh(run) ? (
+                      <Text as="span" variant="body-sm" classes="truncate font-medium">{said(run)}</Text>
+                    ) : (
+                      <Text as="span" variant="body-sm" classes="truncate">{said(run)}</Text>
+                    )}
                     <Text as="span" variant="body-xs" tone="muted" classes="shrink-0 tabular-nums">{count(run)}</Text>
                   </div>
                   {running(run) && run.total > 0 && (
@@ -168,7 +224,7 @@ export function Notifications({ csrf }: { csrf: string }) {
                     </span>
                   )}
                   <div class="flex items-baseline justify-between gap-3">
-                    <Text as="span" variant="body-xs" tone="muted" classes="truncate">{run.cause}</Text>
+                    <Text as="span" variant="body-xs" tone="muted" classes="truncate">{run.text}</Text>
                     <Text as="span" variant="body-xs" tone="muted" classes="shrink-0 tabular-nums">{took(run)}</Text>
                   </div>
                 </div>

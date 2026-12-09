@@ -73,6 +73,7 @@ pub const tables = [_][]const u8{
     "webhook_deliveries",
     "background_work",
     "background_work_failures",
+    "notifications",
     "ledger_accounts",
     "ledger_transfers",
     "merge_states",

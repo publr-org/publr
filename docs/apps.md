@@ -974,7 +974,7 @@ publr build [--out <dir>] [--url <base>]     every app as files, one folder each
 publr serve                                  builds every page ahead of time (`.isr` pages on
                                              their first visit), then serves the files; a
                                              change drops the pages it reached, each built
-                                             on its next visit
+                                             on its next visit and in the background
 publr serve --dev                            builds each page on its first visit, nothing up
                                              front; caches nothing in browsers, tints islands
 publr serve --dynamic                        as --dev, but builds nothing: every page drawn
@@ -1005,24 +1005,34 @@ open to some readers only (members-only records), which is never written to a fi
 
 | | at startup | a record changes | a template or app file changes |
 |---|---|---|---|
-| `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the changed ones when some did, the whole app when there is no build or another version of the app made it; a page an earlier change dropped stays so | the pages that read it are dropped, `.isr` or not, each built on its next visit; the static islands that read it are rebuilt at once | the app is built again, as at startup, from an emptied folder: a page built on its first visit (`.isr`) is built again on its next one |
+| `publr serve` | every static page and static island brought up to date: nothing when nothing changed, the pages pending changes reached dropped, every page dropped when there is no build or another version of the app made it; the builder writes the dropped pages in the background | the pages that read it are dropped, `.isr` or not, each built on its next visit and by the builder; the static islands that read it are rebuilt at once | every page is dropped, each built on its next visit and by the builder; the islands, assets and public files are written again: a page built on its first visit (`.isr`) is built again on its next one |
 | `publr serve --dev` | nothing built; a folder `publr serve` built is emptied first | the files that read it are dropped, nothing is rebuilt | every built file is dropped, nothing is rebuilt |
 | `publr serve --dynamic` | no folder opened, nothing built | nothing to drop | nothing to drop |
 
 Under `--dev` a dropped or missing page or island is built on its next visit or fetch, only
 that one: a template change costs nothing until a page is opened, and pages nobody opens are
-never built. `publr serve` does the same with the pages a change reached: their files are
-dropped, not rendered again, so a change costs nothing until a page is opened and a page is
-never served from a file older than the change. A plugin turned on or off reaches every
-page (a plugin may draw into any of them): every app's pages are dropped at once, its
-islands, assets and public files written again; so is a change too wide to plan. In every
-mode but `--dynamic` a page whose file is missing for any reason is built on its visit and
-served as the file (`X-Publr-Built: on-visit`); if that build fails, the page is drawn per
-request instead. A browser may still show its copy for up to a minute (`max-age=60`).
+never built. `publr serve` drops the pages a change reached the same way, so a page is never
+served from a file older than the change, and a page opened first is built on that visit;
+then a builder beside the server (`publr pages-run`, a process of its own that `serve`
+starts while pages wait and that ends when none do) writes every page still missing, so
+the site is whole again ahead of its visitors and the server never builds pages between
+requests. The builder leaves a page a visit already built, and a page a newer change
+dropped while it was being drawn is drawn again, never written from what it replaced.
+Each pass is a run of background work in the admin ("Rebuilding pages", what started it,
+pages done of the total, the pages that failed and why): under the bell at the top right
+while it runs, and under Settings › Background work; a run a newer change overtook (a
+template edited again) ends as stopped, and the next one builds the rest. A template or app
+file changed, a site with no build yet or one another version of Publr built, a plugin
+turned on or off (a plugin may draw into any page), or a change too wide to plan, drops
+every page of the apps at once, their islands, assets and public files written again, and
+leaves the pages to the builder. In every mode but `--dynamic` a page whose file is missing
+for any reason is built on its visit and served as the file (`X-Publr-Built: on-visit`); if
+that build fails, the page is drawn per request instead. A browser may still show its copy
+for up to a minute (`max-age=60`).
 
-A folder `publr serve` dropped pages from holds `.publr-dropped`: `publr serve` takes it as
-current, while `publr build`, a static export, builds it whole, so the export writes every
-page.
+A folder `publr serve` dropped pages from holds `.publr-dropped` until the builder wrote
+them all: `publr serve` takes it as current, while `publr build`, a static export, builds it
+whole, so the export writes every page.
 
 `publr serve` is for production (Publr Cloud runs it so). `--dev` is for local work: a big
 site starts at once, and what it serves is built exactly as in production, by the same

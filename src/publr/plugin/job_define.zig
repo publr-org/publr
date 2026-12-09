@@ -90,18 +90,19 @@ fn Defined(comptime In: type, comptime options: anytype) type {
                 std.mem.eql(u8, field, "on_failure") or std.mem.eql(u8, field, "every") or
                 std.mem.eql(u8, field, "at") or std.mem.eql(u8, field, "on_conflict") or
                 std.mem.eql(u8, field, "due") or std.mem.eql(u8, field, "ephemeral") or
-                std.mem.eql(u8, field, "timeout_ms");
+                std.mem.eql(u8, field, "timeout_ms") or std.mem.eql(u8, field, "work");
 
             if (!known) {
                 @compileError("a job takes `.name`, `.run`, `.on_failure`, `.on_conflict`, " ++
-                    "`.every`, `.at`, `.due`, `.ephemeral` and `.timeout_ms`, not `." ++ field ++
-                    "`");
+                    "`.every`, `.at`, `.due`, `.ephemeral`, `.timeout_ms` and `.work`, not `." ++
+                    field ++ "`");
             }
         }
     }
 
     const due: ?Due = if (@hasField(Options, "due")) due_of(In, options.due) else null;
     const ephemeral = @hasField(Options, "ephemeral") and options.ephemeral;
+    const work: []const u8 = if (@hasField(Options, "work")) work_of(options.work) else "";
     const Answer = answer_of(@TypeOf(options.run));
     const timeout: u32 = if (@hasField(Options, "timeout_ms"))
         options.timeout_ms
@@ -151,7 +152,27 @@ fn Defined(comptime In: type, comptime options: anytype) type {
         pub const timeout_ms: u32 = timeout;
         /// What `run` gives back to whoever waits for it; void for a job that only works.
         pub const Out = Answer;
+        /// Each run reported as background work under this label (`.work = "Syncing
+        /// stock"`); empty for a job that is not.
+        pub const work_label: []const u8 = work;
     };
+}
+
+/// `Job`'s `.work` label; empty for a job not reported, a webhook's run's among them.
+pub fn work_of_job(comptime Job: type) []const u8 {
+    return if (@hasDecl(Job, "work_label")) Job.work_label else "";
+}
+
+/// The longest `.work` label: a run's.
+pub const work_label_len_max: u32 = 120;
+
+fn work_of(comptime given: []const u8) []const u8 {
+    if (given.len == 0 or given.len > work_label_len_max) {
+        @compileError("a job's `.work` says what it does in 1 to 120 characters: " ++
+            "`.work = \"Syncing stock\"`");
+    }
+
+    return given;
 }
 
 /// What `Job` answers whoever waits for it; void for a job that only works, a webhook's run

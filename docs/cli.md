@@ -55,7 +55,7 @@ the next free one (at most 20 tries) and prints the port it took. With
 
 | Flag | Meaning |
 |---|---|
-| `--dev` | Build each page on its first visit instead of at startup, so a big site starts at once; cache nothing in browsers, tint every island. Without it, every app's pages under `--out` are brought up to date at startup: nothing when nothing changed, the changed pages when some did, the whole app when there is no build or another version of it made it (see [`build`](cli/build.md)); `.isr` pages are built on their first visit. |
+| `--dev` | Build each page on its first visit instead of at startup, so a big site starts at once; cache nothing in browsers, tint every island. Without it, every app's pages under `--out` are brought up to date from startup, in the background (`pages-run`, a process `serve` starts while pages wait): nothing when nothing changed, the changed pages when some did, the whole app when there is no build or another version of it made it (see [`build`](cli/build.md)), a page opened first built on its visit; `.isr` pages are built on their first visit. |
 | `--dynamic` | As `--dev`, but nothing is built: every page and static island is drawn per request, for telling a build problem from a page's own. Large pages may run out of a request's memory this way. |
 | `--out <dir>` | The built apps to serve when they exist, one folder each (default `output`). |
 | `--idle-stop <s>` | Stop after this many seconds without a request (default: never): a server started on demand that goes away when nobody uses it. |

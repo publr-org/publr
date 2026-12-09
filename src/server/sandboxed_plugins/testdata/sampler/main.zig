@@ -51,6 +51,7 @@ const NoteStrength = @import("operations/note_strength.zig");
 const Wave = @import("operations/wave.zig");
 const Submit = @import("operations/submit.zig");
 const Later = @import("operations/later.zig");
+const WorkRun = @import("operations/work.zig");
 const Measure = @import("operations/measure.zig");
 const Stretch = @import("operations/stretch.zig");
 const Reference = @import("operations/reference.zig");
@@ -229,6 +230,7 @@ const operations = [_]type{
     Wave.operation,
     Submit.operation,
     Later.operation,
+    WorkRun.operation,
     Measure.operation,
     Stretch.operation,
     Reference.operation,

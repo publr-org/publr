@@ -321,7 +321,7 @@ fn brand_of(session: *const Session) AdminBrand {
     return .{};
 }
 
-/// Whether the top bar follows background work: for whoever may read it, never in a frame.
+/// Whether the top bar shows the notifications: for whoever may read theirs, never in a frame.
 fn can_watch_work(session: *const Session) bool {
     std.debug.assert(session.signed_in());
 
@@ -331,7 +331,7 @@ fn can_watch_work(session: *const Session) bool {
 
     var asking = session.*;
 
-    return registry.SDK.may(&asking.ctx, @import("../../operations/work.zig").Now);
+    return registry.SDK.may(&asking.ctx, @import("../../operations/notification.zig").Now);
 }
 
 /// Whether a paste with nothing focused asks the agent here: never in a frame, nor on a
