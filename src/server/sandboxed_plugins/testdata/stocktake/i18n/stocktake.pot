@@ -33,6 +33,30 @@ msgid "Keeps a tally, whose `asked` core works out through `shelf asker`, and re
 msgstr ""
 
 #: main.zig
+msgid "Asks shelf who is asking, from stocktake's own operation: shelf sees stocktake"
+msgstr ""
+
+#: main.zig
+msgid "Asks shelf who is asking, from stocktake's own operation: shelf sees stocktake."
+msgstr ""
+
+#: main.zig
+msgid "Queues a job that asks shelf who is asking: shelf sees stocktake from a job too"
+msgstr ""
+
+#: main.zig
+msgid "Queues a job that asks shelf who is asking: shelf sees stocktake from a job too."
+msgstr ""
+
+#: main.zig
+msgid "Asks shelf who is asking and logs the answer: `Asked by stocktake`"
+msgstr ""
+
+#: main.zig
+msgid "Asks shelf who is asking and logs the answer: `Asked by stocktake`."
+msgstr ""
+
+#: main.zig
 msgid "Counts the shelf through `shelf count`"
 msgstr ""
 

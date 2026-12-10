@@ -296,6 +296,41 @@ test "remotes: an installed plugin's computed field calls another as itself" {
         "{\"asked_by\":\"stocktake\"}",
         try scenario.call(admin, "stocktake.keep", "{\"label\":\"Aisle 3\"}"),
     );
+
+    // stocktake's own operation calling shelf: shelf sees stocktake, not itself, as a
+    // payment method's webhook calling payments.confirm must be seen as that method.
+    try std.testing.expectEqualStrings(
+        "{\"asked_by\":\"stocktake\"}",
+        try scenario.call(admin, "stocktake.ask", "{}"),
+    );
+
+    // And from stocktake's queued job, as a gateway's webhook job calls payments.confirm.
+    try std.testing.expectEqualStrings(
+        "{\"queued\":true}",
+        try scenario.call(admin, "stocktake.ask_later", "{}"),
+    );
+    try std.testing.expect(try said_line(&scenario, "Asked by stocktake"));
+}
+
+/// Whether stocktake's log has the line `text`, once the queue ran.
+fn said_line(scenario: *Scenario, text: []const u8) !bool {
+    var worker = scenario.ctx(.system);
+    const drained = try registry.SDK.jobs.drain(&worker, 8);
+
+    std.debug.assert(drained <= 8);
+
+    var reading = scenario.ctx(.system);
+    const logged = try registry.SDK.dispatch(&reading, plugin_log.Log, .{
+        .name = "stocktake",
+    });
+
+    for (logged.lines) |line| {
+        if (std.mem.eql(u8, line.line, text)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 test "published interfaces: a provider of another plugin's contract, checked as its owner updates" {

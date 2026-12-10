@@ -23,6 +23,7 @@ pub const Acting = struct {
     ctx: *sdk.Ctx,
     caller: sdk.Caller,
     plugin: []const u8,
+    plugin_code: bool,
     handed_by: []const u8,
     api: []const u8,
 
@@ -36,6 +37,7 @@ pub const Acting = struct {
             .ctx = ctx,
             .caller = ctx.caller,
             .plugin = ctx.plugin,
+            .plugin_code = ctx.plugin_code,
             .handed_by = ctx.handed_by,
             .api = ctx.api,
         };
@@ -44,6 +46,9 @@ pub const Acting = struct {
         std.debug.assert(entry < loaded.manifest.entries_len());
 
         ctx.plugin = loaded.name();
+        // Its code runs now, a job's and a hook's as an operation's: what it calls sees
+        // it as the caller (`called_by`), not the callee standing in for it.
+        ctx.plugin_code = true;
         // What it calls by name is routed by the day it was written against.
         ctx.api = loaded.manifest.api;
 
@@ -70,6 +75,7 @@ pub const Acting = struct {
         acting.ctx.caller = acting.caller;
         acting.ctx.handed_by = acting.handed_by;
         acting.ctx.plugin = acting.plugin;
+        acting.ctx.plugin_code = acting.plugin_code;
         acting.ctx.api = acting.api;
     }
 };

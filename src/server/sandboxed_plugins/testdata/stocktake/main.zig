@@ -118,6 +118,74 @@ fn keep(ctx: *publr.Ctx, in: KeepIn) publr.Error!KeepOut {
     };
 }
 
+pub const AskIn = struct {};
+
+pub const AskOut = struct {
+    /// The plugin shelf saw asking
+    asked_by: []const u8,
+};
+
+/// Asks shelf who is asking, from stocktake's own operation: shelf sees stocktake.
+///
+/// Example:
+///   in: {}
+///   out: { "asked_by": "stocktake" }
+pub const Ask = publr.operation.define(AskIn, AskOut, .{
+    .name = "ask",
+    .kind = .read,
+    .run = ask,
+});
+
+fn ask(ctx: *publr.Ctx, _: AskIn) publr.Error!AskOut {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    const answered = try ctx.call(ShelfAsker, .{});
+
+    return .{
+        .asked_by = answered.plugin,
+    };
+}
+
+pub const AskLaterOut = struct {
+    /// Whether the job was queued
+    queued: bool,
+};
+
+/// Queues a job that asks shelf who is asking: shelf sees stocktake from a job too.
+///
+/// Example:
+///   in: {}
+///   out: { "queued": true }
+pub const AskLater = publr.operation.define(AskIn, AskLaterOut, .{
+    .name = "ask_later",
+    .kind = .write,
+    .run = ask_later,
+});
+
+fn ask_later(ctx: *publr.Ctx, in: AskIn) publr.Error!AskLaterOut {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    try ctx.enqueue(Asking, in);
+
+    return .{
+        .queued = true,
+    };
+}
+
+/// Asks shelf who is asking and logs the answer: `Asked by stocktake`.
+pub const Asking = publr.job.define(AskIn, .{
+    .name = "asking",
+    .run = asking_later,
+});
+
+fn asking_later(ctx: *publr.QueueCtx, _: AskIn) publr.Error!void {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    const answered = try ctx.call(ShelfAsker, .{});
+
+    ctx.log(.info, "Asked by {s}", .{answered.plugin});
+}
+
 pub const TakeIn = struct {};
 
 pub const TakeOut = struct {
@@ -316,7 +384,8 @@ pub const plugin = publr.plugin.define(manifest, .{
     .compatible_with = .{"shelf"},
     .remotes = &.{ ShelfCount, ShelfItem, ShelfRestocked, ShelfBin, ShelfRestock, ShelfAsker },
     .records = &.{Tallies},
-    .operations = &.{ Take, CountMany, ReadMany, PassOn, Note, Keep },
+    .operations = &.{ Take, CountMany, ReadMany, PassOn, Note, Keep, Ask, AskLater },
+    .jobs = &.{Asking},
     .hooks = &.{
         publr.on(ShelfRestocked, heard),
         publr.on(Noted, noted),
