@@ -18,6 +18,7 @@ const jobs = @import("../job.zig");
 const http = @import("../http.zig");
 const lifecycle = @import("../plugin/lifecycle.zig");
 const signed_module = @import("catalog/signed.zig");
+const catalog_version = model.catalog_version;
 
 const Signed = signed_module.Signed;
 const verified = signed_module.verified;
@@ -59,7 +60,106 @@ pub const Entry = struct {
     /// declares.
     key_url: []const u8 = "",
     key_steps: []const []const u8 = &.{},
+    /// Every version ever published, each with the Publr it needs: a file of its own beside
+    /// its modules (`History`), read only to install it. Empty in a catalog from before
+    /// versions were kept: the fields above are then its only version.
+    history: []const u8 = "",
+    /// The oldest Publr that runs any of its versions; empty when not said.
+    runs_from: []const u8 = "",
+    /// No version runs here: the oldest Publr that runs one. Set as the catalog is read.
+    needs_publr: []const u8 = "",
 };
+
+/// A plugin's `history` file: every version the marketplace ever published of it.
+pub const History = struct {
+    versions: []const catalog_version.Version = &.{},
+};
+
+/// `entry` as the one of `versions` this Publr takes, or the one asked for by number
+/// (`wanted`); with none it has no module, and `needs_publr` says what would run one. With no
+/// versions listed, the entry is its own only version.
+pub fn resolved(
+    entry: Entry,
+    versions: []const catalog_version.Version,
+    wanted: []const u8,
+) Entry {
+    std.debug.assert(entry.name.len > 0);
+    std.debug.assert(versions.len <= catalog_version.versions_max);
+
+    if (versions.len == 0) {
+        var only = entry;
+
+        if (wanted.len > 0 and !std.mem.eql(u8, wanted, entry.version)) {
+            only.module = "";
+            only.manifest = "";
+        }
+
+        return only;
+    }
+
+    const running = @import("../../publr/version.zig").version;
+    const picked = catalog_version.pick(versions, running, wanted);
+    var taken = entry;
+
+    if (picked.found) |version| {
+        taken.version = version.version;
+        taken.module = version.module;
+        taken.manifest = version.manifest;
+        taken.needs_publr = "";
+    } else {
+        taken.version = wanted;
+        taken.module = "";
+        taken.manifest = "";
+        taken.needs_publr = picked.needs_publr;
+    }
+
+    return taken;
+}
+
+const history_bytes_max: u32 = 256 << 10;
+
+/// The version of `entry` to install: read from its `history`, the newest this Publr runs or
+/// the one `wanted` names. From the web, queued work only.
+pub fn chosen(ctx: *Ctx, entry: Entry, wanted: []const u8) Error!Entry {
+    std.debug.assert(entry.name.len > 0);
+    std.debug.assert(wanted.len <= 64);
+
+    if (entry.history.len == 0) {
+        return resolved(entry, &.{}, wanted);
+    }
+
+    if (!inside(entry.history)) {
+        return ctx.fail(no_module);
+    }
+
+    const from = source();
+    const path = std.fs.path.join(ctx.arena, &.{ from, entry.history }) catch {
+        return error.OutOfMemory;
+    };
+    const text = if (on_the_web(from))
+        try fetched_text(ctx, .{
+            .url = path,
+            .what = try std.fmt.allocPrint(ctx.arena, "{s}'s list of versions", .{entry.name}),
+            .bytes_max = history_bytes_max,
+        })
+    else
+        std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.arena, .limited(history_bytes_max)) catch {
+            return ctx.fail(no_module);
+        };
+    const history = std.json.parseFromSliceLeaky(History, ctx.arena, text, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return ctx.fail(no_module),
+    };
+
+    if (history.versions.len > catalog_version.versions_max) {
+        return ctx.fail(no_module);
+    }
+
+    return resolved(entry, history.versions, wanted);
+}
 
 pub const File = struct {
     plugins: []const Entry = &.{},
@@ -238,8 +338,8 @@ pub fn refresh(ctx: *Ctx, in: struct {}) Error!void {
     try store.settings.set(ctx.db, kept_key, text, ctx.now_ms);
 }
 
-/// The catalog's entries; fails with `unreachable_failure` when it cannot be read. From the
-/// web, queued work only.
+/// The catalog's entries, each marked when no version of it runs here; fails with
+/// `unreachable_failure` when it cannot be read. From the web, queued work only.
 pub fn read(ctx: *Ctx) Error!File {
     std.debug.assert(catalog_bytes_max > 0);
 
@@ -258,16 +358,52 @@ pub fn read(ctx: *Ctx) Error!File {
             return ctx.fail(unreachable_failure);
         };
 
-    return std.json.parseFromSliceLeaky(File, ctx.arena, text, .{
+    const file = std.json.parseFromSliceLeaky(File, ctx.arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
-    }) catch ctx.fail(unreachable_failure);
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return ctx.fail(unreachable_failure),
+    };
+    const entries = ctx.arena.alloc(Entry, file.plugins.len) catch return error.OutOfMemory;
+
+    const running = @import("../../publr/version.zig").version;
+
+    for (file.plugins, entries) |listed, *entry| {
+        entry.* = listed;
+
+        if (!model.plugin_fit.new_enough(listed.runs_from, running)) {
+            entry.needs_publr = listed.runs_from;
+        }
+    }
+
+    return .{
+        .plugins = entries,
+    };
 }
 
 /// The entry's module, checked and staged as an upload is. From the web, only the module its
 /// version's signed manifest names.
 pub fn stage(ctx: *Ctx, entry: Entry) Error!lifecycle.Checked {
     std.debug.assert(entry.name.len > 0);
+
+    if (entry.needs_publr.len > 0) {
+        return ctx.fail(.{
+            .name = "NeedsNewerPublr",
+            .status = 409,
+            .message = try std.fmt.allocPrint(
+                ctx.arena,
+                "{s}{s}{s} needs Publr {s} or later; this site runs {s}. Update Publr first.",
+                .{
+                    entry.name,
+                    if (entry.version.len > 0) " " else "",
+                    entry.version,
+                    entry.needs_publr,
+                    @import("../../publr/version.zig").version,
+                },
+            ),
+        });
+    }
 
     if (!inside(entry.module)) {
         return ctx.fail(no_module);
@@ -478,6 +614,58 @@ test "the catalog defaults to Publr's plugin server" {
     try std.testing.expect(on_the_web(address_default));
     try std.testing.expect(!on_the_web("/srv/plugins"));
     try std.testing.expect(!on_the_web("plugins"));
+}
+
+test "an entry is installed as the newest version this Publr runs, or one asked for" {
+    const entry: Entry = .{
+        .name = "blog",
+        .version = "0.2.3",
+        .module = "dist/blog/0.2.3.wasm",
+        .history = "dist/blog/versions.json",
+    };
+    const versions = [_]catalog_version.Version{
+        .{
+            .version = "0.2.3",
+            .module = "dist/blog/0.2.3.wasm",
+            .manifest = "dist/blog/0.2.3.json",
+            .minimum_publr = "0.1.0",
+        },
+        .{
+            .version = "0.2.4",
+            .module = "dist/blog/0.2.4.wasm",
+            .manifest = "dist/blog/0.2.4.json",
+            .minimum_publr = "99.0.0",
+        },
+    };
+    const taken = resolved(entry, &versions, "");
+
+    try std.testing.expectEqualStrings("0.2.3", taken.version);
+    try std.testing.expectEqualStrings("dist/blog/0.2.3.json", taken.manifest);
+    try std.testing.expectEqualStrings("", taken.needs_publr);
+
+    const too_new = resolved(entry, &versions, "0.2.4");
+
+    try std.testing.expectEqualStrings("", too_new.module);
+    try std.testing.expectEqualStrings("99.0.0", too_new.needs_publr);
+
+    const never = resolved(entry, &versions, "7.0.0");
+
+    try std.testing.expectEqualStrings("", never.module);
+    try std.testing.expectEqualStrings("", never.needs_publr);
+}
+
+test "an entry from before versions were kept is its own only version" {
+    const old: Entry = .{
+        .name = "pages",
+        .version = "0.1.3",
+        .module = "dist/pages/0.1.3.wasm",
+    };
+
+    try std.testing.expectEqualStrings("dist/pages/0.1.3.wasm", resolved(old, &.{}, "").module);
+    const asked = resolved(old, &.{}, "0.1.3");
+
+    try std.testing.expectEqualStrings("dist/pages/0.1.3.wasm", asked.module);
+    try std.testing.expectEqualStrings("", resolved(old, &.{}, "0.1.2").module);
 }
 
 test {

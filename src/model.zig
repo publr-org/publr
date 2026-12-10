@@ -78,6 +78,7 @@ pub const permission = @import("model/permission.zig");
 pub const sandboxed_plugin = @import("model/sandboxed_plugin.zig");
 pub const site_script = @import("model/site_script.zig");
 pub const plugin_fit = @import("model/plugin_fit.zig");
+pub const catalog_version = @import("model/catalog_version.zig");
 
 test {
     @import("std").testing.refAllDecls(@This());

@@ -63,7 +63,8 @@ pub const Install = struct {
         \\each is enabled: low and medium permissions are granted, high ones wait for an
         \\administrator under Settings › Plugins. One installed already is only enabled. All
         \\or none; the answer lists every plugin installed or enabled, in order. Fails
-        \\`CatalogUnreachable` when the list of plugins cannot be read, and
+        \\`CatalogUnreachable` when the list of plugins cannot be read, `NeedsNewerPublr`
+        \\when no version of it (or not the one asked for) runs on this Publr, and
         \\`DownloadFailed` naming the plugin's file, its address and what happened (it
         \\timed out, could not be reached, or answered another status) when one of them
         \\cannot be downloaded.
@@ -71,6 +72,7 @@ pub const Install = struct {
     pub const kind: operation.Kind = .write;
     pub const In = struct {
         name: []const u8,
+        version: []const u8 = "",
     };
     pub const Out = struct {
         /// What `job.answer` reads: `{ names }`.
@@ -84,6 +86,8 @@ pub const Install = struct {
     };
     pub const field_docs: operation.Docs(In) = .{
         .name = "The plugin's name, as `plugin find` answers it",
+        .version = "One version by number (`0.2.3`), any the marketplace ever published; " ++
+            "empty for the newest this Publr runs",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .asked = "For `job answer`: `{ names }`, every plugin installed or enabled, " ++

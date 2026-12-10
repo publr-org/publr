@@ -116,6 +116,8 @@ publr --as-admin job answer --id <asked>        # `done` once they run
 ```
 
 Both are an administrator's: on this computer `--as-admin` runs them as the site's.
+`find` offers only plugins this Publr runs, and `install` takes the newest version that runs
+here; `--version 0.2.3` installs an earlier one, as the marketplace keeps every version.
 
 Both ask another server, so both answer at once with an id (`asked`) and do the work in
 the background; `job answer` reads what landed. Each answer says what the plugin gives and
@@ -386,7 +388,7 @@ never content: `getEntry` and `getCollection` refuse it.
   `failed`; the island is drawn again by itself as each answer arrives. Draw all three
   states. Read live when the answer must never be stale (a shop's prices and stock from
   another server). When it changes on a schedule, or each call costs, keep a copy instead:
-  a `define_recurring` job fetches it and saves it in your plugin's records, and pages read
+  a job on a `.schedule` fetches it and saves it in your plugin's records, and pages read
   those like any record, rebuilt when they change (a lottery's winners, drawn once a day).
   Which one is yours to choose. Read live, the whole of it, a plugin `weather` and its
   island:

@@ -149,6 +149,7 @@ pub const Install = struct {
         return .{
             .asked = try jobs.ask(ctx, "install", Installing{
                 .names = &.{in.name},
+                .version = in.version,
             }),
         };
     }
@@ -160,6 +161,8 @@ pub const Installing = struct {
     names: []const []const u8,
     /// Model providers: each granted too what a provider needs to answer (`ai.set_up`).
     providers: bool = false,
+    /// The one version of the first name to install; empty for the newest this Publr runs.
+    version: []const u8 = "",
 };
 
 pub const Installed = struct {
@@ -202,7 +205,24 @@ fn installed_all(ctx: *Ctx, in: Installing) Error![]const []const u8 {
     var entries: std.ArrayList(catalog.Entry) = .empty;
 
     for (order.items) |plugin| {
-        entries.append(ctx.arena, entry_of(file, plugin).?) catch return error.OutOfMemory;
+        const listed_entry = entry_of(file, plugin).?;
+        const pinned = in.version.len > 0 and std.mem.eql(u8, plugin, in.names[0]);
+        const wanted = if (pinned) in.version else "";
+        var entry = if (listed_entry.needs_publr.len > 0)
+            listed_entry
+        else
+            try catalog.chosen(ctx, listed_entry, wanted);
+
+        // No version runs here: the refusal names the one asked for, or none.
+        if (listed_entry.needs_publr.len > 0) {
+            entry.version = wanted;
+        }
+
+        if (pinned and entry.module.len == 0 and entry.needs_publr.len == 0) {
+            return ctx.fail(no_such_version);
+        }
+
+        entries.append(ctx.arena, entry) catch return error.OutOfMemory;
     }
 
     // Their translations into the site's languages come with them, where the marketplace
@@ -264,6 +284,12 @@ pub fn add_and_enable(ctx: *Ctx, entries: []const catalog.Entry) Error![]const [
 
     return names;
 }
+
+const no_such_version: sdk.operation.Failure = .{
+    .name = "NoSuchVersion",
+    .status = 404,
+    .message = "The marketplace never published that version of it",
+};
 
 const not_in_catalog: sdk.operation.Failure = .{
     .name = "NotInCatalog",
@@ -341,7 +367,8 @@ fn listed(ctx: *Ctx, installed: []const []const u8) Error![]const Pick {
     for (file.plugins) |entry| {
         const builds = std.mem.eql(u8, entry.kind, "feature");
 
-        if (!builds or contains(installed, entry.name)) {
+        // One with no version this Publr runs is never offered: installing it would fail.
+        if (!builds or entry.needs_publr.len > 0 or contains(installed, entry.name)) {
             continue;
         }
 
@@ -497,9 +524,37 @@ pub fn wait_job(ctx: *Ctx, in: Waiting) Error!void {
         return jobs.fail(ctx, in.asked, found.problem);
     }
 
+    const plugins = runnable(ctx, found.plugins) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        return jobs.fail(ctx, in.asked, jobs.problem_of(ctx, err));
+    };
+
     return jobs.answer(ctx, in.asked, Find.Found{
-        .plugins = found.plugins,
+        .plugins = plugins,
     });
+}
+
+/// The marketplace's picks this Publr runs a version of: one it cannot run is never offered,
+/// since installing it would fail.
+fn runnable(ctx: *Ctx, picks: []const Pick) Error![]const Pick {
+    std.debug.assert(picks.len <= 1 << 16);
+    std.debug.assert(ctx.job.len > 0);
+
+    const file = try catalog.read(ctx);
+    var kept: std.ArrayList(Pick) = .empty;
+
+    for (picks) |one| {
+        const entry = entry_of(file, one.name) orelse continue;
+
+        if (entry.needs_publr.len == 0) {
+            kept.append(ctx.arena, one) catch return error.OutOfMemory;
+        }
+    }
+
+    return kept.items;
 }
 
 test "a plugin comes after what it requires, each once" {

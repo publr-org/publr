@@ -389,7 +389,14 @@ call the one chosen, in the agent's own process. Publr's official providers are 
 `PUBLR_PLUGIN_CATALOG` names another folder or address). From the web, a module is
 installed only when its version's manifest carries the signature of Publr's plugins key and
 names the module's SHA-256 and size; any other is refused (`NotSigned`). A folder is read as
-it is. Settings › AI › BYOK's Add provider installs the one picked (`ai set_up`): its module
+it is. The marketplace keeps every version ever published: beside a plugin's modules,
+`dist/<name>/versions.json` lists each (`version`, `module`, `manifest`, and `minimum_publr`,
+the oldest Publr it runs on), and the catalog's entry names that file (`history`) and the
+oldest Publr that runs any of them (`runs_from`). Installing reads the file and takes the
+newest version this Publr runs, or the one `plugin install --version` names. An entry with no
+version for this Publr is never offered, and installing it fails `NeedsNewerPublr`. The
+entry's own `version`, `module` and `manifest` are what Publr from before versions were kept
+installs. Settings › AI › BYOK's Add provider installs the one picked (`ai set_up`): its module
 is added, as uploading it does, enabled, and granted its requests out, its key and its raised
 limits; the key pasted in the dialog is then kept under the name the installed plugin
 declares. A catalog entry may say where its key is made (`key_url`, `key_steps`), shown
