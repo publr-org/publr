@@ -1424,9 +1424,13 @@ try ctx.queue(Show, .{ .greeting = .{ .id = id } }, .{ .at = ctx.now().add_minut
   ```
 
   To run at a record's time (30 minutes before a note's `remind_at`), queue it from the
-  operation that saves the record, or from an `after` hook on `record.create` and
-  `record.save` about its type when people edit it in the admin
-  (`publr.hook.about("notes.note", publr.after(publr.operations.record.Save, moved))`).
+  operation that saves the record, or from `after` hooks when people edit it in the admin:
+  on `record.create` and `record.save` about its type
+  (`publr.hook.about("notes.note", publr.after(publr.operations.record.Save, moved))`), and
+  on `Notes.any_transition` (`publr.after(Notes.any_transition, moved)`), so the trash takes
+  it back and a restore queues it again. Each takes the waiting run back, then reads the
+  record (`get` reads pending changes too; in the trash it is not found) and queues it for
+  the time it holds.
 - The input is kept as JSON, up to 64 KiB: send references, and read the record when the job
   runs, as it is then.
 - A run that fails runs again: a minute later, then two, four, up to a day, eight runs in

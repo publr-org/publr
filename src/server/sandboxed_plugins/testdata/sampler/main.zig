@@ -270,6 +270,7 @@ const hooks = .{
         "sampler.sample_note",
         publr.after(publr.operations.record.Save, Remind.saved),
     ),
+    publr.after(Notes.record.any_transition, Remind.transitioned),
     publr.modify_all("sampler.batch.sizes", RaiseAll.run),
     publr.modify("sampler.basket.size", BasketBonus.run),
     publr.after(publr.operations.media.List, Letters.run),

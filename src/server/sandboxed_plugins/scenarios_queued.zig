@@ -90,6 +90,27 @@ test "an installed plugin's job queued by its hook on every write, moved by taki
 
     try std.testing.expectEqual(1, moved.len);
     try std.testing.expectEqual(now + 26 * hour_ms - 30 * 60 * 1000, moved[0].due_at);
+
+    // In the trash it reminds of nothing; restored, it is queued again for its time.
+    const trash = try std.fmt.allocPrint(arena, "{{\"id\":\"{s}\",\"transition\":\"trash\"}}", .{
+        note.id,
+    });
+
+    _ = try scenario.call(admin, "record.transition", trash);
+    try std.testing.expectEqual(0, (try job_queue.list(worker.db, worker.arena, 8)).len);
+
+    const restore = try std.fmt.allocPrint(
+        arena,
+        "{{\"id\":\"{s}\",\"transition\":\"restore\"}}",
+        .{note.id},
+    );
+
+    _ = try scenario.call(admin, "record.transition", restore);
+
+    const restored = try job_queue.list(worker.db, worker.arena, 8);
+
+    try std.testing.expectEqual(1, restored.len);
+    try std.testing.expectEqual(moved[0].due_at, restored[0].due_at);
     try std.testing.expectEqual(0, try registry.SDK.jobs.drain(&worker, 8));
 
     worker.now_ms = moved[0].due_at;

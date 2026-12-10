@@ -26,8 +26,8 @@ pub const job = publr.job.define(In, .{
     .run = run,
 });
 
-/// A note written, by anyone and through any call: its waiting reminder taken back and, when
-/// it has a time, queued half an hour before it.
+/// A note written or moved, by anyone and through any call: its waiting reminder taken back
+/// and, when it has a time and is out of the trash, queued half an hour before it.
 fn queued(ctx: *publr.Ctx, id: []const u8) publr.Error!void {
     std.debug.assert(id.len > 0);
 
@@ -35,7 +35,10 @@ fn queued(ctx: *publr.Ctx, id: []const u8) publr.Error!void {
         .note = id,
     });
 
-    const note = try Notes.record.get(ctx, id, .{});
+    // In the trash, or gone for good: nothing to remind of.
+    const note = Notes.record.get(ctx, id, .{}) catch |err| {
+        return if (err == error.NotFound) {} else err;
+    };
     const at = note.value.remind_at orelse return;
 
     try ctx.queue(job, .{
@@ -61,4 +64,9 @@ pub fn saved(
     _: *const publr.operations.record.Save.Out,
 ) publr.Error!void {
     return queued(ctx, in.id);
+}
+
+/// Takes the reminder back when the note goes to the trash, queues it again when it comes back
+pub fn transitioned(ctx: *publr.Ctx, moved: publr.record.Transitioned) publr.Error!void {
+    return queued(ctx, moved.record);
 }
