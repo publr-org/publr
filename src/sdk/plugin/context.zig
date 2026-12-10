@@ -8,9 +8,6 @@ const permission_define = @import("permission_define.zig");
 const Ask = @import("../../model/sandboxed_plugin.zig").Ask;
 const caller_view = @import("caller_view.zig");
 const role = @import("../../model/role.zig");
-const job_define = @import("../../publr/plugin/job_define.zig");
-const job_queue = @import("../../store/job_queue.zig");
-const background_work = @import("../background_work.zig");
 const permission_model = @import("../../model/permission.zig");
 const owned_name = @import("../../model/owned_name.zig");
 const user_language = @import("../../operations/user/language.zig");
@@ -154,56 +151,6 @@ pub const HostApi = struct {
         return .{
             .ms = self.inner.now_ms,
         };
-    }
-
-    /// `ctx.enqueue_at`: in the queue's table, inside the call's transaction.
-    pub fn enqueue_at(
-        self: *HostApi,
-        comptime Job: type,
-        in: Job.Input,
-        at: words.Time,
-    ) Error!void {
-        comptime std.debug.assert(job_define.is_job(Job));
-        std.debug.assert(self.inner.plugin.len > 0);
-
-        if (comptime Job.due_on != null) {
-            @compileError("job " ++ Job.verb ++ " runs when its record's field says: " ++
-                "`.due` jobs are not queued by code");
-        }
-
-        if (comptime job_define.ephemeral_of(Job)) {
-            @compileError("job " ++ Job.verb ++ " is `.ephemeral`: a template's `call` in a " ++
-                "dynamic island queues it for whoever waits, never code");
-        }
-
-        try self.inner.may_queue();
-
-        const memory = self.inner.arena;
-        const input = std.json.Stringify.valueAlloc(memory, in, .{}) catch return error.OutOfMemory;
-
-        if (input.len > job_queue.input_bytes_max) {
-            return error.Invalid;
-        }
-
-        const due_at_ms = @max(at.ms, self.inner.now_ms);
-        const timeout_ms = job_define.timeout_of(Job);
-        const label = comptime job_define.work_of_job(Job);
-        // A job with `.work` is a run from when it is queued, shown to whoever queued it.
-        const work = if (label.len > 0) try background_work.start(self.inner, .{
-            .label = label,
-        }) else 0;
-
-        try job_queue.push(self.inner.db, .{
-            .plugin = self.inner.plugin,
-            .name = Job.verb,
-            .input = input,
-            .due_at_ms = due_at_ms,
-            .now_ms = self.inner.now_ms,
-            .language = self.inner.language_queued(),
-            // Its time runs from when it is due.
-            .timeout_at_ms = if (timeout_ms > 0) due_at_ms + timeout_ms else 0,
-            .work = work,
-        });
     }
 
     /// SQL on the plugin's own tables (`host.table`), inside the call's transaction. Only a

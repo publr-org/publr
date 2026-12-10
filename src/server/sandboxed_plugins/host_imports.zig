@@ -81,11 +81,6 @@ pub const imports = [_]wasm.Import{
         .function = &host_calls.publr_problem,
     },
     .{
-        .name = "publr_enqueue",
-        .signature = "(i)i",
-        .function = &host_calls.publr_enqueue,
-    },
-    .{
         .name = "publr_frame",
         .signature = "(iiii)i",
         .function = &drawing.publr_frame,

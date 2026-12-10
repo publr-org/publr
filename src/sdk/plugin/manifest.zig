@@ -580,20 +580,10 @@ fn jobs_of(comptime Plugin: type) []const sandboxed_plugin.Job {
             }
 
             const Job = entry.declaration;
-            const every = Job.every;
 
             list = list ++ &[_]sandboxed_plugin.Job{.{
                 .name = Job.verb,
-                .every = if (every) |given| @tagName(given) else "",
-                .minutes = if (every) |given| switch (given) {
-                    .minutes => |count| count,
-                    else => 0,
-                } else 0,
-                .hour = Job.at.hour,
-                .minute = Job.at.minute,
-                .due = Job.due_on,
-                .ephemeral = job_define.ephemeral_of(Job),
-                .timeout_ms = job_define.timeout_of(Job),
+                .schedule = job_define.schedule_of_job(Job),
                 .answers = job_define.OutOf(Job) != void,
                 .work = job_define.work_of_job(Job),
             }};

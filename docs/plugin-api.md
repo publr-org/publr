@@ -192,7 +192,7 @@ query's `result`); a shape of Publr's own is its type: `content_type.get` answer
 (`Record.get`, `publr.fields.get`, a query's result, a provider's answers) arrive laid out
 as their structs, never as text to read. What it sends goes the same way: an operation's
 input, `publr.fields.save`, an event's payload (`ctx.emit`) and a queued job's input
-(`ctx.enqueue`) are handed over as they lie, and a call to another installed plugin's
+(`ctx.queue`) are handed over as they lie, and a call to another installed plugin's
 operation reaches it with no JSON in between
 ([how values cross](plugins.md#how-values-cross)). An optional holding nothing arrives as
 `null`. A `publr.operation.Json` is read with `json.as(Shape, arena)` or part by part
@@ -296,7 +296,9 @@ The same calls compiled in (direct) and installed (each call a message to the ho
 | `ctx.may(Operation)` | `bool`: whether a call of `Operation` through this ctx would be let in, as the call itself is judged (the plugin's grants, the person it acts for): to offer only what may be done |
 | `try ctx.as_plugin()` | a `*publr.Ctx` whose calls run as the plugin itself with nobody behind them, held to its own grants and never narrowed to the person who made the request: a provider's callback marking an order paid, a job's follow-up |
 | `ctx.emit(Event, payload)` | emits an event declared with `publr.event.define`: its `after` hooks run now, inside the write (a refusal rolls it back); its `on` hooks hear it from the queue once the write commits |
-| `ctx.enqueue(Job, in)`, `ctx.enqueue_at(Job, in, at)` | queues a job declared with `publr.job.define` |
+| `ctx.queue(Job, in, .{})`, `ctx.queue(Job, in, .{ .at = time })` | queues a run of a job declared with `publr.job.define`, now or not before `at` |
+| `ctx.dequeue(Job, in)` | takes back every waiting run of `Job` for `in`: to move one, take it back and queue the new one |
+| `ctx.result(Job, in)` | what the plugin's runs of `Job` for `in` returned: `.none`, `.waiting`, `.done` (the value) or `.failed` (why); see [Results](#results) |
 | `ctx.work()` | the plugin's runs of background work, shown live under the admin's bell: `start(.{ .label, .cause, .total })` answers the run's id, `step(id, done, total)`, `fail(id, item, reason)`, `finish(id, .done or .failed)`, `current()` (the run of a job declared with `.work`); see [Background work](#background-work-and-notifications) |
 | `ctx.notify(.{ .title, .text, .link, .person or .role })` | tells people in the admin something, under the bell, in the write of this call; see [Background work](#background-work-and-notifications) |
 | `ctx.make_file(type, filename)` | a file the plugin makes: `write(bytes)` as it goes (one 256 KiB piece held at a time, never the file), then `done()`, the file kept as a published file of one of the plugin's media types (`publr.media.define`): `.id` (for a `reference` field, a signed link, an email's attachment), `.key`, `.size`. Its bytes must be what its name says (a PDF, a CSV, a PNG); past `.limits.file_mib` it fails `FileTooLarge`. A file of a private type opens to whoever may read the type; a link the plugin signed whose operation answers `{ "file": id }` downloads it for anyone holding the link |
@@ -1117,7 +1119,7 @@ for the plugin's second hook on it) with the payload as its input, and is the au
 what it changes (`job:<plugin>.on:<event>`). Each failed try is a line on the plugin's Log
 under `event:<name>`, beside what the hook logged; after the last, "failed for good", and
 `publr job list` shows it `failed` with why. A `Conflict` is not run again. The record and
-the person's values stay; a hook that needs its own handling enqueues a job, which has
+the person's values stay; a hook that needs its own handling queues a job, which has
 `.on_failure` and `.on_conflict`.
 
 The `///` on the `run` function is the hook's reason: the administrator reads it when an
@@ -1396,7 +1398,7 @@ fn show(ctx: *publr.QueueCtx, in: ShowIn) publr.Error!void {
 }
 
 // in an operation:
-try ctx.enqueue_at(Show, .{ .greeting = .{ .id = id } }, ctx.now().add_minutes(1));
+try ctx.queue(Show, .{ .greeting = .{ .id = id } }, .{ .at = ctx.now().add_minutes(1) });
 
 // in define:
 .jobs = &.{Show},
@@ -1409,9 +1411,22 @@ try ctx.enqueue_at(Show, .{ .greeting = .{ .id = id } }, ctx.now().add_minutes(1
   commits and a new write starts. `.on_failure` and `.on_conflict` run after the run's
   writes are undone, and what they write is kept. An `on` hook hears what committed: each
   call it makes is a write of its own.
-- `ctx.enqueue(Job, in)` queues it to run as soon as the server gets to it;
-  `ctx.enqueue_at(Job, in, at)` never before `at`, within about a second after it. Inside a
-  write, the job is queued in its transaction: a write rolled back queues nothing.
+- `ctx.queue(Job, in, .{})` queues a run as soon as the server gets to it;
+  `.{ .at = time }` never before `at`, within about a second after it. The run is queued in
+  the call's write: a write rolled back queues nothing. Queuing again adds another run.
+- `ctx.dequeue(Job, in)` takes back every waiting run of the job with that exact input; one
+  already running finishes. To move a run (a reminder an hour after the cart's last change),
+  take it back and queue the new one, in the same write:
+
+  ```zig
+  try ctx.dequeue(Remind, .{ .cart = cart });
+  try ctx.queue(Remind, .{ .cart = cart }, .{ .at = ctx.now().add_minutes(60) });
+  ```
+
+  To run at a record's time (30 minutes before a note's `remind_at`), queue it from the
+  operation that saves the record, or from an `after` hook on `record.create` and
+  `record.save` about its type when people edit it in the admin
+  (`publr.hook.about("notes.note", publr.after(publr.operations.record.Save, moved))`).
 - The input is kept as JSON, up to 64 KiB: send references, and read the record when the job
   runs, as it is then.
 - A run that fails runs again: a minute later, then two, four, up to a day, eight runs in
@@ -1424,28 +1439,25 @@ try ctx.enqueue_at(Show, .{ .greeting = .{ .id = id } }, ctx.now().add_minutes(1
   values stay, and the job is kept as failed, "Conflicted".
 - A job runs as its plugin, with the plugin's access, and is the author of what it changes:
   the activity log names it `job:<plugin>.<name>`.
-- A repeating job takes no input and runs on its own:
+- A job with `.schedule` takes no input and the clock queues it; code never does:
 
   ```zig
   /// Clears out the day's expired holds.
-  pub const Tidy = publr.job.define_recurring(.{
+  pub const Tidy = publr.job.define(void, .{
       .name = "tidy",
       .run = tidy, // fn (ctx: *publr.QueueCtx) publr.Error!void
-      .every = .day, // or .hour, or .{ .minutes = 15 }
-      .at = .{ .hour = 3 }, // in the site's time zone (`project set_time_zone`), UTC without one
+      .schedule = "0 3 * * *", // cron on the site's clock (`project set_time_zone`), UTC without one
   });
   ```
 
-  Runs missed while the server was down run once, then it keeps its rhythm. List it in
-  `.jobs` like any other.
+  The schedule is cron, `minute hour day month weekday`: each field `*`, a number, a range
+  `1-5`, a step `*/15` or a list `0,30`; the weekday 0 to 7, Sunday 0 or 7. One that does not
+  read fails the build. Runs missed while the server was down run once, then it keeps its
+  rhythm. An administrator may change its schedule or pause it (`publr job schedule`,
+  Health › Queue). List it in `.jobs` like any other.
 - `publr.QueueCtx` has every call `publr.Ctx` has, and `ctx.fetch`: queued work alone calls
   other servers. Record handles and queries take either. An `on` hook whose `run` takes
   `*publr.QueueCtx` gets one too.
-- `.timeout_ms` (any job) is how long it has from when it is due to finished, retries
-  included. Past it, it is not run again: it is kept as failed ("Timed out"), and a
-  compiled-in plugin's `.on_failure` hears `Unavailable` (an installed plugin's is not
-  told yet). A run under way is not stopped; the limit is checked
-  when a run would start. Without one, a job keeps the tries above.
 - Installed plugins queue and run jobs as compiled-in ones do; their manifest lists them.
   `publr job list` shows what waits and what failed for good, `on` hooks' runs among them.
 
@@ -1480,7 +1492,7 @@ const run = try ctx.work().start(.{
     .cause = "products.csv uploaded",
     .total = 4300,
 });
-try ctx.enqueue(ImportBatch, .{ .run = run, .from = 0 });
+try ctx.queue(ImportBatch, .{ .run = run, .from = 0 }, .{});
 
 fn import_batch(ctx: *publr.QueueCtx, in: BatchIn) publr.Error!void {
     // ... 200 rows from in.from; a row that fails: try ctx.work().fail(in.run, row, why);
@@ -1489,7 +1501,7 @@ fn import_batch(ctx: *publr.QueueCtx, in: BatchIn) publr.Error!void {
     try ctx.work().step(in.run, done, 0);
 
     if (done < 4300) {
-        try ctx.enqueue(ImportBatch, .{ .run = in.run, .from = done });
+        try ctx.queue(ImportBatch, .{ .run = in.run, .from = done }, .{});
     } else {
         try ctx.work().finish(in.run, .done);
     }
@@ -1500,8 +1512,8 @@ fn import_batch(ctx: *publr.QueueCtx, in: BatchIn) publr.Error!void {
   failed either way; up to 200 of them are kept with their reason.
 - A step is written with the job's write: a run that fails and is tried again steps again.
 - A job declared with `.work = "Syncing stock"` is reported with no code: its run starts
-  when it is queued (shown to whoever queued it) or, for a repeating or `.due` job, when it
-  runs (shown to the administrators); it ends done when the job ran, and failed with the
+  when it is queued (shown to whoever queued it) or, for a job on a `.schedule`, when it
+  runs (shown to the administrators); taken back with `ctx.dequeue`, its run ends stopped; it ends done when the job ran, and failed with the
   reason when the job failed for good. `ctx.work().current()` is its id, to step it.
 - `ctx.notify(.{ .title, .text, .link, .person })` (or `.role`, or neither for everyone in
   the admin) sends a message under the bell, written in the call's write: it exists only
@@ -1509,50 +1521,66 @@ fn import_batch(ctx: *publr.QueueCtx, in: BatchIn) publr.Error!void {
   path on the site (`/admin/...`) or an https address.
 - Both are granted to every plugin, compiled in or installed.
 
-### Jobs that answer someone waiting
+### Results
 
-A job whose `run` returns a value answers whoever waits for it: a template's `call` in a
-dynamic island. It is `.ephemeral = true`, and nothing else queues it.
+A job whose `run` returns a value leaves a result: what the last run that ended returned, or
+why it failed for good. Core reads it from the return type; there is no flag. The job and its
+input name the result, and it belongs to whoever started the run:
+
+- **The plugin's code**: `ctx.queue` starts it, `ctx.result(Job, in)` reads it, from an
+  operation, another job, or an admin page's read. The plugin decides in its own operation
+  who may see it.
+- **A visitor's page**: a template's `call` in a dynamic island queues it for that visitor
+  and draws again when it arrives (`pending`, then `answered` or `failed`).
 
 ```zig
-pub const RatesIn = struct {
-    /// The cart to price
-    cart: []const u8,
+pub const ExportIn = struct {
+    /// First day, inclusive
+    from: publr.Date,
+    /// Last day, inclusive
+    to: publr.Date,
 };
 
-pub const RatesOut = struct {
-    /// Each way to ship it, with its price
-    options: []const Option,
+pub const ExportOut = struct {
+    /// The CSV, kept as a file
+    file: []const u8,
+    rows: u32,
 };
 
-/// Asks the carrier for live rates for a cart.
-pub const Rates = publr.job.define(RatesIn, .{
-    .name = "rates",
-    .ephemeral = true,
-    .timeout_ms = 10_000,
-    .run = rates,
+pub const Export = publr.job.define(ExportIn, .{
+    .name = "export",
+    .run = export_carts, // returns publr.Error!ExportOut
+    .work = "Exporting carts",
 });
 
-fn rates(ctx: *publr.QueueCtx, in: RatesIn) publr.Error!RatesOut {
-    const answer = try ctx.fetch(.{ .url = "https://api.carrier.example/rates" });
-    // read the answer, then
-    return .{ .options = ... };
-}
+// export.start: clicking twice does not start two
+try ctx.dequeue(Export, in);
+try ctx.queue(Export, in, .{});
+
+// export.status
+return switch (try ctx.result(Export, in)) {
+    .none => .{ .state = .none }, // never asked for
+    .waiting => .{ .state = .working },
+    .done => |out| .{ .state = .ready, .file = out.file, .rows = out.rows },
+    .failed => |why| .{ .state = .failed, .reason = why },
+};
 ```
 
-- The answer is what `run` returns; core reads it from the return type. A `run` returning
-  a value on a job that is not `.ephemeral` does not compile: no one waits for it.
-- `.ephemeral` jobs are queued only by a template's `call` (`ctx.enqueue` of one does not
-  compile; an installed plugin's is refused): one run per app, visitor, job and input, so a
-  page drawn again finds the same run. The app must use the plugin (`.plugins` in
-  `app.zon`, or none listed), and each visitor's new runs count against the rate limit.
-- `.timeout_ms` defaults to 30 seconds. A run that fails tries again after a second,
-  doubling, never past its time; then the waiting page reads `failed` with the run's
-  words. Nothing of the job is kept in the queue.
-- Its answer is kept a short while, a minute past its time: the island drawn again, or the
-  page reloaded, reads it without asking again; a hard refresh asks again.
-- A plugin never names a job and an operation alike: `call` would not tell them apart, and
-  the plugin does not build.
+- The plugin's result has no time limit: it stays until the same job and input is queued
+  again (the result reads `waiting` from then) or taken back. A job on a `.schedule` may
+  return one too, read with its input `{}` (`ctx.result(Report, {})`): a quarterly job's
+  year-end report a year after it began.
+- A `run` never waits inside for another job: that holds the worker. It reads the result
+  on its next run, or the job it queued queues the next step.
+- A page's call: one run per app, visitor, job and input, so a page drawn again finds the
+  same run. The app must use the plugin (`.plugins` in `app.zon`, or none listed), and each
+  visitor's new runs count against the rate limit. It has 30 seconds, retries included; a
+  run that fails tries again after a second, doubling, never past that; then the page reads
+  `failed` with the run's words, and nothing of it is kept in the queue. Its result is kept
+  a minute past its time: the island drawn again, or the page reloaded, reads it without
+  asking again; a hard refresh asks again. A job on a `.schedule` is not a page's to call.
+- A plugin never names a job that returns a value and an operation alike: `call` would not
+  tell them apart, and the plugin does not build.
 
 The template side is [Islands that wait](apps.md#islands-that-wait).
 

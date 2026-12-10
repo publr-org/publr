@@ -103,9 +103,7 @@ pub fn define(comptime Event: type, comptime options: anytype) type {
         else
             null;
         pub const on_conflict = null;
-        pub const every: ?job_define.Every = null;
-        pub const at: job_define.At = .{};
-        pub const due_on: ?job_define.Due = null;
+        pub const schedule_text: []const u8 = "";
 
         /// The delivery read as `Event` and handed to the plugin's `run`; what it logged is
         /// kept with the delivery, and so is how it ended.

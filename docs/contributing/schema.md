@@ -1315,33 +1315,24 @@ page. Each `on` hook's run is a job too, queued in the write that emitted the ev
 its plugin's (`core` for core's own) under `on:<event>` (`#2` for the plugin's second hook
 on it), the event's payload as `input`; one whose payload is over 64 KiB is kept failed
 without a run. `claimed_until` holds a job while it runs: a run lost to a crash is taken up again
-once it passes. `queued_at` is when it was queued. `timeout_at` is when the job is cancelled
-unfinished, retries included (its `.timeout_ms`; 0 for never). `ticket` names the
-`job_answers` row an `.ephemeral` job answers; empty otherwise. `work` is the run of background
-work a job declared with `.work` reports to (started when it is queued, or when a repeating
-one runs); 0 otherwise. Indexed on `(state,
+once it passes. `queued_at` is when it was queued. `timeout_at` is when a run a page waits
+on is cancelled unfinished, retries included (30 seconds; 0 for every other run). `ticket`
+names the `job_answers` row its result is kept in, for a job that returns a value; empty
+otherwise. `work` is the run of background work a job declared with `.work` reports to
+(started when it is queued, or when one on a `.schedule` runs); 0 otherwise. Indexed on `(state,
 due_at)`, the read each pass makes.
 
 ## `job_answers`
 
-What an `.ephemeral` job answered someone waiting for it: a template's `call` in a dynamic
-island. One row per `ticket` (a hash of the app, the visitor, the job and its input), so a
-page drawn again, or reloaded, finds the same run. `state` is `pending` until the job runs,
-then `answered` with `answer` (JSON) or `failed` with `error`. `asked_at` is when it was
-asked, `timeout_at` when an unfinished one fails. Removed a minute after `timeout_at`; a
-hard refresh (`Cache-Control: no-cache`) removes a settled one, so its job runs again.
-
-## `job_due`
-
-The moment each `.due` job (a job following a record's datetime field) last queued for a
-record: the job's `plugin` and `name`, the `record`, and the field's `moment` then. A write to
-the record queues the job again only when the field holds another moment, so each value runs
-once per job; an edit moving it takes back the waiting run of the old one. Gone with the record.
-
-## `job_due_internal`
-
-The same as `job_due` for a `.due` job following a plugin's internal record (`record`
-references `internal_records`), gone with it.
+What a job that returns a value returned: its result. One row per `ticket`. For a template's
+`call` in a dynamic island the ticket is a hash of the app, the visitor, the job and its input,
+so a page drawn again, or reloaded, finds the same run; `timeout_at` is when an unfinished one
+fails, and the row goes a minute after it; a hard refresh (`Cache-Control: no-cache`) removes a
+settled one, so its job runs again. For a plugin's own runs (`ctx.queue`, a `.schedule`) the
+ticket is a hash of the plugin, the job and its input, `timeout_at` is 0, and the row stays
+until the same job and input is queued again (back to `pending`) or taken back
+(`ctx.dequeue`, while `pending`). `state` is `pending` until a run ends, then `answered` with
+`answer` (JSON) or `failed` with `error`. `asked_at` is when the run was asked for.
 
 ## `scheduled_changes`
 

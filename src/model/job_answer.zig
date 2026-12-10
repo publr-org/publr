@@ -1,5 +1,5 @@
-//! What an `.ephemeral` job answers someone waiting for it (a template's `call` in a dynamic
-//! island): the ticket naming one wait, and the change a following island hears.
+//! What a job returns (its result): the ticket naming one, and the change an island waiting
+//! for it (a template's `call` in a dynamic island) hears.
 const std = @import("std");
 
 /// The change key an answer marks when it arrives: `answer:<ticket>`, read by the island
@@ -7,7 +7,7 @@ const std = @import("std");
 pub const key_prefix = "answer:";
 /// A ticket's length: hex of a 128-bit hash.
 pub const ticket_len: u32 = 32;
-/// How fast an `.ephemeral` job tries again: a second, doubling, within its time.
+/// How fast a run a page waits on tries again: a second, doubling, within its time.
 pub const backoff_ms_min: i64 = 1000;
 
 pub const State = enum { pending, answered, failed };
@@ -43,7 +43,7 @@ pub fn ticket_of(
     return out;
 }
 
-/// How long an `.ephemeral` job waits after `attempts` failed runs.
+/// How long a run a page waits on waits after `attempts` failed runs.
 pub fn backoff_ms(attempts: u32) i64 {
     std.debug.assert(attempts < 64);
 

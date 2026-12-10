@@ -773,16 +773,16 @@ CREATE TABLE IF NOT EXISTS job_queue (
     language      TEXT NOT NULL DEFAULT '',
     -- When it is cancelled unfinished, retries included; 0 for never.
     timeout_at    INTEGER NOT NULL DEFAULT 0,
-    -- The `job_answers` row an `.ephemeral` job answers; empty for a job no one waits for.
+    -- The `job_answers` row its result is kept in; empty for a job that returns nothing.
     ticket        TEXT NOT NULL DEFAULT '',
     -- The run of background work a job declared with `.work` reports to; 0 for none yet.
     work          INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX IF NOT EXISTS job_queue_due ON job_queue (state, due_at);
 
--- What an `.ephemeral` job answered someone waiting for it (a template's `call` in a dynamic
--- island), by ticket: one per app, visitor, job and input. Kept a short while, a minute past
--- its time, so a reload reads it; a hard refresh asks again.
+-- What a job returned (its result), by ticket: one per app, visitor, job and input for a
+-- template's `call`, kept a minute past its time so a reload reads it; one per plugin, job and
+-- input for code's runs (time 0), kept until the same job and input runs again.
 CREATE TABLE IF NOT EXISTS job_answers (
     ticket       TEXT PRIMARY KEY,
     plugin       TEXT NOT NULL,
@@ -792,24 +792,6 @@ CREATE TABLE IF NOT EXISTS job_answers (
     error        TEXT NOT NULL DEFAULT '',
     asked_at     INTEGER NOT NULL,
     timeout_at   INTEGER NOT NULL
-) STRICT;
-
--- The moment each `.due` job last queued for a record's datetime field: each value runs once
--- per job; an edit moving it queues the job again for the new one.
-CREATE TABLE IF NOT EXISTS job_due (
-    plugin TEXT NOT NULL,
-    name   TEXT NOT NULL,
-    record TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
-    moment INTEGER NOT NULL,
-    PRIMARY KEY (plugin, name, record)
-) STRICT;
-
-CREATE TABLE IF NOT EXISTS job_due_internal (
-    plugin TEXT NOT NULL,
-    name   TEXT NOT NULL,
-    record TEXT NOT NULL REFERENCES internal_records(id) ON DELETE CASCADE,
-    moment INTEGER NOT NULL,
-    PRIMARY KEY (plugin, name, record)
 ) STRICT;
 
 -- What people scheduled for a record: any number, each a transition (`publish` on 5 Nov at

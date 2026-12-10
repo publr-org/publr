@@ -31,7 +31,7 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\) STRICT
     );
 
-    // A job's time limit, and the answer an `.ephemeral` job gives whoever waits for it.
+    // A job's time limit, and the result a job that returns a value keeps.
     if (!try db.schema.has_column(connection, "job_queue", "timeout_at")) {
         try connection.exec(
             "ALTER TABLE job_queue ADD COLUMN timeout_at INTEGER NOT NULL DEFAULT 0",
@@ -59,6 +59,10 @@ pub fn up(connection: *db.Db) db.Error!void {
         \\    timeout_at   INTEGER NOT NULL
         \\) STRICT
     );
+
+    // Jobs no longer follow a record's datetime field (`.due`): a plugin queues them.
+    try connection.exec("DROP TABLE IF EXISTS job_due");
+    try connection.exec("DROP TABLE IF EXISTS job_due_internal");
 
     try connections(connection);
     try sign_in_codes(connection);

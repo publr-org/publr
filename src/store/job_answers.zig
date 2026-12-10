@@ -1,6 +1,7 @@
-//! The `job_answers` table: what an `.ephemeral` job answered someone waiting for it, by
-//! ticket, kept a short while: a page drawn again, or reloaded, reads it without asking
-//! again; a hard refresh asks again.
+//! The `job_answers` table: what a job returned (its result), by ticket. One a template's
+//! `call` waits on is kept a short while past its time: a page drawn again, or reloaded,
+//! reads it without asking again; a hard refresh asks again. One code queued (its time 0) is
+//! kept until the same job and input runs again.
 
 const std = @import("std");
 const db = @import("../lib/db.zig");
@@ -45,6 +46,40 @@ pub fn ask(connection: *db.Db, asked: Asked) db.Error!bool {
     try insert.exec();
 
     return connection.changes() > 0;
+}
+
+/// A run code queued, its result waiting under `ticket` with no time limit: whatever the
+/// ticket held before (an earlier run's result) is replaced.
+pub fn begin(connection: *db.Db, asked: Asked) db.Error!void {
+    std.debug.assert(asked.ticket.len > 0);
+    std.debug.assert(asked.timeout_at_ms == 0);
+
+    var upsert = try connection.prepare(
+        "INSERT INTO job_answers (ticket, plugin, name, state, asked_at, timeout_at) " ++
+            "VALUES (?1, ?2, ?3, 'pending', ?4, 0) ON CONFLICT (ticket) DO UPDATE SET " ++
+            "state = 'pending', answer = '', error = '', asked_at = ?4, timeout_at = 0",
+    );
+    defer upsert.finalize();
+
+    try upsert.bind_text(1, asked.ticket);
+    try upsert.bind_text(2, asked.plugin);
+    try upsert.bind_text(3, asked.name);
+    try upsert.bind_int(4, asked.now_ms);
+    try upsert.exec();
+}
+
+/// The waiting result under `ticket` let go: its run was taken back. A settled one stays.
+pub fn drop_pending(connection: *db.Db, ticket: []const u8) db.Error!void {
+    std.debug.assert(ticket.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var delete = try connection.prepare(
+        "DELETE FROM job_answers WHERE ticket = ?1 AND state = 'pending'",
+    );
+    defer delete.finalize();
+
+    try delete.bind_text(1, ticket);
+    try delete.exec();
 }
 
 /// The answer under `ticket`; null when none was asked or it was cleared.
@@ -98,7 +133,7 @@ fn settle(
 
     var update = try connection.prepare(
         "UPDATE job_answers SET state = ?2, answer = ?3, error = ?4 " ++
-            "WHERE ticket = ?1 AND state = 'pending'",
+            "WHERE ticket = ?1 AND (state = 'pending' OR timeout_at = 0)",
     );
     defer update.finalize();
 
@@ -124,12 +159,15 @@ pub fn forget(connection: *db.Db, ticket: []const u8) db.Error!void {
     try delete.exec();
 }
 
-/// Answers whose job's time ran out more than `kept_ms` ago: gone.
+/// Answers whose job's time ran out more than `kept_ms` ago: gone. One code queued has no
+/// time and stays.
 pub fn sweep(connection: *db.Db, now_ms: i64) db.Error!void {
     std.debug.assert(now_ms >= 0);
     std.debug.assert(kept_ms > 0);
 
-    var delete = try connection.prepare("DELETE FROM job_answers WHERE timeout_at + ?2 < ?1");
+    var delete = try connection.prepare(
+        "DELETE FROM job_answers WHERE timeout_at > 0 AND timeout_at + ?2 < ?1",
+    );
     defer delete.finalize();
 
     try delete.bind_int(1, now_ms);

@@ -1,6 +1,7 @@
 //! A test site's clock moved (`project.set_clock`), on the test plugin `sampler`: the
-//! contexts a server makes read the moved time, a `.due` job waits for it and the queue's
-//! tick runs it once the clock passes its moment; production and a copy refuse to move it.
+//! contexts a server makes read the moved time, a job queued for a moment waits for it and
+//! the queue's tick runs it once the clock passes its moment; production and a copy refuse to
+//! move it.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const registry = @import("../registry.zig");
@@ -82,7 +83,7 @@ fn logged(scenario: *Scenario, text: []const u8) !bool {
     return false;
 }
 
-test "a test site's clock moves: contexts read it, a .due job runs once it passes its moment" {
+test "a test site's clock moves: contexts read it, a queued job runs once it passes its moment" {
     var scenario: Scenario = undefined;
     try scenario.init();
     defer scenario.deinit();

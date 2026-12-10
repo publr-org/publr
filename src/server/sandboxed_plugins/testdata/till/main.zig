@@ -33,10 +33,6 @@ pub const Move = struct {
     ///
     /// What moved, at most three.
     lines: []const MoveLine = &.{},
-    /// Count again at
-    ///
-    /// When the till is counted again after this move.
-    recount_at: ?publr.Time = null,
 };
 
 /// A line of a move
@@ -141,23 +137,6 @@ fn add(ctx: *publr.Ctx, in: AddIn) publr.Error!AddOut {
         .user_id = made.user_id,
     };
 }
-
-fn recount(ctx: *publr.QueueCtx, move: Moves.Held) publr.Error!void {
-    std.debug.assert(move.id.len > 0);
-    std.debug.assert(ctx.now().ms >= 0);
-
-    ctx.log(.info, "job recount: after {s}", .{move.value.key});
-}
-
-/// An hour after a move's recount time: queued by every write to the move.
-pub const Recount = publr.job.define(Moves, .{
-    .name = "recount",
-    .run = recount,
-    .due = .{
-        .field = .recount_at,
-        .after = .hour,
-    },
-});
 
 pub const JoinIn = struct {
     /// Whose account
@@ -297,7 +276,6 @@ pub const plugin = publr.plugin.define(manifest, .{
     .user_types = &user_types,
     .roles = &roles,
     .operations = &.{ Add, Join, Follow, Seen },
-    .jobs = &.{Recount},
     .request = .{
         .query = .{"till_ref"},
         .redirects = .{.{

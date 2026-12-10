@@ -52,6 +52,7 @@ const Wave = @import("operations/wave.zig");
 const Submit = @import("operations/submit.zig");
 const Later = @import("operations/later.zig");
 const WorkRun = @import("operations/work.zig");
+const Price = @import("operations/price.zig");
 const Measure = @import("operations/measure.zig");
 const Stretch = @import("operations/stretch.zig");
 const Reference = @import("operations/reference.zig");
@@ -231,6 +232,7 @@ const operations = [_]type{
     Submit.operation,
     Later.operation,
     WorkRun.operation,
+    Price.operation,
     Measure.operation,
     Stretch.operation,
     Reference.operation,
@@ -259,6 +261,14 @@ const hooks = .{
     publr.hook.about(
         "greeter.salutation",
         publr.after(publr.operations.record.List, Characters.run),
+    ),
+    publr.hook.about(
+        "sampler.sample_note",
+        publr.after(publr.operations.record.Create, Remind.created),
+    ),
+    publr.hook.about(
+        "sampler.sample_note",
+        publr.after(publr.operations.record.Save, Remind.saved),
     ),
     publr.modify_all("sampler.batch.sizes", RaiseAll.run),
     publr.modify("sampler.basket.size", BasketBonus.run),

@@ -513,8 +513,8 @@
         ]
       },
       {
-        "name": "ctx.enqueue(Job, in)",
-        "summary": "Queues a job, written in the same transaction; the queue worker runs it after the call.",
+        "name": "ctx.queue(Job, in, .{})",
+        "summary": "Queues a run of a job, written in the same transaction; the queue worker runs it after the call, or not before .{ .at = time }.",
         "code": [
           {
             "file": "operations/later.zig",
@@ -540,6 +540,31 @@
             "go": "/admin/content?type=sampler.sample_review",
             "find": "Remember",
             "say": "The draft review the job wrote, from the queue."
+          }
+        ]
+      },
+      {
+        "name": "ctx.dequeue(Job, in) and ctx.result(Job, in)",
+        "summary": "Takes back the waiting runs of a job for an input (to move one, take it back and queue the new one), and reads what the plugin's runs of a job that returns a value returned: none, waiting, done with the value, or failed with why.",
+        "code": [
+          {
+            "file": "operations/price.zig",
+            "decl": "run"
+          }
+        ],
+        "see": [
+          "Run publr --as-admin sampler price --item tea --ask.",
+          "Wait a moment, then run publr --as-admin sampler price --item tea."
+        ],
+        "look_for": "waiting first, then done with 300 cents; asked again, the waiting run is replaced, never doubled.",
+        "runs": [
+          {
+            "label": "Price tea",
+            "input": {
+              "item": "tea",
+              "ask": true
+            },
+            "operation": "sampler.price"
           }
         ]
       },
@@ -1069,7 +1094,7 @@
     "id": "job-define",
     "group": "Queued work",
     "name": "publr.job.define(In, options)",
-    "summary": "The plugin's own queued work, listed in .jobs, queued with ctx.enqueue, retried with growing waits.",
+    "summary": "The plugin's own queued work, listed in .jobs, queued with ctx.queue, retried with growing waits; a run that returns a value leaves a result.",
     "code": [
       {
         "file": "jobs/write_note.zig",
@@ -1087,8 +1112,8 @@
     "look_for": "A new draft review, Remember, written by the job a moment later. publr --as-admin job list shows runs only while they wait or after they failed.",
     "options": [
       {
-        "name": "publr.job.define_recurring(options)",
-        "summary": "Work that repeats: .every a day, an hour or minutes, .at a time in UTC.",
+        "name": ".schedule, cron",
+        "summary": "Work the clock queues: .schedule = \"0 3 * * *\" (minute hour day month weekday) on the site's clock; it takes no input.",
         "code": [
           {
             "file": "jobs/tick.zig",
@@ -1098,15 +1123,15 @@
         "see": [
           "Run publr --as-admin job list."
         ],
-        "look_for": "sampler tick waiting, due at the next 03:00 UTC."
+        "look_for": "sampler tick waiting, due at the next 03:00 on the site's clock."
       },
       {
-        "name": ".due, a record's datetime field",
-        "summary": "Work that follows a content record's datetime field: queued by every write to the record, run before or after the field's moment, given the record as it is then.",
+        "name": "A record's time, through its hooks",
+        "summary": "Work at a record's time: after hooks on record.create and record.save about the type take back the waiting run and queue one for the field's moment, whoever wrote the record.",
         "code": [
           {
             "file": "jobs/remind.zig",
-            "decl": "job"
+            "decl": "queued"
           }
         ],
         "see": [

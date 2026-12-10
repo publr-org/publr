@@ -1,6 +1,6 @@
-//! An installed plugin's queued work that core starts, on the test plugin `sampler`: a `.due`
-//! job queued by a write to its record and run at its moment with the record, and a webhook's
-//! delivery checked, kept and run in its sandbox.
+//! An installed plugin's queued work, on the test plugin `sampler`: a job its hooks queue on
+//! every write to a note, moved by taking the waiting run back; a job whose result the plugin
+//! reads; one a page waits on; and a webhook's delivery checked, kept and run in its sandbox.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const http = @import("../../lib/http.zig");
@@ -44,7 +44,7 @@ fn logged(scenario: *Scenario, text: []const u8) !bool {
     return false;
 }
 
-test "an installed plugin's .due job is queued by its record's write and runs at its moment" {
+test "an installed plugin's job queued by its hook on every write, moved by taking it back" {
     var scenario: Scenario = undefined;
     try scenario.init();
     defer scenario.deinit();
@@ -60,8 +60,13 @@ test "an installed plugin's .due job is queued by its record's write and runs at
             "{{\"note\":\"Call Ada\",\"remind_at\":{d}}}}}",
         .{now + 2 * hour_ms},
     );
-
-    _ = try scenario.call(admin, "record.create", input);
+    const made = try scenario.call(admin, "record.create", input);
+    const Made = struct {
+        id: []const u8,
+    };
+    const note = try std.json.parseFromSliceLeaky(Made, arena, made, .{
+        .ignore_unknown_fields = true,
+    });
 
     // Half an hour before the note's time, and not before.
     var worker = scenario.ctx(.system);
@@ -71,12 +76,71 @@ test "an installed plugin's .due job is queued by its record's write and runs at
     try std.testing.expectEqualStrings("sampler", waiting[0].plugin);
     try std.testing.expectEqualStrings("remind", waiting[0].name);
     try std.testing.expectEqual(now + 2 * hour_ms - 30 * 60 * 1000, waiting[0].due_at);
+
+    // Its time moved a day on: the waiting run taken back, one queued for the new time.
+    const saved = try std.fmt.allocPrint(
+        arena,
+        "{{\"id\":\"{s}\",\"document\":{{\"note\":\"Call Ada\",\"remind_at\":{d}}}}}",
+        .{ note.id, now + 26 * hour_ms },
+    );
+
+    _ = try scenario.call(admin, "record.save", saved);
+
+    const moved = try job_queue.list(worker.db, worker.arena, 8);
+
+    try std.testing.expectEqual(1, moved.len);
+    try std.testing.expectEqual(now + 26 * hour_ms - 30 * 60 * 1000, moved[0].due_at);
     try std.testing.expectEqual(0, try registry.SDK.jobs.drain(&worker, 8));
 
-    worker.now_ms = waiting[0].due_at;
+    worker.now_ms = moved[0].due_at;
     try std.testing.expectEqual(1, try registry.SDK.jobs.drain(&worker, 8));
     try std.testing.expect(try logged(&scenario, "job remind: Call Ada is due"));
     try std.testing.expectEqual(0, (try job_queue.list(worker.db, worker.arena, 8)).len);
+}
+
+/// What sampler's `price` answers for `input`, read for `text`.
+fn priced(scenario: *Scenario, input: []const u8, text: []const u8) !bool {
+    std.debug.assert(input.len > 0);
+    std.debug.assert(text.len > 0);
+
+    const answer = try scenario.call(admin, "sampler.price", input);
+
+    return std.mem.indexOf(u8, answer, text) != null;
+}
+
+test "an installed plugin reads its own job's result: waiting, done, kept until asked again" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    try install(&scenario);
+
+    const tea = "{\"item\":\"tea\"}";
+
+    try std.testing.expect(try priced(&scenario, tea, "\"state\":\"none\""));
+    try std.testing.expect(try priced(
+        &scenario,
+        "{\"item\":\"tea\",\"ask\":true}",
+        "\"state\":\"waiting\"",
+    ));
+
+    var worker = scenario.ctx(.system);
+
+    try std.testing.expectEqual(1, try registry.SDK.jobs.drain(&worker, 8));
+    try std.testing.expect(try priced(&scenario, tea, "\"state\":\"done\""));
+    try std.testing.expect(try priced(&scenario, tea, "\"cents\":300"));
+
+    // Kept with no time limit: a year on it still reads.
+    worker.now_ms += 365 * 24 * 60 * 60 * 1000;
+    try std.testing.expectEqual(0, try registry.SDK.jobs.drain(&worker, 8));
+    try std.testing.expect(try priced(&scenario, tea, "\"cents\":300"));
+
+    // Asked twice before the worker came: the first run was taken back, one waits.
+    const milk = "{\"item\":\"milk\",\"ask\":true}";
+
+    try std.testing.expect(try priced(&scenario, milk, "\"state\":\"waiting\""));
+    try std.testing.expect(try priced(&scenario, milk, "\"state\":\"waiting\""));
+    try std.testing.expectEqual(1, (try job_queue.list(worker.db, worker.arena, 8)).len);
 }
 
 test "an installed plugin's webhook: a signed delivery runs in its sandbox, once" {
@@ -191,7 +255,7 @@ fn asked(worker: *sdk.Ctx, ticket: []const u8, item: []const u8) !i64 {
     return timeout_at;
 }
 
-test "an installed plugin's .ephemeral job answers whoever waits, or fails once its time is up" {
+test "an installed plugin's job answers a page waiting, or fails once its time is up" {
     var scenario: Scenario = undefined;
     try scenario.init();
     defer scenario.deinit();
@@ -230,6 +294,6 @@ test "an installed plugin's .ephemeral job answers whoever waits, or fails once 
 
     try std.testing.expectEqualStrings("failed", failed.state);
     try std.testing.expectEqualStrings("Timed out", failed.@"error");
-    // Nothing of an `.ephemeral` job is kept failed in the queue.
+    // Nothing of a run a page waited on is kept failed in the queue.
     try std.testing.expectEqual(0, (try job_queue.list(worker.db, worker.arena, 8)).len);
 }

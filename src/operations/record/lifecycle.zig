@@ -448,8 +448,6 @@ pub const Publish = struct {
         else
             try lifecycle.publish(ctx, granted, in.id, in.expected_version);
 
-        try registry.SDK.jobs.follow(ctx, in.id);
-
         return moved_out(published);
     }
 };

@@ -88,19 +88,42 @@ msgid "Prices an item for whoever waits: a template's `call` in a dynamic island
 msgstr ""
 
 #: jobs/quote.zig
+#: operations/price.zig
 msgid "What to price"
 msgstr ""
 
 #: jobs/quote.zig
+#: operations/price.zig
 msgid "Item"
 msgstr ""
 
 #: jobs/remind.zig
-msgid "Half an hour before a note's reminder time: queued by every write to the note, run with"
+msgid "Half an hour before a note's reminder time: queued again on every write to the note"
 msgstr ""
 
 #: jobs/remind.zig
-msgid "the note as it is then."
+msgid "Half an hour before a note's reminder time: queued again on every write to the note."
+msgstr ""
+
+#: jobs/remind.zig
+msgid "The note, by id"
+msgstr ""
+
+#: jobs/remind.zig
+#: jobs/write_note.zig
+#: operations/later.zig
+#: operations/note.zig
+#: records/notes.zig
+#: records/visits.zig
+msgid "Note"
+msgstr ""
+
+#: jobs/tick.zig
+msgid "Every day at three: nothing to do, there to be listed and run"
+msgstr ""
+
+#: jobs/tick.zig
+msgid "Every day at three: nothing to do, there to be listed and run."
 msgstr ""
 
 #: jobs/write_note.zig
@@ -113,14 +136,6 @@ msgstr ""
 
 #: jobs/write_note.zig
 msgid "The note to write"
-msgstr ""
-
-#: jobs/write_note.zig
-#: operations/later.zig
-#: operations/note.zig
-#: records/notes.zig
-#: records/visits.zig
-msgid "Note"
 msgstr ""
 
 #: kinds/place.zig
@@ -457,6 +472,14 @@ msgstr ""
 #: operations/reference.zig
 #: operations/settings.zig
 msgid "Query"
+msgstr ""
+
+#: operations/price.zig
+msgid "Queue a run of `quote` for it"
+msgstr ""
+
+#: operations/price.zig
+msgid "Ask"
 msgstr ""
 
 #: operations/reference.zig

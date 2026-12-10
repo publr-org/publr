@@ -753,8 +753,8 @@ call is refused, the page puts back its own change.
 
 A dynamic island can show what another server answers (live shipping rates, a search
 through an outside service, fields kept in another system) without anything waiting on
-that server: the plugin answers through a job (see
-[Jobs that answer someone waiting](plugin-api.md#jobs-that-answer-someone-waiting)), and
+that server: the plugin answers through a job that returns a value (see
+[Results](plugin-api.md#results)), and
 the island calls it like any operation.
 
 ```astro

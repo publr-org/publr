@@ -85,7 +85,7 @@ $ publr --as-admin project move_app --from www --to site
 ## `clock` and `set_clock`
 
 A test site's clock, to try time-driven work end to end: "it is now 11 January", and a
-payment request is overdue, a monthly job runs, a `.due` job's moment passes. Only on a test
+payment request is overdue, a monthly job runs, a job queued for a moment runs. Only on a test
 site: one on this computer, not hosted, not a copy (`PUBLR_COPY`), served over plain http
 while `serve` runs (the same switch that makes `serve` development). Everywhere else the
 clock is the wall clock and `set_clock` is refused (`NotATestSite`). Administrators only.

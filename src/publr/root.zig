@@ -277,11 +277,15 @@ pub const content_type = struct {
     pub const Group = @import("model/field_group.zig").Options;
     pub const Presentation = @import("model/field_group.zig").Presentation;
 };
-/// Queued work: `publr.job.define(In, .{ .name, .run })` for `ctx.enqueue`,
-/// `publr.job.define_recurring(.{ .name, .run, .every, .at })` for what repeats.
+/// Queued work: `publr.job.define(In, .{ .name, .run })` for `ctx.queue`, with
+/// `.schedule = "0 3 * * *"` (cron, input void) for what the clock queues. A `run` that
+/// returns a value leaves a result, read with `ctx.result`.
 pub const job = struct {
     pub const define = @import("plugin/job_define.zig").define;
-    pub const define_recurring = @import("plugin/job_define.zig").define_recurring;
+    /// `.{}` or `.{ .at = time }`: when a queued run may start.
+    pub const When = @import("plugin/job_define.zig").When;
+    /// What `ctx.result` answers: `.none`, `.waiting`, `.done` or `.failed`.
+    pub const Result = @import("plugin/job_define.zig").Result;
 };
 /// What another server sends: `publr.webhook.define(Event, .{ .name, .secret, .signature,
 /// .run })` at `/_webhooks/<plugin>.<name>`, listed in `.webhooks`.

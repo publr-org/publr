@@ -22,7 +22,7 @@ const access_of = interface.access_of;
 const targets_of = @import("hooks.zig").targets_of;
 
 /// Runs installed plugin `plugin`'s job `name` as the plugin; `last` lets its `.on_failure`
-/// hear a failure that ends it. An `.ephemeral` job that answers hands back its answer.
+/// hear a failure that ends it. A job that returns a value hands it back: its result.
 pub fn job(
     context: *anyopaque,
     ctx: *sdk.Ctx,

@@ -22,9 +22,9 @@ fn run(ctx: *publr.Ctx, in: In) publr.Error!Out {
     std.debug.assert(in.note.len <= 4096);
     std.debug.assert(ctx.now().ms >= 0);
 
-    try ctx.enqueue(WriteNote.job, .{
+    try ctx.queue(WriteNote.job, .{
         .note = in.note,
-    });
+    }, .{});
     try ctx.notify(.{
         .title = "A note is on its way",
         .text = in.note[0..@min(in.note.len, 500)],

@@ -233,7 +233,7 @@ test "a database with a migration still to run is one this release opens" {
 
     // As a release before 0.8.0 left it: no ledger, no record of 0.8.0's migration.
     try site.connection.exec("DROP TABLE ledger_transfers; DROP TABLE ledger_accounts;" ++
-        "DROP TABLE job_due_internal; DELETE FROM migrations");
+        "DELETE FROM migrations");
 
     const arena = site.arena_state.allocator();
     const found = try gate.status(&site.connection, &site.runtime, arena);

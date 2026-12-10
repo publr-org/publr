@@ -1,6 +1,6 @@
 //! Queued work, a tab of Health: the jobs waiting to
 //! run and the ones that failed for good, each failed one with Run again, and the repeating
-//! jobs, each with its time and Pause.
+//! jobs, each with its schedule, when it runs next, and Pause.
 const std = @import("std");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
@@ -16,6 +16,9 @@ const views = admin.views;
 
 pub const back = "/admin/health/queue";
 pub const routes_count: u32 = 3;
+
+const not_cron = "That schedule does not read: it is cron, minute hour day month weekday " ++
+    "(0 3 * * * runs every day at 03:00).";
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
@@ -69,13 +72,18 @@ fn screen(session: *admin.Session, notice: []const u8, problem: []const u8) Erro
     const repeating = try arena.alloc(views.Queue.RepeatingItem, listed.repeating.len);
 
     for (listed.repeating, repeating) |item, *row| {
+        const next = if (item.next_at > 0)
+            try activity_page.when_of(arena, session.local_ms(item.next_at))
+        else
+            null;
+
         row.* = .{
             .plugin = item.plugin,
             .name = item.name,
-            .every = item.every,
-            .minutes = @floatFromInt(item.minutes),
-            .time = try std.fmt.allocPrint(arena, "{d:0>2}:{d:0>2}", .{ item.hour, item.minute }),
-            .minute = @floatFromInt(item.minute),
+            .schedule = item.schedule,
+            .declared = item.declared,
+            .next_date = if (next) |when| when.date else "",
+            .next_time = if (next) |when| when.time else "",
             .paused = item.paused,
         };
     }
@@ -90,8 +98,8 @@ fn screen(session: *admin.Session, notice: []const u8, problem: []const u8) Erro
     }, .{});
 }
 
-/// `POST …/queue/repeat`: a repeating job's new time (`time`, or `minute` for an hourly
-/// one), or `act` `pause` or `resume`.
+/// `POST …/queue/repeat`: a repeating job's new `schedule` (cron; empty puts back its
+/// own), or `act` `pause` or `resume`.
 pub fn schedule(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
@@ -109,19 +117,9 @@ pub fn schedule(request: *Request, response: *Response, ctx: *Context) Error!voi
             break item;
         }
     } else return screen(session, "", try session.translated("No such repeating job.", .{}));
-    var hour = current.hour;
-    var minute = current.minute;
-
-    if (post.form.text("time")) |time| {
-        const colon = std.mem.indexOfScalar(u8, time, ':') orelse time.len;
-
-        hour = std.fmt.parseInt(u8, time[0..colon], 10) catch 24;
-        minute = std.fmt.parseInt(u8, time[@min(colon + 1, time.len)..], 10) catch 60;
-    }
-
-    if (post.form.text("minute")) |text| {
-        minute = std.fmt.parseInt(u8, text, 10) catch 60;
-    }
+    const given = std.mem.trim(u8, post.form.text("schedule") orelse current.schedule, " ");
+    // The job's own schedule kept as its own: nothing set over it.
+    const set = if (std.mem.eql(u8, given, current.declared)) "" else given;
 
     const paused = if (std.mem.eql(u8, act, "pause"))
         true
@@ -133,13 +131,18 @@ pub fn schedule(request: *Request, response: *Response, ctx: *Context) Error!voi
     _ = registry.SDK.dispatch(&session.ctx, job.Schedule, .{
         .plugin = plugin,
         .name = name,
-        .hour = hour,
-        .minute = minute,
+        .schedule = set,
         .paused = paused,
     }) catch |err| {
         const failure = if (err == error.Failed) session.ctx.failure else null;
+        const said = if (failure) |found|
+            found.message
+        else if (err == error.Invalid)
+            try session.translated(not_cron, .{})
+        else
+            @errorName(err);
 
-        return screen(session, "", if (failure) |found| found.message else @errorName(err));
+        return screen(session, "", said);
     };
 
     try response.redirect(.see_other, back ++ "?done=schedule");

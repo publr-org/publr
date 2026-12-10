@@ -9,6 +9,8 @@ const sdk = @import("../sdk.zig");
 const job_queue = @import("../store/job_queue.zig");
 const job_answers = @import("../store/job_answers.zig");
 const job_answer = @import("../model/job_answer.zig");
+const results = @import("job_results.zig");
+const cron = @import("../publr/model/cron.zig");
 const deps = @import("../lib/deps.zig");
 const job_define = @import("../publr/plugin/job_define.zig");
 const webhook_define = @import("../publr/plugin/webhook_define.zig");
@@ -16,7 +18,6 @@ const hook_runs = @import("hook_runs.zig");
 const plugin_context = @import("plugin/context.zig");
 const store_settings = @import("../store/settings.zig");
 const zone = @import("../lib/zone.zig");
-const calendar = @import("../model/calendar.zig");
 const language = @import("../operations/user/language.zig");
 const JobWrite = @import("job_write.zig").JobWrite;
 const background_work = @import("background_work.zig");
@@ -30,33 +31,10 @@ const QueueCtx = @import("plugin/queue.zig").QueueCtx;
 /// lost to a crash runs again soon.
 pub const claim_ms: i64 = 5 * 60 * 1000;
 
-/// How often an installed plugin's repeating job runs, from its manifest; null for one code
-/// queues.
-fn every_of(declared: sdk.sandboxed_plugins.Job) ?job_define.Every {
-    std.debug.assert(declared.name.len > 0);
-    std.debug.assert(declared.hour < 24 and declared.minute < 60);
-
-    if (std.mem.eql(u8, declared.every, "day")) {
-        return .day;
-    }
-
-    if (std.mem.eql(u8, declared.every, "hour")) {
-        return .hour;
-    }
-
-    if (std.mem.eql(u8, declared.every, "minutes") and declared.minutes > 0) {
-        return .{
-            .minutes = declared.minutes,
-        };
-    }
-
-    return null;
-}
-
-/// The administrator's time and pause for a repeating job, kept under `schedule_key`.
+/// The administrator's schedule and pause for a repeating job, kept under `schedule_key`.
 pub const Schedule = struct {
-    hour: u8,
-    minute: u8,
+    /// Cron over the job's own `.schedule`; empty keeps the job's.
+    schedule: []const u8 = "",
     paused: bool = false,
 };
 
@@ -85,18 +63,18 @@ pub fn zone_rule(ctx: *Ctx) job_queue.Error![]const u8 {
     return zone.rule_of(name) orelse "UTC0";
 }
 
-/// The first moment after `now_ms` a job repeating `every`, `at` runs, `at` read on the
-/// clock of the zone with `rule`.
-pub fn next_in_zone(every: job_define.Every, at: job_define.At, now_ms: i64, rule: []const u8) i64 {
+/// The first moment after `now_ms` a job on `schedule` runs, read on the clock of the zone
+/// with `rule`; null when none comes.
+pub fn next_in_zone(schedule: job_define.Cron, now_ms: i64, rule: []const u8) ?i64 {
     std.debug.assert(now_ms >= 0);
     std.debug.assert(rule.len > 0);
 
-    var local = job_define.next_after(every, at, now_ms + zone.offset_ms(rule, now_ms));
+    var local = schedule.next_after(now_ms + zone.offset_ms(rule, now_ms)) orelse return null;
     var utc = zone.utc_of(rule, local);
 
     // A clock turned back can put the next moment before now: the one after it, then.
     while (utc <= now_ms) {
-        local = job_define.next_after(every, at, local);
+        local = schedule.next_after(local) orelse return null;
         utc = zone.utc_of(rule, local);
     }
 
@@ -159,7 +137,6 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
                 try settle(ctx, job, problem);
                 work_settled(ctx, job, run, problem);
-                try follow_next_year(ctx, job, problem);
                 try settle_delivery(ctx, job, problem);
 
                 if (hook) |target| {
@@ -221,12 +198,16 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             }
         }
 
-        /// A repeating job as declared, with the administrator's time and pause over it.
+        /// A repeating job as declared, with the administrator's schedule and pause over it.
         pub const Repeating = struct {
             plugin: []const u8,
             name: []const u8,
-            every: job_define.Every,
-            at: job_define.At,
+            /// Its cron, as the administrator set it or else as declared.
+            schedule: []const u8,
+            /// As the job declared it.
+            declared: []const u8,
+            /// Its `run` returns a result.
+            answers: bool = false,
             paused: bool = false,
         };
 
@@ -238,12 +219,15 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             var list: std.ArrayList(Repeating) = .empty;
 
             inline for (registry.jobs, registry.job_owners) |Job, owner| {
-                if (comptime Job.every) |every| {
+                const declared = comptime job_define.schedule_of_job(Job);
+
+                if (declared.len > 0) {
                     try list.append(ctx.arena, try chosen(ctx, .{
                         .plugin = owner,
                         .name = Job.verb,
-                        .every = every,
-                        .at = Job.at,
+                        .schedule = declared,
+                        .declared = declared,
+                        .answers = job_define.OutOf(Job) != void,
                     }));
                 }
             }
@@ -251,14 +235,16 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             if (ctx.sandboxed_plugins) |sandboxed| {
                 for (sandboxed.manifests()) |manifest| {
                     for (manifest.jobs) |declared| {
+                        if (declared.schedule.len == 0) {
+                            continue;
+                        }
+
                         try list.append(ctx.arena, try chosen(ctx, .{
                             .plugin = manifest.name,
                             .name = declared.name,
-                            .every = every_of(declared) orelse continue,
-                            .at = .{
-                                .hour = declared.hour,
-                                .minute = declared.minute,
-                            },
+                            .schedule = declared.schedule,
+                            .declared = declared.schedule,
+                            .answers = declared.answers,
                         }));
                     }
                 }
@@ -269,7 +255,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
         fn chosen(ctx: *Ctx, declared: Repeating) job_queue.Error!Repeating {
             std.debug.assert(declared.plugin.len > 0 and declared.name.len > 0);
-            std.debug.assert(declared.at.hour < 24 and declared.at.minute < 60);
+            std.debug.assert(declared.schedule.len > 0);
 
             const key = try schedule_key(ctx.arena, declared.plugin, declared.name);
             const text = try store_settings.get(ctx.db, ctx.arena, key) orelse return declared;
@@ -278,11 +264,9 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             }) catch return declared;
             var made = declared;
 
-            if (set.hour < 24 and set.minute < 60) {
-                made.at = .{
-                    .hour = set.hour,
-                    .minute = set.minute,
-                };
+            // `job.schedule` keeps only a schedule that reads.
+            if (set.schedule.len > 0 and valid_schedule(set.schedule)) {
+                made.schedule = set.schedule;
             }
 
             made.paused = set.paused;
@@ -290,126 +274,72 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             return made;
         }
 
+        fn valid_schedule(text: []const u8) bool {
+            std.debug.assert(text.len > 0);
+
+            _ = cron.parse(text) catch return false;
+
+            return true;
+        }
+
         fn queue_next(ctx: *Ctx, job: Repeating, rule: []const u8) job_queue.Error!void {
             std.debug.assert(!job.paused);
             std.debug.assert(ctx.now_ms >= 0);
 
+            // Dropped error: an installed plugin's manifest is read, not built; a schedule
+            // that does not read never runs, and the Queue page shows it as never.
+            const schedule = cron.parse(job.schedule) catch return;
+            const due_at_ms = next_in_zone(schedule, ctx.now_ms, rule) orelse return;
+            var ticket_buffer: [job_answer.ticket_len]u8 = undefined;
+            const input = results.scheduled_input;
+            const ticket = if (job.answers)
+                try results.begin(ctx, &ticket_buffer, job.plugin, job.name, input)
+            else
+                "";
+
             try job_queue.push(ctx.db, .{
                 .plugin = job.plugin,
                 .name = job.name,
-                .input = "{}",
-                .due_at_ms = next_in_zone(job.every, job.at, ctx.now_ms, rule),
+                .input = results.scheduled_input,
+                .due_at_ms = due_at_ms,
                 .now_ms = ctx.now_ms,
+                .ticket = ticket,
             });
         }
 
-        /// A record just written: each `.due` job following one of its type's fields queued
-        /// for the field's moment, when that moved (`job_queue.follow`).
-        pub fn follow(ctx: *Ctx, record: []const u8) job_queue.Error!void {
-            std.debug.assert(ctx.now_ms >= 0);
-            std.debug.assert(record.len > 0);
+        /// What a job declares that queuing it reads.
+        pub const Declared = struct {
+            /// Its cron; empty for one code queues.
+            schedule: []const u8,
+            /// Its `run` returns a result.
+            answers: bool,
+            /// Its `.work` label; empty for none.
+            work: []const u8,
+        };
 
-            inline for (registry.jobs, registry.job_owners) |Job, owner| {
-                if (comptime Job.due_on) |due| {
-                    try follow_one(ctx, owner, Job.verb, due, record);
-                }
-            }
-
-            const sandboxed = ctx.sandboxed_plugins orelse return;
-
-            for (sandboxed.manifests()) |manifest| {
-                for (manifest.jobs) |declared| {
-                    const due = declared.due orelse continue;
-
-                    try follow_one(ctx, manifest.name, declared.name, due, record);
-                }
-            }
-        }
-
-        fn follow_one(
-            ctx: *Ctx,
-            plugin: []const u8,
-            name: []const u8,
-            due: job_define.Due,
-            record: []const u8,
-        ) job_queue.Error!void {
-            std.debug.assert(plugin.len > 0 and name.len > 0);
-            std.debug.assert(due.field.len > 0);
-
-            const held = if (due.internal)
-                try job_queue.internal_moment_of(ctx.db, record, due.type, due.field) orelse return
-            else
-                try job_queue.moment_of(ctx.db, record, due.type, due.field) orelse return;
-            const moment = try followed(ctx, due, held);
-
-            try job_queue.follow(ctx.db, ctx.arena, .{
-                .plugin = plugin,
-                .name = name,
-                .record = record,
-                .moment = moment,
-                .offset_ms = due.offset_ms,
-                .now_ms = ctx.now_ms,
-                .language = ctx.language_queued(),
-                .internal = due.internal,
-            });
-        }
-
-        /// The moment a `.due` job follows for a field holding `held`: the field's own, or for a
-        /// yearly one its next return on the site's clock.
-        fn followed(ctx: *Ctx, due: job_define.Due, held: ?i64) job_queue.Error!?i64 {
-            std.debug.assert(due.field.len > 0);
-            std.debug.assert(ctx.now_ms >= 0);
-
-            const value = held orelse return null;
-
-            if (!due.yearly) {
-                return value;
-            }
-
-            return calendar.next_yearly(try zone_rule(ctx), value, due.offset_ms, ctx.now_ms);
-        }
-
-        /// A yearly `.due` job that will not run again (it ran, or failed for good) follows its
-        /// record's next return.
-        fn follow_next_year(
-            ctx: *Ctx,
-            job: job_queue.Claimed,
-            problem: []const u8,
-        ) job_queue.Error!void {
-            std.debug.assert(job.id > 0);
-            std.debug.assert(ctx.db.transaction_depth == 0);
-
-            const finished = problem.len == 0 or ends_after(@intCast(job.attempts), problem);
-            const due = due_of(ctx, job.plugin, job.name) orelse return;
-
-            if (!finished or !due.yearly) {
-                return;
-            }
-
-            const input = std.json.parseFromSliceLeaky(job_define.DueInput, ctx.arena, job.input, .{
-                .ignore_unknown_fields = true,
-            }) catch return;
-
-            try follow_one(ctx, job.plugin, job.name, due, input.record);
-        }
-
-        /// What a `.due` job follows, compiled in or installed; null for any other job.
-        fn due_of(ctx: *Ctx, plugin: []const u8, name: []const u8) ?job_define.Due {
+        /// `plugin`'s job `name`, compiled in or installed; null when it has none so named.
+        pub fn declared_job(ctx: *Ctx, plugin: []const u8, name: []const u8) ?Declared {
             std.debug.assert(plugin.len > 0);
             std.debug.assert(name.len > 0);
 
             inline for (registry.jobs, registry.job_owners) |Job, owner| {
-                if (comptime Job.due_on) |due| {
-                    if (std.mem.eql(u8, plugin, owner) and std.mem.eql(u8, name, Job.verb)) {
-                        return due;
-                    }
+                if (std.mem.eql(u8, plugin, owner) and std.mem.eql(u8, name, Job.verb)) {
+                    return .{
+                        .schedule = comptime job_define.schedule_of_job(Job),
+                        .answers = comptime job_define.OutOf(Job) != void,
+                        .work = comptime job_define.work_of_job(Job),
+                    };
                 }
             }
 
             const sandboxed = ctx.sandboxed_plugins orelse return null;
-            const declared = sandboxed.job_of(plugin, name) orelse return null;
+            const job = sandboxed.job_of(plugin, name) orelse return null;
 
-            return declared.due;
+            return .{
+                .schedule = job.schedule,
+                .answers = job.answers,
+                .work = job.work,
+            };
         }
 
         /// The label a claimed job's runs are reported under (its `.work`); empty for none.
@@ -432,7 +362,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
         }
 
         /// The run a job with `.work` reports to: the one started when it was queued, else
-        /// one started now (a repeating or `.due` job), shown to the administrators. 0 for a
+        /// one started now (a job on a `.schedule`), shown to the administrators. 0 for a
         /// job without `.work`, and for one whose run could not start, which still runs.
         fn work_begun(ctx: *Ctx, job: job_queue.Claimed) job_queue.Error!i64 {
             std.debug.assert(job.id > 0);
@@ -615,7 +545,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
         const gone = "no such job: its plugin is gone or no longer has it";
         const timed_out_problem = "Timed out";
 
-        /// Whether `job` is past its `.timeout_ms`: it is cancelled, not run again.
+        /// Whether `job` is past its time (a run a page waits on): cancelled, not run again.
         fn past_time(ctx: *const Ctx, job: job_queue.Claimed) bool {
             std.debug.assert(job.id > 0);
             std.debug.assert(job.timeout_at >= 0);
@@ -655,7 +585,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return if (err == error.Conflict) conflicted(ctx, problem) else problem;
             };
 
-            // What an `.ephemeral` job answers, as JSON for whoever waits.
+            // What a job returns, as JSON: its result.
             if (job.ticket.len > 0) {
                 const declared = sandboxed.job_of(job.plugin, job.name) orelse return gone;
 
@@ -724,52 +654,12 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return run_input(ctx, Job, owner, job.attempts, {}, past_time(ctx, job));
             }
 
-            if (comptime Job.due_on != null) {
-                return run_due(ctx, Job, owner, job);
-            }
-
             const input = std.json.parseFromSliceLeaky(Job.Input, ctx.arena, job.input, .{
                 .ignore_unknown_fields = true,
                 .allocate = .alloc_always,
             }) catch return "its input no longer reads as the job's";
 
             return run_input(ctx, Job, owner, job.attempts, input, past_time(ctx, job));
-        }
-
-        /// A `.due` job, given its record as it is now; a record gone or in the trash runs
-        /// nothing.
-        fn run_due(
-            ctx: *Ctx,
-            comptime Job: type,
-            comptime owner: []const u8,
-            job: job_queue.Claimed,
-        ) []const u8 {
-            comptime std.debug.assert(Job.due_on != null);
-            std.debug.assert(job.input.len > 0);
-
-            const due = std.json.parseFromSliceLeaky(job_define.DueInput, ctx.arena, job.input, .{
-                .ignore_unknown_fields = true,
-            }) catch return "its input no longer reads as the job's";
-            const running = ctx.plugin;
-            const was_code = ctx.plugin_code;
-            const was_caller = ctx.caller;
-
-            ctx.plugin = owner;
-            ctx.plugin_code = true;
-            defer ctx.plugin = running;
-            defer ctx.plugin_code = was_code;
-            defer ctx.caller = was_caller;
-
-            ctx.caller = SDK.entered_by(ctx, owner) catch |err| return @errorName(err);
-
-            var wrapped: HostApi = .{
-                .inner = ctx,
-            };
-            const held = Job.Record.get(wrapped.ctx(), due.record, .{}) catch |err| {
-                return if (err == error.NotFound) "" else @errorName(err);
-            };
-
-            return run_input(ctx, Job, owner, job.attempts, held, past_time(ctx, job));
         }
 
         fn run_input(
@@ -891,18 +781,19 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             try note_failure(ctx, job.plugin, job.name, attempts + 1, ends, problem);
 
-            // An `.ephemeral` job's failure goes to whoever waits; nothing of it is kept.
-            if (ends and job.ticket.len > 0) {
+            // A failure that ends it is its result; one someone waits on (it has a time)
+            // keeps nothing in the queue.
+            if (ends) {
                 try deliver(ctx, job, problem);
 
-                return job_queue.done(ctx.db, job.id);
-            }
+                if (job.timeout_at > 0 and job.ticket.len > 0) {
+                    return job_queue.done(ctx.db, job.id);
+                }
 
-            if (ends) {
                 return job_queue.fail(ctx.db, job.id, problem);
             }
 
-            const backoff = if (job.ticket.len > 0)
+            const backoff = if (job.timeout_at > 0)
                 job_answer.backoff_ms(attempts)
             else
                 job_define.backoff_ms(attempts);
@@ -913,8 +804,8 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
             return job_queue.retry(ctx.db, job.id, due_at_ms, problem);
         }
 
-        /// What an `.ephemeral` job answered (`ctx.job_answer`), or why it failed, for the
-        /// island waiting under its ticket, which hears the change.
+        /// What a job returned (`ctx.job_answer`), or why it failed, kept as its result under
+        /// its ticket; an island waiting for it hears the change.
         fn deliver(ctx: *Ctx, job: job_queue.Claimed, problem: []const u8) job_queue.Error!void {
             std.debug.assert(job.id > 0);
             std.debug.assert(ctx.db.transaction_depth == 0);
@@ -1129,13 +1020,10 @@ test "a repeating job is queued once, runs at its moment, and is queued again fo
             host_of(ctx.base).inner.dependency_failure = true;
         }
     };
-    const Hourly = job_define.define_recurring(.{
+    const Hourly = job_define.define(void, .{
         .name = "tidy",
         .run = Tidy.run,
-        .every = .hour,
-        .at = .{
-            .minute = 15,
-        },
+        .schedule = "15 * * * *",
     });
     const Runner = sdk.SDK(.{
         .operations = &.{},
@@ -1261,224 +1149,16 @@ test "queued work applies a mod and calls an operation by name, as a request's c
     try std.testing.expectError(error.NotFound, queued.call_named(struct {}, "probe.nothing", .{}));
 }
 
-test "a .due job runs once per moment of its record's field, moved by edits, given the record" {
-    const registry = @import("../server/registry.zig");
-    const record_define = @import("../publr/plugin/record_define.zig");
-    const words = @import("../publr/plugin/words.zig");
-    const records = @import("../operations/record.zig");
-    const types = @import("../operations/content_type.zig");
-    const Event = struct {
-        title: []const u8,
-        starts_at: ?words.Time = null,
-    };
-    const Docs = @import("../publr/plugin/define.zig").Words(.{
-        .{ @typeName(Event), "Event" },
-        .{ @typeName(Event) ++ ".title", "Title" },
-        .{ @typeName(Event) ++ ".starts_at", "Starts" },
-    });
-    const Events = record_define.define(Event, .{
-        .name = "probe.event",
-    });
-    const Probe = struct {
-        var heard: []const u8 = "";
-        // What the run hears outlives it here: the run's own memory goes as it ends.
-        var heard_buffer: [32]u8 = undefined;
-
-        fn run(ctx: *QueueCtx, event: Events.Held) public_operation.Error!void {
-            std.debug.assert(event.id.len > 0);
-            std.debug.assert(host_of(ctx.base).inner.now_ms >= 0);
-
-            heard = std.fmt.bufPrint(&heard_buffer, "{s}", .{event.value.title}) catch "";
-        }
-    };
-    const Remind = job_define.define(Events, .{
-        .name = "remind",
-        .run = Probe.run,
-        .due = .{
-            .field = .starts_at,
-            .before = .{
-                .hours = 1,
-            },
-        },
-    });
-    // The job runs as its plugin, which reads its own type.
-    const Runner = sdk.SDK(.{
-        .operations = &.{},
-        .jobs = &.{Remind},
-        .job_owners = &.{"probe"},
-        .plugin_grants = &.{.{
-            .name = "probe",
-            .access = .{
-                .own_types = &.{"probe.event"},
-            },
-        }},
-    }).jobs;
-
-    var harness: sdk.testing.Harness = undefined;
-    try harness.init();
-    defer harness.deinit();
-
-    var ctx = harness.ctx(.system);
-    const hour_ms: i64 = 60 * 60 * 1000;
-    const start = ctx.now_ms;
-
-    try registry.SDK.bootstrap(&ctx);
-    const declared = comptime @import("plugin/records.zig").content_type_of(Events, Docs);
-
-    _ = try registry.SDK.dispatch(&ctx, types.Create, .{
-        .definition = declared,
-    });
-
-    const launch = "{{\"title\":\"Launch\",\"starts_at\":{d}}}";
-    const document = try std.fmt.allocPrint(ctx.arena, launch, .{start + 3 * hour_ms});
-    const created = try registry.SDK.dispatch(&ctx, records.Create, .{
-        .type = "probe.event",
-        .document = .{
-            .text = document,
-        },
-    });
-
-    try Runner.follow(&ctx, created.id);
-    try std.testing.expectEqual(start + 2 * hour_ms, (try job_queue.next_due(ctx.db)).?);
-
-    // Another field's edit leaves the job as it was.
-    _ = try registry.SDK.dispatch(&ctx, records.Save, .{
-        .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Launch day\"}",
-        },
-    });
-    try Runner.follow(&ctx, created.id);
-    try std.testing.expectEqual(1, (try job_queue.list(ctx.db, ctx.arena, 8)).len);
-
-    // Moved into the past: queued at once, in place of the old moment's.
-    const sooner = try std.fmt.allocPrint(ctx.arena, "{{\"starts_at\":{d}}}", .{
-        start + 30 * 60 * 1000,
-    });
-
-    _ = try registry.SDK.dispatch(&ctx, records.Save, .{
-        .id = created.id,
-        .document = .{
-            .text = sooner,
-        },
-    });
-    try Runner.follow(&ctx, created.id);
-    try std.testing.expectEqual(1, (try job_queue.list(ctx.db, ctx.arena, 8)).len);
-    try std.testing.expectEqual(start, (try job_queue.next_due(ctx.db)).?);
-    try std.testing.expectEqual(1, try Runner.drain(&ctx, 8));
-    try std.testing.expectEqualStrings("Launch day", Probe.heard);
-
-    // The value it ran for queues nothing again.
-    try Runner.follow(&ctx, created.id);
-    try std.testing.expectEqual(null, try job_queue.next_due(ctx.db));
-}
-
-test "a yearly .due job runs on each return of its date, then follows the next one" {
-    const registry = @import("../server/registry.zig");
-    const record_define = @import("../publr/plugin/record_define.zig");
-    const words = @import("../publr/plugin/words.zig");
-    const records = @import("../operations/record.zig");
-    const types = @import("../operations/content_type.zig");
-    const Person = struct {
-        name: []const u8,
-        born_at: ?words.Time = null,
-    };
-    const Docs = @import("../publr/plugin/define.zig").Words(.{
-        .{ @typeName(Person), "Person" },
-        .{ @typeName(Person) ++ ".name", "Name" },
-        .{ @typeName(Person) ++ ".born_at", "Born" },
-    });
-    const People = record_define.define(Person, .{
-        .name = "probe.person",
-    });
-    const Probe = struct {
-        fn run(ctx: *QueueCtx, person: People.Held) public_operation.Error!void {
-            std.debug.assert(person.id.len > 0);
-            std.debug.assert(host_of(ctx.base).inner.now_ms >= 0);
-        }
-    };
-    const Greet = job_define.define(People, .{
-        .name = "greet",
-        .run = Probe.run,
-        .due = .{
-            .field = .born_at,
-            .yearly = true,
-            .before = .{
-                .days = 1,
-            },
-        },
-    });
-    // The job runs as its plugin, which reads its own type.
-    const Runner = sdk.SDK(.{
-        .operations = &.{},
-        .jobs = &.{Greet},
-        .job_owners = &.{"probe"},
-        .plugin_grants = &.{.{
-            .name = "probe",
-            .access = .{
-                .own_types = &.{"probe.person"},
-            },
-        }},
-    }).jobs;
-
-    var harness: sdk.testing.Harness = undefined;
-    try harness.init();
-    defer harness.deinit();
-
-    var ctx = harness.ctx(.system);
-    const day_ms: i64 = 24 * 60 * 60 * 1000;
-
-    ctx.now_ms = calendar.days_of(.{
-        .year = 2026,
-        .month = 6,
-        .day = 1,
-    }) * day_ms;
-
-    try registry.SDK.bootstrap(&ctx);
-    const declared = comptime @import("plugin/records.zig").content_type_of(People, Docs);
-
-    _ = try registry.SDK.dispatch(&ctx, types.Create, .{
-        .definition = declared,
-    });
-
-    // Born thirty years and ten days from now: greeted the day before it comes back.
-    const born = calendar.add_months("UTC0", ctx.now_ms + 10 * day_ms, -30 * 12);
-    const this_year = calendar.add_months("UTC0", born, 30 * 12);
-    const document = try std.fmt.allocPrint(ctx.arena, "{{\"name\":\"Ada\",\"born_at\":{d}}}", .{
-        born,
-    });
-    const created = try registry.SDK.dispatch(&ctx, records.Create, .{
-        .type = "probe.person",
-        .document = .{
-            .text = document,
-        },
-    });
-
-    try Runner.follow(&ctx, created.id);
-    try std.testing.expectEqual(this_year - day_ms, (try job_queue.next_due(ctx.db)).?);
-
-    // Its day comes: it runs, and next year's is queued.
-    ctx.now_ms = this_year - day_ms;
-    try std.testing.expectEqual(1, try Runner.drain(&ctx, 8));
-
-    const next_year = calendar.add_months("UTC0", born, 31 * 12);
-
-    try std.testing.expectEqual(next_year - day_ms, (try job_queue.next_due(ctx.db)).?);
-}
-
-test "a repeating job runs at its time on the site's clock; moved or paused by the administrator" {
+test "a repeating job runs on its schedule on the site's clock; changed or paused by an admin" {
     const Tidy = struct {
         fn run(ctx: *QueueCtx) public_operation.Error!void {
             std.debug.assert(host_of(ctx.base).inner.now_ms >= 0);
         }
     };
-    const Nightly = job_define.define_recurring(.{
+    const Nightly = job_define.define(void, .{
         .name = "tidy",
         .run = Tidy.run,
-        .every = .day,
-        .at = .{
-            .hour = 3,
-        },
+        .schedule = "0 3 * * *",
     });
     const Runner = sdk.SDK(.{
         .operations = &.{},
@@ -1502,7 +1182,7 @@ test "a repeating job runs at its time on the site's clock; moved or paused by t
     // Moved to 05:30: its waiting run follows.
     const key = try schedule_key(ctx.arena, "probe", "tidy");
 
-    try store_settings.set(ctx.db, key, "{\"hour\":5,\"minute\":30}", ctx.now_ms);
+    try store_settings.set(ctx.db, key, "{\"schedule\":\"30 5 * * *\"}", ctx.now_ms);
     try Runner.reschedule(&ctx, "probe", "tidy");
     try std.testing.expectEqual(
         ctx.now_ms + 15 * hour_ms + 30 * 60 * 1000,
@@ -1510,7 +1190,9 @@ test "a repeating job runs at its time on the site's clock; moved or paused by t
     );
 
     // Paused: nothing waits, and nothing is queued again.
-    try store_settings.set(ctx.db, key, "{\"hour\":5,\"minute\":30,\"paused\":true}", ctx.now_ms);
+    const paused = "{\"schedule\":\"30 5 * * *\",\"paused\":true}";
+
+    try store_settings.set(ctx.db, key, paused, ctx.now_ms);
     try Runner.reschedule(&ctx, "probe", "tidy");
     try std.testing.expectEqual(null, try job_queue.next_due(ctx.db));
     try std.testing.expectEqual(0, try Runner.repeat(&ctx));

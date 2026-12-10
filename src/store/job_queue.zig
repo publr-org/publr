@@ -26,7 +26,7 @@ pub const Claimed = struct {
     language: []const u8,
     /// When it is cancelled unfinished; 0 for never.
     timeout_at: i64,
-    /// The `job_answers` row it answers; empty for a job no one waits for.
+    /// The `job_answers` row its result is kept in; empty for a job that returns nothing.
     ticket: []const u8,
     /// The run of background work it reports to (its `.work`); 0 for none yet.
     work: i64,
@@ -41,9 +41,9 @@ pub const Queued = struct {
     /// The language its `ctx.t` speaks: the record's or the person's in the call that queued
     /// it (`Ctx.language_queued`); empty, the site's.
     language: []const u8 = "",
-    /// When it is cancelled unfinished, retries included (its `.timeout_ms`); 0 for never.
+    /// When it is cancelled unfinished, retries included: a run a page waits on; 0 for never.
     timeout_at_ms: i64 = 0,
-    /// The `job_answers` row an `.ephemeral` job answers.
+    /// The `job_answers` row its result is kept in, for a job that returns a value.
     ticket: []const u8 = "",
     /// The run of background work it reports to, for a job with `.work`.
     work: i64 = 0,
@@ -273,177 +273,49 @@ pub fn last_problem(
     return (try select.read(Found, arena)).problem;
 }
 
-/// A `.due` job following one record: its field's moment now, null when the field is empty.
-pub const Follow = struct {
+/// The waiting runs of a plugin's job for `input` taken back (`ctx.dequeue`), one running
+/// now left to finish. Answers the runs of background work they reported to, to end them.
+pub fn take_back(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
     plugin: []const u8,
     name: []const u8,
-    record: []const u8,
-    moment: ?i64,
-    offset_ms: i64,
+    input: []const u8,
     now_ms: i64,
-    /// The record's language in the write that moved the field (`Queued.language`).
-    language: []const u8 = "",
-    /// The record is a plugin's internal record: kept in `job_due_internal`.
-    internal: bool = false,
-};
+) Error![]const i64 {
+    std.debug.assert(plugin.len > 0 and name.len > 0);
+    std.debug.assert(input.len > 0);
 
-/// A record's field moved (or was set first): its job queued for the new moment, at once when
-/// that is past, the waiting one for the old moment taken back. A moment the job already
-/// had queued (or ran for) queues nothing again: each value runs once per job.
-const same_due = "plugin = ?1 AND name = ?2 AND record = ?3";
-const keep_due = "(plugin, name, record, moment) VALUES (?1, ?2, ?3, ?4) " ++
-    "ON CONFLICT (plugin, name, record) DO UPDATE SET moment = excluded.moment";
-const select_due = "SELECT moment FROM job_due WHERE " ++ same_due;
-const select_internal_due = "SELECT moment FROM job_due_internal WHERE " ++ same_due;
-const drop_due = "DELETE FROM job_due WHERE " ++ same_due;
-const drop_internal_due = "DELETE FROM job_due_internal WHERE " ++ same_due;
-const keep_record_due = "INSERT INTO job_due " ++ keep_due;
-const keep_internal_due = "INSERT INTO job_due_internal " ++ keep_due;
-
-pub fn follow(connection: *db.Db, arena: std.mem.Allocator, due: Follow) Error!void {
-    std.debug.assert(due.plugin.len > 0 and due.name.len > 0);
-    std.debug.assert(due.record.len > 0);
-
-    var select = if (due.internal)
-        try connection.prepare(select_internal_due)
-    else
-        try connection.prepare(select_due);
+    var select = try connection.prepare(
+        "SELECT work FROM job_queue WHERE plugin = ?1 AND name = ?2 AND input = ?3 AND " ++
+            "state = 'waiting' AND claimed_until <= ?4 AND work > 0",
+    );
     defer select.finalize();
 
-    try select.bind_text(1, due.plugin);
-    try select.bind_text(2, due.name);
-    try select.bind_text(3, due.record);
+    try select.bind_text(1, plugin);
+    try select.bind_text(2, name);
+    try select.bind_text(3, input);
+    try select.bind_int(4, now_ms);
 
-    const had: ?i64 = if (try select.step()) select.read_int() else null;
+    var works: std.ArrayList(i64) = .empty;
 
-    if (std.meta.eql(had, due.moment)) {
-        return;
+    while (try select.step()) {
+        try works.append(arena, select.read_int());
     }
 
-    const input = try std.json.Stringify.valueAlloc(arena, .{
-        .record = due.record,
-    }, .{});
-
-    var forget = try connection.prepare(
+    var delete = try connection.prepare(
         "DELETE FROM job_queue WHERE plugin = ?1 AND name = ?2 AND input = ?3 AND " ++
             "state = 'waiting' AND claimed_until <= ?4",
     );
-    defer forget.finalize();
+    defer delete.finalize();
 
-    try forget.bind_text(1, due.plugin);
-    try forget.bind_text(2, due.name);
-    try forget.bind_text(3, input);
-    try forget.bind_int(4, due.now_ms);
-    try forget.exec();
+    try delete.bind_text(1, plugin);
+    try delete.bind_text(2, name);
+    try delete.bind_text(3, input);
+    try delete.bind_int(4, now_ms);
+    try delete.exec();
 
-    const moment = due.moment orelse {
-        var drop = if (due.internal)
-            try connection.prepare(drop_internal_due)
-        else
-            try connection.prepare(drop_due);
-        defer drop.finalize();
-
-        try drop.bind_text(1, due.plugin);
-        try drop.bind_text(2, due.name);
-        try drop.bind_text(3, due.record);
-        try drop.exec();
-
-        return;
-    };
-
-    var keep = if (due.internal)
-        try connection.prepare(keep_internal_due)
-    else
-        try connection.prepare(keep_record_due);
-    defer keep.finalize();
-
-    try keep.bind_text(1, due.plugin);
-    try keep.bind_text(2, due.name);
-    try keep.bind_text(3, due.record);
-    try keep.bind_int(4, moment);
-    try keep.exec();
-
-    try push(connection, .{
-        .plugin = due.plugin,
-        .name = due.name,
-        .input = input,
-        .due_at_ms = @max(moment + due.offset_ms, due.now_ms),
-        .now_ms = due.now_ms,
-        .language = due.language,
-    });
-}
-
-/// The moment a record's datetime field holds in its live copy: null when the record is not
-/// of `type` (by its full name), the inner null when the field is empty.
-pub fn moment_of(
-    connection: *db.Db,
-    record: []const u8,
-    type_name: []const u8,
-    field: []const u8,
-) db.Error!??i64 {
-    std.debug.assert(record.len > 0);
-    std.debug.assert(type_name.len > 0 and field.len > 0);
-
-    var select = try connection.prepare(
-        "SELECT v.value FROM records r JOIN content_types t ON t.id = r.type_id " ++
-            "LEFT JOIN record_values v ON v.record = r.id AND v.slot = 'live' AND " ++
-            "v.field = ?3 AND v.ordinal = 0 AND v.kind = 'int' WHERE r.id = ?1 AND t.handle = ?2",
-    );
-    defer select.finalize();
-
-    try select.bind_text(1, record);
-    try select.bind_text(2, type_name);
-    try select.bind_text(3, field);
-
-    if (!try select.step()) {
-        return null;
-    }
-
-    const Row = struct {
-        value: ?i64,
-    };
-    var no_memory: [0]u8 = .{};
-    var fixed = std.heap.FixedBufferAllocator.init(&no_memory);
-    const row = try select.read(Row, fixed.allocator());
-
-    return row.value;
-}
-
-/// `moment_of` for a plugin's internal record (`type_name` its `<plugin>.<kind>`), the
-/// field read from its document; null when the record is not of that collection.
-pub fn internal_moment_of(
-    connection: *db.Db,
-    record: []const u8,
-    type_name: []const u8,
-    field: []const u8,
-) db.Error!??i64 {
-    std.debug.assert(record.len > 0);
-    std.debug.assert(type_name.len > 0 and field.len > 0);
-
-    const dot = std.mem.indexOfScalar(u8, type_name, '.') orelse return null;
-    var select = try connection.prepare(
-        "SELECT json_extract(document, '$.' || ?4) AS value FROM internal_records " ++
-            "WHERE id = ?1 AND plugin = ?2 AND kind = ?3",
-    );
-    defer select.finalize();
-
-    try select.bind_text(1, record);
-    try select.bind_text(2, type_name[0..dot]);
-    try select.bind_text(3, type_name[dot + 1 ..]);
-    try select.bind_text(4, field);
-
-    if (!try select.step()) {
-        return null;
-    }
-
-    const Row = struct {
-        value: ?i64,
-    };
-    var no_memory: [0]u8 = .{};
-    var fixed = std.heap.FixedBufferAllocator.init(&no_memory);
-    const row = try select.read(Row, fixed.allocator());
-
-    return row.value;
+    return works.items;
 }
 
 /// A job as the operator sees it, in the column order of `list`.

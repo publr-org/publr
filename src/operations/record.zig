@@ -375,11 +375,7 @@ pub const Create = struct {
             return error.Invalid;
         }
 
-        const created = try crud.create(ctx, granted, in.type, in.document.text, null, in.app);
-
-        try SDK.jobs.follow(ctx, created.id);
-
-        return created;
+        return crud.create(ctx, granted, in.type, in.document.text, null, in.app);
     }
 };
 
@@ -480,12 +476,7 @@ pub const Save = struct {
         try virtual_edit.apply(ctx, granted, in.id, in.document.text);
 
         const text = in.document.text;
-        const saved = try crud.save(ctx, granted, in.id, text, in.expected_version, null);
-
-        // A `.due` job follows what the live copy holds now.
-        try SDK.jobs.follow(ctx, in.id);
-
-        return saved;
+        return crud.save(ctx, granted, in.id, text, in.expected_version, null);
     }
 };
 

@@ -43,7 +43,7 @@ fn ask(ctx: *publr.Ctx, in: AskIn) publr.Error!AskOut {
         return error.Invalid;
     }
 
-    try ctx.enqueue(Send, in);
+    try ctx.queue(Send, in, .{});
 
     return .{
         .queued = true,

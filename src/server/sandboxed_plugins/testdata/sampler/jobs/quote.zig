@@ -31,7 +31,5 @@ fn run(ctx: *publr.QueueCtx, in: In) publr.Error!Out {
 /// Prices an item for whoever waits: a template's `call` in a dynamic island.
 pub const job = publr.job.define(In, .{
     .name = "quote",
-    .ephemeral = true,
-    .timeout_ms = 10_000,
     .run = run,
 });

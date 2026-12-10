@@ -1,5 +1,5 @@
-//! `call(name, input)` naming a plugin's `.ephemeral` job that answers (its `run` returns a
-//! value): the first draw of a dynamic island queues it for this visitor and reads
+//! `call(name, input)` naming a plugin's job that returns a value (its result): the first
+//! draw of a dynamic island queues it for this visitor and reads
 //! `pending`; the island is watched for the answer and drawn again when it arrives, reading
 //! `answered` or `failed`. The same app, visitor, job and input find the same run, kept a
 //! short while: a reload reads it; a hard refresh (`Cache-Control: no-cache`) asks again.
@@ -15,11 +15,10 @@ const context_module = @import("context.zig");
 const Context = context_module.Context;
 const Entry = Context.Entry;
 
-/// A plugin's job that answers whoever waits for it.
+/// A plugin's job that returns a value, for whoever waits for it.
 pub const Found = struct {
     plugin: []const u8,
     name: []const u8,
-    timeout_ms: u32,
 };
 
 const only_dynamic_islands = "Only a dynamic island waits for a job's answer: " ++
@@ -28,8 +27,8 @@ const not_in_app = "This app does not use the plugin that answers it";
 const too_many = "Too many calls: try again in a minute";
 const timed_out = "Timed out";
 
-/// The answering job `name` (`<plugin>.<job>`) names, compiled in or installed; null when it
-/// names none, an operation perhaps.
+/// The job returning a value that `name` (`<plugin>.<job>`) names, compiled in or installed,
+/// one the clock queues left out; null when it names none, an operation perhaps.
 pub fn find(ctx: *const Context, name: []const u8) ?Found {
     std.debug.assert(name.len > 0);
 
@@ -44,12 +43,14 @@ pub fn find(ctx: *const Context, name: []const u8) ?Found {
     const compiled = registry.native_plugins;
 
     inline for (compiled.merged_jobs, compiled.merged_job_owners) |Job, owner| {
-        if (comptime job_define.OutOf(Job) != void) {
+        const returns = comptime job_define.OutOf(Job) != void and
+            job_define.schedule_of_job(Job).len == 0;
+
+        if (returns) {
             if (std.mem.eql(u8, plugin, owner) and std.mem.eql(u8, verb, Job.verb)) {
                 return .{
                     .plugin = owner,
                     .name = Job.verb,
-                    .timeout_ms = Job.timeout_ms,
                 };
             }
         }
@@ -58,14 +59,13 @@ pub fn find(ctx: *const Context, name: []const u8) ?Found {
     const sandboxed = ctx.project.sandboxed_plugins orelse return null;
     const declared = sandboxed.job_of(plugin, verb) orelse return null;
 
-    if (!declared.ephemeral or !declared.answers) {
+    if (!declared.answers or declared.schedule.len > 0) {
         return null;
     }
 
     return .{
         .plugin = plugin,
         .name = declared.name,
-        .timeout_ms = declared.timeout_ms,
     };
 }
 
@@ -183,11 +183,8 @@ fn ask(
     std.debug.assert(input.len <= store.job_queue.input_bytes_max);
 
     const connection = ctx.project.connection;
-    const timeout_ms: i64 = if (found.timeout_ms > 0)
-        found.timeout_ms
-    else
-        job_define.ephemeral_timeout_ms_default;
-    const timeout_at_ms = now_ms + timeout_ms;
+    // Someone waits: the run has a short time, retries included.
+    const timeout_at_ms = now_ms + job_define.waited_timeout_ms;
     var transaction = try connection.transaction();
     errdefer transaction.rollback();
 

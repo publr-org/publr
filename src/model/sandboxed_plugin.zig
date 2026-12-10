@@ -510,22 +510,12 @@ pub const RowAction = struct {
     operation: []const u8,
 };
 
-/// A job a plugin queues: its name under the plugin, and when a repeating one runs (`every`
-/// `day`, `hour` or `minutes`, empty for one queued by code).
+/// A job a plugin queues: its name under the plugin, and when the clock queues it.
 pub const Job = struct {
     name: []const u8,
-    every: []const u8 = "",
-    minutes: u32 = 0,
-    hour: u8 = 0,
-    minute: u8 = 0,
-    /// The record's datetime field it follows (`.due`); null for one queued or repeating.
-    due: ?Due = null,
-    /// Run once for someone waiting (a template's `call` in a dynamic island), never queued
-    /// by code.
-    ephemeral: bool = false,
-    /// How long from due to finished, retries included, before it is cancelled; 0 for none.
-    timeout_ms: u32 = 0,
-    /// Its `run` returns an answer for whoever waits.
+    /// When the clock queues it, as cron (`0 3 * * *`); empty for one code queues.
+    schedule: []const u8 = "",
+    /// Its `run` returns a result, read by job and input.
     answers: bool = false,
     /// Each run reported as background work under this label (`.work`); empty for none.
     work: []const u8 = "",
@@ -577,8 +567,6 @@ pub const Redirect = struct {
     prefix: []const u8,
     operation: []const u8,
 };
-
-pub const Due = public.Due;
 
 /// A hook a plugin asks for; its entry is the number of operations plus its position here.
 pub const Hook = struct {

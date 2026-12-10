@@ -46,8 +46,7 @@ pub const Item = extern struct {
     count: u32,
 };
 
-/// A value handed to the host under a name, with no answer: an event's payload, a queued
-/// job's input.
+/// A value handed to the host under a name, with no answer: an event's payload.
 pub const Sent = extern struct {
     name: u32,
     name_len: u32,
@@ -56,8 +55,6 @@ pub const Sent = extern struct {
     asked_len: u32,
     table: u32,
     table_len: u32,
-    /// A queued job runs never before this moment.
-    due_ms: i64 = 0,
 };
 
 /// What the host answers with: the value's block and the side table's entries in it.

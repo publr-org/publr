@@ -6,11 +6,11 @@
 //! ```zig
 //! // An operation a person runs (Import): the run, and the first batch queued.
 //! const run = try ctx.work().start(.{ .label = "Importing products", .total = 4300 });
-//! try ctx.enqueue(ImportBatch, .{ .run = run, .from = 0 });
+//! try ctx.queue(ImportBatch, .{ .run = run, .from = 0 }, .{});
 //!
 //! // ImportBatch: 200 at a time, the same run stepped by each.
 //! try ctx.work().step(in.run, in.from + 200, 0);
-//! if (more) try ctx.enqueue(ImportBatch, .{ .run = in.run, .from = in.from + 200 })
+//! if (more) try ctx.queue(ImportBatch, .{ .run = in.run, .from = in.from + 200 }, .{})
 //! else try ctx.work().finish(in.run, .done);
 //!
 //! // A message, in the write of what it tells of.

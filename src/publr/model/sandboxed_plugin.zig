@@ -54,21 +54,6 @@ pub const DeliveryId = union(enum) {
     field: []const u8,
 };
 
-/// A record's datetime field a job follows: it runs once per value, `offset_ms` from it.
-pub const Due = struct {
-    /// The record's type, by its full name.
-    type: []const u8,
-    field: []const u8,
-    /// Negative for `.before`.
-    offset_ms: i64,
-    /// The record is a plugin's internal record (`subscriptions.subscription`): its moment
-    /// is read from its document.
-    internal: bool = false,
-    /// It comes back every year (a birthday, a card's expiry): the run follows its next
-    /// return, and once run, the one after.
-    yearly: bool = false,
-};
-
 /// More than the defaults, asked for with a reason; each raised limit waits for approval.
 pub const Limits = struct {
     cpu_ms: ?u32 = null,

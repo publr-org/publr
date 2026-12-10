@@ -48,7 +48,7 @@
 5 src/server/sandboxed_plugins/transfer_scalars.zig
 2 src/server/sandboxed_plugins/counted.zig
 4 src/server/sandboxed_plugins/drawing.zig
-7 src/server/sandboxed_plugins/host_calls.zig
+6 src/server/sandboxed_plugins/host_calls.zig
 2 src/server/sandboxed_plugins/interactive.zig
 5 src/server/sandboxed_plugins/shaped_entry.zig
 1 src/server/sandboxed_plugins/transfer_shapeless.zig
@@ -236,7 +236,7 @@
 1 src/adapters/admin/design/records.zig
 1 src/adapters/admin/plugins.zig
 39 src/adapters/admin/editor.zig
-4 src/adapters/admin/queue.zig
+1 src/adapters/admin/queue.zig
 5 src/adapters/admin/ledger/shown.zig
 2 src/adapters/admin/connect.zig
 1 src/adapters/admin/devices.zig
@@ -378,7 +378,7 @@
 11 src/sdk/call_json.zig
 2 src/sdk/plugin_memory/work.zig
 1 src/sdk/bulk.zig
-12 src/sdk/jobs.zig
+10 src/sdk/jobs.zig
 3 src/sdk/messaging/delivery.zig
 5 src/sdk/context.zig
 1 src/sdk/free_json.zig

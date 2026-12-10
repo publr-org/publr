@@ -23,8 +23,6 @@ const taken = [_][:0]const u8{
     "INSERT OR IGNORE INTO main.internal_record_values " ++
         "SELECT * FROM production.internal_record_values " ++
         "WHERE record IN (SELECT id FROM main.internal_records)",
-    "INSERT OR IGNORE INTO main.job_due_internal SELECT * FROM production.job_due_internal " ++
-        "WHERE record IN (SELECT id FROM main.internal_records)",
     "DELETE FROM main.settings WHERE key LIKE 'sign\\_on.%' ESCAPE '\\'",
     "INSERT INTO main.settings SELECT * FROM production.settings " ++
         "WHERE key LIKE 'sign\\_on.%' ESCAPE '\\'",
@@ -105,8 +103,6 @@ test "a pushed branch takes production's secrets, key, internal records and sign
         "INSERT INTO internal_records (id, plugin, app, kind, document, version, " ++
         "created_at, updated_at) VALUES ('i1', 'orders', '', 'order', '{}', 1, 1, 1); " ++
         "INSERT INTO internal_record_values (record, field, value) VALUES ('i1', 'n', '7'); " ++
-        "INSERT INTO job_due_internal (plugin, name, record, moment) " ++
-        "VALUES ('orders', 'remind', 'i1', 9); " ++
         "INSERT INTO settings (key, value, updated_at) VALUES ('sign_on.secret', 'p', 1); " ++
         "INSERT INTO sign_on_tokens (id, expires_at) VALUES ('t1', 9)");
     try people.made(&site, arena, branch_path, "INSERT INTO secrets (name, sealed, " ++
@@ -128,7 +124,6 @@ test "a pushed branch takes production's secrets, key, internal records and sign
         .{ 1, "SELECT count(*) FROM secrets" },
         .{ 2, "SELECT count(*) FROM internal_records" },
         .{ 1, "SELECT count(*) FROM internal_record_values" },
-        .{ 1, "SELECT count(*) FROM job_due_internal" },
         .{ 1, "SELECT count(*) FROM settings WHERE key = 'sign_on.secret' AND value = 'p'" },
         .{ 1, "SELECT count(*) FROM sign_on_tokens" },
     };

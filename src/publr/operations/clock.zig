@@ -1,7 +1,7 @@
 //! A test site's clock: the site's time moved ahead of (or back to) the wall clock, so
 //! time-driven work can be tried end to end ("it is now 11 January": a payment request goes
 //! overdue, a monthly job runs, VAT falls due on a due date). A plugin's `ctx.now()`
-//! (compiled in and installed), queued work's `.due` moments and the queue worker all read
+//! (compiled in and installed), the moments queued work waits for and the queue worker all read
 //! the site's time. Only on a test site: one that is not hosted, not a copy (`PUBLR_COPY`)
 //! and, while `serve` runs, served over plain http, the switch `serve` already reads as
 //! development. Everywhere else the clock is the wall clock and moving it is refused.
@@ -44,7 +44,7 @@ pub const SetClock = struct {
         \\copy, and served over plain http while `serve` runs; refused elsewhere. `at_ms` sets
         \\the site's time (ms since 1970), `ahead_ms` moves it on by that many ms, `reset`
         \\puts it back on the wall clock; from then on it runs as the wall clock does. A
-        \\plugin's `ctx.now()`, queued work's `.due` moments and the queue worker read it, so
+        \\plugin's `ctx.now()`, the moments queued work waits for and the queue worker read it, so
         \\what falls due by then runs. Sign-ins keep the wall clock.
     ;
     pub const kind: operation.Kind = .write;

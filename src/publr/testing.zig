@@ -158,7 +158,7 @@ pub const Site = struct {
         return site.keep.allocator().dupe(u8, out);
     }
 
-    /// Runs the jobs queued so far that are due (events' `on` hooks, `ctx.enqueue`), as the
+    /// Runs the jobs queued so far that are due (events' `on` hooks, `ctx.queue`), as the
     /// queue's worker does between requests: how many ran.
     pub fn drain(site: *Site) Error!u32 {
         var inner = site.context(.system);

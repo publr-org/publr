@@ -9,11 +9,8 @@ fn run(ctx: *publr.QueueCtx) publr.Error!void {
 }
 
 /// Every day at three: nothing to do, there to be listed and run.
-pub const job = publr.job.define_recurring(.{
+pub const job = publr.job.define(void, .{
     .name = "tick",
     .run = run,
-    .every = .day,
-    .at = .{
-        .hour = 3,
-    },
+    .schedule = "0 3 * * *",
 });

@@ -108,7 +108,7 @@ pub const Follow = publr.operation.define(FollowIn, FollowOut, .{
 fn follow(ctx: *publr.Ctx, in: FollowIn) publr.Error!FollowOut {
     std.debug.assert(in.number.len > 0);
 
-    try ctx.enqueue(Tracking, in);
+    try ctx.queue(Tracking, in, .{});
 
     return .{
         .queued = true,

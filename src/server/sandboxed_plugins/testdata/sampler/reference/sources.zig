@@ -84,6 +84,10 @@ pub const files = [_]File{
         .text = @embedFile("../operations/page.zig"),
     },
     .{
+        .path = "operations/price.zig",
+        .text = @embedFile("../operations/price.zig"),
+    },
+    .{
         .path = "operations/stretch.zig",
         .text = @embedFile("../operations/stretch.zig"),
     },

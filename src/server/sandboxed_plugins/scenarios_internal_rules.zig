@@ -238,52 +238,6 @@ test "members sign up and ask for a new password on an app; nothing says who has
     }));
 }
 
-test "a job follows an internal record's time: queued by its write, moved by an edit" {
-    var scenario: Scenario = undefined;
-    try scenario.init();
-    defer scenario.deinit();
-
-    try installed(&scenario);
-
-    const job_queue = @import("../../store/job_queue.zig");
-    const registry = @import("../registry.zig");
-    const arena = scenario.harness.fixed.allocator();
-    const now = scenario.ctx(.system).now_ms;
-    const hour_ms: i64 = 60 * 60 * 1000;
-    const document = try std.fmt.allocPrint(
-        arena,
-        "{{\"key\":\"r1\",\"count\":1,\"recount_at\":{d}}}",
-        .{now + hour_ms},
-    );
-    const made = try scenario.call(admin, "internal.create", try move(&scenario, document));
-    const Made = struct {
-        id: []const u8,
-    };
-    const parsed = try std.json.parseFromSliceLeaky(Made, arena, made, .{
-        .ignore_unknown_fields = true,
-    });
-
-    var worker = scenario.ctx(.system);
-    const waiting = try job_queue.list(worker.db, worker.arena, 8);
-
-    try std.testing.expectEqual(1, waiting.len);
-    try std.testing.expectEqualStrings("recount", waiting[0].name);
-    try std.testing.expectEqual(now + 2 * hour_ms, waiting[0].due_at);
-
-    // Moved a day on: the run moves with it, once.
-    const later = try std.fmt.allocPrint(arena, "{{\"recount_at\":{d}}}", .{now + 25 * hour_ms});
-
-    _ = try scenario.call(admin, "internal.save", try save(arena, parsed.id, later));
-
-    const moved = try job_queue.list(worker.db, worker.arena, 8);
-
-    try std.testing.expectEqual(1, moved.len);
-    try std.testing.expectEqual(now + 26 * hour_ms, moved[0].due_at);
-
-    worker.now_ms = moved[0].due_at;
-    try std.testing.expectEqual(1, try registry.SDK.jobs.drain(&worker, 8));
-}
-
 test "a plugin reads what a visitor brought, and answers the paths under its prefix" {
     var scenario: Scenario = undefined;
     try scenario.init();

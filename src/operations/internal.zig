@@ -87,9 +87,6 @@ pub const Create = struct {
             try computed.written(ctx, scope, target.collection, id, document);
         }
 
-        // A job following one of its times (`.due`) is queued at it.
-        try SDK.jobs.follow(ctx, id);
-
         return .{
             .id = id,
             .version = 1,
@@ -285,9 +282,6 @@ pub const Save = struct {
         if (compute) {
             try computed.written(ctx, target.scope, target.collection, in.id, text);
         }
-
-        // A time it holds moved: the job following it moves too.
-        try SDK.jobs.follow(ctx, in.id);
 
         return .{
             .version = version,

@@ -49,14 +49,6 @@ msgid "Adds a regular, or tries to add staff."
 msgstr ""
 
 #: main.zig
-msgid "An hour after a move's recount time: queued by every write to the move"
-msgstr ""
-
-#: main.zig
-msgid "An hour after a move's recount time: queued by every write to the move."
-msgstr ""
-
-#: main.zig
 msgid "Gives an account the regulars' type, or takes it"
 msgstr ""
 
@@ -174,17 +166,5 @@ msgstr ""
 
 #: main.zig
 msgid "Lines\n\nWhat moved, at most three."
-msgstr ""
-
-#: main.zig
-msgid "Count again at"
-msgstr ""
-
-#: main.zig
-msgid "When the till is counted again after this move."
-msgstr ""
-
-#: main.zig
-msgid "Count again at\n\nWhen the till is counted again after this move."
 msgstr ""
 

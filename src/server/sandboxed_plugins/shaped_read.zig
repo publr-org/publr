@@ -76,11 +76,10 @@ pub fn copy(
 }
 
 /// A value a plugin handed over under a name with no answer (`shape_wire.Sent`), as the JSON
-/// core keeps it as: an event's payload, a queued job's input.
+/// core keeps it as: an event's payload.
 pub const SentJson = struct {
     name: []const u8,
     json: []const u8,
-    due_ms: i64,
 };
 
 /// The value at `sent_ptr` read where it lies and written as JSON, in `arena`.
@@ -121,6 +120,5 @@ pub fn sent_json(
     return .{
         .name = name,
         .json = arena.dupe(u8, written) catch return error.OutOfMemory,
-        .due_ms = parts.due_ms,
     };
 }

@@ -40,9 +40,9 @@ fn send(ctx: *publr.Ctx, in: SendIn) publr.Error!SendOut {
         return error.Invalid;
     }
 
-    try ctx.enqueue(Deliver, .{
+    try ctx.queue(Deliver, .{
         .url = in.url,
-    });
+    }, .{});
 
     return .{
         .queued = true,

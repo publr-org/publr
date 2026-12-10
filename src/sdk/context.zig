@@ -389,7 +389,7 @@ pub const Ctx = struct {
     job_write: ?*@import("job_write.zig").JobWrite = null,
     /// The run of background work the job running now reports to (its `.work`); 0 for none.
     work_run: i64 = 0,
-    /// What the `.ephemeral` job that just ran answered, as JSON; empty for none.
+    /// What the job that just ran returned, as JSON: its result; empty for none.
     job_answer: []const u8 = "",
     /// The parsed query `publr.query.prepare` keeps, handed to the `record.query` call it
     /// makes with the same text, which then runs it without parsing again.
@@ -980,5 +980,5 @@ pub const queued_in_read: @import("operation.zig").Failure = .{
     .name = "QueuedInRead",
     .status = 409,
     .message = "A read changes nothing, so it queues no work: queue it from a write, " ++
-        "or answer through an `.ephemeral` job a page's island calls",
+        "or answer through a job that returns a value, which a page's island calls",
 };

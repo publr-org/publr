@@ -66,7 +66,6 @@ extern "env" fn publr_emit(sent: *const shape_wire.Sent) void;
 extern "env" fn publr_undo() void;
 extern "env" fn publr_granted(key_ptr: [*]const u8, key_len: u32) u32;
 extern "env" fn publr_grant_domains(key_ptr: [*]const u8, key_len: u32, result: *wire.Result) u32;
-extern "env" fn publr_enqueue(sent: *const shape_wire.Sent) u32;
 extern "env" fn publr_log_at(level: u32, ptr: [*]const u8, len: u32) void;
 extern "env" fn publr_problem(
     field_ptr: [*]const u8,
@@ -141,34 +140,6 @@ pub const SandboxApi = struct {
             .referer = self.facts.referer,
             .granted_here = self.facts.granted,
         });
-    }
-
-    /// `enqueue` with when it may run: never before `at`.
-    pub fn enqueue_at(
-        self: *SandboxApi,
-        comptime Job: type,
-        in: Job.Input,
-        at: words.Time,
-    ) Error!void {
-        comptime std.debug.assert(job_define.is_job(Job));
-        std.debug.assert(self.name.len > 0);
-
-        if (comptime Job.every != null or Job.due_on != null) {
-            @compileError("a repeating or `.due` job runs on its own; it is never queued");
-        }
-
-        // The input goes as it lies: the host writes it down for the queue.
-        const Input = if (Job.Input == void) struct {} else Job.Input;
-        const input: Input = if (comptime Job.Input == void) .{} else in;
-        var parts = try self.sent(Input, Job.verb, &input);
-
-        parts.due_ms = at.ms;
-
-        const code = publr_enqueue(&parts);
-
-        if (code != wire.ok) {
-            return wire.error_of(code);
-        }
     }
 
     /// Where `value` and its description are, for the host to read it under `name`.
@@ -1064,8 +1035,7 @@ pub fn Exports(comptime Plugin: type) type {
             return wire.Envelope(JobIn(Job), wire.None);
         }
 
-        /// What a job's envelope carries as its input: nothing, the record a `.due` job is
-        /// about, or the job's own input.
+        /// What a job's envelope carries as its input: nothing, or the job's own input.
         fn JobIn(comptime Job: type) type {
             comptime std.debug.assert(job_define.is_job(Job));
 
@@ -1073,7 +1043,7 @@ pub fn Exports(comptime Plugin: type) type {
                 return wire.None;
             }
 
-            return if (Job.due_on != null) job_define.DueInput else Job.Input;
+            return Job.Input;
         }
 
         /// `publr_invoke_batch(entry, items, count)`: entry `entry` run once for each of the
@@ -1390,24 +1360,17 @@ pub fn Exports(comptime Plugin: type) type {
             envelope: JobEnvelope(Job),
             arena: std.mem.Allocator,
         ) Error!void {
-            const due = comptime Job.due_on != null;
             var base = context(arena, envelope);
             var ctx: queue.QueueCtx = .{
                 .base = base.ctx(),
             };
-            // A `.due` job gets its record as it is now; one gone or in the trash runs nothing.
-            const in: Job.Input = if (comptime Job.Input == void) {} else if (due)
-                Job.Record.get(&ctx, envelope.in.record, .{}) catch |err| {
-                    return if (err == error.NotFound) {} else err;
-                }
-            else
-                envelope.in;
+            const in: Job.Input = if (comptime Job.Input == void) {} else envelope.in;
             const ran = if (comptime Job.Input == void)
                 Job.run(&ctx)
             else
                 Job.run(&ctx, in);
 
-            // An `.ephemeral` job's answer goes to the host, for whoever waits for it.
+            // What a job returns goes to the host: its result.
             if (comptime job_define.OutOf(Job) != void) {
                 const answer = ran catch |err| return failed_job(Job, &ctx, in, envelope.last, err);
 

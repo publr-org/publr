@@ -1,6 +1,7 @@
 //! `publr.QueueCtx`: what queued work (a job, an `on` hook) runs with. Every call
 //! `publr.Ctx` has, and `fetch`: queued work alone calls other servers, never code a request
 //! waits on. It holds the plugin's `ctx`, compiled in or installed, and hands each call on.
+const queueing = @import("queueing.zig");
 const std = @import("std");
 const Ctx = @import("ctx.zig").Ctx;
 const words = @import("plugin/words.zig");
@@ -191,17 +192,25 @@ pub const QueueCtx = struct {
         self.base.log(level, format, args);
     }
 
-    pub fn enqueue(self: *QueueCtx, comptime Job: type, in: Job.Input) Error!void {
-        return self.base.enqueue(Job, in);
-    }
-
-    pub fn enqueue_at(
+    pub fn queue(
         self: *QueueCtx,
         comptime Job: type,
         in: Job.Input,
-        at: words.Time,
+        when: queueing.When,
     ) Error!void {
-        return self.base.enqueue_at(Job, in, at);
+        return self.base.queue(Job, in, when);
+    }
+
+    pub fn dequeue(self: *QueueCtx, comptime Job: type, in: Job.Input) Error!void {
+        return self.base.dequeue(Job, in);
+    }
+
+    pub fn result(
+        self: *QueueCtx,
+        comptime Job: type,
+        in: Job.Input,
+    ) Error!queueing.Result(queueing.OutOf(Job)) {
+        return self.base.result(Job, in);
     }
 
     pub fn work(self: *QueueCtx) @import("work.zig").Work {

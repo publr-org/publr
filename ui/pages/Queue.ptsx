@@ -38,18 +38,17 @@ export type QueueProps = {
     /** Run again, for a failed one. */
     run_action: string;
   }>;
-  /** The jobs that run again and again, with the time each runs at. */
+  /** The jobs that run again and again, with the schedule each runs on. */
   repeating: Array<{
     plugin: string;
     name: string;
-    /** `day`, `hour`, or `minutes`. */
-    every: string;
-    /** With `every` `minutes`: how many. */
-    minutes: number;
-    /** `HH:MM` on the site's clock; with `every` `hour` only the minutes count. */
-    time: string;
-    /** The minute of the hour, for `every` `hour`. */
-    minute: number;
+    /** Cron on the site's clock, as set or as the job declared it. */
+    schedule: string;
+    /** As the job declared it. */
+    declared: string;
+    /** When it runs next; empty while paused or when its schedule never comes. */
+    next_date: string;
+    next_time: string;
     paused: boolean;
   }>;
   /** The site's time zone, the clock repeating work runs by. */
@@ -84,7 +83,7 @@ export function Queue({ tabs, jobs, repeating, time_zone, notice, problem }: Que
                   <TableHeader>
                     <TableRow>
                       <TableHead>{Publr.t("Repeating job")}</TableHead>
-                      <TableHead>{Publr.t("Runs")}</TableHead>
+                      <TableHead>{Publr.t("Next run")}</TableHead>
                       <TableHead> </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -97,12 +96,10 @@ export function Queue({ tabs, jobs, repeating, time_zone, notice, problem }: Que
                         <TableCell classes="whitespace-nowrap">
                           {job.paused ? (
                             <Status tone="warning">{Publr.t("Paused")}</Status>
-                          ) : job.every === "day" ? (
-                            <Text variant="body-sm">{Publr.t("Every day at {time}", { time: job.time })}</Text>
-                          ) : job.every === "hour" ? (
-                            <Text variant="body-sm">{Publr.t("Every hour at minute {minute}", { minute: job.minute })}</Text>
+                          ) : job.next_date !== "" ? (
+                            <Text variant="body-sm">{`${job.next_date} ${job.next_time}`}</Text>
                           ) : (
-                            <Text variant="body-sm">{Publr.tn("Every minute", "Every {count} minutes", job.minutes)}</Text>
+                            <Text variant="body-sm" tone="muted">{Publr.t("Never")}</Text>
                           )}
                         </TableCell>
                         <TableCell>
@@ -110,17 +107,10 @@ export function Queue({ tabs, jobs, repeating, time_zone, notice, problem }: Que
                             <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
                             <input type="hidden" name="plugin" value={job.plugin} />
                             <input type="hidden" name="name" value={job.name} />
-                            {job.every === "day" && (
-                              <Input type="time" name="time" value={job.time} size="sm" classes="w-28" label={Publr.t("Time")} />
-                            )}
-                            {job.every === "hour" && (
-                              <Input type="number" name="minute" value={`${job.minute}`} min="0" max="59" size="sm" classes="w-20" label={Publr.t("Minute")} />
-                            )}
-                            {job.every !== "minutes" && (
-                              <Button hierarchy="secondary" size="sm" type="submit" name="act" value="save">
-                                {Publr.t("Save")}
-                              </Button>
-                            )}
+                            <Input type="text" name="schedule" value={job.schedule} placeholder={job.declared} size="sm" classes="w-36 font-mono" label={Publr.t("Schedule")} />
+                            <Button hierarchy="secondary" size="sm" type="submit" name="act" value="save">
+                              {Publr.t("Save")}
+                            </Button>
                             <Button hierarchy="tertiary" size="sm" type="submit" name="act" value={job.paused ? "resume" : "pause"}>
                               {job.paused ? Publr.t("Resume") : Publr.t("Pause")}
                             </Button>

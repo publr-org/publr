@@ -134,7 +134,8 @@ pub const always = [_][]const u8{
     "settings.save",        "settings.list",             "settings.remove",
     "apps.list",            "project.languages",         "work.start",
     "work.step",            "work.fail",                 "work.finish",
-    "work.current",         "notification.send",
+    "work.current",         "notification.send",         "job.queue",
+    "job.dequeue",          "job.result",
 };
 
 /// The record operations a plugin reaches on its own content types without asking.

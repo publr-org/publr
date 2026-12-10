@@ -11,6 +11,7 @@ const calls = @import("ctx/calls.zig");
 const built_in = @import("ctx/built_in.zig");
 const free_value = @import("free_value.zig");
 const work_module = @import("work.zig");
+const queueing = @import("queueing.zig");
 const operation = @import("operation.zig");
 const Error = operation.Error;
 const public_of = @import("../sdk/operation.zig").public_of;
@@ -84,15 +85,31 @@ pub const Ctx = opaque {
         return behind(ctx).may(Operation);
     }
 
-    /// Queues `Job` to run after this call, between requests, as the plugin. Inside a write,
-    /// a rolled-back write queues nothing: `try ctx.enqueue(ReleaseHold, .{ .hold = ref })`.
-    pub fn enqueue(ctx: *Ctx, comptime Job: type, in: Job.Input) Error!void {
-        return ctx.enqueue_at(Job, in, ctx.now());
+    /// Queues `Job` to run after this call, between requests, as the plugin, in this call's
+    /// write: `try ctx.queue(ReleaseHold, .{ .hold = ref }, .{})`, or not before a time with
+    /// `.{ .at = time }`. Queuing again adds another run: `dequeue` first to move one.
+    pub fn queue(
+        ctx: *Ctx,
+        comptime Job: type,
+        in: Job.Input,
+        when: queueing.When,
+    ) Error!void {
+        return queueing.queue(ctx, Job, in, when);
     }
 
-    /// `enqueue` with when it may run: never before `at`, about a minute after it at most.
-    pub fn enqueue_at(ctx: *Ctx, comptime Job: type, in: Job.Input, at: words.Time) Error!void {
-        return behind(ctx).enqueue_at(Job, in, at) catch |err| return public_of(err);
+    /// Every waiting run of `Job` for `in` taken back; one running now finishes.
+    pub fn dequeue(ctx: *Ctx, comptime Job: type, in: Job.Input) Error!void {
+        return queueing.dequeue(ctx, Job, in);
+    }
+
+    /// What the plugin's runs of `Job` for `in` returned (`.none`, `.waiting`, `.done`,
+    /// `.failed`): `switch (try ctx.result(Export, in)) { ... }`.
+    pub fn result(
+        ctx: *Ctx,
+        comptime Job: type,
+        in: Job.Input,
+    ) Error!queueing.Result(queueing.OutOf(Job)) {
+        return queueing.result(ctx, Job, in);
     }
 
     /// The plugin's runs of background work, shown live under the admin's bell:

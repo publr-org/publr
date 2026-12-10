@@ -365,18 +365,21 @@ never content: `getEntry` and `getCollection` refuse it.
   text, an untrusted write taking facts the server owns, and `Fails:` names out of step
   with `ctx.fail`. A `Why:` line in the field's `///` passes one when the rule does not fit.
 - **Queued work.** What may wait, or reaches another server, is a job:
-  `publr.job.define(In, .{ .name, .run })` in `.jobs`, queued with `ctx.enqueue(Job, in)`,
-  or for a moment with `ctx.enqueue_at(Job, in, time)`, and run after the call by the
-  worker, tried again when it fails. A schedule is
-  `publr.job.define_recurring(.{ .name, .run, .every = .day, .at = .{ .hour = 3 } })`. What
-  another server sends comes in through `publr.webhook.define` in `.webhooks`; to test one
-  on your machine, expose the site with a tunnel (ngrok) and give the sender that address.
-  `.timeout_ms` caps how long a job has, retries included. Only a write queues: a read
-  changes nothing, so `ctx.enqueue` there fails with `QueuedInRead`. Counting what visitors
-  open (analytics) is a write they call, never a side effect of a read.
+  `publr.job.define(In, .{ .name, .run })` in `.jobs`, queued with
+  `ctx.queue(Job, in, .{})`, or for a moment with `.{ .at = time }`, and run after the call
+  by the worker, tried again when it fails. Queuing again adds a run: to move one (a
+  reminder an hour after the last change), `ctx.dequeue(Job, in)` then `ctx.queue`. A
+  schedule is cron on the job: `publr.job.define(void, .{ .name, .run, .schedule =
+  "0 3 * * *" })`. A `run` that returns a value leaves a result, read with
+  `ctx.result(Job, in)` (`.none`, `.waiting`, `.done`, `.failed`) and kept until the same
+  job and input runs again. What another server sends comes in through
+  `publr.webhook.define` in `.webhooks`; to test one on your machine, expose the site with a
+  tunnel (ngrok) and give the sender that address. Only a write queues: a read changes
+  nothing, so `ctx.queue` there fails with `QueuedInRead`. Counting what visitors open
+  (analytics) is a write they call, never a side effect of a read.
 - **Another server's answer on a visitor's page.** A request never waits on another
   server: the server answers on one thread, so one waiting request holds every visitor. A
-  plugin answers through a job whose `run` returns a value, marked `.ephemeral = true`
+  plugin answers through a job whose `run` returns a value
   (`fn (ctx: *publr.QueueCtx, in: In) publr.Error!Out`, calling `ctx.fetch`). The page
   shows it in a dynamic island with `Publr.request.call('<plugin>.<job>', input)`, which
   reads `{ state, data, error }`: `pending` until the queue answers, then `answered` or
@@ -1684,7 +1687,7 @@ millimetres.
 |---|---|---|---|
 | `quote` | yes | while a cart is priced; read only, nothing outside called | the parcel (`lines`, `grams`, `country`, `postcode`, `subtotal`, the way of paying) → `methods` (`id`, `title`, `days`, `amount`, `points` when the buyer picks a point), or none and a `reason`. Rates it keeps, refreshed by a job |
 | `point` | no | the buyer chose a pickup point | `valid`, a `label`, the `point` the order keeps (name, address, hours, kind, `cod`), or a `reason`. Its picker is the provider's `.component`, `components/<Name>.publr`, drawn in the checkout's `<ProviderSlot contract="shipping.method">` |
-| `create_shipment` | no | staff make a shipment on the order's page (`shipping.create_shipment`), inside that write | given `shipment` (asked again with it, make nothing new), `order`, `number`, `method`, `point`, `recipient` (name, email, phone, address), `parcels`, `cod`: answer `reference`, `tracking`, `tracking_url`, `label`, or a `problem`. A label from an outside service is made by your job (`ctx.enqueue`): answer empty now |
+| `create_shipment` | no | staff make a shipment on the order's page (`shipping.create_shipment`), inside that write | given `shipment` (asked again with it, make nothing new), `order`, `number`, `method`, `point`, `recipient` (name, email, phone, address), `parcels`, `cod`: answer `reference`, `tracking`, `tracking_url`, `label`, or a `problem`. A label from an outside service is made by your job (`ctx.queue`): answer empty now |
 | `cancel`, `track` | no | staff cancel a shipment, or read where it is | by `shipment`, `reference`, `tracking`: `cancelled`, or `status` and `events` |
 | `protocol`, `courier_pickup` | no | staff hand shipments over, or book a courier for a `day` | a `reference` and a `document`, or a `problem` |
 

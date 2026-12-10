@@ -522,10 +522,25 @@ test "a language's catalogue: each translation plugin's words under the domain i
     try std.testing.expectEqualStrings("Zapisz", core_said);
 }
 
+/// A probe job queued from `asking`, as `job.queue` queues one: with the language of the
+/// call that queued it.
+fn queued(asking: *@import("../sdk.zig").Ctx, name: []const u8, input: []const u8) !void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(input.len > 0);
+
+    try @import("../store/job_queue.zig").push(asking.db, .{
+        .plugin = "probe",
+        .name = name,
+        .input = input,
+        .due_at_ms = asking.now_ms,
+        .now_ms = asking.now_ms,
+        .language = asking.language_queued(),
+    });
+}
+
 test "queued work speaks the language it was queued in: a job about a Polish record, in Polish" {
     const sdk = @import("../sdk.zig");
     const job_define = @import("../publr/plugin/job_define.zig");
-    const HostApi = @import("../sdk/plugin/context.zig").HostApi;
     const QueueCtx = @import("../sdk/plugin/queue.zig").QueueCtx;
     const Probe = struct {
         const In = struct {
@@ -584,13 +599,8 @@ test "queued work speaks the language it was queued in: a job about a Polish rec
     request.address_code = "pl";
     request.plugin = "probe";
 
-    var asking: HostApi = .{
-        .inner = &request,
-    };
-
-    try asking.ctx().enqueue(Announce, .{
-        .title = "Zamówienie",
-    });
+    // Queued as `job.queue` queues it: with the language of the call that queued it.
+    try queued(&request, "announce", "{\"title\":\"Zamówienie\"}");
 
     // The worker runs it later, as the system, knowing nothing of the request.
     var worker = harness.ctx(.system);
@@ -604,11 +614,8 @@ test "queued work speaks the language it was queued in: a job about a Polish rec
     var english = harness.ctx(.system);
 
     english.plugin = "probe";
-    asking.inner = &english;
 
-    try asking.ctx().enqueue(Announce, .{
-        .title = "Order",
-    });
+    try queued(&english, "announce", "{\"title\":\"Order\"}");
     try std.testing.expectEqual(1, try Runner.drain(&worker, 8));
     try std.testing.expectEqualStrings("Order is ready", Probe.said[0..Probe.said_len]);
 }
@@ -616,7 +623,6 @@ test "queued work speaks the language it was queued in: a job about a Polish rec
 test "queued work tells each in their own words: the admin in English, the visitor in Polish" {
     const sdk = @import("../sdk.zig");
     const job_define = @import("../publr/plugin/job_define.zig");
-    const HostApi = @import("../sdk/plugin/context.zig").HostApi;
     const QueueCtx = @import("../sdk/plugin/queue.zig").QueueCtx;
     const Probe = struct {
         const In = struct {
@@ -695,14 +701,7 @@ test "queued work tells each in their own words: the admin in English, the visit
     request.address_code = "pl";
     request.plugin = "probe";
 
-    var asking: HostApi = .{
-        .inner = &request,
-    };
-
-    try asking.ctx().enqueue(Tell, .{
-        .title = "Zamówienie",
-        .admin = "u_admin",
-    });
+    try queued(&request, "tell", "{\"title\":\"Zamówienie\",\"admin\":\"u_admin\"}");
 
     var worker = harness.ctx(.system);
 

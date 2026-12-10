@@ -6,6 +6,10 @@ const jobs = @import("../sdk/jobs.zig");
 const zone = @import("../lib/zone.zig");
 const id = @import("../lib/id.zig");
 const public = @import("../publr/operations/job.zig");
+const job_results = @import("../sdk/job_results.zig");
+const job_answer = @import("../model/job_answer.zig");
+const background_work = @import("../sdk/background_work.zig");
+const cron = @import("../publr/model/cron.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -37,14 +41,19 @@ pub const List = struct {
         const declared = try registry.SDK.jobs.repeating(ctx);
         const repeating = try ctx.arena.alloc(Repeating, declared.len);
 
+        const rule = try jobs.zone_rule(ctx);
+
         for (declared, repeating) |job, *shown| {
+            // Dropped error: a schedule that does not read never runs; shown with no next.
+            const schedule = cron.parse(job.schedule) catch null;
+            const next = if (schedule) |read| jobs.next_in_zone(read, ctx.now_ms, rule) else null;
+
             shown.* = .{
                 .plugin = job.plugin,
                 .name = job.name,
-                .every = @tagName(job.every),
-                .minutes = if (job.every == .minutes) job.every.minutes else 0,
-                .hour = job.at.hour,
-                .minute = job.at.minute,
+                .schedule = job.schedule,
+                .declared = job.declared,
+                .next_at = if (job.paused) 0 else next orelse 0,
                 .paused = job.paused,
             };
         }
@@ -193,8 +202,13 @@ pub const Schedule = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        if (in.hour >= 24 or in.minute >= 60 or in.plugin.len == 0 or in.name.len == 0) {
+        if (in.plugin.len == 0 or in.name.len == 0) {
             return error.Invalid;
+        }
+
+        if (in.schedule.len > 0) {
+            // Dropped error: a schedule that does not read is the caller's to fix.
+            _ = cron.parse(in.schedule) catch return error.Invalid;
         }
 
         if (!try repeats(ctx, in.plugin, in.name)) {
@@ -203,8 +217,7 @@ pub const Schedule = struct {
 
         const key = try jobs.schedule_key(ctx.arena, in.plugin, in.name);
         const set = std.json.Stringify.valueAlloc(ctx.arena, jobs.Schedule{
-            .hour = in.hour,
-            .minute = in.minute,
+            .schedule = in.schedule,
             .paused = in.paused,
         }, .{}) catch return error.OutOfMemory;
 
@@ -281,7 +294,157 @@ pub const TimeZone = struct {
     }
 };
 
-pub const operations = [_]type{ List, Answer, RunAgain, Schedule, SetTimeZone, TimeZone };
+pub const Queue = Own(public.Queue, queue);
+pub const Dequeue = Own(public.Dequeue, dequeue);
+pub const Result = Own(public.Result, result);
+
+pub const operations = [_]type{
+    List,
+    Answer,
+    RunAgain,
+    Schedule,
+    SetTimeZone,
+    TimeZone,
+    Queue,
+    Dequeue,
+    Result,
+};
+
+/// A plugin's own jobs, reached only by its code.
+fn Own(comptime Shape: type, comptime runner: anytype) type {
+    comptime std.debug.assert(Shape.plugins_only);
+
+    return struct {
+        pub const shape = Shape;
+        pub const name = Shape.name;
+        pub const plugins_only = Shape.plugins_only;
+        pub const description = Shape.description;
+        pub const details = Shape.details;
+        pub const kind = Shape.kind;
+        pub const In = Shape.In;
+        pub const Out = Shape.Out;
+        pub const example = Shape.example;
+        pub const example_out = Shape.example_out;
+        pub const field_docs = Shape.field_docs;
+        pub const output_docs = Shape.output_docs;
+        pub const run = runner;
+    };
+}
+
+/// The calling plugin's job `name` and the input as the queue keeps it; refused for a name
+/// the plugin has no job under, or one only core starts (a webhook's run, an `on` hook's).
+fn own_job(ctx: *Ctx, name: []const u8, input: []const u8) Error!Owned {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const plugin = background_work.owner_of(ctx);
+    const core_only = std.mem.startsWith(u8, name, "webhook_") or
+        std.mem.indexOfScalar(u8, name, ':') != null;
+
+    if (plugin.len == 0 or name.len == 0 or core_only) {
+        return error.NotFound;
+    }
+
+    if (input.len == 0 or input.len > store.job_queue.input_bytes_max) {
+        return error.Invalid;
+    }
+
+    return .{
+        .plugin = plugin,
+        .declared = registry.SDK.jobs.declared_job(ctx, plugin, name) orelse return error.NotFound,
+    };
+}
+
+const Owned = struct {
+    plugin: []const u8,
+    declared: registry.SDK.jobs.Declared,
+};
+
+fn queue(ctx: *Ctx, in: public.Queue.In, granted: *const Grant) Error!public.Queue.Out {
+    std.debug.assert(granted.allows());
+    std.debug.assert(ctx.db.transaction_depth >= 1);
+
+    // A read changes nothing, so it queues no work, whoever calls it.
+    try ctx.may_queue();
+
+    const own = try own_job(ctx, in.job, in.input.text);
+
+    // The clock queues a job on a schedule.
+    if (own.declared.schedule.len > 0) {
+        return error.Invalid;
+    }
+
+    const due_at_ms = @max(in.at_ms, ctx.now_ms);
+    // A job with `.work` is a run from when it is queued, shown to whoever queued it.
+    const work = if (own.declared.work.len > 0) try background_work.start(ctx, .{
+        .label = own.declared.work,
+    }) else 0;
+    var ticket_buffer: [job_answer.ticket_len]u8 = undefined;
+    // A job that returns a value: its result waits from now.
+    const ticket = if (own.declared.answers)
+        try job_results.begin(ctx, &ticket_buffer, own.plugin, in.job, in.input.text)
+    else
+        "";
+
+    try store.job_queue.push(ctx.db, .{
+        .plugin = own.plugin,
+        .name = in.job,
+        .input = in.input.text,
+        .due_at_ms = due_at_ms,
+        .now_ms = ctx.now_ms,
+        .language = ctx.language_queued(),
+        .ticket = ticket,
+        .work = work,
+    });
+
+    return .{};
+}
+
+fn dequeue(ctx: *Ctx, in: public.Dequeue.In, granted: *const Grant) Error!public.Dequeue.Out {
+    std.debug.assert(granted.allows());
+    std.debug.assert(ctx.db.transaction_depth >= 1);
+
+    const own = try own_job(ctx, in.job, in.input.text);
+
+    try job_results.take_back(ctx, own.plugin, in.job, in.input.text);
+
+    return .{};
+}
+
+fn result(ctx: *Ctx, in: public.Result.In, granted: *const Grant) Error!public.Result.Out {
+    std.debug.assert(granted.allows());
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const own = try own_job(ctx, in.job, in.input.text);
+
+    // A job that returns nothing has no result.
+    if (!own.declared.answers) {
+        return error.Invalid;
+    }
+
+    const kept = try job_results.read(ctx, own.plugin, in.job, in.input.text) orelse return .{
+        .state = "none",
+    };
+
+    if (std.mem.eql(u8, kept.state, "pending")) {
+        return .{
+            .state = "waiting",
+        };
+    }
+
+    if (std.mem.eql(u8, kept.state, "failed")) {
+        return .{
+            .state = "failed",
+            .why = kept.@"error",
+        };
+    }
+
+    return .{
+        .state = "done",
+        .result = .{
+            .text = if (kept.answer.len > 0) kept.answer else "null",
+        },
+    };
+}
 
 /// Who owns core's own queued work on the job queue.
 pub const core = store.job_queue.core;
