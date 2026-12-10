@@ -36,10 +36,14 @@ export type TermsProps = {
   }>;
   /** How many terms there are in all. */
   total: number;
-  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
 };
 
 /** A taxonomy's page: its terms as a tree, one row each, with a way to add a term at the
@@ -53,8 +57,11 @@ export function Terms({
   terms,
   total,
   range,
-  previous_href,
-  next_href,
+  page,
+  pages,
+  page_options,
+  page_href,
+  sizes,
 }: TermsProps) {
   return (
     <IndexPage
@@ -68,7 +75,7 @@ export function Terms({
           ? Publr.tn("{handle} · hierarchical · {count} term", "{handle} · hierarchical · {count} terms", total, { handle })
           : Publr.tn("{handle} · flat · {count} term", "{handle} · flat · {count} terms", total, { handle })
       }
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
       actions={
         <div class="contents">
           <Button href={settings_href} hierarchy="secondary">

@@ -73,18 +73,18 @@ test "the admin browses a plugin's records a page at a time, and its internal on
 
     try std.testing.expectEqual(.ok, first.status);
     try std.testing.expect(std.mem.indexOf(u8, first.body, "of 53") != null);
-    try std.testing.expect(std.mem.indexOf(u8, first.body, notes_path ++ "?offset=50") != null);
+    try std.testing.expect(std.mem.indexOf(u8, first.body, notes_path ++ "?page=2") != null);
     try std.testing.expect(std.mem.indexOf(u8, first.body, "Back to sampler data") != null);
     try std.testing.expect(count_of(first.body, "href=\"/admin/content/") >= 50);
 
-    const second = try flow.call("GET", notes_path ++ "?offset=50", "");
+    const second = try flow.call("GET", notes_path ++ "?page=2", "");
 
     try std.testing.expectEqual(.ok, second.status);
     // A header row and the page's rows.
     try std.testing.expectEqual(51, count_of(first.body, "<tr "));
     try std.testing.expectEqual(4, count_of(second.body, "<tr "));
-    try std.testing.expect(std.mem.indexOf(u8, second.body, notes_path ++ "?offset=0") != null);
-    try std.testing.expect(std.mem.indexOf(u8, second.body, "?offset=100") == null);
+    try std.testing.expect(std.mem.indexOf(u8, second.body, notes_path ++ "?page=1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, second.body, "?page=3") == null);
 
     // Each note on one page, never on both.
     for (0..52) |index| {

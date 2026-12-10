@@ -277,7 +277,6 @@
 1 src/adapters/admin/settings_nav.zig
 1 src/adapters/admin/ai.zig
 1 src/adapters/admin/definitions.zig
-1 src/adapters/admin/pager.zig
 3 src/adapters/admin/type_fields.zig
 1 src/adapters/admin/live.zig
 2 src/adapters/admin/ledger.zig

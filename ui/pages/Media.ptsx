@@ -12,9 +12,9 @@ export type MediaProps = {
   page: number;
   page_size: number;
   pages: number;
-  prev_href: string;
-  next_href: string;
-  page_text: string;
+  range_text: string;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
   pills: Array<{
     id: string;
     label: string;
@@ -97,9 +97,9 @@ export function Media({
   page,
   page_size,
   pages,
-  prev_href,
-  next_href,
-  page_text,
+  range_text,
+  page_options,
+  page_href,
   pills,
   add_filters,
   kind,
@@ -145,9 +145,9 @@ export function Media({
         page={page}
         page_size={page_size}
         pages={pages}
-        prev_href={prev_href}
-        next_href={next_href}
-        page_text={page_text}
+        range_text={range_text}
+        page_options={page_options}
+        page_href={page_href}
         pills={pills}
         add_filters={add_filters}
         kind={kind}

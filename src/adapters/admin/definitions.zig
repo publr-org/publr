@@ -252,10 +252,11 @@ pub fn Pages(comptime domain: Domain) type {
             std.debug.assert(ctx.user_data != null);
 
             var session = try admin.require(request, response, ctx) orelse return;
-            const offset = admin.pager.offset_of(&session);
+            const page = admin.pager.page_of(&session, page_size);
+            const offset = page.offset();
             const listed = registry.SDK.dispatch(&session.ctx, operations.List, .{
                 .offset = offset,
-                .limit = page_size,
+                .limit = page.size,
             }) catch |err| {
                 return admin.fail(&session, err, "/admin");
             };
@@ -292,13 +293,14 @@ pub fn Pages(comptime domain: Domain) type {
             }
 
             const shown: u32 = @intCast(@field(listed, domain.plural).len);
-            const pages = try admin.pager.links(
-                session.arena,
+            const pages = try admin.pager.bar(
+                views.Types.SizesItem,
+                views.Types.Page_optionsItem,
+                &session,
                 back,
-                offset,
+                page,
                 shown,
                 listed.total,
-                page_size,
             );
 
             const words = try domain.words(&session);
@@ -317,8 +319,11 @@ pub fn Pages(comptime domain: Domain) type {
                 .types = items.items,
                 .total = @floatFromInt(listed.total),
                 .range = pages.range,
-                .previous_href = pages.previous_href,
-                .next_href = pages.next_href,
+                .page = pages.page,
+                .pages = pages.pages,
+                .page_href = pages.page_href,
+                .page_options = pages.page_options,
+                .sizes = pages.sizes,
             }, .{});
         }
 

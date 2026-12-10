@@ -23,11 +23,14 @@ export type UsersProps = {
   columns?: Array<{ field: string; label: string; kind: string; sort_href: string; sorted: string }>;
   /** The columns this person hides, by field (`user.columns`). */
   hidden?: string[];
-  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  /** The pages before and after this one; empty at either end. */
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
   /** Users' tabs: its own, lit, plugins' pages that are tabs here, and Types; one draws
    * no tabs. Each draws its own page with these tabs over it. */
   tabs?: Array<{ label: string; href: string; active: boolean }>;
@@ -40,8 +43,11 @@ export function Users({
   columns = [],
   hidden = [],
   range,
-  previous_href,
-  next_href,
+  page,
+  pages,
+  page_options,
+  page_href,
+  sizes,
   tabs = [],
 }: UsersProps) {
   return (
@@ -50,7 +56,7 @@ export function Users({
       description={Publr.t("Who may sign in, and what they may do.")}
       actions={<Button href="/admin/settings/users/new">{Publr.t("Add user")}</Button>}
       own_tabs
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
     >
       <PeopleTable users={users} columns={columns} hidden={hidden} tabs={tabs} />
     </IndexPage>

@@ -27,10 +27,14 @@ export type TrashProps = {
     remove_action: string;
   }>;
   keep_days: number;
-  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
   notice: string;
   problem: string;
 };
@@ -38,11 +42,11 @@ export type TrashProps = {
 /** What was removed, restorable until it goes for good: records, content types, taxonomies,
  * field groups, plugins, media, users, secrets, app files. Terms keep their own trash in
  * their taxonomy's list. */
-export function Trash({ entries, keep_days, range, previous_href, next_href, notice, problem }: TrashProps) {
+export function Trash({ entries, keep_days, range, page, pages, page_options, page_href, sizes, notice, problem }: TrashProps) {
   return (
     <IndexPage
       title={Publr.t("Trash")}
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
       description={Publr.tn("What was removed, kept as it was for {count} day, then removed for good. Restore brings it back with everything it held.", "What was removed, kept as it was for {count} days, then removed for good. Restore brings it back with everything it held.", keep_days)}
       notice={
         <div class="flex flex-col gap-3">

@@ -364,7 +364,10 @@ pub fn pick(request: *Request, response: *Response, ctx: *Context) Error!void {
     const live_only = admin.query_param(&session, "live") != null;
     const via = admin.query_param(&session, "via") orelse "";
     const parent = admin.query_param(&session, "parent") orelse "";
-    const offset = admin.pager.offset_of(&session);
+    // The picker steps through its matches by `?offset=`, its Earlier and More: no pages.
+    const asked_offset = admin.query_param(&session, "offset") orelse "0";
+    // Dropped error: an offset that is not a number starts at the first match.
+    const offset = std.fmt.parseInt(u32, asked_offset, 10) catch 0;
     // One past the page: whether there is a next one.
     const listed = registry.SDK.dispatch(&session.ctx, record_operations.List, .{
         .type = handle,

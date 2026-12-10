@@ -14,7 +14,6 @@ const Cell = admin.views.ContentList.CellsItem;
 const Row = admin.views.ContentList.RowsItem;
 const Column = admin.views.ContentList.ColumnsItem;
 const Transition = admin.views.ContentList.TransitionsItem;
-const PageLink = admin.views.ContentList.PagesItem;
 const Error = admin.Error;
 
 pub fn fill(props: *Props, page: *const list.Page, found: []const records.Record) Error!void {
@@ -129,8 +128,8 @@ pub fn page_count(total: u32, per_page: u32) u32 {
     return @max(count, 1);
 }
 
-/// Where the list stands among its pages: the address keeps the page, the links go to the
-/// first, the last and the ones beside this one, a gap between.
+/// Where the list stands among its pages, for its PaginationBar: the address keeps the page;
+/// no range, no bar, while every record fits the smallest page.
 pub fn fill_pages(props: *Props, page: *const list.Page, number: u32, total: u32) Error!void {
     std.debug.assert(number >= 1 and number <= page_count(total, page.per_page()));
     std.debug.assert(props.rows.len <= page.per_page());
@@ -138,46 +137,28 @@ pub fn fill_pages(props: *Props, page: *const list.Page, number: u32, total: u32
     const session = page.session;
     const arena = session.arena;
     const base = props.address;
-    const last = page_count(total, page.per_page());
-    var links: std.ArrayList(PageLink) = .empty;
-    var previous: u32 = 0;
-
-    for (1..last + 1) |index| {
-        const shown: u32 = @intCast(index);
-        const near = shown + 1 >= number and shown <= number + 1;
-
-        if (shown != 1 and shown != last and !near) {
-            continue;
-        }
-
-        if (previous != 0 and shown > previous + 1) {
-            try links.append(arena, .{
-                .id = try std.fmt.allocPrint(arena, "gap-{d}", .{shown}),
-                .label = "",
-                .href = "",
-                .current = false,
-            });
-        }
-
-        try links.append(arena, .{
-            .id = try std.fmt.allocPrint(arena, "page-{d}", .{shown}),
-            .label = try std.fmt.allocPrint(arena, "{d}", .{shown}),
-            .href = if (shown == number) "" else try address_of(arena, base, shown),
-            .current = shown == number,
-        });
-        previous = shown;
-    }
+    const at: admin.pager.Page = .{
+        .number = number,
+        .size = page.per_page(),
+        .default_size = filters.page_size,
+    };
+    const separator: u8 = if (std.mem.indexOfScalar(u8, base, '?') == null) '?' else '&';
 
     props.address = try address_of(arena, base, number);
-    props.pages = if (last > 1) links.items else &.{};
-    props.previous_href = if (number > 1) try address_of(arena, base, number - 1) else "";
-    props.next_href = if (number < last) try address_of(arena, base, number + 1) else "";
-    props.range_text = try range_of(session, .{
-        .number = number,
-        .shown = @intCast(props.rows.len),
-        .total = total,
-        .per_page = page.per_page(),
-    });
+    props.page = @floatFromInt(number);
+    props.page_count = @floatFromInt(page_count(total, page.per_page()));
+    props.page_href = try std.fmt.allocPrint(arena, "{s}{c}page=", .{ base, separator });
+    props.page_options = try admin.pager.options_of(
+        admin.views.ContentList.Page_optionsItem,
+        arena,
+        props.page_href,
+        number,
+        page_count(total, page.per_page()),
+    );
+    props.range_text = if (admin.pager.needed(at, total))
+        try admin.pager.range_of(session, at, @intCast(props.rows.len), total)
+    else
+        "";
 }
 
 /// The list's address on a page: the first needs no `page`.
@@ -192,44 +173,6 @@ fn address_of(arena: std.mem.Allocator, base: []const u8, number: u32) Error![]c
     const separator: u8 = if (std.mem.indexOfScalar(u8, base, '?') == null) '?' else '&';
 
     return std.fmt.allocPrint(arena, "{s}{c}page={d}", .{ base, separator, number });
-}
-
-const Range = struct {
-    number: u32,
-    shown: u32,
-    total: u32,
-    per_page: u32,
-};
-
-/// "21–40 of 10000": the rows shown among the matching ones.
-fn range_of(session: *const admin.Session, range: Range) Error![]const u8 {
-    std.debug.assert(range.number >= 1);
-    std.debug.assert(range.shown <= range.per_page);
-
-    const arena = session.arena;
-    const shown = range.shown;
-    const total = range.total;
-    const first = (range.number - 1) * range.per_page + @min(shown, 1);
-
-    return session.translated(
-        "{first}–{last} of {total}",
-        .{
-            .values = &.{
-                .{
-                    .name = "first",
-                    .value = try std.fmt.allocPrint(arena, "{d}", .{first}),
-                },
-                .{
-                    .name = "last",
-                    .value = try std.fmt.allocPrint(arena, "{d}", .{first + shown -| 1}),
-                },
-                .{
-                    .name = "total",
-                    .value = try std.fmt.allocPrint(arena, "{d}", .{total}),
-                },
-            },
-        },
-    );
 }
 
 /// The flow a list's records move by: its type's, or core's for a list of several types.
@@ -441,13 +384,14 @@ pub fn answer(session: *admin.Session, props: Props) Error!void {
             .add_filters = props.add_filters,
             .empty_text = props.empty_text,
             .total = props.total,
-            .pages = props.pages,
-            .previous_href = props.previous_href,
-            .next_href = props.next_href,
             .range_text = props.range_text,
+            .page = props.page,
+            .page_count = props.page_count,
+            .page_href = props.page_href,
+            .page_options = props.page_options,
+            .page_sizes = props.page_sizes,
             .sort_options = props.sort_options,
             .direction_options = props.direction_options,
-            .page_size_options = props.page_size_options,
             .properties = props.properties,
         },
         .context = .{

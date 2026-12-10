@@ -70,19 +70,23 @@ export type DevicesProps = {
     /** Its windows that asked you something, newest first: only your own devices'. */
     windows: AgentWindow[];
   }>;
-  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
 };
 
 /** The agents and tools acting for an account, each under the scope its person chose, and a
  * way to stop each one. An agent connects itself from the prompt in the Connect a tool
  * dialog, and is approved in the browser. */
-export function Devices({ tabs, notice, mcp_address, mcp_name, mcp_site, cursor_link, reachable, proxied, copies, everyone, devices, range, previous_href, next_href }: DevicesProps) {
+export function Devices({ tabs, notice, mcp_address, mcp_name, mcp_site, cursor_link, reachable, proxied, copies, everyone, devices, range, page, pages, page_options, page_href, sizes }: DevicesProps) {
   return (
     <IndexPage
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
       title={Publr.t("Security")}
       tabs={<PageTabs label={Publr.t("Security")} tabs={tabs} />}
       description={Publr.t("Agents and tools that act for an account. Each does only what its person approved, and never deletes anything for good.")}

@@ -57,12 +57,13 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(ctx.user_data != null);
 
     var session = try admin.require(request, response, ctx) orelse return;
-    const offset = admin.pager.offset_of(&session);
+    const page = admin.pager.page_of(&session, page_size);
+    const offset = page.offset();
     const built_ins: u32 = registry.listed_native.len;
     // The installed ones come after the built-in ones in the list: the page starts there.
     const listed = registry.SDK.dispatch(&session.ctx, plugin_operations.List, .{
         .offset = built_ins + offset,
-        .limit = page_size,
+        .limit = page.size,
     }) catch |err| {
         return admin.fail(&session, err, "/admin/settings");
     };
@@ -93,13 +94,14 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         };
     }
 
-    const pages = try admin.pager.links(
-        arena,
+    const pages = try admin.pager.bar(
+        views.Plugins.SizesItem,
+        views.Plugins.Page_optionsItem,
+        &session,
         back,
-        offset,
+        page,
         @intCast(shown.items.len),
         listed.total -| built_ins,
-        page_size,
     );
 
     try admin.screen(&session, .ok, views.Plugins, .{
@@ -117,8 +119,11 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .uninstalled = if (offset == 0) try uninstalled_of(&session) else &.{},
         .plugins = shown.items,
         .range = pages.range,
-        .previous_href = pages.previous_href,
-        .next_href = pages.next_href,
+        .page = pages.page,
+        .pages = pages.pages,
+        .page_href = pages.page_href,
+        .page_options = pages.page_options,
+        .sizes = pages.sizes,
     }, .{});
 }
 
@@ -174,8 +179,11 @@ pub fn built_in(request: *Request, response: *Response, ctx: *Context) Error!voi
         .uninstalled = &.{},
         .plugins = &.{},
         .range = "",
-        .previous_href = "",
-        .next_href = "",
+        .page = 1,
+        .pages = 1,
+        .page_href = "",
+        .page_options = &.{},
+        .sizes = &.{},
     }, .{});
 }
 

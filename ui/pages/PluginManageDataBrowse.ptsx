@@ -35,15 +35,19 @@ export type PluginManageDataBrowseProps = {
     /** When it last changed, `YYYY-MM-DD HH:MM:SS`; empty when not known. */
     changed: string;
   }>;
-  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
 };
 
 /** One piece of a plugin's data, a page at a time, read only: its records, terms, internal
  * records or the accounts holding its role. Nothing is removed here: uninstalling decides. */
-export function PluginManageDataBrowse({ head, kept, label, detail, data_href, rows, range, previous_href, next_href }: PluginManageDataBrowseProps) {
+export function PluginManageDataBrowse({ head, kept, label, detail, data_href, rows, range, page, pages, page_options, page_href, sizes }: PluginManageDataBrowseProps) {
   return (
     <IndexPage
       title={head.name}
@@ -63,7 +67,7 @@ export function PluginManageDataBrowse({ head, kept, label, detail, data_href, r
           back_label={Publr.t("Back to {name} data", { name: head.name })}
         />
       }
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
     >
       <IndexSection
         title={label}

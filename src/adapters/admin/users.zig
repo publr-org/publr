@@ -49,12 +49,13 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(ctx.user_data != null);
 
     var session = try admin.require(request, response, ctx) orelse return;
-    const offset = admin.pager.offset_of(&session);
+    const page = admin.pager.page_of(&session, page_size);
+    const offset = page.offset();
     const all_columns = try registry.all_columns(&session.ctx);
     const sort = sort_of(&session, all_columns);
     const listed = registry.SDK.dispatch(&session.ctx, user_operations.List, .{
         .offset = offset,
-        .limit = page_size,
+        .limit = page.size,
         .sort = sort,
     }) catch |err| {
         return admin.fail(&session, err, "/admin/settings");
@@ -85,13 +86,14 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         back
     else
         try std.fmt.allocPrint(arena, "{s}?sort={s}", .{ back, sort });
-    const pages = try admin.pager.links(
-        arena,
+    const pages = try admin.pager.bar(
+        views.Users.SizesItem,
+        views.Users.Page_optionsItem,
+        &session,
         path,
-        offset,
+        page,
         @intCast(rows.len),
         listed.total,
-        page_size,
     );
 
     try admin.screen(&session, .ok, views.Users, .{
@@ -99,8 +101,11 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .columns = columns,
         .hidden = hidden.hidden,
         .range = pages.range,
-        .previous_href = pages.previous_href,
-        .next_href = pages.next_href,
+        .page = pages.page,
+        .pages = pages.pages,
+        .page_href = pages.page_href,
+        .page_options = pages.page_options,
+        .sizes = pages.sizes,
         .tabs = try frame_pages.own_tabs_of(views.Users.TabsItem, &session, frame_pages.users),
     }, .{});
 }

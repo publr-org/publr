@@ -49,10 +49,11 @@ fn screen(
     std.debug.assert(session.signed_in());
     std.debug.assert(notice.len == 0 or problem.len == 0);
 
-    const offset = admin.pager.offset_of(session);
+    const page = admin.pager.page_of(session, page_size);
+    const offset = page.offset();
     const listed = registry.SDK.dispatch(&session.ctx, secret.List, .{
         .offset = offset,
-        .limit = page_size,
+        .limit = page.size,
     }) catch |err| {
         return admin.fail(session, err, "/admin/settings");
     };
@@ -73,13 +74,14 @@ fn screen(
         };
     }
 
-    const pages = try admin.pager.links(
-        arena,
+    const pages = try admin.pager.bar(
+        views.Secrets.SizesItem,
+        views.Secrets.Page_optionsItem,
+        session,
         back,
-        offset,
+        page,
         @intCast(rows.len),
         listed.total,
-        page_size,
     );
 
     try admin.screen(session, status, views.Secrets, .{
@@ -88,8 +90,11 @@ fn screen(
         .key = listed.key,
         .key_fits = listed.key_fits,
         .range = pages.range,
-        .previous_href = pages.previous_href,
-        .next_href = pages.next_href,
+        .page = pages.page,
+        .pages = pages.pages,
+        .page_href = pages.page_href,
+        .page_options = pages.page_options,
+        .sizes = pages.sizes,
         .notice = notice,
         .problem = problem,
     }, .{});

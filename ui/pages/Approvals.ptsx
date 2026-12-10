@@ -33,17 +33,21 @@ export type ApprovalsProps = {
     decided_at: string;
     created: string;
   }>;
-  /** "51–100 of 230" when there is more than one page; empty otherwise. */
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
 };
 
 /** Every approval an agent asked of you: what it asked, and who decided it and when. */
-export function Approvals({ tabs, approvals, range, previous_href, next_href }: ApprovalsProps) {
+export function Approvals({ tabs, approvals, range, page, pages, page_options, page_href, sizes }: ApprovalsProps) {
   return (
     <IndexPage
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
       title={Publr.t("Build")}
       tabs={<PageTabs label={Publr.t("Build")} tabs={tabs} />}
       tab_menu={<AiSettingsLink />}

@@ -56,9 +56,8 @@ export function MediaTypeFile({ id, title, line, type, files_at, url, sealed, pr
         page={1}
         page_size={25}
         pages={1}
-        prev_href=""
-        next_href=""
-        page_text=""
+        range_text=""
+        page_href=""
         total={0}
         all={all}
         unsorted={0}

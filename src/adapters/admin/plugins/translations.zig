@@ -72,8 +72,11 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .uninstalled = &.{},
         .plugins = &.{},
         .range = "",
-        .previous_href = "",
-        .next_href = "",
+        .page = 1,
+        .pages = 1,
+        .page_options = &.{},
+        .page_href = "",
+        .sizes = &.{},
     }, .{});
 }
 

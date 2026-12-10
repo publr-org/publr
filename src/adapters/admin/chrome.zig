@@ -523,8 +523,11 @@ test "layouts: one title for the window and the h1; the empty state replaces the
     const html = try drawn(arena, views.Users, .{
         .users = &.{},
         .range = "",
-        .previous_href = "",
-        .next_href = "",
+        .page = 1,
+        .pages = 1,
+        .page_options = &.{},
+        .page_href = "",
+        .sizes = &.{},
         .publr_request = &request,
     });
 

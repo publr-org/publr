@@ -51,10 +51,11 @@ fn screen(session: *admin.Session, notice: []const u8, problem: []const u8) Erro
     std.debug.assert(session.signed_in());
     std.debug.assert(notice.len == 0 or problem.len == 0);
 
-    const offset = admin.pager.offset_of(session);
+    const page = admin.pager.page_of(session, page_size);
+    const offset = page.offset();
     const listed = registry.SDK.dispatch(&session.ctx, trash.List, .{
         .offset = offset,
-        .limit = page_size,
+        .limit = page.size,
     }) catch |err| {
         return admin.fail(session, err, "/admin");
     };
@@ -76,21 +77,25 @@ fn screen(session: *admin.Session, notice: []const u8, problem: []const u8) Erro
         row.* = try row_of(session, record, label);
     }
 
-    const pages = try admin.pager.links(
-        arena,
+    const pages = try admin.pager.bar(
+        views.Trash.SizesItem,
+        views.Trash.Page_optionsItem,
+        session,
         back,
-        offset,
+        page,
         @intCast(@max(listed.entries.len, listed.records.len)),
         @max(listed.total, listed.records_total),
-        page_size,
     );
 
     try admin.screen(session, .ok, views.Trash, .{
         .entries = rows,
         .keep_days = @floatFromInt(listed.keep_days),
         .range = pages.range,
-        .previous_href = pages.previous_href,
-        .next_href = pages.next_href,
+        .page = pages.page,
+        .pages = pages.pages,
+        .page_href = pages.page_href,
+        .page_options = pages.page_options,
+        .sizes = pages.sizes,
         .notice = notice,
         .problem = problem,
     }, .{});

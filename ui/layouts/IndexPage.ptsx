@@ -23,6 +23,8 @@ export type IndexPageProps = {
   filters?: JSX.Element;
   /** Drawn instead of the list, filling the sheet, when there is nothing to list. */
   empty?: JSX.Element;
+  /** The list's PaginationBar, edge to edge under it (the bar draws its own rule). */
+  pages?: JSX.Element;
   /** A band under the list: more rows, the save of an editable table. */
   footer?: JSX.Element;
   /** The list draws its own header because it redraws in place (IndexHeader). */
@@ -53,6 +55,7 @@ export function IndexPage({
   notice,
   filters,
   empty,
+  pages,
   footer,
   own_header = false,
   own_tabs = false,
@@ -102,7 +105,7 @@ export function IndexPage({
           <div
             class={[
               "flex flex-col",
-              footer ? "" : "flex-1",
+              footer || pages ? "" : "flex-1",
               own_header || own_tabs
                 ? ""
                 : untitled
@@ -113,6 +116,7 @@ export function IndexPage({
             {children}
           </div>
         )}
+        {pages}
         {footer && (
           <div class="flex items-center justify-between gap-4 border-t border-border px-5 py-4">
             {footer}

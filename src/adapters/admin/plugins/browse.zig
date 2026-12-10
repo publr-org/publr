@@ -68,15 +68,16 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     const piece = browsable(read.pieces, key) orelse {
         return admin.fail(&session, error.NotFound, back);
     };
-    const offset = pager.offset_of(&session);
-    const listed = rows_of(&session, detail.name, piece, offset) catch |err| switch (err) {
+    const page = pager.page_of(&session, page_size);
+    const listed = rows_of(&session, detail.name, piece, page) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return admin.fail(&session, err, back),
     };
     const own = try href_of(&session, detail.name, piece);
     const shown: u32 = @intCast(listed.rows.len);
-    const total = @max(listed.total, offset + shown);
-    const links = try pager.links(session.arena, own, offset, shown, total, page_size);
+    const total = @max(listed.total, page.offset() + shown);
+    const Size = Page.SizesItem;
+    const links = try pager.bar(Size, Page.Page_optionsItem, &session, own, page, shown, total);
 
     try admin.screen(&session, .ok, Page, .{
         .head = try head.of(Page.Head, &session, detail, .none),
@@ -86,8 +87,11 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .data_href = try head.href(&session, detail.name, "/data"),
         .rows = listed.rows,
         .range = links.range,
-        .previous_href = links.previous_href,
-        .next_href = links.next_href,
+        .page = links.page,
+        .pages = links.pages,
+        .page_href = links.page_href,
+        .page_options = links.page_options,
+        .sizes = links.sizes,
     }, .{});
 }
 
@@ -105,7 +109,7 @@ fn browsable(pieces: []const Piece, key: []const u8) ?Piece {
     return null;
 }
 
-fn rows_of(session: *Session, plugin: []const u8, piece: Piece, offset: u32) anyerror!Listed {
+fn rows_of(session: *Session, plugin: []const u8, piece: Piece, page: pager.Page) anyerror!Listed {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(piece.kind != .fields);
 
@@ -113,22 +117,22 @@ fn rows_of(session: *Session, plugin: []const u8, piece: Piece, offset: u32) any
     const handle = piece.key[colon + 1 ..];
 
     return switch (piece.kind) {
-        .type => records(session, handle, offset),
-        .taxonomy => terms(session, handle, offset, piece.count),
-        .internal => internal(session, plugin, handle, offset, piece.count),
-        .role => holders(session, handle, offset),
+        .type => records(session, handle, page),
+        .taxonomy => terms(session, handle, page, piece.count),
+        .internal => internal(session, plugin, handle, page, piece.count),
+        .role => holders(session, handle, page),
         .fields => error.NotFound,
     };
 }
 
-fn records(session: *Session, handle: []const u8, offset: u32) anyerror!Listed {
+fn records(session: *Session, handle: []const u8, page: pager.Page) anyerror!Listed {
     std.debug.assert(handle.len > 0);
     std.debug.assert(session.signed_in());
 
     const listed = try registry.SDK.dispatch(&session.ctx, record_operations.List, .{
         .type = handle,
-        .limit = page_size,
-        .offset = offset,
+        .limit = page.size,
+        .offset = page.offset(),
         .count = true,
     });
     const known = try status_operations.known(&session.ctx);
@@ -149,14 +153,14 @@ fn records(session: *Session, handle: []const u8, offset: u32) anyerror!Listed {
     };
 }
 
-fn terms(session: *Session, handle: []const u8, offset: u32, count: u32) anyerror!Listed {
+fn terms(session: *Session, handle: []const u8, page: pager.Page, count: u32) anyerror!Listed {
     std.debug.assert(handle.len > 0);
     std.debug.assert(session.signed_in());
 
     const listed = try registry.SDK.dispatch(&session.ctx, term_operations.List, .{
         .taxonomy = handle,
-        .limit = page_size,
-        .offset = offset,
+        .limit = page.size,
+        .offset = page.offset(),
     });
     const known = try status_operations.known(&session.ctx);
     const rows = try session.arena.alloc(Row, listed.terms.len);
@@ -180,7 +184,7 @@ fn internal(
     session: *Session,
     plugin: []const u8,
     kind: []const u8,
-    offset: u32,
+    page: pager.Page,
     count: u32,
 ) anyerror!Listed {
     std.debug.assert(plugin.len > 0);
@@ -189,8 +193,8 @@ fn internal(
     const listed = try registry.SDK.dispatch(&session.ctx, internal_operations.Find, .{
         .plugin = plugin,
         .kind = kind,
-        .limit = page_size,
-        .offset = offset,
+        .limit = page.size,
+        .offset = page.offset(),
     });
     const rows = try session.arena.alloc(Row, listed.records.len);
 
@@ -210,14 +214,14 @@ fn internal(
 }
 
 /// The accounts holding the role, staff or not; an account has no time it last changed.
-fn holders(session: *Session, role: []const u8, offset: u32) anyerror!Listed {
+fn holders(session: *Session, role: []const u8, page: pager.Page) anyerror!Listed {
     std.debug.assert(role.len > 0);
     std.debug.assert(session.signed_in());
 
     const listed = try registry.SDK.dispatch(&session.ctx, user_operations.List, .{
         .role = role,
-        .limit = page_size,
-        .offset = offset,
+        .limit = page.size,
+        .offset = page.offset(),
     });
     const rows = try session.arena.alloc(Row, listed.users.len);
     const active = try session.translated("Active", .{});

@@ -29,14 +29,19 @@ export type SecurityVaultsProps = {
   }>;
   /** One vault asked for (`?instance=`): shown alone, with a way back to all. */
   narrowed: boolean;
+  /** "51–100 of 230 items" while the list has more than fits the smallest page; empty otherwise. */
   range: string;
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many; the address ending in `page=`; the page sizes offered. */
+  page: number;
+  pages: number;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  page_href: string;
+  sizes: Array<{ label: string; href: string; selected: boolean }>;
 };
 
 /** Settings › Security › Vaults: every end-to-end vault on the site, the record it belongs to,
  * and who holds its key. What is sealed in one never shows: nobody here can open it. */
-export function SecurityVaults({ tabs, vaults, narrowed, range, previous_href, next_href }: SecurityVaultsProps) {
+export function SecurityVaults({ tabs, vaults, narrowed, range, page, pages, page_options, page_href, sizes }: SecurityVaultsProps) {
   return (
     <IndexPage
       tabs={<PageTabs label={Publr.t("Security")} tabs={tabs} />}
@@ -57,7 +62,7 @@ export function SecurityVaults({ tabs, vaults, narrowed, range, previous_href, n
           </Empty>
         )
       }
-      footer={range !== "" && <Pager range={range} previous_href={previous_href} next_href={next_href} />}
+      pages={range !== "" && <Pager range={range} page={page} pages={pages} page_options={page_options} page_href={page_href} sizes={sizes} />}
     >
       <Table>
         <TableHeader>

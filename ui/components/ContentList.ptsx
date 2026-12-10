@@ -83,13 +83,14 @@ export type ContentListProps = {
   /** The statuses records can change to, for the selection's actions: the action's name
    * and the status's. */
   transitions: Array<{ name: string; label: string; status: string }>;
-  pages: Required<DataTableProps>["pages"];
-  previous_href: string;
-  next_href: string;
   range_text: string;
+  page: number;
+  page_count: number;
+  page_href: string;
+  page_options: Required<DataTableProps>["page_options"];
+  page_sizes: Required<DataTableProps>["page_sizes"];
   sort_options: Required<DataTableProps>["sort_options"];
   direction_options: Required<DataTableProps>["direction_options"];
-  page_size_options: Required<DataTableProps>["page_size_options"];
   properties: Required<DataTableProps>["properties"];
 };
 
@@ -283,13 +284,14 @@ export function ContentList({
   match_filters,
   match_search,
   transitions,
-  pages,
-  previous_href,
-  next_href,
   range_text,
+  page,
+  page_count,
+  page_href,
+  page_options,
+  page_sizes,
   sort_options,
   direction_options,
-  page_size_options,
   properties,
 }: ContentListProps) {
   state.title = title;
@@ -336,13 +338,14 @@ export function ContentList({
         add_filters={add_filters}
         empty_text={empty_text}
         total={total}
-        pages={pages}
-        previous_href={previous_href}
-        next_href={next_href}
         range_text={range_text}
+        page={page}
+        page_count={page_count}
+        page_href={page_href}
+        page_options={page_options}
+        page_sizes={page_sizes}
         sort_options={sort_options}
         direction_options={direction_options}
-        page_size_options={page_size_options}
         properties={properties}
         selectable
         bulk={

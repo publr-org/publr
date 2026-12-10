@@ -50,11 +50,18 @@ pub fn gallery(
     const arena = session.arena;
     const sides = try sides_of(views.Media, &session, filter, listed);
     const pages = @max(1, (listed.total + explorer.page_size - 1) / explorer.page_size);
-    var next = filter;
-    var previous = filter;
+    var first_page = filter;
 
-    next.page = filter.page + 1;
-    previous.page = filter.page -| 1;
+    first_page.page = 1;
+
+    const base = try explorer.href_of(arena, first_page);
+    const joiner: u8 = if (std.mem.indexOfScalar(u8, base, '?') == null) '?' else '&';
+    const page_href = try std.fmt.allocPrint(arena, "{s}{c}page=", .{ base, joiner });
+    const at: admin.pager.Page = .{
+        .number = filter.page,
+        .size = explorer.page_size,
+        .default_size = explorer.page_size,
+    };
 
     const columns = try columns_of(&session);
     const Hidden = @import("../../operations/user/columns.zig").Columns;
@@ -71,9 +78,20 @@ pub fn gallery(
         .page = @floatFromInt(filter.page),
         .page_size = @floatFromInt(explorer.page_size),
         .pages = @floatFromInt(pages),
-        .prev_href = if (filter.page > 1) try explorer.href_of(arena, previous) else "",
-        .next_href = if (filter.page < pages) try explorer.href_of(arena, next) else "",
-        .page_text = try page_text_of(&session, filter.page, pages, listed.total),
+        .range_text = try admin.pager.range_of(
+            &session,
+            at,
+            @intCast(listed.items.len),
+            listed.total,
+        ),
+        .page_options = try admin.pager.options_of(
+            views.Media.Page_optionsItem,
+            arena,
+            page_href,
+            filter.page,
+            pages,
+        ),
+        .page_href = page_href,
         .pills = try pills_of(&session, filter),
         .add_filters = try add_filters_of(&session, filter),
         .kind = filter.kind,
@@ -384,35 +402,6 @@ pub fn months_of(
     }
 
     return out.items;
-}
-
-/// "Page 2 of 5 · 112 files".
-fn page_text_of(
-    session: *const admin.Session,
-    page: u32,
-    pages: u32,
-    total: u32,
-) admin.Error![]const u8 {
-    std.debug.assert(page >= 1);
-    std.debug.assert(pages >= 1);
-
-    const arena = session.arena;
-    const values: []const admin.Placeholder = &.{
-        .{
-            .name = "page",
-            .value = try std.fmt.allocPrint(arena, "{d}", .{page}),
-        },
-        .{
-            .name = "pages",
-            .value = try std.fmt.allocPrint(arena, "{d}", .{pages}),
-        },
-    };
-    const where = try session.translated("Page {page} of {pages}", .{
-        .values = values,
-    });
-    const files = try session.translated_count("{count} file", "{count} files", total);
-
-    return std.fmt.allocPrint(arena, "{s} · {s}", .{ where, files });
 }
 
 /// A month's name, as the year's periods list it.

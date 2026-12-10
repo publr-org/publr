@@ -1,38 +1,57 @@
 import { Publr } from "publr-jsx";
-import { Pagination } from "@publr/ui/Pagination.ptsx";
-import { PaginationContent } from "@publr/ui/PaginationContent.ptsx";
-import { PaginationItem } from "@publr/ui/PaginationItem.ptsx";
-import { PaginationNext } from "@publr/ui/PaginationNext.ptsx";
-import { PaginationPrevious } from "@publr/ui/PaginationPrevious.ptsx";
-import { Text } from "@publr/ui/Text.ptsx";
+import { PaginationBar, chosen_href } from "@publr/ui/PaginationBar.ptsx";
+
+type Option = { label: string; href: string; selected: boolean };
 
 export type PagerProps = {
-  /** "51–100 of 230". */
+  /** "51–100 of 230 items". */
   range: string;
-  /** The pages before and after this one; empty at either end. */
-  previous_href: string;
-  next_href: string;
+  /** This page, from 1, of how many. */
+  page: number;
+  pages: number;
+  /** Every page (none past 100), each the address that shows it. */
+  page_options: Option[];
+  /** The list's address ending in `page=`. */
+  page_href: string;
+  /** The page sizes offered, each the address that shows it. */
+  sizes: Option[];
 };
 
-/** A list's way through its pages: where this one stands, and the ones either side. */
-export function Pager({ range, previous_href, next_href }: PagerProps) {
+export const state = Publr.reactive({
+  range: "",
+  page: 1,
+  pages: 1,
+  page_options: [] as Option[],
+  page_href: "",
+  sizes: [] as Option[],
+});
+
+/** A page or a size the bar chose: the list's page at that address. */
+export const onChoose = (event: Event) => {
+  const href = chosen_href(event);
+  if (href) location.assign(href);
+};
+
+/** A server-drawn list's PaginationBar: choosing a page or a size loads that address. */
+export function Pager({ range, page, pages, page_options, page_href, sizes }: PagerProps) {
+  state.range = range;
+  state.page = page;
+  state.pages = pages;
+  state.page_options = page_options;
+  state.page_href = page_href;
+  state.sizes = sizes;
+
   return (
-    <Pagination label={Publr.t("Pages")}>
-      <PaginationContent>
-        {previous_href !== "" && (
-          <PaginationItem>
-            <PaginationPrevious href={previous_href} />
-          </PaginationItem>
-        )}
-        <PaginationItem>
-          <Text as="span" variant="body-sm" tone="muted">{range}</Text>
-        </PaginationItem>
-        {next_href !== "" && (
-          <PaginationItem>
-            <PaginationNext href={next_href} />
-          </PaginationItem>
-        )}
-      </PaginationContent>
-    </Pagination>
+    <div class="contents" data-part="pager">
+      <PaginationBar
+        range={state.range}
+        page={state.page}
+        pages={state.pages}
+        page_options={state.page_options}
+        page_href={state.page_href}
+        sizes={state.sizes}
+        onChoose={onChoose}
+      />
+    </div>
   );
 }

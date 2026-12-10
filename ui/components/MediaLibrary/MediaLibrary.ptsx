@@ -4,6 +4,7 @@ import { ListDetailBand } from "../ListDetailBand.ptsx";
 import { ListDetailColumns } from "../ListDetailColumns.ptsx";
 import { ListDetailDetail } from "../ListDetailDetail.ptsx";
 import { ListDetailList } from "../ListDetailList.ptsx";
+import { chosen_href, pages_listed_max } from "@publr/ui/PaginationBar.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { MediaLibraryFile } from "./MediaLibraryFile.ptsx";
 import { MediaLibraryFilterBar } from "./MediaLibraryFilterBar.ptsx";
@@ -152,9 +153,9 @@ export const state = Publr.reactive({
   size_filter: "",
   visibility: "",
   pages: 1,
-  prev_href: "",
-  next_href: "",
-  page_text: "",
+  range_text: "",
+  page_options: [] as Array<{ label: string; href: string; selected: boolean }>,
+  page_href: "",
   selected_count: 0,
   /** Every file the filter finds is selected, on every page, not only the ones ticked. */
   all_selected: false,
@@ -308,9 +309,15 @@ const restamp = () => {
   }));
   restamp_pills();
   state.pages = Math.max(1, Math.ceil(state.total / state.page_size));
-  state.prev_href = state.page > 1 ? href_of({ page: state.page - 1 }) : "";
-  state.next_href = state.page < state.pages ? href_of({ page: state.page + 1 }) : "";
-  state.page_text = Publr.tn("Page {page} of {pages} · {count} file", "Page {page} of {pages} · {count} files", state.total, { page: state.page, pages: state.pages });
+  const first = state.total === 0 ? 0 : (state.page - 1) * state.page_size + 1;
+  const last = Math.min(state.page * state.page_size, state.total);
+  state.range_text = Publr.tn("{first}–{last} of {count} item", "{first}–{last} of {count} items", state.total, { first, last });
+  const base = href_of({});
+  state.page_href = base === "?" ? "?page=" : `${base}&page=`;
+  const options: Array<{ label: string; href: string; selected: boolean }> = [];
+  for (let number = 1; state.pages <= pages_listed_max && number <= state.pages; number++)
+    options.push({ label: String(number), href: `${state.page_href}${number}`, selected: number === state.page });
+  state.page_options = options;
   state.items = state.items.map((item) => ({ ...item, href: file_href(item.id) }));
   state.file_back = href_of({ page: state.page });
 };
@@ -500,6 +507,14 @@ const go = (address: string, push: boolean) => {
   filter_from(location.href);
   restamp();
   load();
+};
+
+/** A page the PaginationBar chose: in place while the library is live, else a page load. */
+export const choose_page = (event: Event) => {
+  const href = chosen_href(event);
+  if (!href) return;
+  if (state.live) go(href, true);
+  else location.assign(href);
 };
 
 /** Follows a filter link in place: the address changes, the page asks for its files. */
@@ -947,9 +962,11 @@ export type MediaLibraryProps = {
   page?: number;
   page_size?: number;
   pages?: number;
-  prev_href?: string;
-  next_href?: string;
-  page_text?: string;
+  /** The PaginationBar's: "51–100 of 412 items", every page (none past 100) each its address,
+   * and the address ending in `page=`. */
+  range_text?: string;
+  page_options?: Array<{ label: string; href: string; selected: boolean }>;
+  page_href?: string;
   pills?: Array<{
     id: string;
     label: string;
@@ -1043,9 +1060,9 @@ export function MediaLibrary({
   page = 1,
   page_size = 25,
   pages = 1,
-  prev_href = "",
-  next_href = "",
-  page_text = "",
+  range_text = "",
+  page_options = [],
+  page_href = "",
   pills = [],
   add_filters = [],
   kind = "",
@@ -1086,9 +1103,9 @@ export function MediaLibrary({
   state.page = page;
   state.page_size = page_size;
   state.pages = pages;
-  state.prev_href = prev_href;
-  state.next_href = next_href;
-  state.page_text = page_text;
+  state.range_text = range_text;
+  state.page_options = page_options;
+  state.page_href = page_href;
   state.pills = pills;
   state.add_filters = add_filters;
   state.kind = kind;

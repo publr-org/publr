@@ -171,11 +171,12 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     var session = try admin.require(request, response, ctx) orelse return;
     const handle = try admin.param(&session, "handle", taxonomy_pages.back) orelse return;
     const got = try taxonomy_pages.load(&session, handle) orelse return;
-    const offset = admin.pager.offset_of(&session);
+    const page = admin.pager.page_of(&session, page_size);
+    const offset = page.offset();
     const tree = registry.SDK.dispatch(&session.ctx, term_operations.Tree, .{
         .taxonomy = handle,
         .offset = offset,
-        .limit = page_size,
+        .limit = page.size,
     }) catch |err| return admin.fail(&session, err, taxonomy_pages.back);
     const arena = session.arena;
     const def = got.definition;
@@ -201,13 +202,14 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         };
     }
 
-    const pages = try admin.pager.links(
-        arena,
+    const pages = try admin.pager.bar(
+        views.Terms.SizesItem,
+        views.Terms.Page_optionsItem,
+        &session,
         try print(arena, "{s}/{s}", .{ taxonomy_pages.back, handle }),
-        offset,
+        page,
         @intCast(rows.len),
         tree.total,
-        page_size,
     );
 
     try admin.screen(&session, .ok, views.Terms, .{
@@ -219,8 +221,11 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .terms = rows,
         .total = @floatFromInt(tree.total),
         .range = pages.range,
-        .previous_href = pages.previous_href,
-        .next_href = pages.next_href,
+        .page = pages.page,
+        .pages = pages.pages,
+        .page_href = pages.page_href,
+        .page_options = pages.page_options,
+        .sizes = pages.sizes,
     }, .{});
 }
 

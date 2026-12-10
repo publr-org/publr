@@ -52,10 +52,11 @@ fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     var session = try admin.require(request, response, ctx) orelse return;
     const instance = admin.query_param(&session, "instance") orelse "";
-    const offset = admin.pager.offset_of(&session);
+    const page = admin.pager.page_of(&session, page_size);
+    const offset = page.offset();
     const listed = registry.SDK.dispatch(&session.ctx, vault_people.List, .{
         .offset = offset,
-        .limit = page_size,
+        .limit = page.size,
         .instance = instance,
     }) catch |err| {
         return admin.fail(&session, err, "/admin/settings");
@@ -116,13 +117,14 @@ fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         };
     }
 
-    const pages = try admin.pager.links(
-        arena,
+    const pages = try admin.pager.bar(
+        views.SecurityVaults.SizesItem,
+        views.SecurityVaults.Page_optionsItem,
+        &session,
         back,
-        offset,
+        page,
         @intCast(rows.len),
         listed.total,
-        page_size,
     );
 
     try admin.screen(&session, .ok, views.SecurityVaults, .{
@@ -135,7 +137,10 @@ fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .vaults = rows,
         .narrowed = instance.len > 0,
         .range = pages.range,
-        .previous_href = pages.previous_href,
-        .next_href = pages.next_href,
+        .page = pages.page,
+        .pages = pages.pages,
+        .page_href = pages.page_href,
+        .page_options = pages.page_options,
+        .sizes = pages.sizes,
     }, .{});
 }

@@ -616,6 +616,17 @@ pub const Session = struct {
         return language_module.counted(session, one, other, count, &.{});
     }
 
+    /// `translated_count` with more placeholders than `{count}`.
+    pub fn translated_counted(
+        session: *const Session,
+        one: []const u8,
+        other: []const u8,
+        count: u64,
+        options: TranslatedOptions,
+    ) Error![]const u8 {
+        return language_module.counted(session, one, other, count, options.values);
+    }
+
     pub fn signed_in(session: *const Session) bool {
         std.debug.assert(session.ctx.now_ms > 0);
         std.debug.assert(session.project.connection.transaction_depth == 0);

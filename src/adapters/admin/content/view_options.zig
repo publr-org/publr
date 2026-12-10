@@ -16,10 +16,12 @@ const Filters = model.view.Filters;
 pub fn fill(props: *Props, page: *const Page) Error!void {
     std.debug.assert(page.session.signed_in());
 
+    // The page sizes are the PaginationBar's, offered with or without the view options.
+    try fill_page_sizes(props, page);
+
     const offer = page.offer orelse return;
 
     try fill_sort(props, page, offer);
-    try fill_page_sizes(props, page);
     try fill_properties(props, page, offer);
 }
 
@@ -66,7 +68,7 @@ fn fill_page_sizes(props: *Props, page: *const Page) Error!void {
     std.debug.assert(model.view.per_page_choices.len == 4);
 
     const arena = page.session.arena;
-    const sizes = arena.alloc(admin.views.ContentList.Page_size_optionsItem, 4) catch {
+    const sizes = arena.alloc(admin.views.ContentList.Page_sizesItem, 4) catch {
         return error.OutOfMemory;
     };
 
@@ -75,13 +77,13 @@ fn fill_page_sizes(props: *Props, page: *const Page) Error!void {
         changed.per_page = choice;
 
         size.* = .{
-            .key = try page.href(changed),
             .label = std.fmt.allocPrint(arena, "{d}", .{choice}) catch return error.OutOfMemory,
-            .pressed = choice == page.per_page(),
+            .href = try page.href(changed),
+            .selected = choice == page.per_page(),
         };
     }
 
-    props.page_size_options = sizes;
+    props.page_sizes = sizes;
 }
 
 /// Every column the list can show but its title: the shown ones in their order, then the

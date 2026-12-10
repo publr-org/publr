@@ -276,13 +276,14 @@ fn base_props(page: *const Page, total: u32) Error!views.ContentList.Props {
         .match_filters = &.{},
         .match_search = "",
         .transitions = &.{},
-        .pages = &.{},
-        .previous_href = "",
-        .next_href = "",
         .range_text = "",
+        .page = 1,
+        .page_count = 1,
+        .page_href = "",
+        .page_options = &.{},
+        .page_sizes = &.{},
         .sort_options = &.{},
         .direction_options = &.{},
-        .page_size_options = &.{},
         .properties = &.{},
     };
 }
