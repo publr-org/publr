@@ -175,7 +175,7 @@ jobs:
         working-directory: publr
         env: { PREVIOUS: "${{ needs.version.outputs.previous }}" }
         run: |
-          zig build --prefix ../out
+          zig build -Drelease --prefix ../out
           binary="$PWD/../out/bin/publr"
           test "$("$binary" --version)" = "publr $VERSION"
           previous_binary=""
@@ -191,11 +191,11 @@ jobs:
           # This release's site and the lived site carried on to it become release assets.
           mkdir -p ../upgrade-sites
           if [ -f fixtures/upgrade/START ]; then
-            zig build upgrade-fixture -Dupgrade-binary="$binary"
+            zig build -Drelease upgrade-fixture -Dupgrade-binary="$binary"
             cp ".zig-cache/upgrade-sites/$VERSION.tar.gz" "../upgrade-sites/upgrade-$VERSION.tar.gz"
             cp .zig-cache/upgrade-sites/lived.tar.gz ../upgrade-sites/upgrade-lived.tar.gz
           fi
-          zig build upgrade -Dupgrade-binary="$binary" -Dupgrade-previous="$previous_binary" \
+          zig build -Drelease upgrade -Dupgrade-binary="$binary" -Dupgrade-previous="$previous_binary" \
             2>&1 | tee ../upgrade.txt
           test "${PIPESTATUS[0]}" -eq 0
 
@@ -208,14 +208,14 @@ jobs:
         env: { PREVIOUS: "${{ needs.version.outputs.previous }}" }
         run: |
           mkdir -p ../surface ../surface-previous
-          zig build surface -- write ../out/bin/publr ../surface/surface.json
+          zig build -Drelease surface -- write ../out/bin/publr ../surface/surface.json
           previous=-
           if [ -n "$PREVIOUS" ] && gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" \
             --dir ../surface-previous --pattern surface.json 2>/dev/null; then
             previous=../surface-previous/surface.json
           fi
-          zig build surface -- check ../surface/surface.json "$previous" "$(date -u +%F)" BREAKING.md
-          zig build surface -- prompt ../surface/surface.json "$previous" BREAKING.md \
+          zig build -Drelease surface -- check ../surface/surface.json "$previous" "$(date -u +%F)" BREAKING.md
+          zig build -Drelease surface -- prompt ../surface/surface.json "$previous" BREAKING.md \
             > ../surface/migration.md
           cat ../surface/migration.md
 
@@ -227,7 +227,7 @@ jobs:
         working-directory: publr
         run: |
           mkdir -p ../replay ../replay-previous
-          zig build replay -- record "$PWD/../out/bin/publr" "../replay/$VERSION"
+          zig build -Drelease replay -- record "$PWD/../out/bin/publr" "../replay/$VERSION"
           tar -C ../replay -czf "../replay/replay-$VERSION.tar.gz" "$VERSION"
           recordings=()
           for tag in $(git tag --list 'v*'); do
@@ -239,7 +239,7 @@ jobs:
             fi
           done
           if [ ${#recordings[@]} -gt 0 ]; then
-            zig build replay -- check "$PWD/../out/bin/publr" "${recordings[@]}" 2>&1 | tee ../replay.txt
+            zig build -Drelease replay -- check "$PWD/../out/bin/publr" "${recordings[@]}" 2>&1 | tee ../replay.txt
             test "${PIPESTATUS[0]}" -eq 0
           fi
 
@@ -297,7 +297,7 @@ jobs:
       - name: zig build
         working-directory: publr
         run: |
-          zig build -Dtarget=${{ matrix.target }} -Dcpu=baseline -Doptimize=safe \
+          zig build -Drelease -Dtarget=${{ matrix.target }} -Dcpu=baseline -Doptimize=safe \
             --prefix ../out
           cp ../out/bin/publr ../${{ matrix.file }}
 

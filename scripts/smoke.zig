@@ -38,9 +38,10 @@ pub fn main(init: std.process.Init) !u8 {
     const check = [_][]const u8{ "heartbeat", "check", "--echo", "smoke" };
     const admin_check = [_][]const u8{ "--as-admin", "heartbeat", "check" };
 
-    const version_line = try std.fmt.allocPrint(arena, "publr {s}\n", .{version});
+    // A build that is no release says `+dev.<commit>` after it.
+    const version_line = try std.fmt.allocPrint(arena, "publr {s}", .{version});
 
-    try expect_output(init, binary, work_dir, &.{"--version"}, version_line);
+    try expect_contains(init, binary, work_dir, &.{"--version"}, version_line);
     try @import("smoke/no_site.zig").expect_no_site(init, binary, work_dir);
     try expect_auth(init, binary, work_dir);
     try expect_contains(init, binary, work_dir, &check, "\"echo\": \"smoke\"");

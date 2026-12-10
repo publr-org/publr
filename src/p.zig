@@ -5,6 +5,8 @@
 const builtin = @import("builtin");
 
 pub const version = @import("publr/version.zig").version;
+/// Past the version in `--version`: empty for a release, else `+dev.<commit>`.
+pub const version_stamp = @import("version_options").stamp;
 /// The public names, as `publr` forwards them.
 pub const publr = @import("publr/root.zig");
 

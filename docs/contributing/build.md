@@ -38,6 +38,7 @@ each concern lives in `build/<topic>.zig`.
 | `-Dapps=<dir>` | `apps` | the folder of apps compiled in, relative to this repository; absent is none (`build/apps.zig`) |
 | `-Dapps-max=<n>` | `32` | how many apps one project may compile in, 1 to 1024 |
 | `-Dplugins=<dir>` | `plugins` | the folder of plugins, one each, relative to this repository; `publr.zon` beside it names the ones compiled in (`.plugins = .{ .native = ... }`), the rest are built for the sandbox |
+| `-Drelease` | `false` | a release build: `publr --version` prints the version alone; any other build adds `+dev.<commit>`, the version being the release it started from (the Release workflow builds with it) |
 | `-Dpreset=<dir>` | none | a project's parts at once: `<dir>/apps`, `<dir>/plugins` and `<dir>/publr.zon` (each option above still wins); the binary reads the preset's apps wherever it runs when the project has no `apps/` of its own; a change to its `publr.zon`, or a plugin folder added or removed, configures the build again |
 
 ## Vendors and libraries

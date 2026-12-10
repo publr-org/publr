@@ -36,7 +36,7 @@ fn run(init: std.process.Init) !u8 {
     std.debug.assert(db_path_default.len > 0);
 
     if (args.len == 1 and std.mem.eql(u8, args[0], "--version")) {
-        try out.print("publr {s}\n", .{version});
+        try out.print("publr {s}{s}\n", .{ version, core.version_stamp });
         return 0;
     }
 
@@ -80,6 +80,42 @@ fn run(init: std.process.Init) !u8 {
         report.err("publr: {s}", .{@errorName(err)});
         return 1;
     };
+}
+
+/// `words` past a leading `--device <id>` and `--session <id>`, in either order.
+fn without_identity(words: []const []const u8) []const []const u8 {
+    var rest = words;
+    var taken: u32 = 0;
+
+    while (taken < 2 and rest.len > 2) : (taken += 1) {
+        const identity = std.mem.eql(u8, rest[0], "--device") or
+            std.mem.eql(u8, rest[0], "--session");
+
+        if (!identity) {
+            break;
+        }
+
+        rest = rest[2..];
+    }
+
+    std.debug.assert(rest.len <= words.len);
+
+    return rest;
+}
+
+test "a leading device or session is passed over to find a tool's words" {
+    const words = [_][]const u8{ "--device", "d1", "--session", "s1", "agents" };
+
+    try std.testing.expectEqual(@as(usize, 1), without_identity(&words).len);
+    try std.testing.expectEqualStrings("agents", without_identity(&words)[0]);
+
+    const plain = [_][]const u8{ "plugin", "sdk", "--out", "x" };
+
+    try std.testing.expectEqual(@as(usize, 4), without_identity(&plain).len);
+
+    const alone = [_][]const u8{ "--device", "d1" };
+
+    try std.testing.expectEqual(@as(usize, 2), without_identity(&alone).len);
 }
 
 fn has_flag(args: []const []const u8, flag: []const u8) bool {
@@ -201,15 +237,18 @@ fn tool(
 
     const serve = std.mem.eql(u8, rest[0], "serve");
     const build = std.mem.eql(u8, rest[0], "build");
-    const agents = rest.len == 1 and std.mem.eql(u8, rest[0], "agents");
+    // Who a device or session is changes nothing for the guide or a plugin's source: an
+    // agent's `publr --device <id> agents` prints it all the same.
+    const bare = without_identity(rest);
+    const agents = bare.len == 1 and std.mem.eql(u8, bare[0], "agents");
     const agent = std.mem.eql(u8, rest[0], "agent");
     // As the local operator; `apps.load` is the operation a device or `--as` reaches.
     const apps_load = rest.len > 1 and std.mem.eql(u8, rest[0], "apps") and
         std.mem.eql(u8, rest[1], "load") and !has_flag(rest, "--help");
-    const plugin_check = rest.len > 1 and std.mem.eql(u8, rest[0], "plugin") and
-        std.mem.eql(u8, rest[1], "check") and !has_flag(rest, "--help");
-    const plugin_sdk = rest.len > 1 and std.mem.eql(u8, rest[0], "plugin") and
-        std.mem.eql(u8, rest[1], "sdk") and !has_flag(rest, "--help");
+    const plugin_check = bare.len > 1 and std.mem.eql(u8, bare[0], "plugin") and
+        std.mem.eql(u8, bare[1], "check") and !has_flag(bare, "--help");
+    const plugin_sdk = bare.len > 1 and std.mem.eql(u8, bare[0], "plugin") and
+        std.mem.eql(u8, bare[1], "sdk") and !has_flag(bare, "--help");
     const plugin_prepare = rest.len > 1 and std.mem.eql(u8, rest[0], "plugin") and
         std.mem.eql(u8, rest[1], "prepare") and !has_flag(rest, "--help");
 
@@ -246,16 +285,16 @@ fn tool(
             return try core.apps_load.run(init, db_path, rest[2..]);
         }
 
-        if (plugin_check and has_flag(rest, "--file")) {
-            return try core.plugin_build.check_file(init, db_path, rest[2..]);
+        if (plugin_check and has_flag(bare, "--file")) {
+            return try core.plugin_build.check_file(init, db_path, bare[2..]);
         }
 
         if (plugin_check) {
-            return try core.plugin_check.run(init, rest[2..]);
+            return try core.plugin_check.run(init, bare[2..]);
         }
 
         if (plugin_sdk) {
-            return try core.plugin_sdk.write_sdk(init, out, rest[2..]);
+            return try core.plugin_sdk.write_sdk(init, out, bare[2..]);
         }
 
         if (plugin_prepare) {

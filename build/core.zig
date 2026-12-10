@@ -26,6 +26,8 @@ pub const Sources = struct {
     limits: limits_module.Limits = .{},
     /// In Debug, the request arenas name the call sites that fill them (`-Darena-trace`).
     arena_trace: bool = false,
+    /// A release build (`-Drelease`): `--version` prints no `+dev.<commit>`.
+    release: bool = false,
 };
 
 /// `-Dpreset=<dir>`: a project's parts kept together, `<dir>/apps`, `<dir>/plugins` and
@@ -72,7 +74,9 @@ pub fn sources(builder: *std.Build) Sources {
         "arena-trace",
         "In Debug, name the call sites that fill a request's arena (slow: a stack per allocation)",
     ) orelse false;
+    const release = @import("stamp.zig").release_of(builder);
     const chosen: Sources = .{
+        .release = release,
         .apps_dir = apps_dir,
         .plugins_dir = plugins_dir,
         .native = native_plugins.native_of(builder, plugins_dir),
@@ -210,6 +214,7 @@ pub fn add_module(
     });
 
     module.addImport("publr_wasm", publr_wasm.module("publr_wasm"));
+    @import("stamp.zig").add(builder, module, from.release);
 
     // The browser build has no CLI, nor the guide it hands out.
     if (target.result.os.tag != .wasi) {
