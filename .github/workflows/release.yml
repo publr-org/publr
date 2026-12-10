@@ -254,10 +254,10 @@ jobs:
             replay/replay-*.tar.gz
             replay.txt
 
-  # WAMR's macOS headers come from the system SDK, so each macOS binary is built on its own
-  # kind of CPU (for any CPU of that kind: baseline), for a stated macOS: a native build would
-  # require the build machine's own version. Blacksmith's Macs are Apple silicon. Linux is
-  # cross-compiled against musl.
+  # WAMR's macOS headers come from the system SDK, so both macOS binaries are built on a Mac
+  # (Blacksmith's are Apple silicon; the SDK carries x86_64 too), each for a named CPU kind
+  # (baseline) and a stated macOS: a native build would be arm64 and require the build
+  # machine's own version. Linux is cross-compiled against musl.
   build:
     needs: [version, upgrade]
     strategy:
@@ -266,7 +266,7 @@ jobs:
           - { runner: blacksmith-4vcpu-ubuntu-2604, target: x86_64-linux-musl, file: publr-linux-x86_64 }
           - { runner: blacksmith-4vcpu-ubuntu-2604, target: aarch64-linux-musl, file: publr-linux-aarch64 }
           - { runner: blacksmith-6vcpu-macos-15, target: aarch64-macos.15.0, file: publr-macos-aarch64 }
-          - { runner: macos-15-intel, target: x86_64-macos.15.0, file: publr-macos-x86_64 }
+          - { runner: blacksmith-6vcpu-macos-15, target: x86_64-macos.15.0, file: publr-macos-x86_64 }
     runs-on: ${{ matrix.runner }}
     env: { VERSION: "${{ needs.version.outputs.version }}" }
     steps:
@@ -301,12 +301,19 @@ jobs:
             --prefix ../out
           cp ../out/bin/publr ../${{ matrix.file }}
 
+      # The Intel build runs on the Apple silicon runner through Rosetta, installed if missing.
+      - name: Rosetta
+        if: matrix.target == 'x86_64-macos.15.0'
+        run: |
+          arch -x86_64 /usr/bin/true 2>/dev/null ||
+            sudo softwareupdate --install-rosetta --agree-to-license
+
       - name: Check it reports the version
         if: matrix.target != 'aarch64-linux-musl'
         run: test "$(./${{ matrix.file }} --version)" = "publr $VERSION"
 
-      # Built for its own CPU, opening on macOS 15 and later: the version check above runs an
-      # arm64 build happily on an Apple silicon runner, whatever its name says.
+      # Built for the CPU its name says, opening on macOS 15 and later: the version check above
+      # runs an arm64 build happily on an Apple silicon runner, whatever its name says.
       - name: Its CPU and oldest macOS
         if: runner.os == 'macOS'
         run: |
