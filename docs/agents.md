@@ -426,8 +426,6 @@ never content: `getEntry` and `getCollection` refuse it.
 
   pub const Now = publr.job.define(NowIn, .{
       .name = "now",
-      .ephemeral = true,
-      .timeout_ms = 10_000,
       .run = now,
   });
   // In `publr.plugin.define`: `.jobs = &.{Now}` and the permission

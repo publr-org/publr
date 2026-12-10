@@ -165,7 +165,7 @@ pub const AskLater = publr.operation.define(AskIn, AskLaterOut, .{
 fn ask_later(ctx: *publr.Ctx, in: AskIn) publr.Error!AskLaterOut {
     std.debug.assert(ctx.now().ms >= 0);
 
-    try ctx.enqueue(Asking, in);
+    try ctx.queue(Asking, in, .{});
 
     return .{
         .queued = true,
