@@ -1,5 +1,6 @@
 const std = @import("std");
 const App = @import("state.zig").App;
+const page_types = @import("../../template/page_types.zig");
 
 pub const page_bytes_max: u32 = 8 << 20;
 pub const path_len_max: u32 = 1024;
@@ -137,13 +138,18 @@ pub fn built_404(app: *const App, arena: std.mem.Allocator) ?[]const u8 {
     return out.readFileAlloc(app.io, "404.html", arena, .limited(page_bytes_max)) catch null;
 }
 
-/// "/posts/hello" is "posts/hello/index.html"; "/" is "index.html".
+/// "/posts/hello" is "posts/hello/index.html"; "/" is "index.html". A page of another type is
+/// its own file, as a static host serves it: "/feed.xml" is "feed.xml".
 pub fn page_path(arena: std.mem.Allocator, url: []const u8) ![]const u8 {
     std.debug.assert(url.len > 0);
     std.debug.assert(url[0] == '/');
 
     if (url.len <= 1) {
         return "index.html";
+    }
+
+    if (!page_types.is_html(page_types.of_pattern(url))) {
+        return url[1..];
     }
 
     return std.fmt.allocPrint(arena, "{s}/index.html", .{url[1..]});
@@ -165,6 +171,9 @@ test "artifact file paths" {
     try std.testing.expectEqualStrings("index.html", try page_path(arena, "/"));
     const post = try page_path(arena, "/posts/hello");
     try std.testing.expectEqualStrings("posts/hello/index.html", post);
+    try std.testing.expectEqualStrings("feed.xml", try page_path(arena, "/feed.xml"));
+    try std.testing.expectEqualStrings("pl/feed.xml", try page_path(arena, "/pl/feed.xml"));
+    try std.testing.expectEqualStrings("v1.2/index.html", try page_path(arena, "/v1.2"));
     const island = try island_path(arena, "latest-posts");
     try std.testing.expectEqualStrings("_islands/latest-posts.html", island);
 }

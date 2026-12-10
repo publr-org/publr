@@ -1,0 +1,15 @@
+---
+// A feed, not a page: served as XML, left out of the sitemap. Its <link> holds a URL,
+// as RSS has it, instead of being HTML's empty element.
+const posts = Publr.build.getCollection({ type: 'post', limit: 20 });
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Publr</title>
+    <link>https://example.test/</link>
+    {posts.map((post) => (
+      <item><title>{post.title}</title><link>{`https://example.test/posts/${post.slug ?? ""}`}</link></item>
+    ))}
+  </channel>
+</rss>

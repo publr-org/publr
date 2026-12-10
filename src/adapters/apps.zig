@@ -264,19 +264,21 @@ pub fn serve_file(
     response: *Response,
     app: *const App,
     status: http.Status,
-    html: []const u8,
+    media_type: []const u8,
+    bytes: []const u8,
     cache: Cache,
 ) Error!void {
-    std.debug.assert(html.len > 0);
+    std.debug.assert(bytes.len > 0);
+    std.debug.assert(media_type.len > 0);
     std.debug.assert(response.body.len == 0);
 
     try serve(response, app, .file, cache);
 
-    if (try unchanged(request, response, html)) {
+    if (try unchanged(request, response, bytes)) {
         return;
     }
 
-    try response.set_body(status, "text/html; charset=utf-8", html);
+    try response.set_body(status, media_type, bytes);
 }
 
 /// Tags the response with the `ETag` of `bytes` and, when the consumer already holds
@@ -1573,6 +1575,50 @@ test "with an app on a subdomain, one sign-in holds on every app of the domain" 
     harness.flow.project.domain = "127.0.0.1";
     try std.testing.expect(harness.flow.project.cookie_domain() == null);
 }
+
+test "a feed is served as XML, built and unbuilt, and the sitemap leaves it out" {
+    var harness: Harness = undefined;
+    try harness.init(.{
+        .base_url = "https://example.test",
+    });
+    defer harness.deinit();
+
+    _ = try harness.publish("Fish & chips");
+
+    const drawn = try harness.get("/feed.xml");
+    try std.testing.expectEqual(@as(u16, 200), drawn.status.code());
+    try std.testing.expectEqualStrings("render", drawn.header("X-Publr-Served").?);
+    try std.testing.expectEqualStrings(xml_type, drawn.header("Content-Type").?);
+    try std.testing.expect(std.mem.startsWith(u8, drawn.body, "<?xml version=\"1.0\""));
+    try std.testing.expect(contains(drawn.body, "<title>Fish &amp; chips</title>"));
+    const link = "<link>https://example.test/posts/fish-chips</link>";
+    try std.testing.expect(contains(drawn.body, link));
+    try std.testing.expect(!contains(drawn.body, "<style>"));
+
+    const summary = try build.build_all(&harness.flow.project);
+    try std.testing.expectEqual(@as(u32, 0), summary.failed);
+
+    const built = try harness.get("/feed.xml");
+    try std.testing.expectEqualStrings("file", built.header("X-Publr-Served").?);
+    try std.testing.expectEqualStrings(xml_type, built.header("Content-Type").?);
+    try std.testing.expectEqualStrings(drawn.body, built.body);
+
+    const home = try harness.get("/");
+    try std.testing.expectEqualStrings("text/html; charset=utf-8", home.header("Content-Type").?);
+
+    const arena = harness.arena_state.allocator();
+    const out = harness.scratch.dir;
+    const io = std.testing.io;
+    // Its own file, as a static host serves it, not a folder's index.html.
+    const file = try out.readFileAlloc(io, "www/feed.xml", arena, .limited(1 << 20));
+    try std.testing.expectEqualStrings(drawn.body, file);
+
+    const sitemap = try out.readFileAlloc(io, "www/sitemap.xml", arena, .limited(1 << 20));
+    try std.testing.expect(contains(sitemap, "<loc>https://example.test/posts/fish-chips</loc>"));
+    try std.testing.expect(!contains(sitemap, "feed.xml"));
+}
+
+const xml_type = "application/xml; charset=utf-8";
 
 test "every app builds into its own folder, its sitemap at its own address" {
     var harness: Harness = undefined;

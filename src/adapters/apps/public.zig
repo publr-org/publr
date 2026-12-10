@@ -8,6 +8,8 @@ const apps_adapter = @import("../apps.zig");
 const state = @import("state.zig");
 const media = @import("media.zig");
 const pages = @import("pages.zig");
+const artifacts = @import("artifacts.zig");
+const page_types = @import("../../template/page_types.zig");
 
 const Request = http.Request;
 const Response = http.Response;
@@ -36,18 +38,39 @@ pub fn sync(app: *const state.App) !Summary {
     const arena = arena_state.allocator();
     const public_dir = try app.public_dir(arena);
     const target = app.output.?;
+    const written = try page_files(app, arena);
     const source = std.Io.Dir.cwd().openDir(app.io, public_dir, .{
         .iterate = true,
     }) catch |err| switch (err) {
         error.FileNotFound => {
-            try remove_gone(arena, app.io, target, &.{});
+            try remove_gone(arena, app.io, target, &.{}, written);
             return .{};
         },
         else => return err,
     };
     defer source.close(app.io);
 
-    return copy_files(arena, app.io, source, target);
+    return copy_files(arena, app.io, source, target, written);
+}
+
+/// The files the app's pages of another type than HTML are written as: `feed.xml` for
+/// `content/feed.xml.publr`. A public file there would hide the page.
+fn page_files(app: *const state.App, arena: std.mem.Allocator) ![]const []const u8 {
+    std.debug.assert(app.spec.name.len > 0);
+    std.debug.assert(app.output != null);
+
+    const program = app.program orelse return &.{};
+    var found: std.ArrayList([]const u8) = .empty;
+
+    for (program.routes) |route| {
+        if (route.kind != .static or page_types.is_html(page_types.of_pattern(route.pattern))) {
+            continue;
+        }
+
+        try found.append(arena, try artifacts.page_path(arena, route.pattern));
+    }
+
+    return found.items;
 }
 
 fn copy_files(
@@ -55,6 +78,7 @@ fn copy_files(
     io: std.Io,
     source: std.Io.Dir,
     target: std.Io.Dir,
+    written: []const []const u8,
 ) !Summary {
     std.debug.assert(source.handle != target.handle);
     std.debug.assert(entries_max > 0);
@@ -76,7 +100,7 @@ fn copy_files(
             continue;
         }
 
-        if (reserved(entry.path)) {
+        if (reserved(entry.path) or contains(written, entry.path)) {
             return error.ReservedPublicFile;
         }
 
@@ -91,7 +115,7 @@ fn copy_files(
         try copied.append(arena, try arena.dupe(u8, entry.path));
     }
 
-    try remove_gone(arena, io, target, copied.items);
+    try remove_gone(arena, io, target, copied.items, written);
 
     std.debug.assert(summary.files == copied.items.len);
 
@@ -104,6 +128,7 @@ fn remove_gone(
     io: std.Io,
     target: std.Io.Dir,
     copied: []const []const u8,
+    written: []const []const u8,
 ) !void {
     std.debug.assert(copied.len <= entries_max);
     std.debug.assert(manifest_name[0] == '.');
@@ -117,7 +142,9 @@ fn remove_gone(
     var lines = std.mem.tokenizeScalar(u8, previous, '\n');
 
     while (lines.next()) |path| {
-        if (contains(copied, path) or reserved(path) or hidden(path)) {
+        const page = contains(written, path);
+
+        if (contains(copied, path) or reserved(path) or hidden(path) or page) {
             continue;
         }
 
@@ -345,7 +372,7 @@ test "public files copy to the build's root, and only what left public/ is remov
         .data = "<p>page</p>",
     });
 
-    const first = try copy_files(arena, io, source.dir, target.dir);
+    const first = try copy_files(arena, io, source.dir, target.dir, &.{});
     try std.testing.expectEqual(@as(u32, 2), first.files);
     const robots = try target.dir.readFileAlloc(io, "robots.txt", arena, .limited(100));
     try std.testing.expectEqualStrings("User-agent: *", robots);
@@ -356,11 +383,32 @@ test "public files copy to the build's root, and only what left public/ is remov
         .data = "replacement",
     });
     try source.dir.deleteFile(io, "robots.txt");
-    _ = try copy_files(arena, io, source.dir, target.dir);
+    _ = try copy_files(arena, io, source.dir, target.dir, &.{});
     const logo = try target.dir.readFileAlloc(io, "images/logo.svg", arena, .limited(100));
     try std.testing.expectEqualStrings("replacement", logo);
     try std.testing.expectError(error.FileNotFound, target.dir.access(io, "robots.txt", .{}));
     try target.dir.access(io, "index.html", .{});
+
+    // A public file where a feed page is written would hide it: refused. Once it leaves
+    // `public/`, the page the build wrote there stays.
+    const written: []const []const u8 = &.{"feed.xml"};
+
+    try source.dir.writeFile(io, .{
+        .sub_path = "feed.xml",
+        .data = "<rss>public</rss>",
+    });
+    _ = try copy_files(arena, io, source.dir, target.dir, &.{});
+    const refused = copy_files(arena, io, source.dir, target.dir, written);
+    try std.testing.expectError(error.ReservedPublicFile, refused);
+
+    try source.dir.deleteFile(io, "feed.xml");
+    try target.dir.writeFile(io, .{
+        .sub_path = "feed.xml",
+        .data = "<rss>built</rss>",
+    });
+    _ = try copy_files(arena, io, source.dir, target.dir, written);
+    const feed = try target.dir.readFileAlloc(io, "feed.xml", arena, .limited(100));
+    try std.testing.expectEqualStrings("<rss>built</rss>", feed);
 }
 
 test "a public file may not take a path the build writes itself" {

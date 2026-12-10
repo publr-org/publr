@@ -5,6 +5,7 @@ const VM = engine.VM;
 const Value = engine.Value;
 const api = engine.api;
 const escape = @import("../render.zig").escape;
+const page_types = @import("../page_types.zig");
 const printed_markup = @import("../render.zig").printed_markup;
 const media_of = @import("../render.zig").media_of;
 const json_script = @import("../json_script.zig");
@@ -157,7 +158,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             if (api.JS_IsString(value) or api.JS_IsNumber(value)) {
                 const borrowed = try vm.borrow(value);
                 defer vm.release(borrowed);
-                try escape(&buffer.writer, borrowed);
+                try write_text(frame, &buffer.writer, borrowed);
             } else if (api.JS_IsArray(value)) {
                 const size = try vm.length(value);
 
@@ -172,7 +173,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 }
 
                 if (try kind_text(vm, value)) |text| {
-                    try escape(&buffer.writer, text);
+                    try write_text(frame, &buffer.writer, text);
                 } else {
                     try descriptor(renderer, frame, buffer, value, depth + 1);
                 }
@@ -181,6 +182,19 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             if (buffer.written().len > engine.output_bytes_max) {
                 return error.JavaScriptOutputLimit;
             }
+        }
+
+        /// Text in markup is escaped; a page of another format (JSON, plain text, CSV) is
+        /// written as its values are, no entity in it.
+        fn write_text(frame: *const Frame, writer: *std.Io.Writer, text: []const u8) !void {
+            std.debug.assert(text.len < 1 << 30);
+            std.debug.assert(frame.template.rel.len > 0);
+
+            if (page_types.is_markup(page_types.of_template(frame.template.rel))) {
+                return escape(writer, text);
+            }
+
+            try writer.writeAll(text);
         }
 
         fn descriptor(
@@ -240,7 +254,9 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             try write_attributes(vm, &buffer.writer, attributes, frame.ctx);
             try buffer.writer.writeAll(">");
 
-            if (is_void(name)) {
+            const writes_html = page_types.is_html(page_types.of_template(frame.template.rel));
+
+            if (is_void(name) and writes_html) {
                 return;
             }
 

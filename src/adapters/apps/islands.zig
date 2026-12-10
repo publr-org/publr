@@ -127,7 +127,9 @@ fn static_island(
 
         try edge.tag(response, app, ctx.arena, url);
 
-        return apps_adapter.serve_file(request, response, app, .ok, html, cache);
+        const kind = "text/html; charset=utf-8";
+
+        return apps_adapter.serve_file(request, response, app, .ok, kind, html, cache);
     }
 
     try apps_adapter.serve_as(response, app, .render);

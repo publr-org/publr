@@ -667,6 +667,11 @@ fn sitemap_route(
     std.debug.assert(route.pattern.len > 0);
     std.debug.assert(app.url.len > 0);
 
+    // A sitemap lists pages: a feed or a robots.txt is not one.
+    if (!engine.page_types.is_html(engine.page_types.of_pattern(route.pattern))) {
+        return;
+    }
+
     const base = app.url;
 
     switch (route.kind) {
@@ -705,6 +710,10 @@ pub fn site_pages(
 
     for (all) |place| {
         for (app.pages().routes) |*route| {
+            if (!engine.page_types.is_html(engine.page_types.of_pattern(route.pattern))) {
+                continue;
+            }
+
             switch (route.kind) {
                 .static => try found.append(arena, .{
                     .page = .{

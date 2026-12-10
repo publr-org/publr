@@ -29,6 +29,7 @@ apps/www/
     posts/index.publr      /posts
     posts/[slug].publr     /posts/<slug>, one page per live post
     visit.dynamic.publr    /visit, rendered per request
+    feed.xml.publr         /feed.xml, served as XML
     about.md               /about, written in Markdown
     404.publr              every unmatched path
   layouts/, components/, dynamic/   templates the pages import; the names are the app's own
@@ -43,6 +44,16 @@ name is a route parameter. A page is a `.publr` template or a `.md` file (see Ma
 pages); a `.md` file anywhere else, such as a README, is not read. Every other folder holds templates a page imports.
 `public/` and `interactive/` are not templates. An app with no templates at all is
 valid: its `middleware.zig` answers every request (a webhook receiver, an API facade).
+
+A page is HTML unless its name says otherwise: the extension before `.publr` names the
+type it is served as. `feed.xml.publr` is `/feed.xml`, served as `application/xml`;
+`.rss`, `.atom`, `.json`, `.txt`, `.csv`, `.ics`, `.webmanifest`, `.css`, `.js` and `.svg`
+work the same way (`feed.xml.dynamic.publr` and `feed.xml.isr.publr` too). Such a page
+has no HTML rules: `<link>` and `<meta>` hold content as in RSS, and in a JSON, text or
+CSV page an expression is written as it is, not escaped (build JSON with
+`JSON.stringify`). The build writes such a page as its own file (`feed.xml`, not
+`feed.xml/index.html`), so the build folder serves right from any static host; a public file
+at the same path fails the build. The sitemap lists only HTML pages.
 
 ### Templates the apps share
 

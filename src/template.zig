@@ -28,6 +28,7 @@ pub const Route = routes.Route;
 pub const RouteKind = routes.RouteKind;
 pub const Match = routes.Match;
 pub const route_pattern = routes.route_pattern;
+pub const page_types = @import("template/page_types.zig");
 pub const route_kind = routes.route_kind;
 pub const match_pattern = routes.match_pattern;
 pub const substitute = routes.substitute;

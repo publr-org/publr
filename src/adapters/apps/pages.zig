@@ -383,7 +383,7 @@ fn render(
 
     if (buildable) {
         if (build.built_page(app, ctx.arena, full_path)) |html| {
-            return serve_built(app, request, response, ctx, status, full_path, html);
+            return serve_built(app, route, request, response, ctx, status, full_path, html);
         }
     }
 
@@ -408,7 +408,7 @@ fn render(
                 if (build.built_page(app, ctx.arena, full_path)) |html| {
                     try response.set_header("X-Publr-Built", "on-visit");
 
-                    return serve_built(app, request, response, ctx, status, full_path, html);
+                    return serve_built(app, route, request, response, ctx, status, full_path, html);
                 }
             }
 
@@ -494,9 +494,10 @@ fn render(
                 return err;
             };
 
-            const marked = try dev_marked(app, ctx.arena, html);
+            const content_type = engine.page_types.of_pattern(route.pattern);
+            const marked = try dev_marked(app, ctx.arena, content_type, html);
 
-            try response.set_body(status, "text/html; charset=utf-8", marked);
+            try response.set_body(status, content_type, marked);
 
             return;
         }
@@ -524,18 +525,25 @@ fn render(
         try apps_adapter.serve_as(response, app, .render);
     }
 
-    const shown = if (by_reader) try dev_marked(app, ctx.arena, html) else html;
+    const content_type = engine.page_types.of_pattern(route.pattern);
+    const shown = if (by_reader) try dev_marked(app, ctx.arena, content_type, html) else html;
 
-    try response.set_body(status, "text/html; charset=utf-8", shown);
+    try response.set_body(status, content_type, shown);
 }
 
 /// Under `--dev`, a page drawn for each visitor because it reads gated content says so on
 /// itself, beside the islands' outlines: what it costs and how to keep it built.
-fn dev_marked(app: *const App, arena: std.mem.Allocator, html: []const u8) ![]const u8 {
+fn dev_marked(
+    app: *const App,
+    arena: std.mem.Allocator,
+    content_type: []const u8,
+    html: []const u8,
+) ![]const u8 {
     std.debug.assert(html.len > 0);
     std.debug.assert(app.css.len > 0);
 
-    if (!app.options.dev) {
+    // Only a page a browser draws can carry the mark.
+    if (!app.options.dev or !engine.page_types.is_html(content_type)) {
         return html;
     }
 
@@ -556,6 +564,7 @@ const per_visitor_mark = "<div data-publr-dev=\"per-visitor\" style=\"position:f
 /// middleware may answer each visitor differently (sign in first, onboarding done).
 fn serve_built(
     app: *App,
+    route: *const engine.Route,
     request: *Request,
     response: *Response,
     ctx: *HttpContext,
@@ -572,7 +581,9 @@ fn serve_built(
 
     try edge.tag(response, app, ctx.arena, full_path);
 
-    return apps_adapter.serve_file(request, response, app, status, html, cache);
+    const content_type = engine.page_types.of_pattern(route.pattern);
+
+    return apps_adapter.serve_file(request, response, app, status, content_type, html, cache);
 }
 
 /// A page whose reads depend on who reads it: this visitor's alone, never kept by a cache
@@ -627,7 +638,9 @@ pub fn not_found(
             .max_age = page_max_age,
         };
 
-        return apps_adapter.serve_file(request, response, app, .not_found, html, cache);
+        const kind = engine.page_types.html;
+
+        return apps_adapter.serve_file(request, response, app, .not_found, kind, html, cache);
     }
 
     try apps_adapter.serve_as(response, app, .render);
