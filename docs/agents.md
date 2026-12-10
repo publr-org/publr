@@ -81,7 +81,8 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
 - **Look at what you built** before you hand it over: `publr --env <name> screenshot
   /<path>` draws the page in Chrome, Chromium, Edge or Brave on this computer and prints the
   PNG's path; open the file. `--width 390` is a phone's, `--full` the whole page, `--dark` its
-  dark look. On a site on this computer only.
+  dark look, `--out <file.png>` where it goes (else each shot of a page at one width
+  replaces the last). On a site on this computer only.
   Find: screenshot, see the page, look at the design, check how it looks, picture of the page
 - **Done:** end with the `review` link, as it is, in your last message, and say what you
   changed. `publr open <review>` opens it in your person's browser, signed in; anyone signed
@@ -348,10 +349,13 @@ never content: `getEntry` and `getCollection` refuse it.
   `guestbook.entry`; a `.validate` on it checks rules across fields on every write) and
   gives `get(ctx, id, .{})`, `find_one(ctx, .field, value)` (null when none), `many`,
   `create(ctx, value)` (answers the id), `save(ctx, held, .{ .field = value })` (only the
-  fields you give), `delete`, and `transition` (a named transition of its flow). Never
+  fields you give), `delete`, and `transition` (a named transition of its flow). A content
+  record your code creates is a draft, its flow's first status: no page or visitor sees
+  it until `transition(ctx, held, .publish)`, and `save` never changes its status. Never
   build JSON text by hand. Anything more is a GROQ query: `publr.query.prepare(text, .{})`,
   then `execute(ctx, Result, .{ .name = value })`, its `$names` checked against the struct
   when it compiles.
+  Find: plugin record, create a record from code, publish a record, record is a draft, not visible on the page
 - **Reach the rest of Publr through `ctx.call`,** with an operation's type: every one
   `publr --help` lists is there, under `publr.operations` (`publr.operations.user.AddType`),
   and the plugin's own operations by their definitions (`ctx.call(Sign, in)`). The plugin's
@@ -376,7 +380,62 @@ never content: `getEntry` and `getCollection` refuse it.
   reads `{ state, data, error }`: `pending` until the queue answers, then `answered` or
   `failed`; the island is drawn again by itself as each answer arrives. Draw all three
   states. Never keep a copy of the other server's data to avoid this: read it live this
-  way.
+  way. The whole of it, a plugin `weather` and its island:
+  ```zig
+  pub const NowIn = struct {
+      /// Degrees north
+      latitude: f64,
+      /// Degrees east
+      longitude: f64,
+  };
+  pub const NowOut = struct {
+      /// Degrees Celsius
+      temperature: f64,
+  };
+
+  /// What the weather is now where the visitor asked.
+  fn now(ctx: *publr.QueueCtx, in: NowIn) publr.Error!NowOut {
+      const url = try std.fmt.allocPrint(ctx.arena(), "https://api.example.com/now?" ++
+          "latitude={d}&longitude={d}", .{ in.latitude, in.longitude });
+      // `.method`, `.headers`, `.body` (or `.form`) and `.basic` when the call needs them.
+      const answer = try ctx.fetch(.{ .url = url });
+
+      if (answer.status != 200) {
+          return error.Unavailable;
+      }
+
+      const Answer = struct { temperature: f64 };
+      const read = std.json.parseFromSliceLeaky(Answer, ctx.arena(), answer.body, .{
+          .ignore_unknown_fields = true,
+      }) catch |err| switch (err) {
+          error.OutOfMemory => return error.OutOfMemory,
+          else => return error.Unavailable,
+      };
+
+      return .{ .temperature = read.temperature };
+  }
+
+  pub const Now = publr.job.define(NowIn, .{
+      .name = "now",
+      .ephemeral = true,
+      .timeout_ms = 10_000,
+      .run = now,
+  });
+  // In `publr.plugin.define`: `.jobs = &.{Now}` and the permission
+  // `.{ .key = "http.fetch", .domains = &.{"api.example.com"}, .reason = "Reads the weather" }`.
+  ```
+  ```astro
+  ---
+  // components/Weather.dynamic.publr, placed with <Weather dynamic />
+  const now = Publr.request.call('weather.now', { latitude: 52.23, longitude: 21.01 });
+  ---
+  {now.state === 'pending' && <p>Checking the weather…</p>}
+  {now.state === 'answered' && <p>{now.data.temperature} °C</p>}
+  {now.state === 'failed' && <p>The weather is not available now</p>}
+  ```
+  `http.fetch` waits for your person's approval before the first call; until then the
+  island reads `failed`.
+  Find: fetch an API, call an outside service, weather, exchange rates, show live data from another server, ctx.fetch, http.fetch
 - **Islands that stay current, never by polling.** `<X dynamic live />` is drawn again the
   moment what it read changes, whoever changed it (the server tells the page over one
   WebSocket). From the page: `await Publr.call('cart.add', input)` runs the app's
@@ -573,7 +632,9 @@ work for.
 
 - **Scripts are yours to add.** Pages are `.publr` templates; their behaviour (a slider,
   a menu, a whole framework) can be any JavaScript in the app's `public/`, linked from a
-  layout (`<script src="/learn/slider.js" defer></script>` for an app at `/learn`). Markup
+  layout (`<script src="/slider.js" defer></script>`). A `src` or `href` is a literal
+  address, never an expression; one starting with `/` gets the app's mount and a branch's
+  prefix by itself (`/learn/slider.js` for an app at `/learn`). Markup
   printed with `set:html` is sanitized, so a script goes in a template or `public/`, never
   in a record. The admin is on an origin of its own, so a page's scripts never act as
   someone signed in to it: they see the real page. The admin's previews show pages in a
@@ -962,7 +1023,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   record's terms, and
   `*[_type == "dish" && $id in section]` lists the records filed under one. A Private
   taxonomy's terms are for the roles it names, an internal one's never for pages; a page
-  that reads terms is rebuilt when one changes. A term is a draft until `publr term publish
+  that reads terms is rebuilt when one changes, as a page is when any record it read
+  changes, a plugin's included. A term is a draft until `publr term publish
   --id <id>`; pages see only live ones.
 - **A page per term.** `content/topics/[slug].publr` is a page for each live term of
   `topic`: `const topic = Publr.build.getEntry({ type: 'topic' });` reads the term at that
@@ -1018,11 +1080,15 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   rarely all read (`content/blog/[slug].isr.publr`): the build stays short. `publr serve`
   builds the rest ahead of time, and after a change drops the pages it reached, each built
   again on its next visit; `publr serve --dev` builds every page on its first visit.
-- **Per request.** A page named `<name>.dynamic.publr` renders for each visitor and may
-  read `Publr.request` (`session`, `getCollection`, `call('app.<plugin>.<verb>', input)`
-  for a read that allows it, answered as `.data`). A call that is refused or fails
+- **Per request.** A page named `<name>.dynamic.publr` renders for each visitor and reads
+  through `Publr.request`: every `Publr.build` read is there by the same name (`query`,
+  `getCollection`, `settings`, `base`, `baseUrl`, `media`, ...), and what only a request
+  knows: `session`, `visitor`, `param('<name>')` (the address's query string), `header`,
+  `cookie`, and `call('app.<plugin>.<verb>', input)` for a read that allows it, answered as
+  `.data`. A call that is refused or fails
   answers an empty `data` (`{}`) and the page still renders, so draw from
   `read.data.name ?? ""`.
+  Find: dynamic page, page per visitor, settings in a dynamic page, query string, Publr.request
 - **Forms.** A form posts its fields, named as the operation's input, to
   `<mount>/_actions/app.<plugin>.<verb>`; a hidden `redirect` field (a path on this site)
   is where it goes after, else back to the page, with `?error=<Name>` added when refused.
@@ -1039,6 +1105,10 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   own; `prerender={false}` leaves it empty, for an island too large to repeat in every page
   or whose anonymous copy would mislead ("Your cart is empty"). Draw a part that waits (a
   job's `call` reading `pending`) at the size it will have when answered.
+- **What an island is given.** Its props are string literals (`<Weather city="Warsaw"
+  dynamic />`): its file is built once and shared by every page that places it. A dynamic
+  island sees its own address, not the page's query string. A page whose words depend on
+  its address (`?city=`) is a `.dynamic.publr` page reading `Publr.request.param('city')`.
 - **Interactive components** (`interactive/*.ptsx`, PJSX that keeps state in the browser)
   are built when the app loads. `middleware.zig` still needs a build of Publr: an app
   loaded from a folder has none. For code on the server, a plugin.
