@@ -946,9 +946,10 @@ pub const plugin = publr.plugin.define(manifest, .{
 - **The options** are struct fields: a misspelt one fails the build. Every part is written
   out where it is used (`.records = &.{Entries}`, `.operations = &.{List}`); Publr never
   looks inside a file for a name.
-- **Decided but not built.** `register_components` is no option of `define` yet, so naming
-  it fails the build. Outside search engines and field editors in the plugin frame come
-  with later gates too.
+- **No slots.** A plugin never puts markup into an app's pages by itself: it ships
+  components (`components/<Name>.publr`), and the app imports and places them
+  (`plugin:<name>/<Name>`). Outside search engines and field editors in the plugin frame
+  come with later gates.
 
 ### Operations
 

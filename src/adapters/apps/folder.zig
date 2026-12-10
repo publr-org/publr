@@ -131,7 +131,9 @@ pub fn slotted(
     const out = try arena.dupe(Spec, specs);
 
     for (out) |*spec| {
-        spec.slotted = slotted_in(spec.templates);
+        // A plugin's component may leave a slot of its own (shipping's `Details`), and
+        // changes with the plugin: an app importing one is loaded again as one with a slot.
+        spec.slotted = slotted_in(spec.templates) or imports_plugin(spec.templates);
         spec.templates = try imported.with_imported(
             arena,
             io,
@@ -170,12 +172,23 @@ fn any_plugin_import(specs: []const Spec) bool {
     std.debug.assert(specs.len <= spec_module.apps_max);
 
     for (specs) |spec| {
-        for (spec.templates) |template| {
-            if (std.mem.indexOf(u8, template.data, "'plugin:") != null or
-                std.mem.indexOf(u8, template.data, "\"plugin:") != null)
-            {
-                return true;
-            }
+        if (imports_plugin(spec.templates)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// Whether any of `templates` may import a plugin's component.
+fn imports_plugin(templates: []const File) bool {
+    std.debug.assert(templates.len <= templates_max);
+
+    for (templates) |template| {
+        if (std.mem.indexOf(u8, template.data, "'plugin:") != null or
+            std.mem.indexOf(u8, template.data, "\"plugin:") != null)
+        {
+            return true;
         }
     }
 

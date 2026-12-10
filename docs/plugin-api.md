@@ -80,8 +80,8 @@ A missing one fails the build and says where it goes.
 
 Any other option is a build error.
 
-Decided but not built: `register_components`. Outside search engines and field editors in the
-plugin frame come with later gates too.
+A plugin never fills places in an app's pages: it ships components the app imports. Outside
+search engines and field editors in the plugin frame come with later gates.
 
 ## Manifest
 

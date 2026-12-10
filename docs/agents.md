@@ -448,8 +448,11 @@ never content: `getEntry` and `getCollection` refuse it.
   `.translates = "notes"` and `.locale = "pl"` and which brings only
   `.translations = &.{.{ .locale = "pl", .label = "Polski", .po = @embedFile("i18n/pl.po") }}`,
   a gettext file whose `msgid`s are those English words.
-- **Not built yet.** There is no `register_components` option and no outside search engine
-  for plugins. When a feature needs one, tell the person what is missing.
+- **A plugin's UI goes where the app places it.** Plugins ship components; to show one,
+  import it in the app (`import GiftWrap from 'plugin:gift_wrap/GiftWrap'`) and place it.
+  No plugin adds itself to pages, apart from head and end-of-body pieces (`site.output`).
+  There is no outside search engine for plugins yet; when a feature needs one, tell the
+  person what is missing.
 
 ## How to build well
 
