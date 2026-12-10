@@ -93,6 +93,11 @@ pub fn with_imported(
 /// Reading `props` whole runs it as JavaScript, which takes any prop.
 const stand_in = "---\nconst given = Object.keys(props);\n---\n<slot />";
 
+/// A `.dynamic` component's stand-in reads the request too, as one that reads nothing is refused
+/// as `.dynamic`, and draws nothing: a dynamic island takes no children.
+const stand_in_dynamic = "---\nconst given = Object.keys(props);\n" ++
+    "const session = Publr.request.session;\n---\n";
+
 /// `files` with a stand-in for every component they import from a plugin not among `present`:
 /// one that takes any props and draws what it is given (`<slot />`). The build's check of its apps
 /// (`publr check-apps`) runs before any plugin is installed, so an app that imports an
@@ -137,9 +142,11 @@ pub fn with_stand_ins(
                 return error.TooManyTemplates;
             }
 
+            const dynamic = std.mem.endsWith(u8, target, ".dynamic.publr");
+
             try out.append(arena, .{
                 .path = target,
-                .data = stand_in,
+                .data = if (dynamic) stand_in_dynamic else stand_in,
             });
         }
     }
@@ -269,14 +276,21 @@ test "a component from a plugin not present stands in; a present plugin's is lef
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const page = "---\nimport Frame from 'plugin:customers/AccountFrame';\n" ++
-        "import Card from 'plugin:products/Card';\n---\n<Frame><Card /></Frame>";
+        "import Card from 'plugin:products/Card';\n" ++
+        "import Mine from 'plugin:affiliates/AffiliateAccount.dynamic';\n---\n" ++
+        "<Frame><Card /><Mine dynamic /></Frame>";
     const own = [_]File{.{
         .path = "content/index.publr",
         .data = page,
     }};
     const files = try with_stand_ins(arena, &own, &.{"products"}, 16);
 
-    try std.testing.expectEqual(@as(usize, 2), files.len);
+    try std.testing.expectEqual(@as(usize, 3), files.len);
     try std.testing.expectEqualStrings("plugin:customers/AccountFrame.publr", files[1].path);
     try std.testing.expectEqualStrings(stand_in, files[1].data);
+    try std.testing.expectEqualStrings(
+        "plugin:affiliates/AffiliateAccount.dynamic.publr",
+        files[2].path,
+    );
+    try std.testing.expectEqualStrings(stand_in_dynamic, files[2].data);
 }
