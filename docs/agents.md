@@ -442,6 +442,13 @@ never content: `getEntry` and `getCollection` refuse it.
   ```
   `http.fetch` waits for your person's approval before the first call; until then the
   island reads `failed`.
+  You need not wait to see the page with data: on a test site (`http://localhost`),
+  `publr --as-admin job run --job weather.refresh --fetched forecast.json` runs one run of a
+  job now, each of its fetches answered from the file and never sent, so no approval is
+  needed. The file is a list, `[{ "url": "https://api.example.com/now*", "body": "{\"temperature\":21}" }]`
+  (`status` 200 unless given; a `url` ending in `*` answers every address it starts); a job
+  that takes input gets `--input '{...}'`. What the run writes (the copy a repeating job
+  keeps) shows on the page as it will; the plugin's log marks each answer `stubbed`.
   Find: fetch an API, call an outside service, weather, exchange rates, show live data from another server, ctx.fetch, http.fetch, refreshed every hour, keep a copy, sync on a schedule
 - **Islands that stay current, never by polling.** `<X dynamic live />` is drawn again the
   moment what it read changes, whoever changed it (the server tells the page over one
@@ -699,7 +706,8 @@ cart) is tried by moving the site's clock:
 `publr --as-admin project set_clock --ahead_ms 2678400000` (31 days on), `--at_ms <ms>` (a
 moment), `--reset` (back to the wall clock). `ctx.now()`, queued work's moments and the
 queue worker read it, so what falls due runs. Only on a test site: one on this computer,
-served over plain http; sign-ins keep the wall clock.
+served over plain http at `localhost` (or a name under it, `127.*`); sign-ins keep the wall
+clock.
 
 ## Admin pages for a plugin
 

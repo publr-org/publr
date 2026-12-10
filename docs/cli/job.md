@@ -12,3 +12,22 @@ with `job answer`. Back to the [CLI reference](../cli.md).
 |---|---|
 | `job list [--after <next>]` | The jobs waiting to run, soonest first, then the ones that failed for good, a page of 200 at a time: `next` continues it |
 | `job answer --id <id>` | What queued work someone waits on answered: `waiting` until it lands, then `done` with its answer, or `failed` with why. Only whoever asked reads it; kept a day |
+| `job run --job <plugin>.<job> --fetched <file> [--input <json>]` | The local operator's (`--as-admin`), on a test site only (as `project set_clock`): one run of the job now, each `http.fetch` its plugin sends answered from the file and never sent, so no `http.fetch` grant is needed yet |
+
+## `run`
+
+Try a job that calls another server before its `http.fetch` grant is approved, and see what
+it writes on the page. The file is a JSON list of up to 32 answers, each an address, a status
+(200 unless given) and a body; an address ending in `*` answers every address it starts, the
+longest first after an exact one. An address the list does not name fails the fetch
+(`NotStubbed`). The answers are that run's alone: every other run, and every other plugin the
+run calls, fetches as it would. The plugin's log shows each answer as `stubbed`. Refused
+(`NotATestSite`) anywhere but a test site: on this computer, served over plain http at a
+name for this machine, not hosted, not a copy.
+
+```
+$ cat forecast.json
+[{ "url": "https://api.example.com/v1/forecast*", "body": "{\"temperature\":21}" }]
+$ publr --as-admin job run --job weather.refresh --fetched forecast.json
+{}
+```

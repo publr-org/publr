@@ -87,7 +87,8 @@ $ publr --as-admin project move_app --from www --to site
 A test site's clock, to try time-driven work end to end: "it is now 11 January", and a
 payment request is overdue, a monthly job runs, a job queued for a moment runs. Only on a test
 site: one on this computer, not hosted, not a copy (`PUBLR_COPY`), served over plain http
-while `serve` runs (the same switch that makes `serve` development). Everywhere else the
+at a name for this machine (`localhost`, a name under it, `127.*`, `[::1]`) while `serve`
+runs. A site behind a proxy started at a plain `http://` name of its own is not one. Everywhere else the
 clock is the wall clock and `set_clock` is refused (`NotATestSite`). Administrators only.
 
 `set_clock` takes one of: `--at_ms` (the site's time from now on, ms since 1970),

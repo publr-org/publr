@@ -285,6 +285,7 @@ test "a hold's expiry voids it once the clock passes it; posting it then is refu
     };
 
     project.outside.production = false;
+    project.outside.on_this_computer = true;
 
     const arena = scenario.harness.fixed.allocator();
     var system = identity.context(&project, arena, .system);

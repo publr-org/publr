@@ -109,6 +109,12 @@ pub fn core_policy(ctx: *const Ctx, request: Request, roles: []const Role) opera
         return Grant.allow_all;
     }
 
+    // A test site's stubbed run (`job.run --fetched`): its `http.fetch` answers from the stubs
+    // alone, never the network, so the grant waiting for approval is not needed yet.
+    if (stubbed_fetch(ctx, request.operation_name)) {
+        return Grant.allow_all;
+    }
+
     return switch (ctx.caller) {
         .anonymous => anonymous_grant(request, .{}),
         .user => |user| role_grant(roles, user.roles, request, user.id),
@@ -150,6 +156,25 @@ fn person_grant(ctx: *const Ctx, request: Request, roles: []const Role) operatio
     const person = plugin.on_behalf_of orelse "";
 
     return role_grant(roles, plugin.roles orelse &.{}, request, person);
+}
+
+/// `http.fetch` sent by the plugin whose queued run carries stubbed answers, on a test site;
+/// never another plugin the run calls.
+fn stubbed_fetch(ctx: *const Ctx, operation_name: []const u8) bool {
+    std.debug.assert(operation_name.len > 0);
+    std.debug.assert(ctx.fetched.len == 0 or ctx.job.len > 0);
+
+    if (ctx.fetched.len == 0 or !ctx.test_clock) {
+        return false;
+    }
+
+    const plugin = switch (ctx.caller) {
+        .plugin => |caller| caller.name,
+        else => ctx.plugin,
+    };
+
+    return std.mem.eql(u8, operation_name, "http.fetch") and
+        @import("../model/fetched.zig").sent_by_runner(ctx.job, plugin);
 }
 
 fn own_data(operation_name: []const u8) bool {

@@ -14,6 +14,17 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:project.set_clock`
+
+A test site is now one served over plain http at a name for this machine (`localhost`, a
+name under it, `127.*`, `[::1]`), besides not hosted and not a copy. A server started at a
+plain `http://` name of its own (behind a TLS proxy) counted as one before; there
+`set_clock` is now refused with `NotATestSite` and the clock stays the wall clock.
+
+Before: `publr serve --url http://shop.example.com` let `project set_clock` move the clock.
+
+After: serve the test site at `http://localhost:<port>` (or `http://shop.localhost`).
+
 ### `sdk:ctx.enqueue`
 
 Gone, with `ctx.enqueue_at`: `ctx.queue(Job, in, .{})` queues a run, `.{ .at = time }` for

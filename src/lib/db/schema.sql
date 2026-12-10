@@ -776,7 +776,9 @@ CREATE TABLE IF NOT EXISTS job_queue (
     -- The `job_answers` row its result is kept in; empty for a job that returns nothing.
     ticket        TEXT NOT NULL DEFAULT '',
     -- The run of background work a job declared with `.work` reports to; 0 for none yet.
-    work          INTEGER NOT NULL DEFAULT 0
+    work          INTEGER NOT NULL DEFAULT 0,
+    -- A test run's stubbed outside answers (`job.run --fetched`), JSON; empty for every other.
+    fetched       TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE INDEX IF NOT EXISTS job_queue_due ON job_queue (state, due_at);
 

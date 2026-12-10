@@ -1319,7 +1319,10 @@ once it passes. `queued_at` is when it was queued. `timeout_at` is when a run a 
 on is cancelled unfinished, retries included (30 seconds; 0 for every other run). `ticket`
 names the `job_answers` row its result is kept in, for a job that returns a value; empty
 otherwise. `work` is the run of background work a job declared with `.work` reports to
-(started when it is queued, or when one on a `.schedule` runs); 0 otherwise. Indexed on `(state,
+(started when it is queued, or when one on a `.schedule` runs); 0 otherwise. `fetched` holds
+the stubbed outside answers a test site's `job.run --fetched` gave one run (a JSON list of
+address, status and body): its `http.fetch` answers from them, never the network; empty for
+every other run. Indexed on `(state,
 due_at)`, the read each pass makes.
 
 ## `job_answers`

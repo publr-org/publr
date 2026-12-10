@@ -30,6 +30,8 @@ pub const Claimed = struct {
     ticket: []const u8,
     /// The run of background work it reports to (its `.work`); 0 for none yet.
     work: i64,
+    /// Its stubbed outside answers (`job.run --fetched`); empty for every other run.
+    fetched: []const u8,
 };
 
 pub const Queued = struct {
@@ -47,6 +49,8 @@ pub const Queued = struct {
     ticket: []const u8 = "",
     /// The run of background work it reports to, for a job with `.work`.
     work: i64 = 0,
+    /// Stubbed outside answers for this run alone, from a test site's `job.run --fetched`.
+    fetched: []const u8 = "",
 };
 
 pub fn push(connection: *db.Db, job: Queued) db.Error!void {
@@ -55,7 +59,7 @@ pub fn push(connection: *db.Db, job: Queued) db.Error!void {
 
     var insert = try connection.prepare(
         "INSERT INTO job_queue (plugin, name, input, due_at, queued_at, language, timeout_at, " ++
-            "ticket, work) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "ticket, work, fetched) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     );
     defer insert.finalize();
 
@@ -68,6 +72,7 @@ pub fn push(connection: *db.Db, job: Queued) db.Error!void {
     try insert.bind_int(7, job.timeout_at_ms);
     try insert.bind_text(8, job.ticket);
     try insert.bind_int(9, job.work);
+    try insert.bind_text(10, job.fetched);
     try insert.exec();
 }
 
@@ -109,7 +114,8 @@ pub fn claim(
         "UPDATE job_queue SET claimed_until = ?1 + ?2 WHERE id IN (SELECT id FROM job_queue " ++
             "WHERE state = 'waiting' AND due_at <= ?1 AND claimed_until <= ?1 " ++
             "ORDER BY due_at, id LIMIT ?3) " ++
-            "RETURNING id, plugin, name, input, attempts, language, timeout_at, ticket, work",
+            "RETURNING id, plugin, name, input, attempts, language, timeout_at, ticket, work, " ++
+            "fetched",
     );
     defer update.finalize();
 

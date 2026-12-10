@@ -107,6 +107,10 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                     return error.OutOfMemory;
                 defer ctx.job = "";
 
+                // Its stubbed outside answers, its own alone: the next run has its own or none.
+                ctx.fetched = job.fetched;
+                defer ctx.fetched = "";
+
                 // Its `ctx.t` speaks the language it was queued with, else the site's.
                 const before = ctx.language;
 

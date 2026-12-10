@@ -42,6 +42,21 @@ pub fn refused_because(
     add(ctx, plugin, .warn, text);
 }
 
+/// A request a test run answered from its stubs (`job.run --fetched`): it never left.
+pub fn stubbed(ctx: *Ctx, plugin: []const u8, method: []const u8, uri: std.Uri, status: u16) void {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(status >= 100 and status <= 599);
+
+    const text = std.fmt.allocPrint(ctx.arena, "{s} {s}{s} {d} stubbed", .{
+        method,
+        guards.host_text(uri),
+        guards.path_text(uri),
+        status,
+    }) catch return; // Dropped error: a log line is best effort.
+
+    add(ctx, plugin, .info, text);
+}
+
 /// Each hop a request took: what it answered, or why it was refused or failed; the time on
 /// the last.
 pub fn hops(

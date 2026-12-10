@@ -304,6 +304,7 @@ pub const operations = [_]type{
     List,
     Answer,
     RunAgain,
+    @import("job_run.zig").Run,
     Schedule,
     SetTimeZone,
     TimeZone,

@@ -18,6 +18,7 @@ pub const stream = @import("http_stream.zig");
 /// A request given up on after its time limit: for host code calling its own servers.
 pub const timed = @import("http_timed.zig");
 const form_parts = @import("http_form.zig");
+const stubbed = @import("http_stubbed.zig");
 const guards = @import("http_guard.zig");
 const downloads = @import("http_download.zig");
 const request_log = @import("http_log.zig");
@@ -53,6 +54,11 @@ pub const Fetch = struct {
         std.debug.assert(headers_max > 0);
 
         const fetcher = fetcher_of(ctx) orelse return error.Denied;
+
+        // A test site's stubbed run: its own plugin's fetches never leave the machine.
+        if (stubbed.applies(ctx, fetcher.name)) {
+            return stubbed.answer(ctx, fetcher.name, in);
+        }
 
         // Nothing a request waits on reaches another server, but a sign-in provider's
         // exchange, within its own time.

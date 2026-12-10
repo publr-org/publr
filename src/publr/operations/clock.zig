@@ -3,9 +3,9 @@
 //! overdue, a monthly job runs, VAT falls due on a due date). A plugin's `ctx.now()`
 //! (compiled in and installed), the moments queued work waits for and the queue worker all read
 //! the site's time. Only on a test site: one that is not hosted, not a copy (`PUBLR_COPY`)
-//! and, while `serve` runs, served over plain http, the switch `serve` already reads as
-//! development. Everywhere else the clock is the wall clock and moving it is refused.
-//! Sign-ins and sessions keep the wall clock.
+//! and, while `serve` runs, served over plain http at a name for this machine (`localhost`, a
+//! name under it, `127.*`, `[::1]`). Everywhere else the clock is the wall clock and moving it
+//! is refused. Sign-ins and sessions keep the wall clock.
 const operation = @import("../operation.zig");
 
 pub const Clock = struct {
@@ -41,7 +41,8 @@ pub const SetClock = struct {
     pub const description = "Move a test site's clock: to a time, ahead, or back";
     pub const details =
         \\Administrators only, on a test site only: one on this computer, not hosted, not a
-        \\copy, and served over plain http while `serve` runs; refused elsewhere. `at_ms` sets
+        \\copy, and served over plain http at a name for this machine (`localhost`, a name under
+        \\it, `127.*`, `[::1]`) while `serve` runs; refused elsewhere. `at_ms` sets
         \\the site's time (ms since 1970), `ahead_ms` moves it on by that many ms, `reset`
         \\puts it back on the wall clock; from then on it runs as the wall clock does. A
         \\plugin's `ctx.now()`, the moments queued work waits for and the queue worker read it, so

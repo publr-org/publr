@@ -21,6 +21,10 @@ pub const Rule = struct {
     own_addresses: []const IpAddress = &.{},
     /// How calls leave: straight out, not at all, or through the host's proxy.
     egress: egress.Egress = .direct,
+    /// Served on this computer only: not hosted, plain http, at a name for this machine.
+    /// What makes a test site (a moved clock, stubbed outside answers), never `production`
+    /// alone: a server behind a TLS proxy may be started at a plain `http://` name.
+    on_this_computer: bool = false,
 };
 
 /// How many of the machine's own addresses a rule keeps.
@@ -29,6 +33,7 @@ pub const own_addresses_max: u32 = 32;
 /// The rule for a server whose site answers at `site_origin`, its own hosts `own_hosts`:
 /// production on a hosting service (`hosted`) or when the site is not served over plain
 /// http (the switch a session cookie's `Secure` follows); a laptop's `serve` is development.
+/// On this computer only when, besides, the site's host is a name for this machine.
 pub fn rule_of(hosted: bool, site_origin: []const u8, own_hosts: []const []const u8) Rule {
     std.debug.assert(own_hosts.len <= 16);
     std.debug.assert(site_origin.len <= 64 << 10);
@@ -38,6 +43,7 @@ pub fn rule_of(hosted: bool, site_origin: []const u8, own_hosts: []const []const
     return .{
         .production = hosted or !plain,
         .own_hosts = own_hosts,
+        .on_this_computer = !hosted and plain and this_machine(host_of_origin(site_origin)),
     };
 }
 
@@ -103,7 +109,11 @@ pub fn host_of_origin(origin: []const u8) []const u8 {
     std.debug.assert(origin.len <= 64 << 10);
 
     const after_scheme = if (std.mem.indexOf(u8, origin, "://")) |at| origin[at + 3 ..] else origin;
-    const end = std.mem.indexOfAny(u8, after_scheme, ":/") orelse after_scheme.len;
+    // An IPv6 address keeps its brackets: `[::1]` from `http://[::1]:8080`.
+    const bracketed = std.mem.startsWith(u8, after_scheme, "[");
+    const closing = if (bracketed) std.mem.indexOfScalar(u8, after_scheme, ']') else null;
+    const end = if (closing) |at| at + 1 else std.mem.indexOfAny(u8, after_scheme, ":/") orelse
+        after_scheme.len;
 
     return after_scheme[0..end];
 }
@@ -417,6 +427,17 @@ test "a hosted or https site is production; a plain http one is development" {
     try std.testing.expect(rule_of(false, "https://shop.example.com", &.{}).production);
     try std.testing.expect(rule_of(false, "", &.{}).production);
     try std.testing.expect(!rule_of(false, "http://127.0.0.1:8080", &.{}).production);
+
+    try std.testing.expect(rule_of(false, "http://127.0.0.1:8080", &.{}).on_this_computer);
+    try std.testing.expect(rule_of(false, "http://shop.localhost", &.{}).on_this_computer);
+    try std.testing.expect(rule_of(false, "http://[::1]:8080", &.{}).on_this_computer);
+    // Behind a TLS proxy, started at a plain name: development, yet not a test site.
+    try std.testing.expect(!rule_of(false, "http://shop.example.com", &.{}).production);
+    try std.testing.expect(!rule_of(false, "http://shop.example.com", &.{}).on_this_computer);
+    try std.testing.expect(!rule_of(true, "http://shop.publr.localhost", &.{}).on_this_computer);
+    try std.testing.expect(!rule_of(false, "https://localhost", &.{}).on_this_computer);
+    try std.testing.expect(!rule_of(false, "", &.{}).on_this_computer);
+
     const admin = host_of_origin("http://admin.localhost:8080");
 
     try std.testing.expectEqualStrings("admin.localhost", admin);

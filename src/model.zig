@@ -73,6 +73,7 @@ pub const field_filter = @import("model/field_filter.zig");
 pub const data_view = @import("model/data_view.zig");
 pub const query = @import("model/query.zig");
 pub const outside = @import("model/outside.zig");
+pub const fetched = @import("model/fetched.zig");
 pub const permission = @import("model/permission.zig");
 pub const sandboxed_plugin = @import("model/sandboxed_plugin.zig");
 pub const site_script = @import("model/site_script.zig");

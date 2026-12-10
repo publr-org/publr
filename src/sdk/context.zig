@@ -385,6 +385,10 @@ pub const Ctx = struct {
     /// The queued job running (`<plugin>.<name>`): the author of what it changes. Empty
     /// outside a job.
     job: []const u8 = "",
+    /// The stubbed outside answers of the queued run going now (`job.run --fetched`), as the
+    /// queue keeps them: its `http.fetch` answers from these on a test site, never the
+    /// network. Empty for every other run.
+    fetched: []const u8 = "",
     /// The queued run's write (`sdk/job_write.zig`), while a job or an `on` hook runs.
     job_write: ?*@import("job_write.zig").JobWrite = null,
     /// The run of background work the job running now reports to (its `.work`); 0 for none.
@@ -483,8 +487,8 @@ pub const Ctx = struct {
     /// This process is a copy of the site, an environment or a branch, not the site itself:
     /// said by the plugin that keeps copies. A `write` device publishes freely here.
     on_copy: bool = false,
-    /// This process may move the site's clock (`operations/clock.zig`): a test site, never
-    /// production or a copy.
+    /// A test site (`operations/clock.zig`): its clock may move and a job may run on stubbed
+    /// outside answers. Never hosted, a copy, or served anywhere but this computer.
     test_clock: bool = false,
     /// Where plugins' outside calls may go: production (the default) refuses local and
     /// private addresses and the server's own hosts; a laptop's `serve` over plain http

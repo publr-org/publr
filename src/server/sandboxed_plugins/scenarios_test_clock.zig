@@ -8,6 +8,7 @@ const registry = @import("../registry.zig");
 const job_queue = @import("../../store/job_queue.zig");
 const plugin_log = @import("../../operations/plugin/log.zig");
 const clock = @import("../../operations/clock.zig");
+const outside = @import("../../model/outside.zig");
 const identity = @import("../../adapters/rest/identity.zig");
 const queued_jobs = @import("../queued_jobs.zig");
 const scenarios = @import("scenarios.zig");
@@ -32,6 +33,7 @@ fn project_of(scenario: *Scenario) Project {
 
     // Served over plain http on this computer: development, a test site.
     project.outside.production = false;
+    project.outside.on_this_computer = true;
     std.debug.assert(project.test_clock());
 
     return project;
@@ -136,7 +138,7 @@ test "a test site's clock moves: contexts read it, a queued job runs once it pas
     try std.testing.expect(project.now_ms() < wall + day_ms);
 }
 
-test "production and a copy keep the wall clock and refuse to move it" {
+test "production, a copy and a site served elsewhere keep the wall clock and refuse to move it" {
     var scenario: Scenario = undefined;
     try scenario.init();
     defer scenario.deinit();
@@ -158,11 +160,15 @@ test "production and a copy keep the wall clock and refuse to move it" {
     }));
 
     project.on_copy = false;
-    project.outside.production = true;
-    try std.testing.expect(project.now_ms() < wall + day_ms);
-    try std.testing.expectError(error.Failed, set_clock(&project, .{
-        .ahead_ms = day_ms,
-    }));
+
+    // Production, and a server behind a TLS proxy started at a plain name of its own.
+    for ([_][]const u8{ "https://shop.example.com", "http://shop.example.com" }) |site| {
+        project.outside = outside.rule_of(false, site, &.{});
+        try std.testing.expect(project.now_ms() < wall + day_ms);
+        try std.testing.expectError(error.Failed, set_clock(&project, .{
+            .ahead_ms = day_ms,
+        }));
+    }
 }
 
 test "a time past what the clock holds is refused; a stored one past it is read within it" {

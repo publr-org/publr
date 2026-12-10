@@ -47,6 +47,11 @@ pub fn up(connection: *db.Db) db.Error!void {
         try connection.exec("ALTER TABLE job_queue ADD COLUMN work INTEGER NOT NULL DEFAULT 0");
     }
 
+    // A test run's stubbed outside answers (`job.run --fetched`).
+    if (!try db.schema.has_column(connection, "job_queue", "fetched")) {
+        try connection.exec("ALTER TABLE job_queue ADD COLUMN fetched TEXT NOT NULL DEFAULT ''");
+    }
+
     try connection.exec(
         \\CREATE TABLE IF NOT EXISTS job_answers (
         \\    ticket       TEXT PRIMARY KEY,
@@ -72,6 +77,7 @@ pub fn up(connection: *db.Db) db.Error!void {
     try approvals(connection);
     try background_work(connection);
     std.debug.assert(try db.schema.has_column(connection, "job_queue", "ticket"));
+    std.debug.assert(try db.schema.has_column(connection, "job_queue", "fetched"));
     std.debug.assert(try db.schema.has_column(connection, "connections", "relay"));
     std.debug.assert(try db.schema.has_column(connection, "access", "who"));
     std.debug.assert(try db.schema.has_column(connection, "access_answers", "open"));

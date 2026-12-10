@@ -151,6 +151,40 @@ pub const RunAgain = struct {
     };
 };
 
+pub const Run = struct {
+    pub const name = "job.run";
+    pub const operator_only = true;
+    pub const description = "Run a plugin's job now on a test site, its outside answers stubbed";
+    pub const details =
+        \\For the local operator only (`--as-admin`), on a test site only (as
+        \\`project.set_clock`); refused elsewhere with `NotATestSite`. Queues one run of the
+        \\job at once, a repeating one too. `fetched` is a file on this machine holding a JSON
+        \\list of answers, `[{ "url", "status": 200, "body" }]`, up to 32; a `url` ending in
+        \\`*` answers every address it starts. While the run goes, each `http.fetch` its
+        \\plugin sends is answered from the list and never leaves the machine, so the plugin
+        \\needs no `http.fetch` grant yet; an address with no answer fails `NotStubbed`. The
+        \\answers are that run's alone: other runs and other plugins fetch as they would. The
+        \\plugin's log marks each answer `stubbed`.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const In = struct {
+        job: []const u8,
+        input: operation.Json = .object,
+        fetched: []const u8,
+    };
+    pub const Out = struct {};
+    pub const example: In = .{
+        .job = "weather.refresh",
+        .fetched = "forecast.json",
+    };
+    pub const example_out: Out = .{};
+    pub const field_docs: operation.Docs(In) = .{
+        .job = "`<plugin>.<job>`: the plugin's name and its job's",
+        .input = "What its `run` takes; a repeating job takes none",
+        .fetched = "The answers file's path on this machine",
+    };
+};
+
 pub const Schedule = struct {
     pub const name = "job.schedule";
     pub const description = "Change a repeating job's schedule, or pause it";

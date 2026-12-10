@@ -126,12 +126,12 @@ pub const Project = struct {
     /// Run before a page is drawn: the plugins' `publr.hook.request`s.
     request_hooks: []const sdk.page_request.Hook = registry.native_plugins.merged_request_hooks,
 
-    /// Whether the site's clock may move here (`operations/clock.zig`): a test site, served
-    /// over plain http by a laptop's `serve`, never production or a copy.
+    /// Whether this is a test site (`operations/clock.zig`): served over plain http at a name for
+    /// this machine, never hosted or a copy.
     pub fn test_clock(project: *const Project) bool {
         std.debug.assert(project.connection.transaction_depth == 0);
 
-        return !project.outside.production and !project.on_copy;
+        return project.outside.on_this_computer and !project.on_copy;
     }
 
     /// The site's time: the wall clock, moved by the test clock on a test site.
