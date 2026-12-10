@@ -46,7 +46,9 @@ pub const Limits = struct {
         const key = limits.key_for(subject, scope);
         const slot = limits.slot_for(key, now_ms);
 
-        if (now_ms - slot.window_start_ms >= window_ms) {
+        // A window that starts after now is over too: the site's clock went back
+        // (`project set_clock`), and the minute starts again from now.
+        if (now_ms < slot.window_start_ms or now_ms - slot.window_start_ms >= window_ms) {
             slot.window_start_ms = now_ms;
             slot.count = 0;
         }
@@ -149,6 +151,20 @@ test "a caller's minute: counted, refused past the limit, counted again next min
     try std.testing.expect(limits.take("grace", "", 3, 2000).allowed);
     try std.testing.expect(limits.take("ada", "guestbook.sign", 3, 2000).allowed);
     try std.testing.expect(limits.take("ada", "", 3, 61_000).allowed);
+}
+
+test "the clock going back starts the caller's minute again" {
+    var limits: Limits = .{};
+
+    for (0..3) |_| {
+        try std.testing.expect(limits.take("ada", "", 3, 100_000).allowed);
+    }
+
+    const back = limits.take("ada", "", 3, 40_000);
+
+    try std.testing.expect(back.allowed);
+    try std.testing.expectEqual(2, back.remaining);
+    try std.testing.expectEqual(60, back.reset_s);
 }
 
 test "the address: the peer's, or the proxy's last forwarded hop on loopback" {
