@@ -27,6 +27,9 @@ test "the admin browses a plugin's records a page at a time, and its internal on
     var buffer: [128]u8 = undefined;
 
     for (0..52) |index| {
+        // Each create is its own request with its own arena, as a page's would be.
+        scenario.harness.fixed.reset();
+
         const input = try std.fmt.bufPrint(
             &buffer,
             "{{\"type\":\"sampler.sample_note\",\"document\":{{\"note\":\"Pebble {d:0>2}\"}}}}",
