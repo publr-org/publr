@@ -16,6 +16,9 @@ globalThis.__publr = (() => {
     Object.defineProperty(value, "toString", { value: () => words });
     return value;
   };
+  const moment_ms = moment => typeof moment === "number" ? moment
+    : typeof moment === "string" ? Date.parse(moment)
+    : typeof moment?.getTime === "function" ? moment.getTime() : NaN;
   const api = scope => Object.freeze({
     getEntry: (...args) => host(scope + ".getEntry", args),
     getCollection: (...args) => host(scope + ".getCollection", args),
@@ -31,6 +34,10 @@ globalThis.__publr = (() => {
     baseUrl: () => host(scope + ".baseUrl", []),
     managed: () => host(scope + ".managed", []),
     money: (price, currency) => host(scope + ".money", [price, currency]),
+    // A moment (ms, a Date or an ISO text) on a zone's clock, the site's unless one is named:
+    // date(post.publishedAt, { zone: "Europe/Warsaw", format: "D MMMM YYYY, HH:mm" }).
+    date: (moment, options) => host(scope + ".date", [moment_ms(moment), `${options?.zone ?? ""}`,
+      `${options?.format ?? ""}`]),
     get session() { return host(scope + ".session", []); },
     get visitor() { return host(scope + ".visitor", []); },
     header: name => host(scope + ".header", [name]),

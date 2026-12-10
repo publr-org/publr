@@ -1083,6 +1083,11 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   `publr apps load` says why.
 - **On first visit.** A page named `<name>.isr.publr` is built when it is first opened, not
   with the site's build, then served as a file; when something it read changes, its file
+  There is no `Intl`: write a moment with `Publr.build.date(at, { format: 'HH:mm' })`, on the
+  site's clock (`project set_time_zone`) or on `zone: 'Europe/Warsaw'`; the page rebuilds
+  when the site's zone changes. Tokens: `YYYY MM M DD D HH H hh h mm ss A a Z`, names
+  `MMMM MMM dddd ddd` (in the page's language), `[text]` as it is; `YYYY-MM-DD HH:mm` by
+  default.
   is dropped and its next visit builds it again. Use it for routes with many pages that are
   rarely all read (`content/blog/[slug].isr.publr`): the build stays short. `publr serve`
   builds the rest ahead of time, and after a change drops the pages it reached, each built

@@ -937,6 +937,8 @@ pub const TestContext = struct {
     mount_base: []const u8 = "",
     /// `Publr.build.baseUrl()`: the app's full address.
     address: []const u8 = "http://localhost:8080",
+    /// `Publr.build.date`'s zone when the page names none.
+    site_zone_rule: []const u8 = "UTC0",
     /// Where media addresses start, as a plugin gave it; empty for the site's own.
     media_origin: []const u8 = "",
     /// What the engine said when a render threw, when the test wants to see it.
@@ -1278,6 +1280,17 @@ pub const TestContext = struct {
         }
 
         return if (wanted == null or std.mem.eql(u8, wanted.?, "GBP")) "GBP" else null;
+    }
+
+    pub fn zone_rule(ctx: *const TestContext, named: []const u8) !?[]const u8 {
+        std.debug.assert(ctx.site_zone_rule.len > 0);
+        std.debug.assert(named.len <= 256);
+
+        if (named.len > 0) {
+            return @import("lib/zone.zig").rule_of(named);
+        }
+
+        return ctx.site_zone_rule;
     }
 
     pub fn money(ctx: *const TestContext, amount: i64, currency: []const u8) ![]const u8 {
@@ -1878,6 +1891,49 @@ test "money: a field written as the site writes it; anything else writes nothing
     defer destroy(cheap);
     const nothing = try render_test(arena, cheap, cheap.find("content/index.publr").?, &ctx);
     try testing.expectEqualStrings("<b></b>", nothing);
+}
+
+test "date: a moment on the site's clock, or on the zone the page names" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // 1796907909000 is 2026-12-10 13:05:09 UTC.
+    const program = try load_test(&.{
+        source("content/index.publr",
+            \\---
+            \\const at = 1796907909000;
+            \\const site = Publr.build.date(at);
+            \\const tokyo = Publr.build.date(new Date(at), {
+            \\  zone: 'Asia/Tokyo',
+            \\  format: 'ddd D MMM HH:mm Z',
+            \\});
+            \\const iso = Publr.build.date('2026-07-01T10:00:00Z', { format: 'HH:mm' });
+            \\---
+            \\<b>{site}</b><i>{tokyo}</i><u>{iso}</u>
+        ),
+        source("content/wrong.publr",
+            \\---
+            \\const text = Publr.build.date(0, { zone: 'Mars/Olympus' });
+            \\---
+            \\<b>{text}</b>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+        .site_zone_rule = "CET-1CEST,M3.5.0,M10.5.0/3",
+    };
+    const page = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
+    try testing.expectEqualStrings(
+        "<b>2026-12-10 14:05</b><i>Thu 10 Dec 22:05 +09:00</i><u>12:00</u>",
+        page,
+    );
+
+    const refused = render_test(arena, program, program.find("content/wrong.publr").?, &ctx);
+
+    try testing.expectError(error.UnknownTimeZone, refused);
 }
 
 test "base: a script's source goes under the base the project is served at, its body not" {

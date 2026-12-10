@@ -1367,6 +1367,7 @@ pub const Context = struct {
     pub const media = @import("reads.zig").media;
     pub const money_code = @import("money.zig").code;
     pub const money = @import("money.zig").write;
+    pub const zone_rule = @import("zone.zig").rule;
     /// The page's language: `Publr.t`'s catalogue for its templates and components.
     pub const language = @import("language.zig").of;
 

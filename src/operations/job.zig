@@ -3,6 +3,7 @@ const sdk = @import("../sdk.zig");
 const store = @import("../store.zig");
 const registry = @import("../server/registry.zig");
 const jobs = @import("../sdk/jobs.zig");
+const site_zone = @import("../sdk/site_zone.zig");
 const zone = @import("../lib/zone.zig");
 const id = @import("../lib/id.zig");
 const public = @import("../publr/operations/job.zig");
@@ -261,6 +262,7 @@ pub const SetTimeZone = struct {
         }
 
         try store.settings.set(ctx.db, jobs.zone_key, in.time_zone, ctx.now_ms);
+        site_zone.changed(ctx);
         try registry.SDK.jobs.reschedule(ctx, null, "");
 
         return .{};

@@ -84,7 +84,7 @@ fn written(arena: std.mem.Allocator, value: std.json.Value) ![]const u8 {
     };
 }
 
-fn text_at(vm: *VM, args: Value, index: u32) ![]const u8 {
+pub fn text_at(vm: *VM, args: Value, index: u32) ![]const u8 {
     std.debug.assert(api.JS_IsArray(args));
 
     const value = try vm.item(args, index);
@@ -97,7 +97,7 @@ fn text_at(vm: *VM, args: Value, index: u32) ![]const u8 {
     return vm.text(value);
 }
 
-fn number_at(vm: *VM, args: Value, index: u32) !f64 {
+pub fn number_at(vm: *VM, args: Value, index: u32) !f64 {
     std.debug.assert(api.JS_IsArray(args));
 
     const value = try vm.item(args, index);

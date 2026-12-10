@@ -36,6 +36,7 @@ pub const functions = [_]Feature{
     function("media"),
     function("mediaUrl"),
     function("money"),
+    function("date"),
     function("locale"),
     function("languages"),
     function("managed"),

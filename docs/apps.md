@@ -454,6 +454,7 @@ It is an object of the set's fields, a field never saved left out. A repeater fi
 | | `call('inventory.levels', { product: id })` (or `app.inventory.levels`): a read a plugin made with `publr.operation.define`, with its input, as the visitor; the answer is `.data`, plain JSON |
 | `media(entry.photo)`: the file a media field holds, `{ url, alt, title, width, height, key, mime_type }`, null when there is none the visitor may see (a private one, to a visitor); `mediaUrl(entry.photo, { w, h, fit: 'cover', q })` its address, resized, empty when none; both start where the site's media is served (`/media/…`, or the address a plugin gives through the mod `media.base`) | `media(...)`, `mediaUrl(...)`: the same, per request |
 | `money(entry.price)`: a money field in the site's default currency as the site writes it (`£9.25`), else in the field's first; `money(entry.price, 'EUR')` in that one; empty when the field holds none | `money(...)`: the same, per request |
+| `date(post.publishedAt, { zone, format })`: a moment (ms, a `Date` or an ISO text) on a zone's clock, summer time included: the site's zone (`project set_time_zone`, UTC until one is chosen) unless `zone` names one (`'Europe/Warsaw'`); `format` defaults to `YYYY-MM-DD HH:mm`, see [Dates](#dates) | `date(...)`: the same, per request |
 | | `getCollection(...)`, `getReferences(...)`: records, read per request |
 | | `userField('<group>.<field>')`: a custom field of the signed-in user, as text; null when signed out or empty |
 | | `call('<namespace>.<verb>')`: runs an operation that allows frontmatter calls, as the visitor; its answer is `{ state, data, error }`, `data` what it returned |
@@ -539,6 +540,30 @@ exists, and the type's arrival rebuilds what read it.
 must say so, `<name>.dynamic.publr`, or the build refuses it naming the
 rename; the `.dynamic` never appears in a route. A template may carry the
 marker without reading the request, to be rendered per request anyway.
+
+### Dates
+
+A template has no `Intl`, so `toLocaleString` cannot write a time in a zone.
+`date(moment, { zone, format })` does: `date(post.publishedAt)` is `2026-12-10 14:05` on
+the site's clock, `date(hour.time, { format: 'HH:mm' })` an hourly forecast's hour, and
+`date(at, { zone: 'America/New_York', format: 'ddd D MMM, h:mm A' })` is
+`Thu 10 Dec, 8:05 AM`. A page that writes a moment on the site's clock depends on the
+site's zone, so changing it rebuilds the page.
+
+| Token | Writes | Token | Writes |
+|---|---|---|---|
+| `YYYY`, `YY` | `2026`, `26` | `HH`, `H` | `09`, `9` (0 to 23) |
+| `MMMM`, `MMM` | `December`, `Dec` | `hh`, `h` | `09`, `9` (1 to 12) |
+| `MM`, `M` | `03`, `3` | `mm`, `ss` | `05` |
+| `DD`, `D` | `07`, `7` | `A`, `a` | `PM`, `pm` |
+| `dddd`, `ddd` | `Thursday`, `Thu` | `Z` | `+01:00` |
+
+Text in `[brackets]` is written as it is (`[at] HH:mm`), and so is every character that
+starts no token. Month and weekday names are in the page's language, translated like its
+other words under the contexts `month`, `month short`, `weekday` and `weekday short`
+(`msgctxt "month"`, `msgid "January"`); English where there is no translation. A zone
+keeps the rule it follows today, so a moment years back may read an hour off where that
+rule changed since.
 
 ## Templates, parts and patterns
 
