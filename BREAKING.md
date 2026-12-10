@@ -16,14 +16,41 @@ release renames it to its version and day.
 
 ### `sdk:ctx.enqueue`
 
-A read queues no work: `ctx.enqueue` and `ctx.enqueue_at` inside an operation of kind
-`.read` (and anything it calls) fail with `QueuedInRead`, compiled in or installed. A read
-any visitor could call let them queue unlimited work.
+Gone, with `ctx.enqueue_at`: `ctx.queue(Job, in, .{})` queues a run, `.{ .at = time }` for
+a moment. Queuing again adds a run; to move one, `ctx.dequeue(Job, in)` takes back the
+waiting runs of that job and input, then queue it again. Installed plugins lose the host
+call `publr_enqueue`: `ctx.queue` goes through the operation `job.queue`.
 
-Before: a `.read` operation called `ctx.enqueue(Fetch, in)` and returned.
+Before: `try ctx.enqueue_at(Remind, .{ .note = id }, at);`
 
-After: queue it from a `.write` operation, or answer another server's data through an
-`.ephemeral` job a page's island calls (`Publr.request.call`).
+After: `try ctx.dequeue(Remind, .{ .note = id });` then
+`try ctx.queue(Remind, .{ .note = id }, .{ .at = at });`
+
+A read queues no work: `ctx.queue` inside an operation of kind `.read` (and anything it
+calls) fails with `QueuedInRead`, compiled in or installed. A read any visitor could call
+let them queue unlimited work. Queue it from a `.write` operation, or answer another
+server's data through a job that returns a value, which a page's island calls
+(`Publr.request.call`).
+
+### `sdk:publr.job.define_recurring`
+
+Gone: a schedule is cron on the job, `publr.job.define(void, .{ .name, .run, .schedule =
+"0 3 * * *" })`, in the site's time zone. The admin's Queued work edits it as cron text;
+`job.schedule` takes `schedule` (cron) instead of `every` and `at`.
+
+Before: `publr.job.define_recurring(.{ .name = "tick", .run = tick, .every = .day, .at =
+.{ .hour = 3 } })`
+
+After: `publr.job.define(void, .{ .name = "tick", .run = tick, .schedule = "0 3 * * *" })`
+
+### `sdk:publr.job.define`
+
+`.due`, `.ephemeral` and `.timeout_ms` are gone. A job at a record's time is queued by the
+plugin's code (in its operation, or a hook on `record.create` and `record.save` about the
+type) with `ctx.queue(Job, in, .{ .at = time })`. A `run` that returns a value leaves a
+result for whoever queued it, read with `ctx.result(Job, in)` (`.none`, `.waiting`,
+`.done`, `.failed`); a page's island still calls it with `Publr.request.call` and waits 30
+seconds. Drop `.ephemeral` and `.timeout_ms`.
 
 ### `cli:serve`
 
