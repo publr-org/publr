@@ -292,6 +292,8 @@ pub const Ctx = struct {
     /// The admin viewed as a role or a person: the caller holds their roles, and nothing is
     /// written while it lasts.
     read_only: bool = false,
+    /// An operation of kind `.read` is running: it changes nothing, so it queues no work.
+    reading: bool = false,
     /// The keys plugins said this reader holds (`<plugin>:<key>`), once asked: each plugin's
     /// keys operation runs once per context.
     access_held: HeldKeys = .{},
@@ -707,6 +709,16 @@ pub const Ctx = struct {
         };
     }
 
+    /// Refuses queueing work while a read runs: a read has no effects, whoever calls it.
+    pub fn may_queue(ctx: *Ctx) error{Failed}!void {
+        std.debug.assert(ctx.now_ms >= 0);
+        std.debug.assert(ctx.failure == null or ctx.failure.?.name.len > 0);
+
+        if (ctx.reading) {
+            return ctx.fail(queued_in_read);
+        }
+    }
+
     pub fn fail(ctx: *Ctx, failure: @import("operation.zig").Failure) error{Failed} {
         std.debug.assert(failure.name.len > 0);
         std.debug.assert(failure.status >= 400 and failure.status <= 599);
@@ -960,3 +972,11 @@ test "an event kept inside a loop's item is read whole after the item's scratch 
     try std.testing.expectEqualStrings("{\"word\":\"first\"}", kept[0].subject);
     try std.testing.expectEqualStrings("{\"word\":\"second\"}", kept[1].subject);
 }
+
+/// What `may_queue` answers inside a read.
+pub const queued_in_read: @import("operation.zig").Failure = .{
+    .name = "QueuedInRead",
+    .status = 409,
+    .message = "A read changes nothing, so it queues no work: queue it from a write, " ++
+        "or answer through an `.ephemeral` job a page's island calls",
+};

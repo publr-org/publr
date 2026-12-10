@@ -1405,6 +1405,11 @@ pub fn SDK(comptime registry: Registry) type {
 
             // A read: no write of its own, its event queued in the enclosing write, if any.
             if (body.kind() == .read) {
+                const was_reading = ctx.reading;
+
+                ctx.reading = true;
+                defer ctx.reading = was_reading;
+
                 const answer = try run_body(ctx, Body, body, granted);
 
                 if (ctx.event_refusal) |refused| {
@@ -3544,6 +3549,50 @@ const ListRecords = struct {
         };
     }
 };
+
+/// Queues work, as a read or a write: a read is refused, a write is let through.
+fn Queueing(comptime given_kind: operation.Kind) type {
+    return struct {
+        pub const name = if (given_kind == .read) "record.queue_read" else "record.queue_write";
+        pub const description = "Test operation: queues work";
+        pub const kind: operation.Kind = given_kind;
+        pub const In = struct {};
+        pub const Out = struct {
+            queued: bool,
+        };
+        pub const example: In = .{};
+        pub const example_out: Out = .{
+            .queued = true,
+        };
+
+        pub fn run(ctx: *Ctx, _: In, granted: *const Grant) Error!Out {
+            std.debug.assert(granted.allows());
+            std.debug.assert(ctx.now_ms >= 0);
+
+            try ctx.may_queue();
+
+            return .{
+                .queued = true,
+            };
+        }
+    };
+}
+
+test "a read queues no work, whoever calls it; a write may" {
+    const QueueSDK = SDK(.{
+        .operations = &.{ Queueing(.read), Queueing(.write) },
+    });
+    var harness: testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var admin = harness.ctx(.system);
+
+    try std.testing.expectError(error.Failed, QueueSDK.dispatch(&admin, Queueing(.read), .{}));
+    try std.testing.expectEqualStrings("QueuedInRead", admin.failure.?.name);
+    try std.testing.expect(!admin.reading);
+    try std.testing.expect((try QueueSDK.dispatch(&admin, Queueing(.write), .{})).queued);
+}
 
 const RolesSDK = SDK(.{
     .operations = &.{ testing.Record, Subscribe, ListRecords },

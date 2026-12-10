@@ -314,6 +314,8 @@ pub fn enqueue_at(ctx: *Ctx, name: []const u8, input: anytype, due_at_ms: i64) E
     std.debug.assert(name.len > 0);
     std.debug.assert(due_at_ms >= ctx.now_ms);
 
+    try ctx.may_queue();
+
     const text = std.json.Stringify.valueAlloc(ctx.arena, input, .{}) catch {
         return error.OutOfMemory;
     };

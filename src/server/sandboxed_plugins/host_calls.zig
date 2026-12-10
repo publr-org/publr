@@ -95,6 +95,10 @@ pub fn publr_enqueue(env: *wasm.Env, sent_ptr: u32) callconv(.c) u32 {
 
     std.debug.assert(loaded.name().len > 0);
 
+    ctx.may_queue() catch |err| {
+        return wire.code_of(err);
+    };
+
     const declared = queues(loaded.manifest, asked.name) orelse {
         return wire.code_of(error.Denied);
     };

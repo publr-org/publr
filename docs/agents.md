@@ -371,7 +371,9 @@ never content: `getEntry` and `getCollection` refuse it.
   `publr.job.define_recurring(.{ .name, .run, .every = .day, .at = .{ .hour = 3 } })`. What
   another server sends comes in through `publr.webhook.define` in `.webhooks`; to test one
   on your machine, expose the site with a tunnel (ngrok) and give the sender that address.
-  `.timeout_ms` caps how long a job has, retries included.
+  `.timeout_ms` caps how long a job has, retries included. Only a write queues: a read
+  changes nothing, so `ctx.enqueue` there fails with `QueuedInRead`. Counting what visitors
+  open (analytics) is a write they call, never a side effect of a read.
 - **Another server's answer on a visitor's page.** A request never waits on another
   server: the server answers on one thread, so one waiting request holds every visitor. A
   plugin answers through a job whose `run` returns a value, marked `.ephemeral = true`
@@ -379,8 +381,12 @@ never content: `getEntry` and `getCollection` refuse it.
   shows it in a dynamic island with `Publr.request.call('<plugin>.<job>', input)`, which
   reads `{ state, data, error }`: `pending` until the queue answers, then `answered` or
   `failed`; the island is drawn again by itself as each answer arrives. Draw all three
-  states. Never keep a copy of the other server's data to avoid this: read it live this
-  way. The whole of it, a plugin `weather` and its island:
+  states. Read live when the answer must never be stale (a shop's prices and stock from
+  another server). When it changes on a schedule, or each call costs, keep a copy instead:
+  a `define_recurring` job fetches it and saves it in your plugin's records, and pages read
+  those like any record, rebuilt when they change (a lottery's winners, drawn once a day).
+  Which one is yours to choose. Read live, the whole of it, a plugin `weather` and its
+  island:
   ```zig
   pub const NowIn = struct {
       /// Degrees north
@@ -435,7 +441,7 @@ never content: `getEntry` and `getCollection` refuse it.
   ```
   `http.fetch` waits for your person's approval before the first call; until then the
   island reads `failed`.
-  Find: fetch an API, call an outside service, weather, exchange rates, show live data from another server, ctx.fetch, http.fetch
+  Find: fetch an API, call an outside service, weather, exchange rates, show live data from another server, ctx.fetch, http.fetch, refreshed every hour, keep a copy, sync on a schedule
 - **Islands that stay current, never by polling.** `<X dynamic live />` is drawn again the
   moment what it read changes, whoever changed it (the server tells the page over one
   WebSocket). From the page: `await Publr.call('cart.add', input)` runs the app's

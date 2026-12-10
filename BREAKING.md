@@ -14,6 +14,17 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `sdk:ctx.enqueue`
+
+A read queues no work: `ctx.enqueue` and `ctx.enqueue_at` inside an operation of kind
+`.read` (and anything it calls) fail with `QueuedInRead`, compiled in or installed. A read
+any visitor could call let them queue unlimited work.
+
+Before: a `.read` operation called `ctx.enqueue(Fetch, in)` and returned.
+
+After: queue it from a `.write` operation, or answer another server's data through an
+`.ephemeral` job a page's island calls (`Publr.request.call`).
+
 ### `cli:serve`
 
 After a change that reaches built pages (a publish, a setting, a provider, a plugin turned

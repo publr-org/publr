@@ -175,6 +175,8 @@ pub const HostApi = struct {
                 "dynamic island queues it for whoever waits, never code");
         }
 
+        try self.inner.may_queue();
+
         const memory = self.inner.arena;
         const input = std.json.Stringify.valueAlloc(memory, in, .{}) catch return error.OutOfMemory;
 
