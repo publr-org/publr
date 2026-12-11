@@ -38,6 +38,7 @@ jobs:
     outputs:
       version: ${{ steps.next.outputs.version }}
       previous: ${{ steps.kind.outputs.previous }}
+      latest: ${{ steps.kind.outputs.latest }}
       commits: ${{ steps.commits.outputs.commits }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -110,6 +111,11 @@ jobs:
           previous="$(git tag -l 'v*' | sed 's/^v//' | sort -V | awk -F. -v major="$major" -v minor="$minor" \
             '$1 < major || ($1 == major && $2 < minor) { latest = $0 } END { if (latest) print "v" latest }')"
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          # The last release before this one, a patch's own minor among them: what the surface
+          # is checked against, while the step back goes to the previous minor.
+          latest="$(git tag -l 'v*' | sed 's/^v//' | sort -V | awk -v version="$VERSION" \
+            '$0 != version { latest = $0 } END { if (latest) print "v" latest }')"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "Migration: $unreleased (one-way: $one_way). Step back tested against: ${previous:-none}" >> "$GITHUB_STEP_SUMMARY"
 
       # The libraries as they are now, the same for every build and kept with the Release
@@ -199,13 +205,14 @@ jobs:
             2>&1 | tee ../upgrade.txt
           test "${PIPESTATUS[0]}" -eq 0
 
-      # What this release offers plugins and apps (`scripts/surface.zig`), against the previous
-      # release's: nothing past its removal day still here, nothing gone that was not
+      # What this release offers plugins and apps (`scripts/surface.zig`), against the last
+      # release's (a patch's own minor too, so BREAKING.md's released sections stay as they are):
+      # nothing past its removal day still here, nothing gone that was not
       # deprecated until its day. The surface and the migration prompt become assets; the
       # first release with no previous surface compares nothing.
       - name: Surface and migration prompt
         working-directory: publr
-        env: { PREVIOUS: "${{ needs.version.outputs.previous }}" }
+        env: { PREVIOUS: "${{ needs.version.outputs.latest }}" }
         run: |
           mkdir -p ../surface ../surface-previous
           zig build -Drelease surface -- write ../out/bin/publr ../surface/surface.json
