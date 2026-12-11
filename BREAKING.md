@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.10.1 (2026-12-11)
+
 ## 0.10.0 (2026-12-11)
 
 ### `template:follow`

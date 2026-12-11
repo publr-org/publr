@@ -23,4 +23,6 @@ notes carry the section as "For plugins and apps written before this release".
 
 ## Unreleased
 
+## 0.10.1 (2026-12-11)
+
 ## 0.10.0 (2026-12-11)
