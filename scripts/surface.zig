@@ -106,7 +106,26 @@ fn read_publr(init: std.process.Init, publr: []const u8, work: []const u8) !Surf
     var first: ?Page = null;
     var page_index: u32 = 0;
 
+    try std.Io.Dir.cwd().deleteTree(init.io, site);
     try std.Io.Dir.cwd().createDirPath(init.io, site);
+
+    // A read makes no database where there is none: the site is made first.
+    const made = try std.process.run(arena, init.io, .{
+        .argv = &.{
+            binary,           "project", "init",       "--email",           "surface@example.com",
+            "--display_name", "Surface", "--password", "surface test pass",
+        },
+        .cwd = .{
+            .path = site,
+        },
+        .stdout_limit = .limited(output_bytes_max),
+        .stderr_limit = .limited(output_bytes_max),
+    });
+
+    if (made.term != .exited or made.term.exited != 0) {
+        std.debug.print("surface: `project init` failed: {s}\n", .{made.stderr});
+        return error.PublrFailed;
+    }
 
     while (page_index < pages_max) : (page_index += 1) {
         const offset = try std.fmt.allocPrint(arena, "{d}", .{offered.items.len});

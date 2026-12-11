@@ -14,6 +14,21 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `template:follow`
+
+Gone: a dynamic island no longer says `follow`. Every live island hears what changed over
+the page's one connection and is drawn again; `Publr.islands.refresh()` asks on demand.
+
+Before: `<PaymentStatus dynamic follow />`
+
+After: `<PaymentStatus dynamic />`
+
+### `sdk:Host.copies`
+
+Gone: a site's copies are core's branches now (`branch.*` operations, the admin's
+Branches page), so a plugin no longer lists them with `host.copies(Operation)`. Read them
+with `ctx.call(publr.operations.branch.List, .{})`.
+
 ### `call:project.set_clock`
 
 A test site is now one served over plain http at a name for this machine (`localhost`, a
@@ -25,6 +40,11 @@ Before: `publr serve --url http://shop.example.com` let `project set_clock` move
 
 After: serve the test site at `http://localhost:<port>` (or `http://shop.localhost`).
 
+### `sdk:Ctx.enqueue`
+### `sdk:Ctx.enqueue_at`
+### `sdk:QueueCtx.enqueue`
+### `sdk:QueueCtx.enqueue_at`
+### `host:publr_enqueue`
 ### `sdk:ctx.enqueue`
 
 Gone, with `ctx.enqueue_at`: `ctx.queue(Job, in, .{})` queues a run, `.{ .at = time }` for
@@ -43,6 +63,7 @@ let them queue unlimited work. Queue it from a `.write` operation, or answer ano
 server's data through a job that returns a value, which a page's island calls
 (`Publr.request.call`).
 
+### `sdk:job.define_recurring`
 ### `sdk:publr.job.define_recurring`
 
 Gone: a schedule is cron on the job, `publr.job.define(void, .{ .name, .run, .schedule =
@@ -83,6 +104,12 @@ output; the old name answers unknown operation.
 Before: `publr health per_visitor`
 
 After: `publr health dynamic_pages`
+### `sdk:Answered`
+### `sdk:PageRequest.set_header`
+### `sdk:PageRequest.next`
+### `sdk:PageRequest.redirect`
+### `sdk:PageRequest.refuse`
+### `sdk:PageRequest.chosen_pairs`
 ### `sdk:publr.hook.request`
 
 A request hook no longer redirects, refuses or sets any header: who may open a page is a
@@ -148,6 +175,8 @@ Before: `publr apps load` answers `{"loaded": true}`, exit 0, and the pages answ
 
 After: `publr apps load` prints `app www did not build, so its pages answer 503: …` and
 exits 2.
+### `template:Publr.build.now`
+### `template:Publr.request.now`
 ### `template:Publr.build.now`, `template:Publr.request.now`
 
 Gone: a template reads the time as JavaScript does. `Date.now()` and `new Date()` give the
@@ -159,6 +188,7 @@ Before: `const at = Publr.build.now();` (`2026-09-03 14:05:09`).
 After: `const at = new Date().toISOString().slice(0, 19).replace('T', ' ');`, or any
 formatting `Date` offers.
 
+### `template:Publr.build.random`
 ### `template:Publr.request.random`
 
 Gone: `Math.random()` is JavaScript's own, and no longer refused. On a dynamic page it is
@@ -365,6 +395,13 @@ Before: <a href={admin + "?ask=" + encodeURIComponent(words)}>
 After:  <a href={admin + "/build?ask=" + encodeURIComponent(words)}>
 ```
 
+### `sdk:Host.SignInProvider`
+### `sdk:Host.sign_in_problem`
+### `sdk:Host.Claims`
+### `sdk:Host.Callback`
+### `sdk:Host.Authorize`
+### `sdk:Host.FromRequest`
+### `sdk:Host.sign_in_provider`
 ### `sdk:host.sign_in_provider`
 
 Removed: a plugin lists its sign-in providers in `define`, built-in or installed alike, and
@@ -394,12 +431,20 @@ pub const plugin = publr.plugin.define(manifest, .{
 });
 ```
 
+### `sdk:ExchangeCtx`
+### `sdk:ExchangeCtx.fetch`
+### `sdk:ExchangeCtx.now`
+### `sdk:ExchangeCtx.arena`
+### `sdk:ExchangeCtx.print`
+### `sdk:ExchangeCtx.log`
 ### `sdk:publr.ExchangeCtx`
 
 Removed: an exchange is an operation and runs with `*publr.Ctx`. Its fetch is
 `ctx.call(publr.operations.http.Fetch, request)`; `ctx.print`, `ctx.arena` and `ctx.log`
 are as before.
 
+### `sdk:Ctx.start_session`
+### `sdk:Ctx.Session`
 ### `sdk:ctx.start_session`
 
 Removed, with `publr.Ctx.Session`. A plugin that vouches for someone is a sign-in provider:
@@ -438,6 +483,7 @@ The message an installed plugin asks for carries its domain (`wire.Message.domai
 for the plugin's own) and whether it is another plugin's words (`anywhere`): rebuild
 installed plugins with this release's SDK.
 
+### `call:health.choose_translation`
 ### `call:health.translations`
 
 Removed, with `call:health.choose_translation` and the `translation_choices` setting: each
