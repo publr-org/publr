@@ -77,6 +77,9 @@ fn leave_out(object: *std.json.ObjectMap, comptime keys: []const []const u8) voi
 }
 
 fn at_default(value: std.json.Value) bool {
+    // Numbers are read as written (`parse_numbers = false`), never as integers or floats.
+    std.debug.assert(value != .integer and value != .float);
+
     return switch (value) {
         .null => true,
         .bool => |on| !on,
