@@ -159,6 +159,7 @@ pub const Host = struct {
         host.transient = null;
         host.requests = 0;
         host.counted = .{};
+        host.reload_waiting = null;
         host.statuses = null;
         host.kinds = null;
         host.manifests = &.{};
