@@ -45,24 +45,10 @@ pub fn gallery(
         .size = explorer.chosen(filter.size),
         .visibility = explorer.chosen(filter.visibility),
         .limit = explorer.page_size,
-        .offset = (filter.page - 1) * explorer.page_size,
+        .offset = 0,
     }) catch |err| return admin.fail(&session, err, "/admin");
     const arena = session.arena;
     const sides = try sides_of(views.Media, &session, filter, listed);
-    const pages = @max(1, (listed.total + explorer.page_size - 1) / explorer.page_size);
-    var first_page = filter;
-
-    first_page.page = 1;
-
-    const base = try explorer.href_of(arena, first_page);
-    const joiner: u8 = if (std.mem.indexOfScalar(u8, base, '?') == null) '?' else '&';
-    const page_href = try std.fmt.allocPrint(arena, "{s}{c}page=", .{ base, joiner });
-    const at: admin.pager.Page = .{
-        .number = filter.page,
-        .size = explorer.page_size,
-        .default_size = explorer.page_size,
-    };
-
     const columns = try columns_of(&session);
     const Hidden = @import("../../operations/user/columns.zig").Columns;
     const hidden = registry.SDK.dispatch(&session.ctx, Hidden, .{
@@ -75,23 +61,7 @@ pub fn gallery(
         .search = filter.search,
         .year = @floatFromInt(filter.year),
         .month = @floatFromInt(filter.month),
-        .page = @floatFromInt(filter.page),
         .page_size = @floatFromInt(explorer.page_size),
-        .pages = @floatFromInt(pages),
-        .range_text = try admin.pager.range_of(
-            &session,
-            at,
-            @intCast(listed.items.len),
-            listed.total,
-        ),
-        .page_options = try admin.pager.options_of(
-            views.Media.Page_optionsItem,
-            arena,
-            page_href,
-            filter.page,
-            pages,
-        ),
-        .page_href = page_href,
         .pills = try pills_of(&session, filter),
         .add_filters = try add_filters_of(&session, filter),
         .kind = filter.kind,
@@ -162,7 +132,6 @@ fn filter_of(arena: std.mem.Allocator, query: []const u8) admin.Error!explorer.F
     filter.search = form.get("search") orelse "";
     filter.year = number_of(form.get("year"), 9999);
     filter.month = if (filter.year > 0) number_of(form.get("month"), 12) else 0;
-    filter.page = @max(1, number_of(form.get("page"), 100_000));
     filter.kind = one_of(form.get("type"), &.{ "any", "image", "video", "audio", "pdf", "other" });
     filter.size = one_of(form.get("size"), &.{ "any", "small", "medium", "large" });
     filter.visibility = one_of(form.get("visibility"), &.{ "any", "public", "private" });
@@ -215,7 +184,6 @@ pub fn sides_of(
     filter: explorer.Filter,
     listed: media.List.Out,
 ) admin.Error!Sides(View) {
-    std.debug.assert(filter.page >= 1);
     std.debug.assert(listed.folders.len <= 1 << 16);
 
     const arena = session.arena;
@@ -224,9 +192,7 @@ pub fn sides_of(
     var unsorted = filter;
 
     everywhere.folder = "";
-    everywhere.page = 1;
     unsorted.folder = "unsorted";
-    unsorted.page = 1;
 
     var unreviewed = unsorted;
 
@@ -251,7 +217,6 @@ fn folders_of(
     folders: []const media.list.Folder,
 ) admin.Error![]const Folder {
     std.debug.assert(folders.len <= 1 << 16);
-    std.debug.assert(filter.page >= 1);
 
     const out = try arena.alloc(Folder, folders.len);
 
@@ -259,7 +224,6 @@ fn folders_of(
         var into = filter;
 
         into.folder = folder.id;
-        into.page = 1;
 
         const indent = try arena.alloc(u8, folder.depth * "— ".len);
 
@@ -291,7 +255,6 @@ fn tags_of(
     tags: []const media.list.Tag,
 ) admin.Error![]const Tag {
     std.debug.assert(tags.len <= 1 << 16);
-    std.debug.assert(filter.page >= 1);
 
     const out = try arena.alloc(Tag, tags.len);
 
@@ -299,7 +262,6 @@ fn tags_of(
         var toggled = filter;
 
         toggled.tags = try explorer.toggled(arena, filter.tags, tag.id);
-        toggled.page = 1;
 
         const selected = explorer.contains(filter.tags, tag.id);
 
@@ -438,7 +400,6 @@ const Field = enum { kind, size, visibility };
 /// The bar's filters, drawn as Content's: on the file itself, each with the values it
 /// takes and a way back to Any. Type is always there; Size and Visibility once added.
 fn pills_of(session: *const admin.Session, filter: explorer.Filter) admin.Error![]const Pill {
-    std.debug.assert(filter.page >= 1);
     std.debug.assert(session.signed_in());
 
     const arena = session.arena;
@@ -510,11 +471,7 @@ fn pills_of(session: *const admin.Session, filter: explorer.Filter) admin.Error!
 }
 
 fn with(filter: explorer.Filter, field: Field, value: []const u8) explorer.Filter {
-    std.debug.assert(filter.page >= 1);
-
     var next = filter;
-
-    next.page = 1;
 
     switch (field) {
         .kind => next.kind = value,
@@ -586,7 +543,6 @@ fn add_filters_of(
     session: *const admin.Session,
     filter: explorer.Filter,
 ) admin.Error![]const AddFilter {
-    std.debug.assert(filter.page >= 1);
     std.debug.assert(session.signed_in());
 
     const arena = session.arena;

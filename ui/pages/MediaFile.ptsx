@@ -111,11 +111,7 @@ export function MediaFile({
         search=""
         year={0}
         month={0}
-        page={1}
         page_size={25}
-        pages={1}
-        range_text=""
-        page_href=""
         total={0}
         all={all}
         unsorted={unsorted}

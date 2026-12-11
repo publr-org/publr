@@ -53,11 +53,7 @@ export function MediaTypeFile({ id, title, line, type, files_at, url, sealed, pr
         search=""
         year={0}
         month={0}
-        page={1}
         page_size={25}
-        pages={1}
-        range_text=""
-        page_href=""
         total={0}
         all={all}
         unsorted={0}

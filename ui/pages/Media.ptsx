@@ -9,12 +9,7 @@ export type MediaProps = {
   search: string;
   year: number;
   month: number;
-  page: number;
   page_size: number;
-  pages: number;
-  range_text: string;
-  page_options: Array<{ label: string; href: string; selected: boolean }>;
-  page_href: string;
   pills: Array<{
     id: string;
     label: string;
@@ -94,12 +89,7 @@ export function Media({
   search,
   year,
   month,
-  page,
   page_size,
-  pages,
-  range_text,
-  page_options,
-  page_href,
   pills,
   add_filters,
   kind,
@@ -142,12 +132,7 @@ export function Media({
         search={search}
         year={year}
         month={month}
-        page={page}
         page_size={page_size}
-        pages={pages}
-        range_text={range_text}
-        page_options={page_options}
-        page_href={page_href}
         pills={pills}
         add_filters={add_filters}
         kind={kind}

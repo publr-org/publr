@@ -14,7 +14,6 @@ pub const Filter = struct {
     search: []const u8 = "",
     year: u32 = 0,
     month: u32 = 0,
-    page: u32 = 1,
     /// The bar's filters on the file itself: empty while not in the bar, `any` in it at Any,
     /// else the value (`image`, `large`, `private`).
     kind: []const u8 = "",
@@ -29,7 +28,6 @@ pub fn chosen(value: []const u8) []const u8 {
 
 /// The library's address for a filter: `/admin/media?folder=…&tag=…&search=…`.
 pub fn href_of(arena: std.mem.Allocator, filter: Filter) ![]const u8 {
-    std.debug.assert(filter.page >= 1);
     std.debug.assert(filter.month <= 12);
 
     var text: std.ArrayList(u8) = .empty;
@@ -66,10 +64,6 @@ pub fn href_of(arena: std.mem.Allocator, filter: Filter) ![]const u8 {
 
     if (filter.visibility.len > 0) {
         try pair(arena, &text, "visibility", filter.visibility);
-    }
-
-    if (filter.page > 1) {
-        try pair(arena, &text, "page", try std.fmt.allocPrint(arena, "{d}", .{filter.page}));
     }
 
     return text.items;
@@ -220,14 +214,13 @@ test "href_of: the filter in the server's order, escaped, defaults left out" {
 
     try std.testing.expectEqualStrings("/admin/media", try href_of(arena, .{}));
     try std.testing.expectEqualStrings(
-        "/admin/media?folder=f1&tag=t1&tag=t2&search=old+boat%26sea&year=2026&month=3&page=2",
+        "/admin/media?folder=f1&tag=t1&tag=t2&search=old+boat%26sea&year=2026&month=3",
         try href_of(arena, .{
             .folder = "f1",
             .tags = &.{ "t1", "t2" },
             .search = "old boat&sea",
             .year = 2026,
             .month = 3,
-            .page = 2,
         }),
     );
     try std.testing.expectEqualStrings("/admin/media?search=x", try href_of(arena, .{

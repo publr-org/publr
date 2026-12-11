@@ -4,12 +4,11 @@ import { ListDetailBand } from "../ListDetailBand.ptsx";
 import { ListDetailColumns } from "../ListDetailColumns.ptsx";
 import { ListDetailDetail } from "../ListDetailDetail.ptsx";
 import { ListDetailList } from "../ListDetailList.ptsx";
-import { chosen_href, pages_listed_max } from "@publr/ui/PaginationBar.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { MediaLibraryFile } from "./MediaLibraryFile.ptsx";
 import { MediaLibraryFilterBar } from "./MediaLibraryFilterBar.ptsx";
 import { MediaLibraryGrid } from "./MediaLibraryGrid.ptsx";
-import { MediaLibraryPager } from "./MediaLibraryPager.ptsx";
+import { MediaLibraryMore } from "./MediaLibraryMore.ptsx";
 import { MediaLibrarySelection } from "./MediaLibrarySelection.ptsx";
 import { MediaLibrarySidebar } from "./MediaLibrarySidebar.ptsx";
 import { MediaLibraryUpload } from "./MediaLibraryUpload.ptsx";
@@ -107,7 +106,7 @@ export const state = Publr.reactive({
   search: "",
   year: 0,
   month: 0,
-  page: 1,
+  /** How many files a load asks for: the first ones, then each more the grid scrolls to. */
   page_size: 25,
   items: [] as MediaItem[],
   /** Files dropped or picked that are going up, or did not make it. */
@@ -152,10 +151,8 @@ export const state = Publr.reactive({
   kind: "",
   size_filter: "",
   visibility: "",
-  pages: 1,
-  range_text: "",
-  page_options: [] as Array<{ label: string; href: string; selected: boolean }>,
-  page_href: "",
+  /** More files of the filter are being asked for, the grid scrolled near its end. */
+  loading_more: false,
   selected_count: 0,
   /** Every file the filter finds is selected, on every page, not only the ones ticked. */
   all_selected: false,
@@ -211,14 +208,14 @@ const size_text = (bytes: number): string => {
   return `${bytes} B`;
 };
 
-type Filter = { folder: string; tags: string[]; search: string; year: number; month: number; page: number;
+type Filter = { folder: string; tags: string[]; search: string; year: number; month: number;
   kind: string; size: string; visibility: string; file: string };
 
 /** The address of a filter on the page the library is on: its query alone, so the same
  * links work wherever a page puts the library. */
 const href_of = (change: Partial<Filter>): string => {
   const next: Filter = { folder: state.folder, tags: state.tags, search: state.search,
-    year: state.year, month: state.month, page: 1, kind: state.kind, size: state.size_filter,
+    year: state.year, month: state.month, kind: state.kind, size: state.size_filter,
     visibility: state.visibility, file: "", ...change };
   const query = new URLSearchParams();
   if (next.folder !== "") query.set("folder", next.folder);
@@ -229,7 +226,6 @@ const href_of = (change: Partial<Filter>): string => {
   if (next.kind !== "") query.set("type", next.kind);
   if (next.size !== "") query.set("size", next.size);
   if (next.visibility !== "") query.set("visibility", next.visibility);
-  if (next.page > 1) query.set("page", String(next.page));
   if (next.file !== "") query.set("file", next.file);
   return `?${query.toString()}`;
 };
@@ -308,31 +304,22 @@ const restamp = () => {
     enabled: state.tags.includes(tag.id) || tag.count > 0,
   }));
   restamp_pills();
-  state.pages = Math.max(1, Math.ceil(state.total / state.page_size));
-  const first = state.total === 0 ? 0 : (state.page - 1) * state.page_size + 1;
-  const last = Math.min(state.page * state.page_size, state.total);
-  state.range_text = Publr.tn("{first}–{last} of {count} item", "{first}–{last} of {count} items", state.total, { first, last });
-  const base = href_of({});
-  state.page_href = base === "?" ? "?page=" : `${base}&page=`;
-  const options: Array<{ label: string; href: string; selected: boolean }> = [];
-  for (let number = 1; state.pages <= pages_listed_max && number <= state.pages; number++)
-    options.push({ label: String(number), href: `${state.page_href}${number}`, selected: number === state.page });
-  state.page_options = options;
   state.items = state.items.map((item) => ({ ...item, href: file_href(item.id) }));
-  state.file_back = href_of({ page: state.page });
+  state.file_back = href_of({});
 };
 
 const file_href = (id: string): string =>
-  state.files_at !== "" ? `${state.files_at}${id}` : href_of({ page: state.page, file: id });
+  state.files_at !== "" ? `${state.files_at}${id}` : href_of({ file: id });
 
 const filter_from = (address: string) => {
+  // A new filter starts again from its first files.
+  wanted = 0;
   const query = new URL(address, location.href).searchParams;
   state.folder = query.get("folder") ?? "";
   state.tags = query.getAll("tag");
   state.search = query.get("search") ?? "";
   state.year = Number(query.get("year") ?? 0) || 0;
   state.month = Number(query.get("month") ?? 0) || 0;
-  state.page = Math.max(1, Number(query.get("page") ?? 1) || 1);
   state.kind = query.get("type") ?? "";
   state.size_filter = query.get("size") ?? "";
   state.visibility = query.get("visibility") ?? "";
@@ -434,8 +421,13 @@ const list_input = (limit: number, offset: number): Record<string, unknown> => {
   return input;
 };
 
+/** How many files the grid shows: a page's worth after a new filter, more as it scrolls; a load
+ * after a change asks for as many again, up to one call's worth. */
+let wanted = 0;
+
 export const load = async () => {
-  const input = list_input(state.page_size, (state.page - 1) * state.page_size);
+  wanted = Math.min(Math.max(wanted, state.page_size), ids_per_call);
+  const input = list_input(wanted, 0);
   const asked = ++latest;
   const kept = selection();
   if (state.file !== "") open_file();
@@ -449,6 +441,61 @@ export const load = async () => {
     if (asked === latest) state.note = Publr.t("Could not load the library: {reason}", { reason: (error as Error).message });
   }
 };
+
+/** The next files of the filter after the ones shown, added to the end of the grid; nothing
+ * while some are on the way or all are shown. A new load meanwhile wins. */
+export const load_more = async () => {
+  if (state.loading_more || state.items.length === 0 || state.items.length >= state.total) return;
+  const asked = latest;
+  state.loading_more = true;
+  try {
+    const listed = (await write("media.list", list_input(state.page_size, state.items.length))) as Listed;
+    if (asked !== latest) return;
+    const shown = new Set(state.items.map((item) => item.id));
+    const added = listed.items
+      .filter((item) => !shown.has(item.id))
+      .map((item) => ({ ...item_of(item, added_of(listed, item.id)), selected: state.all_selected }));
+    state.items = [...state.items, ...added.map((item) => ({ ...item, href: file_href(item.id) }))];
+    state.total = listed.total;
+    wanted = state.items.length;
+    if (!state.all_selected) state.more_to_select = false;
+  } catch (error) {
+    if (asked === latest) state.note = Publr.t("Could not load the library: {reason}", { reason: (error as Error).message });
+  } finally {
+    state.loading_more = false;
+  }
+  // A tall window may show the end again at once: keep going until it is out of sight.
+  requestAnimationFrame(() => {
+    if (end_in_sight()) load_more();
+  });
+};
+
+let end: HTMLElement | null = null;
+
+const end_in_sight = () => {
+  if (!end?.isConnected) return false;
+  const box = end.getBoundingClientRect();
+  return box.height + box.width > 0 && box.top < innerHeight + more_margin;
+};
+
+/** How far below the window the grid's end starts the next load, in pixels. */
+const more_margin = 600;
+
+/** The grid's end: seen within `more_margin` of the window, the next files load. */
+export const end_of_grid = Publr.ref((element: HTMLElement) => {
+  end = element;
+  const watch = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) load_more();
+    },
+    { rootMargin: `0px 0px ${more_margin}px 0px` },
+  );
+  watch.observe(element);
+  return () => {
+    watch.disconnect();
+    if (end === element) end = null;
+  };
+});
 
 type Got = { media: Listed_item & { created_at: number } };
 
@@ -507,14 +554,6 @@ const go = (address: string, push: boolean) => {
   filter_from(location.href);
   restamp();
   load();
-};
-
-/** A page the PaginationBar chose: in place while the library is live, else a page load. */
-export const choose_page = (event: Event) => {
-  const href = chosen_href(event);
-  if (!href) return;
-  if (state.live) go(href, true);
-  else location.assign(href);
 };
 
 /** Follows a filter link in place: the address changes, the page asks for its files. */
@@ -959,14 +998,7 @@ export type MediaLibraryProps = {
   search?: string;
   year?: number;
   month?: number;
-  page?: number;
   page_size?: number;
-  pages?: number;
-  /** The PaginationBar's: "51–100 of 412 items", every page (none past 100) each its address,
-   * and the address ending in `page=`. */
-  range_text?: string;
-  page_options?: Array<{ label: string; href: string; selected: boolean }>;
-  page_href?: string;
   pills?: Array<{
     id: string;
     label: string;
@@ -1045,7 +1077,7 @@ export type MediaLibraryProps = {
  * square tiles, selectable for the bulk bar, and a file opened in place. Files dropped
  * anywhere on it are uploaded. Following a filter asks the server for that page's files
  * and draws them in place. Its parts (`MediaLibraryFilterBar`, `MediaLibrarySidebar`,
- * `MediaLibraryGrid`, `MediaLibrarySelection`, `MediaLibraryPager`, `MediaLibraryUpload`,
+ * `MediaLibraryGrid`, `MediaLibrarySelection`, `MediaLibraryMore`, `MediaLibraryUpload`,
  * `MediaLibraryFile`) may be laid out instead, or beside a page's own, which read `state`
  * and call the actions this module exports. */
 export function MediaLibrary({
@@ -1057,12 +1089,7 @@ export function MediaLibrary({
   search = "",
   year = 0,
   month = 0,
-  page = 1,
   page_size = 25,
-  pages = 1,
-  range_text = "",
-  page_options = [],
-  page_href = "",
   pills = [],
   add_filters = [],
   kind = "",
@@ -1100,12 +1127,7 @@ export function MediaLibrary({
   state.search = search;
   state.year = year;
   state.month = month;
-  state.page = page;
   state.page_size = page_size;
-  state.pages = pages;
-  state.range_text = range_text;
-  state.page_options = page_options;
-  state.page_href = page_href;
   state.pills = pills;
   state.add_filters = add_filters;
   state.kind = kind;
@@ -1157,7 +1179,7 @@ export function MediaLibrary({
                 <div class="flex flex-1 flex-col">
                   <MediaLibrarySelection />
                   <MediaLibraryGrid />
-                  <MediaLibraryPager />
+                  <MediaLibraryMore />
                 </div>
               )}
             </ListDetailDetail>
