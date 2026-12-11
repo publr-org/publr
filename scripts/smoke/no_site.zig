@@ -20,7 +20,7 @@ pub fn expect_no_site(init: std.process.Init, binary: []const u8, work_dir: []co
     try smoke.expect_contains(init, binary, dir, &.{"--commands"}, "heartbeat check");
     try smoke.expect_contains(init, binary, dir, &.{ "user", "--help" }, "user list");
     try smoke.expect_failure(init, binary, dir, &read, "no Publr site here");
-    try smoke.expect_failure(init, binary, dir, &.{ "nope", "verb" }, "no Publr site here");
+    try smoke.expect_failure(init, binary, dir, &.{ "nope", "verb" }, "unknown command \"nope\"");
     try smoke.expect_failure(init, binary, dir, &report, "the `publr` command's");
     try smoke.expect_failure(init, binary, dir, &device, "the site that approved it");
 
