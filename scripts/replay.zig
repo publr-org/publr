@@ -131,9 +131,14 @@ fn record(
 
     const arena = init.arena.allocator();
     const cwd = std.Io.Dir.cwd();
-    const plugins_dir = try std.fs.path.join(arena, &.{ out, "plugins" });
 
     try cwd.deleteTree(init.io, out);
+    try cwd.createDirPath(init.io, out);
+
+    // The site runs from its own folder: every path it is handed is absolute.
+    const out_absolute = try cwd.realPathFileAlloc(init.io, out, arena);
+    const plugins_dir = try std.fs.path.join(arena, &.{ out_absolute, "plugins" });
+
     try cwd.createDirPath(init.io, plugins_dir);
 
     var names: std.ArrayList([]const u8) = .empty;
@@ -149,7 +154,7 @@ fn record(
 
     const setup = try setup_steps(arena);
     const kept_modules = try kept(arena, plugins_dir, names.items);
-    const site = try std.fs.path.join(arena, &.{ out, "site" });
+    const site = try std.fs.path.join(arena, &.{ out_absolute, "site" });
     const answers = try run(init, publr, site, setup, kept_modules, &scenario.steps);
     var steps: std.ArrayList(Step) = .empty;
 
