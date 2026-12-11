@@ -301,6 +301,7 @@ fn parsed(arena: std.mem.Allocator, text: []const u8) ?std.json.Value {
         return null;
     }
 
+    // JSON at the edge: what a `publr` command printed, or a flag an agent typed for it.
     return std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch null;
 }
 

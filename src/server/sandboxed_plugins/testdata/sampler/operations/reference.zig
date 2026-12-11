@@ -81,6 +81,7 @@ pub const entries_max: u32 = 256;
 fn run(ctx: *publr.Ctx, in: In) publr.Error!Out {
     std.debug.assert(in.query.len <= 4096);
 
+    // JSON at the edge: the `reference/catalog.json` file, embedded as it is on disk.
     const entries = std.json.parseFromSliceLeaky([]const Entry, ctx.arena(), catalog, .{
         .ignore_unknown_fields = true,
     }) catch return ctx.fail(.Stale, "reference/catalog.json does not read.", .{});

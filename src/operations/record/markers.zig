@@ -59,7 +59,7 @@ pub fn Markers(comptime Domain: type) type {
                 };
             }
 
-            const text = in.document.text;
+            const text = (try in.document.to_text(ctx.arena));
             const record = @import("../../lib/json.zig").parse(Value, ctx.arena, text, .{
                 .allocate = .alloc_always,
             }) catch return error.Invalid;

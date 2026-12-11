@@ -25,26 +25,63 @@ pub fn field_of(comptime In: type) ?[]const u8 {
     }
 }
 
-/// `text`, a JSON object for `In`, with each top-level key that is none of `In`'s fields
-/// moved under its `Dimensions` field: `{"id":"x","language":"pl"}` becomes
-/// `{"id":"x","dimensions":{"language":"pl"}}`. As it is when `In` has no such field, or
-/// `text` is not an object.
-pub fn lift(comptime In: type, arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+/// `text`, a JSON object for `In`, read as one, each top-level key that is none of `In`'s
+/// fields moved under its `Dimensions` field: `{"id":"x","language":"pl"}` reads as
+/// `{"id":"x","dimensions":{"language":"pl"}}`. Parsed once, never written back.
+pub fn parse(
+    comptime In: type,
+    arena: std.mem.Allocator,
+    text: []const u8,
+    options: std.json.ParseOptions,
+) !In {
     std.debug.assert(text.len <= 64 << 20);
 
-    const found = comptime field_of(In);
+    const json = @import("../lib/json.zig");
 
-    if (found == null) {
-        return text;
+    if (comptime field_of(In) == null) {
+        // JSON at the edge: the input REST, the CLI or MCP sent (`adapters/rest`, `call_json`).
+        return json.parse(In, arena, text, options);
     }
 
-    const target = comptime found.?;
-    var value = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
-        return text;
-    };
+    if (!json.nesting_fits(text)) {
+        return error.NestingTooDeep;
+    }
+
+    // JSON at the edge: the input REST, the CLI or MCP sent (`adapters/rest`, `call_json`).
+    const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
+    const lifted = try arranged(In, arena, value) orelse value;
+
+    return std.json.parseFromValueLeaky(In, arena, lifted, options);
+}
+
+/// `value`, an object already read, as `In`: as `parse` reads text, each top-level key that is
+/// none of `In`'s fields moved under its `Dimensions` field. No text between.
+pub fn parse_tree(
+    comptime In: type,
+    arena: std.mem.Allocator,
+    value: std.json.Value,
+    options: std.json.ParseOptions,
+) !In {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    if (comptime field_of(In) == null) {
+        return std.json.parseFromValueLeaky(In, arena, value, options);
+    }
+
+    const lifted = try arranged(In, arena, value) orelse value;
+
+    return std.json.parseFromValueLeaky(In, arena, lifted, options);
+}
+
+/// `value` with each top-level key that is none of `In`'s fields moved under its
+/// `Dimensions` field; null when nothing moves.
+fn arranged(comptime In: type, arena: std.mem.Allocator, value: std.json.Value) !?std.json.Value {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    const target = comptime field_of(In).?;
 
     if (value != .object) {
-        return text;
+        return null;
     }
 
     var gathered: std.json.ObjectMap = .empty;
@@ -59,7 +96,7 @@ pub fn lift(comptime In: type, arena: std.mem.Allocator, text: []const u8) ![]co
     }
 
     if (gathered.count() == 0) {
-        return text;
+        return null;
     }
 
     if (kept.get(target)) |given| {
@@ -75,11 +112,10 @@ pub fn lift(comptime In: type, arena: std.mem.Allocator, text: []const u8) ![]co
     try kept.put(arena, target, .{
         .object = gathered,
     });
-    value = .{
+
+    return .{
         .object = kept,
     };
-
-    return std.json.Stringify.valueAlloc(arena, value, .{});
 }
 
 fn own_field(comptime In: type, name: []const u8) bool {
@@ -104,22 +140,24 @@ test "a key per dimension: read, written, gathered from beside an operation's ow
         dimensions: Dimensions = .{},
     };
     const text = "{\"id\":\"r1\",\"language\":\"pl\",\"variation\":\"b\"}";
-    const lifted = try lift(In, arena, text);
-    const in = try std.json.parseFromSliceLeaky(In, arena, lifted, .{});
+    const in = try parse(In, arena, text, .{});
 
     try std.testing.expectEqualStrings("r1", in.id);
     try std.testing.expectEqual(@as(usize, 2), in.dimensions.pairs.len);
 
     const written = try std.json.Stringify.valueAlloc(arena, in.dimensions, .{});
+    const bare = try parse(In, arena, "{\"id\":\"r1\"}", .{});
 
     try std.testing.expect(std.mem.indexOf(u8, written, "\"language\":\"pl\"") != null);
-    try std.testing.expectEqualStrings("{\"id\":\"r1\"}", try lift(In, arena, "{\"id\":\"r1\"}"));
+    try std.testing.expectEqual(@as(usize, 0), bare.dimensions.pairs.len);
 
     const Plain = struct {
         id: []const u8,
     };
 
-    try std.testing.expectEqualStrings(text, try lift(Plain, arena, text));
+    try std.testing.expectEqualStrings("r1", (try parse(Plain, arena, text, .{
+        .ignore_unknown_fields = true,
+    })).id);
     try std.testing.expectError(
         error.UnexpectedToken,
         std.json.parseFromSliceLeaky(In, arena, "{\"id\":\"r\",\"dimensions\":[1]}", .{}),

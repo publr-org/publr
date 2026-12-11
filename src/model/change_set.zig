@@ -76,19 +76,18 @@ pub fn carried(
 
 /// Whether two values read the same; a missing one reads as null.
 fn same(arena: std.mem.Allocator, left: ?Value, right: ?Value) Error!bool {
+    std.debug.assert(left == null or left.? != .number_string or left.?.number_string.len > 0);
+
     const first = left orelse Value.null;
     const second = right orelse Value.null;
+
+    _ = arena;
 
     if (first == .null or second == .null) {
         return first == .null and second == .null;
     }
 
-    const first_text = try std.json.Stringify.valueAlloc(arena, first, .{});
-    const second_text = try std.json.Stringify.valueAlloc(arena, second, .{});
-
-    std.debug.assert(first_text.len > 0 and second_text.len > 0);
-
-    return std.mem.eql(u8, first_text, second_text);
+    return @import("../publr/equal.zig").values(first, second);
 }
 
 test "a change set: between two documents, laid over another, carried into parked edits" {

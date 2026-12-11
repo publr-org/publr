@@ -48,6 +48,7 @@ pub fn error_message(arena: std.mem.Allocator, body: []const u8) []const u8 {
         } = .{},
     };
     const start = whole_characters(body, 300);
+    // JSON at the edge: an AI provider's error answer.
     const parsed = std.json.parseFromSliceLeaky(Shape, arena, body, .{
         .ignore_unknown_fields = true,
     }) catch return start;

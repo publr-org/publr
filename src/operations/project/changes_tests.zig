@@ -43,18 +43,14 @@ test "site changes: live writes and moves raise, pending edits and drafts do not
     const start = (try raised(&system, 0)).revision;
     const draft = try SDK.dispatch(&system, record.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Draft\"}",
-        },
+        .document = .example_of("{\"title\":\"Draft\"}"),
     });
 
     try std.testing.expectEqual(start, (try raised(&system, start)).revision);
 
     const live = try SDK.dispatch(&system, record.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Live\"}",
-        },
+        .document = .example_of("{\"title\":\"Live\"}"),
     });
     _ = try SDK.dispatch(&system, record.Publish, .{
         .id = live.id,
@@ -68,9 +64,7 @@ test "site changes: live writes and moves raise, pending edits and drafts do not
     // An edit parked on the live record changes nothing visitors see.
     _ = try SDK.dispatch(&system, record.Save, .{
         .id = live.id,
-        .document = .{
-            .text = "{\"title\":\"Live, edited\"}",
-        },
+        .document = .example_of("{\"title\":\"Live, edited\"}"),
     });
     try std.testing.expectEqual(created.revision, (try raised(&system, start)).revision);
 
@@ -136,9 +130,7 @@ test "site changes: a page's reads name the record, the type and every record" {
 
     const made = try SDK.dispatch(&system, record.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Read\"}",
-        },
+        .document = .example_of("{\"title\":\"Read\"}"),
     });
     var named: sdk.testing.reads.Named = .{};
     var drawing = system;
@@ -170,9 +162,7 @@ test "site changes: live terms raise, pending edits do not; a page's term reads 
     var system = harness.ctx(.system);
     const made = try SDK.dispatch(&system, term.Create, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"Draft\"}",
-        },
+        .document = .example_of("{\"name\":\"Draft\"}"),
     });
     const start = (try raised(&system, 0)).revision;
 
@@ -190,9 +180,7 @@ test "site changes: live terms raise, pending edits do not; a page's term reads 
     // An edit parked on the live term changes nothing visitors see; applying it does.
     _ = try SDK.dispatch(&system, term.Save, .{
         .id = made.id,
-        .document = .{
-            .text = "{\"name\":\"Live, edited\"}",
-        },
+        .document = .example_of("{\"name\":\"Live, edited\"}"),
     });
     try std.testing.expectEqual(live.revision, (try raised(&system, start)).revision);
 

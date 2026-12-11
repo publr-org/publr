@@ -5,6 +5,7 @@ const registry = @import("../../server/registry.zig");
 const record = @import("../record.zig");
 const types = @import("../content_type.zig");
 const groq = @import("../../lib/groq.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const SDK = registry.SDK;
 const Query = record.Query;
@@ -190,9 +191,7 @@ fn create(
 
     const made = try SDK.dispatch(ctx, record.Create, .{
         .type = type_handle,
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, document),
     });
 
     if (!std.mem.eql(u8, status, "draft")) {
@@ -228,7 +227,7 @@ test "query: a visitor reads live public records, a draft reference is null with
 
     try std.testing.expectEqualStrings(
         \\[{"title":"Second","by":"Ada"},{"title":"First","by":"Ada"},{"title":"Orphan","by":null}]
-    , books.result.text);
+    , (try books.result.to_text(std.heap.page_allocator)));
     try std.testing.expectEqual(@as(usize, 1), books.problems.len);
     try std.testing.expectEqualStrings(library.hidden, books.problems[0].id);
     try std.testing.expectEqualStrings("status", books.problems[0].reason);
@@ -240,10 +239,10 @@ test "query: a visitor reads live public records, a draft reference is null with
 
     try std.testing.expectEqualStrings(
         \\{"name":"Ada","books":[{"title":"First"},{"title":"Second"}]}
-    , nested.result.text);
+    , (try nested.result.to_text(std.heap.page_allocator)));
     const ledgers = try ask(&visitor, "*[_type == \"ledger\"]");
 
-    try std.testing.expectEqualStrings("[]", ledgers.result.text);
+    try std.testing.expectEqualStrings("[]", (try ledgers.result.to_text(std.heap.page_allocator)));
 
     const perspective = SDK.dispatch(&visitor, Query, .{
         .query = "*[_type == \"book\"]{ title }",
@@ -251,7 +250,64 @@ test "query: a visitor reads live public records, a draft reference is null with
     });
     const seen = try perspective;
 
-    try std.testing.expect(!contains(seen.result.text, "Unseen"));
+    try std.testing.expect(!contains((try seen.result.to_text(std.heap.page_allocator)), "Unseen"));
+}
+
+test "query: a count is the store's, the same as counting the records read" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var visitor = library.harness.ctx(.anonymous);
+    var admin = library.as_admin();
+    const Case = struct {
+        ctx: *sdk.Ctx,
+        query: []const u8,
+        expected: []const u8,
+    };
+    const cases = [_]Case{
+        // Counted by the store: the filter is all types and ids.
+        .{
+            .ctx = &visitor,
+            .query = "count(*[_type == \"book\"])",
+            .expected = "3",
+        },
+        .{
+            .ctx = &visitor,
+            .query = "count(*[_type in [\"book\", \"author\"]])",
+            .expected = "4",
+        },
+        .{
+            .ctx = &visitor,
+            .query = "count(*[_type == \"ledger\"])",
+            .expected = "0",
+        },
+        .{
+            .ctx = &admin,
+            .query = "count(*[_type == \"book\"])",
+            .expected = "4",
+        },
+        // Read and counted: the filter says more than the store is asked.
+        .{
+            .ctx = &visitor,
+            .query = "count(*[_type == \"book\" && views > 5])",
+            .expected = "2",
+        },
+    };
+
+    for (cases) |case| {
+        const counted = try ask(case.ctx, case.query);
+        const listed = try ask(case.ctx, try std.fmt.allocPrint(
+            case.ctx.arena,
+            "count({s}[]{{ _id }})",
+            .{case.query["count(".len .. case.query.len - 1]},
+        ));
+
+        const page = std.heap.page_allocator;
+
+        try std.testing.expectEqualStrings(case.expected, try counted.result.to_text(page));
+        try std.testing.expectEqualStrings(case.expected, try listed.result.to_text(page));
+    }
 }
 
 test "query: a prepared query runs as kept, its brackets bound to each call's parameters" {
@@ -269,21 +325,20 @@ test "query: a prepared query runs as kept, its brackets bound to each call's pa
 
     const first = try SDK.dispatch(&visitor, Query, .{
         .query = text,
-        .params = .{
-            .text = "{\"from\":0,\"to\":1}",
-        },
+        .params = .example_of("{\"from\":0,\"to\":1}"),
     });
     const second = try SDK.dispatch(&visitor, Query, .{
         .query = text,
-        .params = .{
-            .text = "{\"from\":1,\"to\":3}",
-        },
+        .params = .example_of("{\"from\":1,\"to\":3}"),
     });
 
-    try std.testing.expectEqualStrings("[{\"title\":\"Second\"}]", first.result.text);
+    try std.testing.expectEqualStrings(
+        "[{\"title\":\"Second\"}]",
+        (try first.result.to_text(std.heap.page_allocator)),
+    );
     try std.testing.expectEqualStrings(
         \\[{"title":"First"},{"title":"Orphan"}]
-    , second.result.text);
+    , (try second.result.to_text(std.heap.page_allocator)));
 
     // The kept parse is what runs: one kept for this text answers as it was parsed.
     const other = groq.Prepared.parse("count(*[_type == \"book\"])").?;
@@ -294,12 +349,10 @@ test "query: a prepared query runs as kept, its brackets bound to each call's pa
 
     const counted = try SDK.dispatch(&visitor, Query, .{
         .query = text,
-        .params = .{
-            .text = "{\"from\":0,\"to\":1}",
-        },
+        .params = .example_of("{\"from\":0,\"to\":1}"),
     });
 
-    try std.testing.expectEqualStrings("3", counted.result.text);
+    try std.testing.expectEqualStrings("3", (try counted.result.to_text(std.heap.page_allocator)));
 }
 
 test "query: an editor reads drafts too, unless asking for published records only" {
@@ -313,21 +366,27 @@ test "query: an editor reads drafts too, unless asking for published records onl
         .perspective = .published,
     });
 
-    try std.testing.expect(!contains(published.result.text, "Unseen"));
+    try std.testing.expect(
+        !contains((try published.result.to_text(std.heap.page_allocator)), "Unseen"),
+    );
 
     // A record's status is a field queries filter and project on.
     const drafts = try ask(&admin, "*[_type == \"book\" && status == \"draft\"]{ title, status }");
 
     try std.testing.expectEqualStrings(
         \\[{"title":"Unseen","status":"draft"}]
-    , drafts.result.text);
+    , (try drafts.result.to_text(std.heap.page_allocator)));
 
     const everything = try SDK.dispatch(&admin, Query, .{
         .query = "*[_type == \"book\"]{ title, \"by\": author->name }",
     });
 
-    try std.testing.expect(contains(everything.result.text, "Unseen"));
-    try std.testing.expect(contains(everything.result.text, "\"Hidden\""));
+    try std.testing.expect(
+        contains((try everything.result.to_text(std.heap.page_allocator)), "Unseen"),
+    );
+    try std.testing.expect(
+        contains((try everything.result.to_text(std.heap.page_allocator)), "\"Hidden\""),
+    );
     try std.testing.expectEqual(@as(usize, 0), everything.problems.len);
 }
 
@@ -342,7 +401,7 @@ test "query: a page delivered to a signed-in editor reads live records only" {
 
     const page = try ask(&admin, "*[_type == \"book\"]{ title }");
 
-    try std.testing.expect(!contains(page.result.text, "Unseen"));
+    try std.testing.expect(!contains((try page.result.to_text(std.heap.page_allocator)), "Unseen"));
 }
 
 test "query: own records are the caller's alone" {
@@ -371,7 +430,10 @@ test "query: own records are the caller's alone" {
         .query = "*[_type == \"book\"]{ title }",
     }, &own);
 
-    try std.testing.expectEqualStrings("[{\"title\":\"Bob's\"}]", mine.result.text);
+    try std.testing.expectEqualStrings(
+        "[{\"title\":\"Bob's\"}]",
+        (try mine.result.to_text(std.heap.page_allocator)),
+    );
 }
 
 test "query: a grant naming types by handle, as a plugin's own types are, reaches just those" {
@@ -390,7 +452,9 @@ test "query: a grant naming types by handle, as a plugin's own types are, reache
         .query = "count(*[_type == \"book\"])",
     }, &own_types);
 
-    try std.testing.expect(!std.mem.eql(u8, books.result.text, "0"));
+    try std.testing.expect(
+        !std.mem.eql(u8, (try books.result.to_text(std.heap.page_allocator)), "0"),
+    );
 
     const authors = Query.run(&admin, .{
         .query = "*[_type == \"author\"]",
@@ -409,21 +473,22 @@ test "virtual: an author's books are the books pointing at it, in the order kept
     const made = try ask(&visitor, titles);
 
     // Live ones only for a visitor, in the order they were made: "Unseen" is a draft.
-    try std.testing.expectEqualStrings("{\"titles\":[\"First\",\"Second\"]}", made.result.text);
+    try std.testing.expectEqualStrings(
+        "{\"titles\":[\"First\",\"Second\"]}",
+        (try made.result.to_text(std.heap.page_allocator)),
+    );
 
     var admin = library.as_admin();
     const second = try ask(&admin, "*[_type == \"book\" && title == \"Second\"][0]._id");
     const first = try ask(&admin, "*[_type == \"book\" && title == \"First\"][0]._id");
     const order = try std.fmt.allocPrint(admin.arena, "{{\"books\":[{s},{s}]}}", .{
-        second.result.text,
-        first.result.text,
+        (try second.result.to_text(std.heap.page_allocator)),
+        (try first.result.to_text(std.heap.page_allocator)),
     });
 
     _ = try SDK.dispatch(&admin, record.Save, .{
         .id = library.ada,
-        .document = .{
-            .text = order,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, order),
     });
     // Ada is published: the new order is a pending change until it is published too.
     _ = try SDK.dispatch(&admin, record.Publish, .{
@@ -432,14 +497,20 @@ test "virtual: an author's books are the books pointing at it, in the order kept
 
     const kept = try ask(&admin, titles);
 
-    try std.testing.expectEqualStrings("{\"titles\":[\"Second\",\"First\"]}", kept.result.text);
+    try std.testing.expectEqualStrings(
+        "{\"titles\":[\"Second\",\"First\"]}",
+        (try kept.result.to_text(std.heap.page_allocator)),
+    );
 
     // One level deep: a book's author is its id, not the author with its books again.
     const nested = try ask(&admin, "*[_type == \"author\" && name == \"Ada\"][0].books[0].author");
 
     const ada_id = try std.fmt.allocPrint(admin.arena, "\"{s}\"", .{library.ada});
 
-    try std.testing.expectEqualStrings(ada_id, nested.result.text);
+    try std.testing.expectEqualStrings(
+        ada_id,
+        (try nested.result.to_text(std.heap.page_allocator)),
+    );
 }
 
 test "virtual: a page of authors reads its books together, each placed with its own author" {
@@ -464,13 +535,103 @@ test "virtual: a page of authors reads its books together, each placed with its 
     try std.testing.expectEqualStrings(
         "[{\"name\":\"Ada\",\"titles\":[\"First\",\"Second\"]}," ++
             "{\"name\":\"Grace\",\"titles\":[\"Third\"]}]",
-        shelves.result.text,
+        (try shelves.result.to_text(std.heap.page_allocator)),
     );
 
     // A query that does not read `books` answers the same without them.
     const names = try ask(&visitor, "*[_type == \"author\"] | order(name asc).name");
 
-    try std.testing.expectEqualStrings("[\"Ada\",\"Grace\"]", names.result.text);
+    try std.testing.expectEqualStrings(
+        "[\"Ada\",\"Grace\"]",
+        (try names.result.to_text(std.heap.page_allocator)),
+    );
+
+    // Naming `books` alone hands each book on whole: every field of it, not only the names
+    // the query reads.
+    const whole_books = try ask(&visitor, "*[_type == \"author\" && name == \"Grace\"]{ books }");
+    const answer = try whole_books.result.to_text(std.heap.page_allocator);
+
+    try std.testing.expect(std.mem.indexOf(u8, answer, "\"title\":\"Third\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, answer, "\"views\":7") != null);
+}
+
+test "virtual: authors read in groups each get all their own books, in the order made" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+
+    admin.parent = admin.allocate_operation_id();
+
+    // More authors than the first group of parents, with more books between the first
+    // group's than one statement reads: made in turns, so authors' books interleave.
+    const authors = 30;
+    const books_each = 11;
+    var ids: [authors][]const u8 = undefined;
+    // Each record made in memory of its own: as many writes as these outgrow one arena.
+    var each = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer each.deinit();
+
+    var maker = admin;
+
+    maker.arena = each.allocator();
+
+    for (&ids, 0..) |*id, index| {
+        defer _ = each.reset(.retain_capacity);
+
+        const fields = try std.fmt.allocPrint(maker.arena, "{{\"name\":\"z{d:0>2}\"}}", .{index});
+
+        id.* = try admin.arena.dupe(u8, try create(&maker, "author", fields, "published"));
+    }
+
+    for (0..books_each) |turn| {
+        for (ids, 0..) |id, index| {
+            defer _ = each.reset(.retain_capacity);
+
+            const title = try std.fmt.allocPrint(maker.arena, "a{d:0>2}-{d:0>2}", .{
+                index,
+                turn,
+            });
+
+            _ = try create(&maker, "book", try book(&maker, title, 1, id), "published");
+        }
+    }
+
+    var expected: std.Io.Writer.Allocating = .init(admin.arena);
+
+    try expected.writer.writeAll("[");
+
+    for (0..authors) |index| {
+        if (index > 0) {
+            try expected.writer.writeAll(",");
+        }
+
+        try expected.writer.writeAll("{\"t\":[");
+
+        for (0..books_each) |turn| {
+            if (turn > 0) {
+                try expected.writer.writeAll(",");
+            }
+
+            try expected.writer.print("\"a{d:0>2}-{d:0>2}\"", .{ index, turn });
+        }
+
+        try expected.writer.writeAll("]}");
+    }
+
+    try expected.writer.writeAll("]");
+
+    var visitor = library.harness.ctx(.anonymous);
+    const shelves = try ask(
+        &visitor,
+        "*[_type == \"author\" && name > \"y\"] | order(name asc){ \"t\": books[].title }",
+    );
+
+    try std.testing.expectEqualStrings(
+        expected.written(),
+        try shelves.result.to_text(std.heap.page_allocator),
+    );
 }
 
 test "virtual: saving the list repoints the records it adds and leaves out" {
@@ -483,15 +644,13 @@ test "virtual: saving the list repoints the records it adds and leaves out" {
     const orphan = try ask(&admin, "*[_type == \"book\" && title == \"Orphan\"][0]._id");
     // Ada keeps First, drops Second and the draft, takes Orphan from Hidden.
     const list = try std.fmt.allocPrint(admin.arena, "{{\"books\":[{s},{s}]}}", .{
-        orphan.result.text,
-        first.result.text,
+        (try orphan.result.to_text(std.heap.page_allocator)),
+        (try first.result.to_text(std.heap.page_allocator)),
     });
 
     _ = try SDK.dispatch(&admin, record.Save, .{
         .id = library.ada,
-        .document = .{
-            .text = list,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, list),
     });
 
     const got = try SDK.dispatch(&admin, record.Get, .{
@@ -499,16 +658,16 @@ test "virtual: saving the list repoints the records it adds and leaves out" {
         .purpose = .edit,
     });
     const expected = try std.fmt.allocPrint(admin.arena, "\"books\":[{s},{s}]", .{
-        orphan.result.text,
-        first.result.text,
+        (try orphan.result.to_text(std.heap.page_allocator)),
+        (try first.result.to_text(std.heap.page_allocator)),
     });
 
-    try std.testing.expect(contains(got.document.text, expected));
+    try std.testing.expect(contains((try got.document.to_text(std.heap.page_allocator)), expected));
 
     // A live book's reference changes live: Second has left Ada for site visitors too.
     const live = try ask(&admin, "*[_type == \"book\" && title == \"Second\"][0].author");
 
-    try std.testing.expectEqualStrings("null", live.result.text);
+    try std.testing.expectEqualStrings("null", (try live.result.to_text(std.heap.page_allocator)));
 }
 
 test "virtual: leaving out a record that needs its parent deletes it, restorable" {
@@ -518,7 +677,8 @@ test "virtual: leaving out a record that needs its parent deletes it, restorable
 
     var admin = library.as_admin();
     const first = try ask(&admin, "*[_type == \"book\" && title == \"First\"][0]._id");
-    const book_id = first.result.text[1 .. first.result.text.len - 1];
+    const first_text = try first.result.to_text(std.heap.page_allocator);
+    const book_id = first_text[1 .. first_text.len - 1];
     const shape = "{{\"title\":\"{s}\",\"book\":\"{s}\"}}";
     const one = try create(&admin, "chapter", try std.fmt.allocPrint(admin.arena, shape, .{
         "One",
@@ -532,9 +692,7 @@ test "virtual: leaving out a record that needs its parent deletes it, restorable
 
     _ = try SDK.dispatch(&admin, record.Save, .{
         .id = book_id,
-        .document = .{
-            .text = kept,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, kept),
     });
 
     const gone = try SDK.dispatch(&admin, record.Get, .{
@@ -543,14 +701,14 @@ test "virtual: leaving out a record that needs its parent deletes it, restorable
     });
 
     try std.testing.expectEqualStrings("trashed", gone.record.status);
-    try std.testing.expect(contains(gone.document.text, book_id));
+    try std.testing.expect(contains((try gone.document.to_text(std.heap.page_allocator)), book_id));
 
     const got = try SDK.dispatch(&admin, record.Get, .{
         .id = book_id,
         .purpose = .edit,
     });
 
-    try std.testing.expect(!contains(got.document.text, two));
+    try std.testing.expect(!contains((try got.document.to_text(std.heap.page_allocator)), two));
 }
 
 test "query: a reference into a Private type stands in place, saying its type and why" {
@@ -570,7 +728,7 @@ test "query: a reference into a Private type stands in place, saying its type an
     try std.testing.expectEqualStrings(
         "[{\"title\":\"Kept\",\"by\":{\"restricted\":true,\"type\":\"ledger\"," ++
             "\"reason\":\"sign_in\",\"message\":\"Sign in to see this content\"}}]",
-        kept.result.text,
+        (try kept.result.to_text(std.heap.page_allocator)),
     );
 
     const seen = try ask(&admin,
@@ -578,7 +736,7 @@ test "query: a reference into a Private type stands in place, saying its type an
     );
     try std.testing.expectEqualStrings(
         \\[{"by":"Costs"}]
-    , seen.result.text);
+    , (try seen.result.to_text(std.heap.page_allocator)));
 }
 
 test "query: accounts are user documents, names for users.names, emails too for users.read" {
@@ -607,7 +765,7 @@ test "query: accounts are user documents, names for users.names, emails too for 
 
     try std.testing.expectEqualStrings(
         \\[{"name":"Kim","email":"kim@example.com"}]
-    , read.result.text);
+    , (try read.result.to_text(std.heap.page_allocator)));
 
     var editor = library.harness.ctx(.{
         .user = .{
@@ -619,7 +777,10 @@ test "query: accounts are user documents, names for users.names, emails too for 
         .query = accounts,
     });
 
-    try std.testing.expectEqualStrings("[{\"name\":\"Kim\",\"email\":null}]", named.result.text);
+    try std.testing.expectEqualStrings(
+        "[{\"name\":\"Kim\",\"email\":null}]",
+        (try named.result.to_text(std.heap.page_allocator)),
+    );
 
     var visitor = library.harness.ctx(.anonymous);
 
@@ -672,21 +833,15 @@ const Menu = struct {
 
         const starters = try terms.published(&admin, .{
             .taxonomy = "section",
-            .document = .{
-                .text = "{\"name\":\"Starters\"}",
-            },
+            .document = .example_of("{\"name\":\"Starters\"}"),
         });
         const mains = try SDK.dispatch(&admin, terms.Create, .{
             .taxonomy = "section",
-            .document = .{
-                .text = "{\"name\":\"Mains\"}",
-            },
+            .document = .example_of("{\"name\":\"Mains\"}"),
         });
         const desk = try terms.published(&admin, .{
             .taxonomy = "desk",
-            .document = .{
-                .text = "{\"name\":\"Cold\"}",
-            },
+            .document = .example_of("{\"name\":\"Cold\"}"),
         });
 
         menu.starters = starters.id;
@@ -713,9 +868,10 @@ fn ask_with(ctx: *sdk.Ctx, query: []const u8, id: []const u8) !Query.Out {
 
     return SDK.dispatch(ctx, Query, .{
         .query = query,
-        .params = .{
-            .text = try std.fmt.allocPrint(ctx.arena, "{{\"id\":\"{s}\"}}", .{id}),
-        },
+        .params = try Json.from_text(
+            std.heap.page_allocator,
+            try std.fmt.allocPrint(ctx.arena, "{{\"id\":\"{s}\"}}", .{id}),
+        ),
     });
 }
 
@@ -729,15 +885,18 @@ test "query: a public taxonomy's live terms are documents of its type, for a vis
 
     try std.testing.expectEqualStrings(
         \\[{"_type":"section","name":"Starters","slug":"starters"}]
-    , listed.result.text);
+    , (try listed.result.to_text(std.heap.page_allocator)));
 
     const by_id = try ask_with(&visitor, "*[_id == $id][0].name", menu.starters);
 
-    try std.testing.expectEqualStrings("\"Starters\"", by_id.result.text);
+    try std.testing.expectEqualStrings(
+        "\"Starters\"",
+        (try by_id.result.to_text(std.heap.page_allocator)),
+    );
 
     const draft = try ask_with(&visitor, "*[_id == $id]", menu.mains);
 
-    try std.testing.expectEqualStrings("[]", draft.result.text);
+    try std.testing.expectEqualStrings("[]", (try draft.result.to_text(std.heap.page_allocator)));
 
     // A Private taxonomy is out of a visitor's reach: named, the query is refused.
     try std.testing.expectError(error.Denied, ask(&visitor, "*[_type == \"desk\"]"));
@@ -751,19 +910,28 @@ test "query: a public taxonomy's live terms are documents of its type, for a vis
     });
     const all = try ask(&editor, "*[_type == \"section\"] | order(name asc).name");
 
-    try std.testing.expectEqualStrings("[\"Mains\",\"Starters\"]", all.result.text);
+    try std.testing.expectEqualStrings(
+        "[\"Mains\",\"Starters\"]",
+        (try all.result.to_text(std.heap.page_allocator)),
+    );
 
     const live = try SDK.dispatch(&editor, Query, .{
         .query = "*[_type == \"section\"].name",
         .perspective = .published,
     });
 
-    try std.testing.expectEqualStrings("[\"Starters\"]", live.result.text);
+    try std.testing.expectEqualStrings(
+        "[\"Starters\"]",
+        (try live.result.to_text(std.heap.page_allocator)),
+    );
 
     var admin = menu.library.as_admin();
     const desk = try ask(&admin, "*[_type == \"desk\"].name");
 
-    try std.testing.expectEqualStrings("[\"Cold\"]", desk.result.text);
+    try std.testing.expectEqualStrings(
+        "[\"Cold\"]",
+        (try desk.result.to_text(std.heap.page_allocator)),
+    );
 }
 
 test "query: a record's terms are followed by reference, and records filter by term" {
@@ -779,19 +947,22 @@ test "query: a record's terms are followed by reference, and records filter by t
     // The draft term is null, the Private one stands in place saying its type and why.
     try std.testing.expectEqualStrings(
         \\{"title":"Soup","s":["Starters",null]}
-    , followed.result.text);
+    , (try followed.result.to_text(std.heap.page_allocator)));
 
     const private = try ask(&visitor, "*[_type == \"dish\" && title == \"Soup\"][0].desk[]->");
 
     try std.testing.expectEqualStrings(
         \\[{"restricted":true,"type":"desk","reason":"access"}]
-    , private.result.text);
+    , (try private.result.to_text(std.heap.page_allocator)));
 
     const within = try ask_with(&visitor,
         \\*[_type == "dish" && $id in section].title
     , menu.starters);
 
-    try std.testing.expectEqualStrings("[\"Soup\"]", within.result.text);
+    try std.testing.expectEqualStrings(
+        "[\"Soup\"]",
+        (try within.result.to_text(std.heap.page_allocator)),
+    );
 
     const nested = try ask(&visitor,
         \\*[_type == "section"]{ name, "dishes": *[_type == "dish" && ^._id in section].title }
@@ -799,7 +970,7 @@ test "query: a record's terms are followed by reference, and records filter by t
 
     try std.testing.expectEqualStrings(
         \\[{"name":"Starters","dishes":["Soup"]}]
-    , nested.result.text);
+    , (try nested.result.to_text(std.heap.page_allocator)));
 }
 
 test "query: a term's parent is a reference to the term above it, null at the root" {
@@ -821,17 +992,13 @@ test "query: a term's parent is a reference to the term above it, null at the ro
 
     const drinks = try terms.published(&admin, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Drinks\"}",
-        },
+        .document = .example_of("{\"name\":\"Drinks\"}"),
     });
 
     for ([_][]const u8{ "{\"name\":\"Tea\"}", "{\"name\":\"Coffee\"}" }) |text| {
         _ = try terms.published(&admin, .{
             .taxonomy = "aisle",
-            .document = .{
-                .text = text,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, text),
             .parent = drinks.id,
         });
     }
@@ -839,15 +1006,11 @@ test "query: a term's parent is a reference to the term above it, null at the ro
     // Under a draft: a visitor reads it at the root, as the tree shows it.
     const stock = try SDK.dispatch(&admin, terms.Create, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Stock\"}",
-        },
+        .document = .example_of("{\"name\":\"Stock\"}"),
     });
     const herbal = try terms.published(&admin, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Herbal\"}",
-        },
+        .document = .example_of("{\"name\":\"Herbal\"}"),
         .parent = stock.id,
     });
 
@@ -859,20 +1022,29 @@ test "query: a term's parent is a reference to the term above it, null at the ro
 
     try std.testing.expectEqualStrings(
         \\[{"name":"Drinks","children":["Coffee","Tea"]},{"name":"Herbal","children":[]}]
-    , tree.result.text);
+    , (try tree.result.to_text(std.heap.page_allocator)));
 
     const followed = try ask(&visitor, "*[_type == \"aisle\" && name == \"Tea\"][0].parent->name");
 
-    try std.testing.expectEqualStrings("\"Drinks\"", followed.result.text);
+    try std.testing.expectEqualStrings(
+        "\"Drinks\"",
+        (try followed.result.to_text(std.heap.page_allocator)),
+    );
 
     const root = try ask_with(&visitor, "*[_id == $id][0]{ parent }", drinks.id);
 
-    try std.testing.expectEqualStrings("{\"parent\":null}", root.result.text);
+    try std.testing.expectEqualStrings(
+        "{\"parent\":null}",
+        (try root.result.to_text(std.heap.page_allocator)),
+    );
 
     // An editor reads the draft too, and the term under it there.
     const placed = try ask_with(&admin, "*[_id == $id][0].parent->name", herbal.id);
 
-    try std.testing.expectEqualStrings("\"Stock\"", placed.result.text);
+    try std.testing.expectEqualStrings(
+        "\"Stock\"",
+        (try placed.result.to_text(std.heap.page_allocator)),
+    );
 }
 
 /// The keys a read wrote down, as a page being built collects them.
@@ -937,4 +1109,29 @@ test "query: a query reading terms depends on them, so a term's change rebuilds 
 
     try std.testing.expect(followed.holds(try changes.term_key(&key_buffer, menu.starters)));
     try std.testing.expect(followed.holds(changes.all_terms_key));
+}
+
+test "reads: a record, a list's page and a query reach their answer with no JSON between" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    const json = @import("../../publr/operation/json.zig");
+    var visitor = library.harness.ctx(.anonymous);
+    const read_before = json.counted.texts_read;
+    const written_before = json.counted.texts_written;
+
+    _ = try SDK.dispatch(&visitor, record.Get, .{
+        .id = library.ada,
+    });
+    _ = try SDK.dispatch(&visitor, record.List, .{
+        .type = "book",
+        .documents = true,
+    });
+    _ = try SDK.dispatch(&visitor, Query, .{
+        .query = "*[_type == \"book\"] | order(views desc) { title, \"by\": author->name }",
+    });
+
+    try std.testing.expectEqual(read_before, json.counted.texts_read);
+    try std.testing.expectEqual(written_before, json.counted.texts_written);
 }

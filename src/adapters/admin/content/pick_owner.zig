@@ -49,7 +49,7 @@ pub fn owners_of(
             continue;
         }
 
-        const fields = std.json.parseFromSliceLeaky(Value, arena, text.text, .{}) catch continue;
+        const fields = text.tree(arena) catch continue;
         const held = if (fields == .object) fields.object.get(via) orelse .null else Value.null;
 
         // Pointing here by its live value but not listed: taken out, pending; free again.
@@ -108,10 +108,7 @@ fn members_of(
         .id = parent,
         .purpose = .edit,
     }) catch return ids.items;
-    const text = got.document.text;
-    const document = std.json.parseFromSliceLeaky(Value, session.arena, text, .{}) catch {
-        return ids.items;
-    };
+    const document = try got.document.tree(session.arena);
     const listed = if (document == .object) document.object.get(field) orelse .null else Value.null;
 
     if (listed != .array) {

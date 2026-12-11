@@ -17,8 +17,8 @@ pub const Document = struct {
     /// Why: the id core's own row holds, read back to ask for its type's definition
     type_id: []const u8,
     status: []const u8,
-    /// Its values' rows, one JSON array.
-    values: []const u8,
+    /// Its values' rows, as core answered them.
+    values: []const std.json.Value,
 };
 
 /// The record or term `id`; null when this copy does not have it.
@@ -26,25 +26,45 @@ pub fn document(ctx: *Ctx, arena: std.mem.Allocator, kind: Kind, id: []const u8)
     std.debug.assert(kind == .record or kind == .term);
     std.debug.assert(id.len > 0);
 
-    const found = try rows.read(ctx, arena, kind, id);
-    const Own = struct {
-        /// Why: the id core's own row holds, as `project.get` answers it
-        type_id: []const u8,
-        status: []const u8,
-    };
-    const own = try std.json.parseFromSliceLeaky([]const Own, arena, found[0], .{
-        .ignore_unknown_fields = true,
-    });
+    const tables = rows.tables_of(kind);
+    const found = try rows.read_tree(ctx, arena, kind, id);
+    const own = table_rows(found, tables[0].name);
 
     if (own.len != 1) {
         return null;
     }
 
     return .{
-        .type_id = own[0].type_id,
-        .status = own[0].status,
-        .values = found[1],
+        .type_id = text_in(own[0], "type_id") orelse return error.InvalidState,
+        .status = text_in(own[0], "status") orelse return error.InvalidState,
+        .values = table_rows(found, tables[1].name),
     };
+}
+
+/// The rows of `table` in a unit's rows by table; none when it holds none.
+fn table_rows(found: std.json.Value, table: []const u8) []const std.json.Value {
+    std.debug.assert(table.len > 0);
+
+    if (found != .object) {
+        return &.{};
+    }
+
+    const listed = found.object.get(table) orelse return &.{};
+
+    return if (listed == .array) listed.array.items else &.{};
+}
+
+/// A row's column, when it is text.
+fn text_in(row: std.json.Value, column: []const u8) ?[]const u8 {
+    std.debug.assert(column.len > 0);
+
+    if (row != .object) {
+        return null;
+    }
+
+    const value = row.object.get(column) orelse return null;
+
+    return if (value == .string) value.string else null;
 }
 
 /// The definition of a record's type or a term's taxonomy, by its id; null when this copy
@@ -71,31 +91,27 @@ pub fn definition(ctx: *Ctx, kind: Kind, type_id: []const u8) !?Def {
 }
 
 /// The document's title: its type's title field, live first; null when it has none.
-pub fn title_of(
-    arena: std.mem.Allocator,
-    found: Document,
-    title_field: []const u8,
-) !?[]const u8 {
-    std.debug.assert(found.values.len > 0);
+pub fn title_of(found: Document, title_field: []const u8) ?[]const u8 {
+    std.debug.assert(found.type_id.len > 0);
 
-    const Value = struct {
-        slot: []const u8,
-        field: []const u8,
-        ordinal: i64,
-        value: std.json.Value,
-    };
-    const values = try std.json.parseFromSliceLeaky([]const Value, arena, found.values, .{
-        .ignore_unknown_fields = true,
-    });
     var chosen: ?std.json.Value = null;
 
-    for (values) |value| {
-        if (value.ordinal != 0 or !std.mem.eql(u8, value.field, title_field)) {
+    for (found.values) |row| {
+        const field = text_in(row, "field") orelse continue;
+        const first = switch (row.object.get("ordinal") orelse .null) {
+            .integer => |number| number == 0,
+            .float => |number| number == 0,
+            else => false,
+        };
+
+        if (!first or !std.mem.eql(u8, field, title_field)) {
             continue;
         }
 
-        if (chosen == null or std.mem.eql(u8, value.slot, "live")) {
-            chosen = value.value;
+        const live = std.mem.eql(u8, text_in(row, "slot") orelse "", "live");
+
+        if (chosen == null or live) {
+            chosen = row.object.get("value") orelse .null;
         }
     }
 
@@ -132,13 +148,14 @@ test "a title is the title field's first value, live first, empty as none" {
         "\"value\":\"Draft\"},{\"record\":\"r1\",\"slot\":\"live\",\"field\":\"title\"," ++
         "\"ordinal\":0,\"value\":\"Hello\"},{\"slot\":\"live\",\"field\":\"name\"," ++
         "\"ordinal\":0,\"value\":\"\"}]";
+    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, values, .{});
     const found: Document = .{
         .type_id = "t1",
         .status = "published",
-        .values = values,
+        .values = parsed.array.items,
     };
 
-    try std.testing.expectEqualStrings("Hello", (try title_of(arena, found, "title")).?);
-    try std.testing.expect(try title_of(arena, found, "name") == null);
-    try std.testing.expect(try title_of(arena, found, "missing") == null);
+    try std.testing.expectEqualStrings("Hello", title_of(found, "title").?);
+    try std.testing.expect(title_of(found, "name") == null);
+    try std.testing.expect(title_of(found, "missing") == null);
 }

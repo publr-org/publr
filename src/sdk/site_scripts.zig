@@ -154,6 +154,7 @@ pub fn values_of(ctx: *sdk.Ctx, plugin: []const u8, script: SiteScript) sdk.Erro
 
     const key = try values_key(ctx.arena, plugin, script.name);
     const kept = try store.settings.get(ctx.db, ctx.arena, key) orelse return &.{};
+    // JSON at the edge: the owner's script settings, stored as a settings value.
     const parsed = std.json.parseFromSliceLeaky([]const Value, ctx.arena, kept, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {
@@ -210,6 +211,7 @@ pub fn set_values(
     }
 
     const key = try values_key(ctx.arena, plugin, script.name);
+    // JSON at the edge: the owner's script settings, stored as a settings value.
     const text = try sdk.stringify(ctx.arena, given);
 
     try store.settings.set(ctx.db, key, text, ctx.now_ms);

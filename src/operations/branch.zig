@@ -295,6 +295,7 @@ pub fn copy_of(keeper: *const Host, arena: std.mem.Allocator) Error!?[]const u8 
     const Link = struct {
         site: []const u8 = "",
     };
+    // JSON at the edge: the copy's clone link file on disk.
     const link = std.json.parseFromSliceLeaky(Link, arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

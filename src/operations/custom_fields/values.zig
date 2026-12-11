@@ -15,6 +15,7 @@ const user_operations = @import("../user.zig");
 const user_fields = @import("../user/fields.zig");
 const public = @import("../../publr/operations/custom_fields/values.zig");
 const store = @import("../../store.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -52,9 +53,7 @@ pub const Values = struct {
         };
 
         return .{
-            .values = .{
-                .text = try sdk.stringify(ctx.arena, values),
-            },
+            .values = try Json.of(ctx.arena, values),
         };
     }
 };
@@ -76,7 +75,7 @@ pub const SaveValues = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        if (in.values.text.len > user_fields.document_bytes_max) {
+        if (in.values.bytes.len > user_fields.document_bytes_max) {
             return error.Invalid;
         }
 
@@ -93,7 +92,7 @@ pub const SaveValues = struct {
                 return error.OutOfMemory;
             };
         var document = try user_fields.read(ctx, found.user.id, defs);
-        const given = json.parse(Value, ctx.arena, in.values.text, .{}) catch return error.Invalid;
+        const given = in.values.tree(ctx.arena) catch return error.Invalid;
 
         if (given != .object) {
             return error.Invalid;
@@ -116,12 +115,10 @@ pub const SaveValues = struct {
 
         document.object.put(ctx.arena, own.name, group) catch return error.OutOfMemory;
 
-        try user_fields.write(ctx, found.user.id, defs, try sdk.stringify(ctx.arena, document));
+        try user_fields.write_value(ctx, found.user.id, defs, document);
 
         return .{
-            .values = .{
-                .text = try sdk.stringify(ctx.arena, group),
-            },
+            .values = try Json.of(ctx.arena, group),
         };
     }
 };
@@ -245,16 +242,12 @@ test "a plugin's own group read and written by field, other groups kept and refu
     var transaction = try ctx.db.transaction();
     _ = try registry.SDK.dispatch(&ctx, SaveValues, .{
         .user = admin_id,
-        .values = .{
-            .text = "{\"points\":120,\"tier\":\"gold\"}",
-        },
+        .values = .example_of("{\"points\":120,\"tier\":\"gold\"}"),
     });
     _ = try registry.SDK.dispatch(&ctx, SaveValues, .{
         .user = admin_id,
         .group = "loyalty",
-        .values = .{
-            .text = "{\"points\":130}",
-        },
+        .values = .example_of("{\"points\":130}"),
     });
     try transaction.commit();
 
@@ -265,7 +258,7 @@ test "a plugin's own group read and written by field, other groups kept and refu
         points: ?i64 = null,
         tier: ?[]const u8 = null,
     };
-    const kept = try std.json.parseFromSliceLeaky(Points, ctx.arena, read.values.text, .{});
+    const kept = try read.values.as(Points, ctx.arena);
 
     try std.testing.expectEqual(@as(?i64, 130), kept.points);
     try std.testing.expectEqualStrings("gold", kept.tier.?);

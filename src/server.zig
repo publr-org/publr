@@ -113,7 +113,11 @@ pub const Server = struct {
         server.connection = try db.open(&server.runtime, db_path);
         errdefer server.connection.close();
 
-        try server.auth.init(process.gpa, process.io, .{});
+        // The dummy hash waits for the first sign-in (`operations/sign_in.zig` asks for it
+        // first): a command that signs nobody in spends no hash on it.
+        try server.auth.init(process.gpa, process.io, .{
+            .dummy_on_first_use = true,
+        });
         errdefer server.auth.deinit();
 
         // Keyed like the sign-in throttle: from the process's own secret.
@@ -151,6 +155,10 @@ pub const Server = struct {
         );
 
         try server.sandboxed_plugins.load_all(&server.connection);
+
+        // Definitions decoded once and kept from request to request while the schema stays.
+        server.definitions.keep(process.gpa);
+        server.definitions.lasting.db = &server.connection;
 
         try server.plugin_states.init(.{
             .io = process.io,

@@ -24,8 +24,11 @@ const Rule = @import("../../model.zig").upload.Rule;
 /// What a form with files brought, for `api.call`: its fields, the files kept for it and
 /// what was wrong with them.
 pub const Sent = struct {
-    /// Its text fields, and each kept file's field naming it as JSON.
+    /// Its text fields; until `action_answer.run` calls `api.call_form`, also each kept
+    /// file's field naming it as JSON, for `api.input_of`.
     form: Form,
+    /// Each kept file and sealed record, by the field it came in.
+    files: []const Given = &.{},
     /// The kept files' and sealed records' ids.
     uploads: []const []const u8,
     /// Which of `uploads` are sealed records, not files.
@@ -34,6 +37,29 @@ pub const Sent = struct {
     refused: []const Problem = &.{},
     /// Set once the operation succeeded: its files stay.
     kept: bool = false,
+};
+
+/// A file or a sealed record core kept for one of a form's fields: what its operation takes
+/// there, handed over as it is, never written as JSON.
+pub const Given = struct {
+    field: []const u8,
+    kept: Kept,
+};
+
+pub const Kept = union(enum) {
+    file: media.taken.Take.Out,
+    sealed: record.TakeSealed.Out,
+
+    pub fn id(kept: Kept) []const u8 {
+        const own = switch (kept) {
+            .file => |file| file.id,
+            .sealed => |sealed| sealed.id,
+        };
+
+        std.debug.assert(own.len > 0);
+
+        return own;
+    }
 };
 
 pub fn answer(call: *Call, response: *http.Response, ctx: *http.Context) anyerror!void {
@@ -72,8 +98,9 @@ fn sent_of(call: *Call, text: []const u8, arena: std.mem.Allocator) !Sent {
     std.debug.assert(call.ranges.items.len % 2 == 0);
 
     const texts: u32 = @intCast(call.ranges.items.len / 2);
-    const pairs = try arena.alloc(Form.Pair, texts + call.files_len);
+    const pairs = try arena.alloc(Form.Pair, texts);
     const kept = try arena.alloc([]const u8, call.files_len);
+    const given = try arena.alloc(Given, call.files_len);
     var problems: std.ArrayList(Problem) = .empty;
     var len: u32 = 0;
     var kept_len: u32 = 0;
@@ -119,16 +146,15 @@ fn sent_of(call: *Call, text: []const u8, arena: std.mem.Allocator) !Sent {
             continue;
         };
 
-        kept[kept_len] = value.id;
-        kept_len += 1;
-        pairs[len] = .{
-            .name = file.field(),
-            .value = value.json,
+        kept[kept_len] = value.id();
+        given[kept_len] = .{
+            .field = file.field(),
+            .kept = value,
         };
-        len += 1;
+        kept_len += 1;
 
         if (is_sealed) {
-            try sealed.append(arena, value.id);
+            try sealed.append(arena, value.id());
         }
     }
 
@@ -139,6 +165,7 @@ fn sent_of(call: *Call, text: []const u8, arena: std.mem.Allocator) !Sent {
             .pairs = pairs,
             .len = len,
         },
+        .files = given[0..kept_len],
         .uploads = kept[0..kept_len],
         .sealed = sealed.items,
         .refused = problems.items,
@@ -168,11 +195,6 @@ fn title_of_sealed(rules: []const Rule, name: []const u8) ?[]const u8 {
     return null;
 }
 
-const Kept = struct {
-    id: []const u8,
-    json: []const u8,
-};
-
 /// A file or a sealed record kept, and what its field then holds for the operation.
 fn kept_value(
     system: *sdk.Ctx,
@@ -185,11 +207,8 @@ fn kept_value(
     std.debug.assert(titles.len <= Form.pairs_max);
 
     if (!is_sealed) {
-        const taken = try take(system, call, file);
-
         return .{
-            .id = taken.id,
-            .json = try sdk.stringify(system.arena, taken),
+            .file = try take(system, call, file),
         };
     }
 
@@ -209,9 +228,10 @@ fn kept_value(
         .title = titles.text(title_name) orelse "",
     });
 
+    std.debug.assert(taken.id.len > 0);
+
     return .{
-        .id = taken.id,
-        .json = try sdk.stringify(system.arena, taken),
+        .sealed = taken,
     };
 }
 

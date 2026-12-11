@@ -112,9 +112,7 @@ pub const Validate = struct {
     pub fn run(ctx: *sdk.Ctx, in: In, granted: *const sdk.Grant) sdk.Error!Out {
         std.debug.assert(granted.allows());
 
-        const written = try sdk.stringify(ctx.arena, in.definition);
-
-        if (written.len > store.settings.value_len_max) {
+        if (try stored_len(in.definition) > store.settings.value_len_max) {
             return error.Invalid;
         }
 
@@ -320,7 +318,7 @@ pub const Delete = struct {
             return error.NotFound;
         }
 
-        const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{in.group}) catch {
+        const key = ctx.arena.dupe([]const u8, &.{in.group}) catch {
             return error.OutOfMemory;
         };
 
@@ -408,4 +406,19 @@ fn bound_location(
     }
 
     return groups;
+}
+
+/// How long the definition is as a stored setting holds it, counted as it is written out,
+/// nothing kept.
+fn stored_len(given: anytype) sdk.Error!u64 {
+    std.debug.assert(store.settings.value_len_max > 0);
+
+    var buffer: [256]u8 = undefined;
+    var counting: std.Io.Writer.Discarding = .init(&buffer);
+
+    // Dropped error: a writer that discards cannot fail to write.
+    // JSON at the edge: the size of the definition in its stored form, the setting's limit.
+    std.json.Stringify.value(given, .{}, &counting.writer) catch unreachable;
+
+    return counting.fullCount();
 }

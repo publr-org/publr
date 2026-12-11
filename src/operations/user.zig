@@ -230,7 +230,7 @@ pub const Options = struct {
 
         var window = try window_of(in.query, in.limit, in.offset);
 
-        window.type_roles = try @import("../sdk/user_types.zig").roles_given_json(ctx);
+        window.type_roles = try @import("../sdk/user_types.zig").roles_given(ctx);
 
         const rows = try store.users.page(ctx.db, ctx.arena, window);
         const users = try ctx.arena.alloc(Option, rows.len);
@@ -300,7 +300,7 @@ pub const List = struct {
         window.sort = in.sort;
         window.user_type = in.user_type;
         window.role = in.role;
-        window.type_roles = try @import("../sdk/user_types.zig").roles_given_json(ctx);
+        window.type_roles = try @import("../sdk/user_types.zig").roles_given(ctx);
 
         const rows = try store.users.page(ctx.db, ctx.arena, window);
         const users = try ctx.arena.alloc(Summary, rows.len);
@@ -333,16 +333,12 @@ fn stored_columns(ctx: *Ctx, users: []const Summary) Error!sdk.Extended {
         id.* = user.id;
     }
 
-    const list = std.json.Stringify.valueAlloc(ctx.arena, ids, .{}) catch {
-        return error.OutOfMemory;
-    };
-
     for (try registry.all_columns(ctx)) |column| {
         if (!column.stored or !column.on("users")) {
             continue;
         }
 
-        const found = try store.user_values.field_values(ctx.db, ctx.arena, column.field, list);
+        const found = try store.user_values.field_values(ctx.db, ctx.arena, column.field, ids);
 
         for (found) |each| {
             try extended.set(each.record, column.field, switch (each.value) {

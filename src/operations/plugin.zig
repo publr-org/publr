@@ -343,6 +343,7 @@ fn started_order(ctx: *Ctx, names: []const []const u8) Error![]const []const u8 
 
         one.* = .{
             .name = plugin_name,
+            // JSON at the edge: an installed plugin's `depends_on` as its row stores it.
             .depends_on = std.json.parseFromSliceLeaky(
                 []const []const u8,
                 ctx.arena,
@@ -476,7 +477,7 @@ pub const Remove = struct {
         try dependents.refuse_left_behind(ctx, &.{in.name}, "remove");
         try data.put_in_trash(ctx, in.name, in.trash);
 
-        const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{in.name}) catch {
+        const key = ctx.arena.dupe([]const u8, &.{in.name}) catch {
             return error.OutOfMemory;
         };
         const own = [_]store.trash_copy.Root{.{

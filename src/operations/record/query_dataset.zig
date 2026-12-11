@@ -29,6 +29,13 @@ pub const documents_max: u32 = 50_000;
 /// Records read at once, in the request's scratch: a page with its working copies stays
 /// well inside it, and only what the filter keeps is copied out.
 const page_size: u32 = 20;
+/// Records read at once when each holds only the fields a query names and none of their
+/// virtual fields is worked out: small documents, as many as a list gives.
+const page_size_narrow: u32 = records.list_max;
+/// The first page of whole documents or worked-out virtual fields, whose weight a record is
+/// unknown until one is read: small, so it never runs past the scratch; the pages after it
+/// grow to what it took.
+const page_size_first: u32 = 5;
 
 pub const Type = struct {
     handle: []const u8,
@@ -76,6 +83,9 @@ pub const Source = struct {
     /// empty names every one.
     expand: bool = true,
     expand_fields: []const []const u8 = &.{},
+    /// The fields each document holds, when the query reads only those (`query_dataset/
+    /// reads.zig`); null for every one.
+    fields: ?[]const []const u8 = null,
     /// What each `->` found, by id: a record followed from many rows is read once a query.
     followed: std.StringHashMapUnmanaged(groq.Found) = .empty,
 
@@ -83,6 +93,7 @@ pub const Source = struct {
         .everything = &everything,
         .candidates = &candidates,
         .find = &find,
+        .count = &count_of,
     };
 
     pub fn dataset(source: *Source) groq.Dataset {
@@ -190,6 +201,118 @@ pub const Source = struct {
         return documents.items;
     }
 
+    /// How many records the hints allow, when they are the whole filter: `_type` (record
+    /// types only) and `_id`, counted by the store under the grant each type is read with,
+    /// no record read. Null for any other hint, a type a hook on `record.list` hears, or
+    /// accounts, terms and internal records: those are read and counted.
+    fn count_of(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        hints: []const groq.Hint,
+    ) groq.DatasetError!?u64 {
+        const source = of(context);
+
+        std.debug.assert(hints.len <= 64);
+
+        for (hints) |hint| {
+            const known = std.mem.eql(u8, hint.attribute, "_type") or
+                std.mem.eql(u8, hint.attribute, "_id");
+
+            if (!known) {
+                return null;
+            }
+        }
+
+        const wanted = hinted.hint_values(hints, "_type") orelse return null;
+        const ids = try hinted.id_list(arena, hints);
+
+        if (hinted.hint_values(hints, "_id")) |given| {
+            const every = ids != null and ids.?.len == given.len;
+
+            if (!every) {
+                return null;
+            }
+        }
+
+        for (source.out_of_reach) |handle| {
+            if (hinted.holds_string(wanted, handle)) {
+                source.refused_type = handle;
+                return error.OutOfReach;
+            }
+        }
+
+        if (hinted.holds_string(wanted, users.handle)) {
+            return null;
+        }
+
+        for (source.taxonomies) |each| {
+            if (hinted.holds_string(wanted, each.handle)) {
+                return null;
+            }
+        }
+
+        for (source.internal) |each| {
+            if (hinted.holds_string(wanted, each.handle)) {
+                return null;
+            }
+        }
+
+        var total: u64 = 0;
+
+        for (source.types) |each| {
+            if (!hinted.holds_string(wanted, each.handle)) {
+                continue;
+            }
+
+            const counted = try source.count_type(arena, each, ids) orelse return null;
+
+            total += counted;
+        }
+
+        return total;
+    }
+
+    /// A record type's records the read would list, counted: null when a hook hears its
+    /// lists, and the records are read.
+    fn count_type(
+        source: *Source,
+        arena: std.mem.Allocator,
+        readable: Type,
+        ids: ?[]const []const u8,
+    ) groq.DatasetError!?u64 {
+        std.debug.assert(readable.handle.len > 0);
+
+        if (registry.SDK.hooked(source.ctx, records.List, readable.handle)) {
+            return null;
+        }
+
+        const granted = registry.SDK.admitted(source.ctx, records.List, .{
+            .type = readable.handle,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotFound, error.Denied, error.Invalid => return 0,
+            else => return error.DatasetFailed,
+        };
+        var total: u64 = 0;
+
+        for (try source.clauses_read(arena, readable)) |clauses| {
+            const counted = records.list_count(source.ctx, .{
+                .type = readable.handle,
+                .ids = ids orelse &.{},
+                .filters = clauses,
+            }, &granted) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.NotFound, error.Denied => continue,
+                error.Invalid => return null,
+                else => return error.DatasetFailed,
+            };
+
+            total += counted;
+        }
+
+        return total;
+    }
+
     /// The statuses a type's records are read in: the live ones when the query or the type
     /// reads live only; null for what a list shows.
     fn statuses_of(source: *const Source, readable: Type) ?[]const []const u8 {
@@ -210,102 +333,190 @@ pub const Source = struct {
     fn read_type(
         source: *Source,
         arena: std.mem.Allocator,
-        read: Read,
+        asked: Read,
         documents: *std.ArrayList(Value),
     ) groq.DatasetError!void {
+        var read = asked;
+        var granted: Grant = undefined;
+
+        // A type's records come through `record.list` as the caller may read them: asked
+        // once, then read page after page under that grant, its documents kept as values.
+        // A type a hook on `record.list` hears is read through the operation itself, each
+        // page, so the hook runs as for any list.
+        if (!read.terms and !registry.SDK.hooked(source.ctx, records.List, read.type.handle)) {
+            granted = registry.SDK.admitted(source.ctx, records.List, .{
+                .type = read.type.handle,
+                .documents = true,
+            }) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.NotFound, error.Denied, error.Invalid => return,
+                else => return error.DatasetFailed,
+            };
+            read.granted = &granted;
+        }
+
         const filter_value = if (read.field) |hint|
             hinted.text_of(arena, hint.values[0]) catch null
         else
             null;
 
+        for (try source.clauses_read(arena, read.type)) |clauses| {
+            try source.read_pages(arena, read, .{
+                .value = filter_value,
+                .clauses = clauses,
+            }, documents);
+        }
+    }
+
+    /// The status and owner clauses a type's records are read under, one read each: each
+    /// status read, or what a list shows (and the trash, when asked for too).
+    fn clauses_read(
+        source: *const Source,
+        arena: std.mem.Allocator,
+        readable: Type,
+    ) groq.DatasetError![]const []const []const u8 {
+        std.debug.assert(readable.handle.len > 0);
+
+        var reads: std.ArrayList([]const []const u8) = .empty;
         const own = if (source.owner) |user_id|
             try std.fmt.allocPrint(arena, "created:by:{s}", .{user_id})
         else
             null;
 
-        if (source.statuses_of(read.type)) |statuses| {
+        if (source.statuses_of(readable)) |statuses| {
             for (statuses) |status| {
                 const clause = try std.fmt.allocPrint(arena, "status:is:{s}", .{status});
-                const clauses = try clauses_of(arena, clause, own);
 
-                try source.read_pages(arena, read, .{
-                    .value = filter_value,
-                    .clauses = clauses,
-                }, documents);
+                try reads.append(arena, try clauses_of(arena, clause, own));
             }
 
-            return;
+            return reads.items;
         }
 
-        const clauses = try clauses_of(arena, null, own);
-
-        try source.read_pages(arena, read, .{
-            .value = filter_value,
-            .clauses = clauses,
-        }, documents);
+        try reads.append(arena, try clauses_of(arena, null, own));
 
         if (source.trashed) {
-            const in_trash = try clauses_of(arena, "status:is:trashed", own);
-
-            try source.read_pages(arena, read, .{
-                .value = filter_value,
-                .clauses = in_trash,
-            }, documents);
+            try reads.append(arena, try clauses_of(arena, "status:is:trashed", own));
         }
+
+        return reads.items;
+    }
+
+    /// What `record.list` is asked for one page of a type's records.
+    fn list_in(source: *const Source, read: Read, filter: Filter, window: Window) records.List.In {
+        std.debug.assert(read.type.handle.len > 0);
+        std.debug.assert(window.size > 0);
+
+        return .{
+            .type = read.type.handle,
+            .ids = read.ids orelse &.{},
+            .filters = filter.clauses,
+            .filter_field = if (filter.value != null) read.field.?.attribute else null,
+            .filter_value = filter.value,
+            .order = .created_desc,
+            .limit = window.size,
+            .offset = window.offset,
+            .documents = true,
+            .expand = source.expand,
+            .expand_fields = source.expand_fields,
+        };
     }
 
     /// A type's records a page at a time, each page in the request's scratch: its documents
     /// are built there, the ones `keep` keeps copied into `arena`, and the page given back.
-    /// A page that does not fit (records with many virtual children) is read again with
-    /// half as many records, down to one.
+    /// Read under one grant, the list is worked out once and each page picks up after the
+    /// last id read. A page that does not fit (records with many virtual children) is read
+    /// again with half as many records, down to one.
     fn read_pages(
         source: *Source,
         arena: std.mem.Allocator,
-        read: Read,
+        asked: Read,
         filter: Filter,
         documents: *std.ArrayList(Value),
     ) groq.DatasetError!void {
-        std.debug.assert(read.type.handle.len > 0);
-        std.debug.assert(filter.value == null or read.field != null);
+        std.debug.assert(asked.type.handle.len > 0);
+        std.debug.assert(filter.value == null or asked.field != null);
 
-        var offset: u32 = 0;
-        var size: u32 = page_size;
+        var read = asked;
+        var prepared: records.ListRead = undefined;
+        var prepared_made = false;
+        // Its statements finalized when the pages are done, however they end.
+        defer if (prepared_made) prepared.release();
+        const narrow = source.fields != null and !source.expand and !read.terms;
+        const first: u32 = if (narrow) page_size_narrow else page_size_first;
+        var window: Window = .{
+            .offset = 0,
+            .size = if (read.terms) page_size else first,
+        };
+        // Pages grow while each would still take at most half the scratch at the most any
+        // page took a record (records differ: one page's may weigh five of another's);
+        // never again to a size that once ran past it.
+        const growing = !read.terms;
+        var ceiling: u32 = page_size_narrow;
+        var heaviest: u64 = 1;
+        // Full pages read: the first one's weight, its fixed share spread over a few records,
+        // sizes only the second, whose own replaces it.
+        var full_pages: u32 = 0;
+
+        if (read.granted) |granted| {
+            const in = source.list_in(read, filter, window);
+
+            prepared = records.list_read(source.ctx, in, granted) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.NotFound, error.Denied, error.Invalid => return,
+                else => return error.DatasetFailed,
+            };
+            prepared_made = true;
+            read.prepared = &prepared;
+            window.after = "";
+        }
 
         while (source.read <= documents_max) {
             const before = documents.items.len;
-            const count = source.read_page(arena, read, filter, .{
-                .offset = offset,
-                .size = size,
-            }, documents) catch |err| switch (err) {
+            const reading = source.read_page(arena, read, filter, window, documents);
+            const paged = reading catch |err| switch (err) {
                 error.OutOfMemory => {
-                    if (size == 1) {
+                    if (window.size == 1) {
                         return error.OutOfMemory;
                     }
 
                     documents.shrinkRetainingCapacity(before);
-                    size /= 2;
+                    ceiling = window.size - 1;
+                    window.size /= 2;
                     continue;
                 },
                 else => |other| return other,
             };
 
-            source.read += count;
+            source.read += paged.count;
 
             if (source.read > documents_max) {
                 return error.TooMuchWork;
             }
 
-            if (count < size) {
+            if (paged.count < window.size) {
                 return;
             }
 
-            offset += size;
+            window.offset += window.size;
+
+            if (window.after != null) {
+                window.after = paged.last;
+            }
+
+            if (growing) {
+                const each = (@as(u64, paged.taken) + paged.count - 1) / paged.count;
+
+                full_pages += 1;
+                heaviest = if (full_pages <= 2) each else @max(heaviest, each);
+                window.size = @min(ceiling, grown(window.size, paged.room, heaviest));
+            }
         }
 
         return error.TooMuchWork;
     }
 
-    /// One page: how many records it read.
+    /// One page (`page_of`), and the most of the scratch it took.
     fn read_page(
         source: *Source,
         arena: std.mem.Allocator,
@@ -313,8 +524,33 @@ pub const Source = struct {
         filter: Filter,
         window: Window,
         documents: *std.ArrayList(Value),
-    ) groq.DatasetError!u32 {
-        std.debug.assert(window.size > 0 and window.size <= page_size);
+    ) groq.DatasetError!Paged {
+        std.debug.assert(window.size > 0 and window.size <= page_size_narrow);
+
+        const scratch = try source.ctx.scratch();
+        const begun = scratch.measure();
+        var paged = source.page_of(arena, read, filter, window, documents) catch |err| {
+            _ = scratch.taken(begun);
+            return err;
+        };
+
+        paged.taken = scratch.taken(begun);
+        // A caller working in the scratch already holds what lies below the page.
+        paged.room = @intCast(scratch.fixed.buffer.len - begun.index);
+
+        return paged;
+    }
+
+    /// One page: how many records it read, and the last one's id (in `arena`).
+    fn page_of(
+        source: *Source,
+        arena: std.mem.Allocator,
+        read: Read,
+        filter: Filter,
+        window: Window,
+        documents: *std.ArrayList(Value),
+    ) groq.DatasetError!Paged {
+        std.debug.assert(window.size > 0 and window.size <= page_size_narrow);
 
         const scratch = try source.ctx.scratch();
         const begun = scratch.mark();
@@ -327,37 +563,46 @@ pub const Source = struct {
         defer source.ctx.next_operation_id = paged.next_operation_id;
 
         if (read.terms) {
-            return source.read_terms_page(&paged, arena, read, filter, window, documents);
+            return .{
+                .count = try source.read_terms_page(&paged, arena, read, filter, window, documents),
+            };
         }
 
-        const listed = registry.SDK.dispatch(&paged, records.List, .{
-            .type = read.type.handle,
-            .ids = read.ids orelse &.{},
-            .filters = filter.clauses,
-            .filter_field = if (filter.value != null) read.field.?.attribute else null,
-            .filter_value = filter.value,
-            .order = .created_desc,
-            .limit = window.size,
-            .offset = window.offset,
-            .documents = true,
-            .expand = source.expand,
-            .expand_fields = source.expand_fields,
-        }) catch |err| switch (err) {
+        // A read that keeps every record reads its documents straight into `arena`, made
+        // once there, not in the page and then copied.
+        const lasting: ?std.mem.Allocator = if (read.keep == null) arena else null;
+        const reading = source.list_of(&paged, read, filter, window, lasting);
+        const listed = reading catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.NotFound, error.Denied, error.Invalid => return 0,
+            error.NotFound, error.Denied, error.Invalid => return .{
+                .count = 0,
+            },
             else => return error.DatasetFailed,
         };
 
         std.debug.assert(listed.records.len <= window.size);
+        std.debug.assert(listed.documents.len == listed.records.len);
 
-        for (listed.records, listed.documents) |record, text| {
-            const document = try documents_module.document_of(page, .{
+        if (listed.lasting) {
+            try documents.ensureUnusedCapacity(arena, listed.records.len);
+
+            for (listed.records, listed.documents) |record, fields| {
+                documents.appendAssumeCapacity(try documents_module.document_of_value(arena, .{
+                    .id = try arena.dupe(u8, record.id),
+                    .type = try arena.dupe(u8, record.type),
+                    .created_at = record.created_at,
+                    .updated_at = record.updated_at,
+                    .status = try arena.dupe(u8, record.status),
+                }, fields));
+            }
+        } else for (listed.records, listed.documents) |record, json| {
+            const document = try documents_module.document_of_value(page, .{
                 .id = record.id,
                 .type = record.type,
                 .created_at = record.created_at,
                 .updated_at = record.updated_at,
                 .status = record.status,
-            }, text.text);
+            }, json);
             const kept = if (read.keep) |keep| try keep.of(document) else true;
 
             if (kept) {
@@ -365,7 +610,71 @@ pub const Source = struct {
             }
         }
 
-        return @intCast(listed.records.len);
+        const last = if (listed.records.len > 0)
+            try arena.dupe(u8, listed.records[listed.records.len - 1].id)
+        else
+            null;
+
+        return .{
+            .count = @intCast(listed.records.len),
+            .last = last,
+        };
+    }
+
+    /// A page's records with their fields as query values: from the read worked out once,
+    /// or, for a type a hook hears, through `record.list` itself. With `lasting`, the read's
+    /// documents are made there, every string copied in (`Listed.lasting`).
+    fn list_of(
+        source: *Source,
+        paged: *Ctx,
+        read: Read,
+        filter: Filter,
+        window: Window,
+        lasting: ?std.mem.Allocator,
+    ) sdk.Error!Listed {
+        std.debug.assert(window.size > 0);
+
+        const page = paged.arena;
+
+        if (read.prepared) |prepared| {
+            const shown = try records.list_page(paged, prepared, read.granted.?, .{
+                .after = window.after,
+                .limit = window.size,
+            }, source.fields);
+            const into = lasting orelse page;
+            const fields = try into.alloc(Value, shown.documents.len);
+
+            for (shown.documents, fields) |json, *value| {
+                value.* = if (lasting) |memory|
+                    try documents_module.value_copied(memory, json)
+                else
+                    try groq.values.from_json(page, json);
+            }
+
+            return .{
+                .records = shown.records,
+                .documents = fields,
+                .lasting = lasting != null,
+            };
+        }
+
+        const in = source.list_in(read, filter, window);
+        const listed = try registry.SDK.dispatch(paged, records.List, in);
+        const fields = try page.alloc(Value, listed.documents.len);
+
+        for (listed.documents, fields) |document, *value| {
+            // Read straight into the query's values: the document crosses in one walk.
+            value.* = @import("query_dataset/free_values.zig").read(page, .{
+                .bytes = document.bytes,
+            }) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
+        }
+
+        return .{
+            .records = listed.records,
+            .documents = fields,
+        };
     }
 
     /// One page of a taxonomy's terms, through `term.list` as `paged` (whose arena is the
@@ -412,7 +721,7 @@ pub const Source = struct {
                 .term = .{
                     .parent = try source.parent_shown(paged.arena, read.type, term.id),
                 },
-            }, text.text);
+            }, text);
             const kept = if (read.keep) |keep| try keep.of(document) else true;
 
             if (kept) {
@@ -564,7 +873,7 @@ pub const Source = struct {
             .type = read.handle,
             .created_at = item.created_at,
             .updated_at = item.updated_at,
-        }, item.document.text);
+        }, item.document);
         const kept = if (read.keep) |wanted| try wanted.of(document) else true;
 
         if (kept) {
@@ -742,6 +1051,10 @@ const Read = struct {
     ids: ?[]const []const u8 = null,
     field: ?groq.Hint = null,
     keep: ?groq.Keep = null,
+    /// What `record.list` lets the caller read of the type, asked once for every page.
+    granted: ?*const Grant = null,
+    /// The read worked out once under that grant, each page then read after the last.
+    prepared: ?*const records.ListRead = null,
 };
 
 /// One internal record read: its collection's full name, the record, what to keep.
@@ -767,6 +1080,36 @@ const Filter = struct {
 const Window = struct {
     offset: u32,
     size: u32,
+    /// Read after this id, in id order, instead of at `offset`: a read worked out once.
+    after: ?[]const u8 = null,
+};
+
+/// A page read: how many records, and the last one's id when it pages by id.
+const Paged = struct {
+    count: u32,
+    last: ?[]const u8 = null,
+    /// The most of the scratch the page took, and all it had to take.
+    taken: u32 = 0,
+    room: u32 = 0,
+};
+
+/// The next page's size after a full one: as many records as take half the scratch (`room`)
+/// at `each` a record, never fewer than before nor more than a list gives.
+fn grown(size: u32, room: u32, each: u64) u32 {
+    std.debug.assert(size > 0 and size <= page_size_narrow);
+    std.debug.assert(each > 0);
+
+    const fits: u64 = room / 2 / each;
+
+    return @intCast(std.math.clamp(fits, size, page_size_narrow));
+}
+
+/// A page's records and each one's fields, as query values.
+const Listed = struct {
+    records: []const records.Record,
+    documents: []const Value,
+    /// The documents are in the read's own memory already, every string with them.
+    lasting: bool = false,
 };
 
 fn clauses_of(

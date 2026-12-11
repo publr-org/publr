@@ -69,6 +69,7 @@ const guest = @import("guest.zig");
 const mod_reads = @import("mod_reads.zig");
 const acting_for = @import("acting_for.zig");
 const host_powers = @import("host_powers.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 /// A native plugin's way into Publr: direct calls through the SDK, full access.
 pub const HostApi = struct {
@@ -594,9 +595,7 @@ pub const HostApi = struct {
 
         _ = try registry.SDK.call(inner, comptime registry.SDK.bound(mods.Apply), .{
             .name = name,
-            .values = .{
-                .text = "[]",
-            },
+            .values = .example_of("[]"),
         });
 
         if (held.len == 0) {
@@ -650,14 +649,11 @@ pub const HostApi = struct {
 
         defer work.end();
 
-        const input = std.json.Stringify.valueAlloc(self.inner.arena, in, .{}) catch {
-            return error.OutOfMemory;
-        };
-        const output = try self.call_json(name, input);
-        const read = std.json.parseFromSliceLeaky(Out, self.inner.arena, output, .{
-            .ignore_unknown_fields = true,
-            .allocate = .alloc_always,
-        }) catch return error.Invalid;
+        const acting = acting_for.begin(self);
+        defer acting.end();
+
+        // Called with the struct, answered in one: no JSON, compiled in or installed.
+        const read = try registry.SDK.call_named(self.inner, name, @TypeOf(in), Out, in);
 
         work.leave();
 
@@ -708,10 +704,32 @@ pub const HostApi = struct {
         std.debug.assert(name.len > 0);
         std.debug.assert(self.reads == null);
 
-        const text = free_json.text_of(memory, input) catch |err| return err;
-        const output = try self.call_json(name, text);
+        _ = free_json;
 
-        return free_json.from_text(memory, output) catch |err| return err;
+        const acting = acting_for.begin(self);
+        defer acting.end();
+
+        var work: plugin_memory.Work = undefined;
+
+        work.begin(self.inner);
+
+        // The value goes as it lies and comes back as one: no JSON either way.
+        const result = registry.SDK.call_named(self.inner, name, Json, Json, .{
+            .bytes = input.bytes,
+        });
+
+        work.leave();
+        defer work.end();
+
+        const answer = try result;
+        const bytes = if (work.own())
+            memory.dupe(u8, answer.bytes) catch return error.OutOfMemory
+        else
+            answer.bytes;
+
+        return .{
+            .bytes = bytes,
+        };
     }
 
     /// Emits an event: `ctx.emit(OutOfStock, .{ .variant = ref })`, a type made with
@@ -729,9 +747,6 @@ pub const HostApi = struct {
                 Event.verb,
             }) catch
                 return self.refuse_emit();
-        const text = std.json.Stringify.valueAlloc(self.inner.arena, payload, .{}) catch
-            return self.refuse_emit();
-
         const plugin = self.inner.plugin;
         const key_for = permission_model.key_for_event(name);
 
@@ -758,9 +773,11 @@ pub const HostApi = struct {
         // An email carrying the site's media: only from a plugin that reads media.
         const messaging = @import("../messaging.zig");
 
-        const others_media = messaging.carries_media(self.inner.arena, name, text) and
-            (self.inner.plugin.len == 0 or
-                !messaging.carries_own_files_only(self.inner, self.inner.plugin, text));
+        const email = std.mem.eql(u8, name, messaging.Email.full_name);
+        const attached = comptime is_struct(Event.Payload) and
+            @hasField(Event.Payload, "attachments");
+        const others_media = attached and email and messaging.any_media(payload.attachments) and
+            (plugin.len == 0 or !messaging.own_files_only(self.inner, plugin, payload.attachments));
 
         if (others_media) {
             if (held_of_running(self.inner.plugin, "media.read") == null) {
@@ -769,15 +786,49 @@ pub const HostApi = struct {
             }
         }
 
-        // A message names the plugin that sent it.
-        const sent = messaging.signed(self.inner.arena, name, text, self.inner.plugin) catch
+        // A message names the plugin that sent it. Laid once by its type: the `after` hooks
+        // read it where it lies, and only the queue writes it as JSON.
+        const given = signed(name, plugin, payload);
+        const events_raised = @import("../events_raised.zig");
+        const sent = events_raised.passed_of(Event.Payload, self.inner.arena, &given) catch
             return self.refuse_emit();
 
         if (self.inner.parent == null) {
             return registry.SDK.emit_alone(self.inner, name, sent);
         }
 
-        self.inner.emit_json(name, sent, true);
+        self.inner.emit_passed(name, sent, events_raised.key_of(given), true);
+    }
+
+    /// `payload` of a message (`messaging.email`, `sms`, `push`) with `sender` set to the
+    /// plugin emitting it, over any it gave, so a provider knows whose it is; any other as it
+    /// is.
+    fn signed(name: []const u8, plugin: []const u8, payload: anytype) @TypeOf(payload) {
+        const Payload = @TypeOf(payload);
+        const messaging = @import("../messaging.zig");
+
+        std.debug.assert(name.len > 0);
+
+        if (comptime !is_struct(Payload) or !@hasField(Payload, "sender")) {
+            return payload;
+        }
+
+        const message = std.mem.eql(u8, name, messaging.Email.full_name) or
+            std.mem.eql(u8, name, messaging.Sms.full_name) or
+            std.mem.eql(u8, name, messaging.Push.full_name);
+        var given = payload;
+
+        if (message and plugin.len > 0) {
+            given.sender = plugin;
+        }
+
+        return given;
+    }
+
+    fn is_struct(comptime Type: type) bool {
+        comptime std.debug.assert(@typeName(Type).len > 0);
+
+        return @typeInfo(Type) == .@"struct";
     }
 
     /// An event that could not be written fails the write, as a refused one does.

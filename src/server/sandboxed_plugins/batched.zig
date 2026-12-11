@@ -164,9 +164,10 @@ fn outcome_of(ctx: *sdk.Ctx, ended: *const Batch.Ended, called: wasm.Error!void)
         };
     }
 
+    // An entry that answered nothing hands back the empty value.
     const answered = ended.answer orelse return .{
         .passed = .{
-            .json = "{}",
+            .laid = @import("held.zig").nothing,
         },
     };
 

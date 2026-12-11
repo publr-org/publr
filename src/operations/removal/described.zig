@@ -12,11 +12,20 @@ const Ctx = sdk.Ctx;
 const Error = sdk.Error;
 const Described = model.removal.Described;
 
+/// The read operations a removal is described through, by their published shapes.
+const operations = struct {
+    const record = @import("../../publr/operations/record.zig");
+    const term = @import("../../publr/operations/term.zig");
+    const media = @import("../../publr/operations/media/edit.zig");
+    const user = @import("../../publr/operations/user/fields.zig");
+};
+
 /// `input` is the removal's input as JSON.
 pub fn of(ctx: *Ctx, operation: []const u8, input: []const u8) Error!Described {
     std.debug.assert(operation.len > 0);
     std.debug.assert(input.len > 0);
 
+    // JSON at the edge: the removal's input as the device sent it and its list keeps it.
     const value = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, input, .{}) catch {
         return .{
             .label = try say(ctx, "{s} {s}", .{ operation, input }),
@@ -151,8 +160,10 @@ fn record_of(ctx: *Ctx, id: []const u8) Error!Described {
             title: []const u8 = "",
         },
     };
-    const input = try say(ctx, "{{\"id\":\"{s}\",\"purpose\":\"edit\"}}", .{id});
-    const got = read(ctx, Got, "record.get", input) orelse return .{
+    const got = read(ctx, Got, operations.record.Get, .{
+        .id = id,
+        .purpose = .edit,
+    }) orelse return .{
         .label = try say(ctx, "Record {s}", .{id}),
         .detail = "with its changes and revisions",
     };
@@ -172,8 +183,10 @@ fn term_of(ctx: *Ctx, id: []const u8) Error!Described {
             type: []const u8 = "",
         },
     };
-    const input = try say(ctx, "{{\"id\":\"{s}\",\"purpose\":\"edit\"}}", .{id});
-    const got = read(ctx, Got, "term.get", input) orelse return .{
+    const got = read(ctx, Got, operations.term.Get, .{
+        .id = id,
+        .purpose = .edit,
+    }) orelse return .{
         .label = try say(ctx, "Term {s}", .{id}),
     };
 
@@ -206,8 +219,11 @@ fn media_of(ctx: *Ctx, ids: ?std.json.Value) Error!Described {
                 filename: []const u8 = "",
             },
         };
-        const input = try say(ctx, "{{\"id\":\"{s}\"}}", .{id});
-        const name = if (read(ctx, Got, "media.get", input)) |got| got.media.filename else id;
+        const asked: operations.media.Get.In = .{
+            .id = id,
+        };
+        const got = read(ctx, Got, operations.media.Get, asked);
+        const name = if (got) |found| found.media.filename else id;
 
         if (index > 0) {
             names.appendSlice(ctx.arena, ", ") catch return error.OutOfMemory;
@@ -238,8 +254,9 @@ fn user_of(ctx: *Ctx, user: []const u8) Error!Described {
             display_name: []const u8 = "",
         },
     };
-    const input = try say(ctx, "{{\"user\":\"{s}\"}}", .{user});
-    const got = read(ctx, Got, "user.get", input) orelse return .{
+    const got = read(ctx, Got, operations.user.Get, .{
+        .user = user,
+    }) orelse return .{
         .label = try say(ctx, "User {s}", .{user}),
     };
     const label = try say(ctx, "User {s} ({s})", .{ got.user.display_name, got.user.email });
@@ -260,16 +277,20 @@ fn user_of(ctx: *Ctx, user: []const u8) Error!Described {
     };
 }
 
-/// A read operation's answer, or null when it cannot be read.
-fn read(ctx: *Ctx, comptime Shape: type, operation: []const u8, input: []const u8) ?Shape {
-    std.debug.assert(operation.len > 0);
+/// A read operation's answer, or null when it cannot be read: asked with the operation's
+/// own input and answered in `Shape`, no JSON either way.
+fn read(
+    ctx: *Ctx,
+    comptime Shape: type,
+    comptime Operation: type,
+    input: Operation.In,
+) ?Shape {
+    std.debug.assert(Operation.name.len > 0);
 
-    const output = registry.SDK.call_json(ctx, operation, input) catch return null;
+    const In = Operation.In;
 
-    return std.json.parseFromSliceLeaky(Shape, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch null;
+    // Dropped error: a file, record or person that cannot be read is named by its id.
+    return registry.SDK.call_named(ctx, Operation.name, In, Shape, input) catch null;
 }
 
 fn text_of(fields: std.json.ObjectMap, name: []const u8) []const u8 {

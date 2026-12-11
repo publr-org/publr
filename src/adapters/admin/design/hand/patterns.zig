@@ -132,6 +132,7 @@ fn shown_json(arena: std.mem.Allocator, found: []const Pattern) ![]const u8 {
 
     std.debug.assert(shown.len == found.len);
 
+    // JSON at the edge: the patterns in the page's `data-editor-patterns`, read by the browser.
     return std.json.Stringify.valueAlloc(arena, shown, .{});
 }
 

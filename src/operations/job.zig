@@ -11,6 +11,7 @@ const job_results = @import("../sdk/job_results.zig");
 const job_answer = @import("../model/job_answer.zig");
 const background_work = @import("../sdk/background_work.zig");
 const cron = @import("../publr/model/cron.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -68,9 +69,7 @@ pub const List = struct {
                 .id = job.id,
                 .plugin = job.plugin,
                 .name = job.name,
-                .input = .{
-                    .text = if (job.input.len > 0) job.input else "{}",
-                },
+                .input = try Json.from_text(ctx.arena, if (job.input.len > 0) job.input else "{}"),
                 .due_at = job.due_at,
                 .attempts = job.attempts,
                 .state = job.state,
@@ -217,6 +216,7 @@ pub const Schedule = struct {
         }
 
         const key = try jobs.schedule_key(ctx.arena, in.plugin, in.name);
+        // JSON at the edge: the job's schedule as the setting stores it.
         const set = std.json.Stringify.valueAlloc(ctx.arena, jobs.Schedule{
             .schedule = in.schedule,
             .paused = in.paused,
@@ -369,7 +369,9 @@ fn queue(ctx: *Ctx, in: public.Queue.In, granted: *const Grant) Error!public.Que
     // A read changes nothing, so it queues no work, whoever calls it.
     try ctx.may_queue();
 
-    const own = try own_job(ctx, in.job, in.input.text);
+    // JSON at the edge: the input as the job queue stores and matches it.
+    const input = try in.input.to_text(ctx.arena);
+    const own = try own_job(ctx, in.job, input);
 
     // The clock queues a job on a schedule.
     if (own.declared.schedule.len > 0) {
@@ -384,14 +386,14 @@ fn queue(ctx: *Ctx, in: public.Queue.In, granted: *const Grant) Error!public.Que
     var ticket_buffer: [job_answer.ticket_len]u8 = undefined;
     // A job that returns a value: its result waits from now.
     const ticket = if (own.declared.answers)
-        try job_results.begin(ctx, &ticket_buffer, own.plugin, in.job, in.input.text)
+        try job_results.begin(ctx, &ticket_buffer, own.plugin, in.job, input)
     else
         "";
 
     try store.job_queue.push(ctx.db, .{
         .plugin = own.plugin,
         .name = in.job,
-        .input = in.input.text,
+        .input = input,
         .due_at_ms = due_at_ms,
         .now_ms = ctx.now_ms,
         .language = ctx.language_queued(),
@@ -406,9 +408,11 @@ fn dequeue(ctx: *Ctx, in: public.Dequeue.In, granted: *const Grant) Error!public
     std.debug.assert(granted.allows());
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
-    const own = try own_job(ctx, in.job, in.input.text);
+    // JSON at the edge: the input as the job queue stores and matches it.
+    const input = try in.input.to_text(ctx.arena);
+    const own = try own_job(ctx, in.job, input);
 
-    try job_results.take_back(ctx, own.plugin, in.job, in.input.text);
+    try job_results.take_back(ctx, own.plugin, in.job, input);
 
     return .{};
 }
@@ -417,14 +421,16 @@ fn result(ctx: *Ctx, in: public.Result.In, granted: *const Grant) Error!public.R
     std.debug.assert(granted.allows());
     std.debug.assert(ctx.now_ms >= 0);
 
-    const own = try own_job(ctx, in.job, in.input.text);
+    // JSON at the edge: the input as the job queue stores and matches it.
+    const input = try in.input.to_text(ctx.arena);
+    const own = try own_job(ctx, in.job, input);
 
     // A job that returns nothing has no result.
     if (!own.declared.answers) {
         return error.Invalid;
     }
 
-    const kept = try job_results.read(ctx, own.plugin, in.job, in.input.text) orelse return .{
+    const kept = try job_results.read(ctx, own.plugin, in.job, input) orelse return .{
         .state = "none",
     };
 
@@ -443,9 +449,8 @@ fn result(ctx: *Ctx, in: public.Result.In, granted: *const Grant) Error!public.R
 
     return .{
         .state = "done",
-        .result = .{
-            .text = if (kept.answer.len > 0) kept.answer else "null",
-        },
+        // JSON at the edge: the result as the job queue kept it.
+        .result = try Json.from_text(ctx.arena, if (kept.answer.len > 0) kept.answer else "null"),
     };
 }
 
@@ -482,6 +487,7 @@ pub fn enqueue_at(ctx: *Ctx, name: []const u8, input: anytype, due_at_ms: i64) E
 
     try ctx.may_queue();
 
+    // JSON at the edge: the job's input as the job queue stores it.
     const text = std.json.Stringify.valueAlloc(ctx.arena, input, .{}) catch {
         return error.OutOfMemory;
     };
@@ -526,16 +532,10 @@ pub fn ask(ctx: *Ctx, name: []const u8, input: anytype) Error![]const u8 {
 pub fn answer(ctx: *Ctx, asked: []const u8, value: anytype) Error!void {
     std.debug.assert(asked.len == id.len);
 
-    const text = std.json.Stringify.valueAlloc(ctx.arena, value, .{}) catch {
-        return error.OutOfMemory;
-    };
-
     try keep(ctx, asked, .{
         .by = try by_of(ctx, asked),
         .state = "done",
-        .answer = .{
-            .text = text,
-        },
+        .answer = try Json.of(ctx.arena, value),
     });
 }
 
@@ -572,6 +572,7 @@ fn keep(ctx: *Ctx, asked: []const u8, kept: Kept) Error!void {
     std.debug.assert(asked.len == id.len);
     std.debug.assert(kept.state.len > 0);
 
+    // JSON at the edge: the answer as its internal record stores it.
     const text = std.json.Stringify.valueAlloc(ctx.arena, kept, .{
         .emit_null_optional_fields = false,
     }) catch return error.OutOfMemory;
@@ -601,6 +602,7 @@ fn kept_of(ctx: *Ctx, asked: []const u8) Error!?Kept {
         return null;
     }
 
+    // JSON at the edge: the answer as its internal record stored it.
     return std.json.parseFromSliceLeaky(Kept, ctx.arena, row.document, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -630,6 +632,7 @@ pub fn run_core(ctx: *Ctx, name: []const u8, input: []const u8) []const u8 {
     inline for (runs) |each| {
         if (std.mem.eql(u8, name, each[0])) {
             const In = @typeInfo(@TypeOf(each[1])).@"fn".param_types[1].?;
+            // JSON at the edge: the job's input as the job queue stored it.
             const given = std.json.parseFromSliceLeaky(In, ctx.arena, input, .{
                 .ignore_unknown_fields = true,
                 .allocate = .alloc_always,
@@ -710,7 +713,10 @@ test "work waited on: waiting until its job answers, read only by who asked, kep
     });
 
     try std.testing.expectEqualStrings("done", done.state);
-    try std.testing.expectEqualStrings("{\"ok\":true,\"reply\":\"OK\"}", done.answer.?.text);
+    try std.testing.expectEqualStrings(
+        "{\"ok\":true,\"reply\":\"OK\"}",
+        (try done.answer.?.to_text(std.heap.page_allocator)),
+    );
 
     // Bookkeeping, as core's own internal record, kept a day.
     const kept = try store.internal_records.get(ada.db, ada.arena, answers, asked);

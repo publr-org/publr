@@ -11,6 +11,7 @@ const overrides = @import("operation.zig");
 const deps = @import("../lib/deps.zig");
 const public = @import("../publr/operations/mod.zig");
 const owned_name = @import("../model/owned_name.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 pub const namespace = public.namespace;
 
@@ -62,23 +63,17 @@ pub const Apply = struct {
         return from_edge(ctx, in);
     }
 
-    /// The outer edge's values, a JSON array: read once, written once, here.
+    /// The outer edge's values, a list: read where the value lies, built once, here.
     fn from_edge(ctx: *Ctx, in: In) Error!Out {
-        const given = in.values.text;
-
         std.debug.assert(ctx.applying == null);
 
-        if (given.len > values_bytes_max) {
+        if (in.values.bytes.len > values_bytes_max) {
             return error.Invalid;
         }
 
-        const parsed = std.json.parseFromSliceLeaky([]std.json.Value, ctx.arena, given, .{
-            .allocate = .alloc_always,
-        }) catch |err| {
-            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
-        };
+        const given = try in.values.tree(ctx.arena);
 
-        if (parsed.len > mods.items_max) {
+        if (given != .array or given.array.items.len > mods.items_max) {
             return error.Invalid;
         }
 
@@ -89,19 +84,13 @@ pub const Apply = struct {
         }
 
         var batch: mods.Batch = .{
-            .items = parsed,
+            .items = given.array.items,
         };
 
         try registry.SDK.modify(ctx, in.name, &batch);
 
-        const changed = std.json.Stringify.valueAlloc(ctx.arena, batch.items, .{}) catch {
-            return error.OutOfMemory;
-        };
-
         return .{
-            .values = .{
-                .text = changed,
-            },
+            .values = try Json.of(ctx.arena, batch.items),
         };
     }
 };
@@ -206,22 +195,19 @@ test "applied under a name with no modifier, values come back as they went; bad 
 
     const kept = try SDK.dispatch(&system, Apply, .{
         .name = "nobody.modifies",
-        .values = .{
-            .text = "[1,{\"a\":2}]",
-        },
+        .values = .example_of("[1,{\"a\":2}]"),
     });
-    try std.testing.expectEqualStrings("[1,{\"a\":2}]", kept.values.text);
+    try std.testing.expectEqualStrings(
+        "[1,{\"a\":2}]",
+        (try kept.values.to_text(std.heap.page_allocator)),
+    );
     try std.testing.expectError(error.Invalid, SDK.dispatch(&system, Apply, .{
         .name = "*.title",
-        .values = .{
-            .text = "[]",
-        },
+        .values = .example_of("[]"),
     }));
     try std.testing.expectError(error.Invalid, SDK.dispatch(&system, Apply, .{
         .name = "x.y",
-        .values = .{
-            .text = "{}",
-        },
+        .values = .example_of("{}"),
     }));
     _ = try SDK.dispatch(&system, List, .{});
 }
@@ -252,11 +238,9 @@ test "a visitor's call applies values too: modifiers only read, with their own g
 
     const kept = try SDK.dispatch(&visitor, Apply, .{
         .name = "checkout.methods",
-        .values = .{
-            .text = "[[]]",
-        },
+        .values = .example_of("[[]]"),
     });
-    try std.testing.expectEqualStrings("[[]]", kept.values.text);
+    try std.testing.expectEqualStrings("[[]]", (try kept.values.to_text(std.heap.page_allocator)));
     try std.testing.expectError(error.Denied, SDK.dispatch(&visitor, List, .{}));
 }
 
@@ -291,12 +275,13 @@ test "an installed modifier on `greeter.*` changes each value applied as `greete
 
     const changed = try SDK.dispatch(&ctx, Apply, .{
         .name = "greeter.count",
-        .values = .{
-            .text = "[2,40,\"not a number\"]",
-        },
+        .values = .example_of("[2,40,\"not a number\"]"),
     });
 
-    try std.testing.expectEqualStrings("[3,41,\"not a number\"]", changed.values.text);
+    try std.testing.expectEqualStrings(
+        "[3,41,\"not a number\"]",
+        (try changed.values.to_text(ctx.arena)),
+    );
 
     const listed = try SDK.dispatch(&ctx, List, .{});
     var found = false;

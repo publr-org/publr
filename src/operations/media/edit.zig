@@ -10,6 +10,8 @@ const media_base = @import("../../sdk/media_base.zig");
 const trash = @import("../trash.zig");
 const tags = @import("tags.zig");
 const site_dimensions = @import("../dimensions.zig");
+const Json = @import("../../publr/operation.zig").Json;
+const Builder = @import("../../publr/free_builder.zig").Builder;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -81,10 +83,7 @@ fn translations_of(ctx: *Ctx, id: []const u8) Error![]const Translation {
     const got = try registry.SDK.dispatch(ctx, record.Get, .{
         .id = id,
     });
-    const Value = std.json.Value;
-    const document = std.json.parseFromSliceLeaky(Value, ctx.arena, got.document.text, .{}) catch {
-        return error.Invalid;
-    };
+    const document = try got.document.tree(ctx.arena);
     const out = ctx.arena.alloc(Translation, others.len) catch return error.OutOfMemory;
 
     for (others, out) |value, *translation| {
@@ -194,60 +193,88 @@ pub const Changes = struct {
     tag_ids: ?[]const []const u8 = null,
     translations: []const Translation = &.{},
 
-    pub fn jsonStringify(changes: Changes, writer: anytype) !void {
+    /// The record's document the changes save: only what is given, an empty folder as
+    /// null; built as the value it is.
+    pub fn document(changes: Changes, arena: std.mem.Allocator) Error!Json {
         std.debug.assert(changes.focal_x == null or changes.focal_x.? <= 100);
 
-        try writer.beginObject();
+        var builder: Builder = .init(arena);
 
-        inline for (.{ "title", "alt", "caption", "credit", "focal_x", "focal_y" }) |field| {
+        try builder.begin_map();
+
+        inline for (.{ "title", "alt", "caption", "credit" }) |field| {
             if (@field(changes, field)) |value| {
-                try writer.objectField(field);
-                try writer.write(value);
+                try builder.key(field);
+                try builder.text(value);
+            }
+        }
+
+        inline for (.{ "focal_x", "focal_y" }) |field| {
+            if (@field(changes, field)) |value| {
+                try builder.key(field);
+                try builder.int(value);
             }
         }
 
         if (changes.folder) |folder| {
-            try writer.objectField(model.media.folders_handle);
-            try writer.write(if (folder.len == 0) null else folder);
+            try builder.key(model.media.folders_handle);
+            try nothing_or_text(&builder, folder);
         }
 
         if (changes.tag_ids) |ids| {
-            try writer.objectField(model.media.tags_handle);
-            try writer.write(ids);
+            try builder.key(model.media.tags_handle);
+            try builder.begin_list();
+
+            for (ids) |tag_id| {
+                try builder.text(tag_id);
+            }
+
+            try builder.end();
         }
 
         for (changes.translations) |translation| {
-            try write_translation(writer, translation);
+            try put_translation(&builder, translation);
         }
 
-        try writer.endObject();
+        try builder.end();
+
+        const made = try builder.done();
+
+        return .{
+            .bytes = made.bytes,
+        };
     }
 };
 
+fn nothing_or_text(builder: *Builder, value: []const u8) Error!void {
+    std.debug.assert(value.len <= 1 << 30);
+
+    if (value.len == 0) {
+        try builder.nothing();
+    } else {
+        try builder.text(value);
+    }
+}
+
 /// `title@pl`, `alt@pl`, `caption@pl`: an empty one written as null, cleared, so the
 /// file reads the main language's there again.
-fn write_translation(writer: anytype, translation: Translation) !void {
+fn put_translation(builder: *Builder, translation: Translation) Error!void {
     std.debug.assert(translation.code.len > 0);
 
     if (!model.dimension.valid_code(translation.code)) {
-        return error.WriteFailed;
+        return error.Invalid;
     }
 
     var buffer: [64]u8 = undefined;
 
     inline for (.{ "title", "alt", "caption" }) |field| {
+        // Dropped error: a language code too long for the key is no field of this file.
         const key = std.fmt.bufPrint(&buffer, field ++ "@{s}", .{translation.code}) catch {
-            return error.WriteFailed;
+            return error.Invalid;
         };
-        const value = @field(translation, field);
 
-        try writer.objectField(key);
-
-        if (value.len == 0) {
-            try writer.write(null);
-        } else {
-            try writer.write(value);
-        }
+        try builder.key(key);
+        try nothing_or_text(builder, @field(translation, field));
     }
 }
 
@@ -312,7 +339,7 @@ pub fn keep_in_trash(ctx: *Ctx, row: store.media.Row) Error!void {
     std.debug.assert(row.record.len > 0);
     std.debug.assert(row.storage_key.len > 0);
 
-    const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{row.record}) catch {
+    const key = ctx.arena.dupe([]const u8, &.{row.record}) catch {
         return error.OutOfMemory;
     };
 
@@ -427,12 +454,13 @@ test "Changes: only what is given, an empty folder as null" {
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    const text = try std.json.Stringify.valueAlloc(arena, Changes{
+    const changes: Changes = .{
         .alt = "Boats",
         .focal_x = 30,
         .folder = "",
         .tag_ids = &.{"t1"},
-    }, .{});
+    };
+    const text = try (try changes.document(arena)).to_text(arena);
 
     try std.testing.expectEqualStrings(
         "{\"alt\":\"Boats\",\"focal_x\":30,\"media_folders\":null,\"media_tags\":[\"t1\"]}",

@@ -214,8 +214,10 @@ pub fn forward(
         .args = try absolute_files(init, args),
         .password = init.environ_map.get("PUBLR_PASSWORD"),
     };
+    // JSON at the edge: the command this CLI process posts to the running server.
     const payload = try std.json.Stringify.valueAlloc(arena, envelope, .{});
     const body = try post(init.io, arena, session, route, payload);
+    // JSON at the edge: the running server's answer to this CLI process, over HTTP.
     const answer = try std.json.parseFromSliceLeaky(Answer, arena, body, .{});
 
     try out.writeAll(answer.out);
@@ -306,6 +308,7 @@ pub fn handle(
         return response.text(.forbidden, "Forbidden");
     }
 
+    // JSON at the edge: the command a CLI process beside this server posts to `/_publr/cli`.
     const envelope = std.json.parseFromSliceLeaky(Envelope, ctx.arena, request.body, .{
         .ignore_unknown_fields = true,
     }) catch {

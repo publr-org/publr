@@ -177,6 +177,7 @@ pub const Finish = struct {
         const way = try way_now(ctx, connection) orelse return ctx.fail(not_ready);
         _ = try secret_operations.key_of(ctx, .make) orelse return ctx.fail(no_key);
 
+        // JSON at the edge: the pending code as it is kept, sealed.
         const pending = std.json.Stringify.valueAlloc(ctx.arena, Pending{
             .code = in.code,
             .verifier = in.verifier,
@@ -396,6 +397,7 @@ pub fn swap_job(ctx: *Ctx, in: Queued) Error!void {
         return refuse(ctx, found, "The code was kept under another key");
     };
     const text = opened.value;
+    // JSON at the edge: the pending code as it was kept, sealed.
     const pending = std.json.parseFromSliceLeaky(Pending, ctx.arena, text, .{
         .allocate = .alloc_always,
     }) catch return refuse(ctx, found, "The code no longer reads");

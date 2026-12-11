@@ -37,7 +37,7 @@ pub fn of_admin(session: *Session) Error![]const Item {
         try add(session, &items, shown);
     }
 
-    try plugins_add(session, &items, .admin, "{}");
+    try plugins_add(session, &items, .admin, struct {}{});
 
     return items.items;
 }
@@ -59,12 +59,15 @@ pub fn of_record(session: *Session, about: About) Error![]const Item {
         }
     }
 
-    const input = std.json.Stringify.valueAlloc(session.arena, .{
+    const Asked = struct {
+        record: []const u8,
+        type: []const u8,
+    };
+
+    try plugins_add(session, &items, .record, Asked{
         .record = about.record_id,
         .type = about.def.handle,
-    }, .{}) catch return error.OutOfMemory;
-
-    try plugins_add(session, &items, .record, input);
+    });
 
     return items.items;
 }
@@ -103,10 +106,8 @@ fn plugins_add(
     session: *Session,
     items: *std.ArrayList(Item),
     comptime place: admin_slots.BarPlace,
-    input: []const u8,
+    input: anytype,
 ) Error!void {
-    std.debug.assert(input.len > 0);
-
     inline for (registry.bars) |owned| {
         if (owned.bar.place == place) {
             if (try asked(session, owned.bar.operation.name, input)) |shown| {
@@ -132,7 +133,7 @@ fn plugins_add(
     }
 }
 
-fn asked(session: *Session, operation: []const u8, input: []const u8) Error!?Shown {
+fn asked(session: *Session, operation: []const u8, input: anytype) Error!?Shown {
     std.debug.assert(operation.len > 0);
 
     var reading = session.ctx;
@@ -141,20 +142,13 @@ fn asked(session: *Session, operation: []const u8, input: []const u8) Error!?Sho
         return null;
     }
 
-    const output = registry.SDK.call_json(&reading, operation, input) catch |err| {
+    // Asked with the struct, answered in one: no JSON, compiled in or installed.
+    return registry.SDK.call_named(&reading, operation, @TypeOf(input), Shown, input) catch |err| {
         if (err == error.OutOfMemory) {
             return error.OutOfMemory;
         }
 
         std.log.warn("bar {s}: {t}", .{ operation, err });
-        return null;
-    };
-
-    return std.json.parseFromSliceLeaky(Shown, session.arena, output, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch |err| {
-        std.log.warn("bar {s}: answered {t}", .{ operation, err });
         return null;
     };
 }

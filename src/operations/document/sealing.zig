@@ -136,10 +136,11 @@ fn chosen(ctx: *Ctx, def: Def, document: std.json.Value) Error!?Vault {
     std.debug.assert(ruled(def));
 
     const dot = std.mem.indexOfScalar(u8, def.vault_rule, '.') orelse return error.Invalid;
-    const input = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .type = def.handle,
-        .document = document,
-    }, .{}) catch return error.OutOfMemory;
+    const Json = sdk.operation.Json;
+    const Asked = struct {
+        type: []const u8,
+        document: Json,
+    };
     var plugin = ctx.*;
 
     plugin.caller = .system;
@@ -148,13 +149,12 @@ fn chosen(ctx: *Ctx, def: Def, document: std.json.Value) Error!?Vault {
     plugin.app_plugins = null;
     plugin.reads = null;
 
-    const output = try registry.SDK.call_json(&plugin, def.vault_rule, input);
+    const answer = try registry.SDK.call_named(&plugin, def.vault_rule, Asked, Chosen, .{
+        .type = def.handle,
+        .document = try Json.from_tree(ctx.arena, document),
+    });
 
     ctx.next_operation_id = plugin.next_operation_id;
-
-    const answer = std.json.parseFromSliceLeaky(Chosen, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
 
     if (answer.vault.len == 0) {
         return null;
@@ -381,6 +381,7 @@ pub fn opened(ctx: *Ctx, def: Def, record_id: []const u8, rows: []const Row) Err
 pub fn sealed_text(ctx: *Ctx, def: Def, record_id: []const u8, text: []const u8) Error![]const u8 {
     std.debug.assert(record_id.len > 0);
 
+    // JSON at the edge: a kept copy (a snapshot as stored) read to seal it again.
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch
         return error.Invalid;
     const sealing = try of(ctx, def, parsed) orelse return text;
@@ -390,26 +391,67 @@ pub fn sealed_text(ctx: *Ctx, def: Def, record_id: []const u8, text: []const u8)
     });
 }
 
-/// `sealed_text` for part of a record (a scheduled change's fields): the type's rule, if it
+/// `sealed_text` for a document Publr holds as a tree (the live one, assembled): sealed and
+/// written once, as the copy is kept.
+pub fn sealed_tree(
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    document: std.json.Value,
+) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+
+    const sealing = try of(ctx, def, document) orelse return kept_text(ctx, document);
+
+    return sealed_with(ctx, def, record_id, document, &sealing);
+}
+
+/// `sealed_tree` for part of a record (a scheduled change's fields): the type's rule, if it
 /// has one, is asked about `judged`, the record as it will be, not about the part.
 pub fn sealed_part(
     ctx: *Ctx,
     def: Def,
     record_id: []const u8,
-    text: []const u8,
+    part: std.json.Value,
     judged: std.json.Value,
 ) Error![]const u8 {
     std.debug.assert(record_id.len > 0);
 
-    if (text.len == 0) {
-        return text;
+    const sealing = try of(ctx, def, judged) orelse return kept_text(ctx, part);
+
+    return sealed_with(ctx, def, record_id, part, &sealing);
+}
+
+/// `document` with its sealed fields sealed (on a copy of its top level), written once.
+fn sealed_with(
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    document: std.json.Value,
+    sealing: *const Sealing,
+) Error![]const u8 {
+    std.debug.assert(record_id.len > 0);
+
+    if (document != .object) {
+        return kept_text(ctx, document);
     }
 
-    const sealing = try of(ctx, def, judged) orelse return text;
+    var tree: std.json.Value = .{
+        .object = document.object.clone(ctx.arena) catch return error.OutOfMemory,
+    };
 
-    return rewritten(ctx, def, record_id, text, .{
-        .seal = &sealing,
+    try rewrite(ctx, def, record_id, &tree, .{
+        .seal = sealing,
     });
+
+    return kept_text(ctx, tree);
+}
+
+fn kept_text(ctx: *Ctx, value: std.json.Value) Error![]const u8 {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    // JSON at the edge: the copy as it is stored (a snapshot, a scheduled change).
+    return std.json.Stringify.valueAlloc(ctx.arena, value, .{}) catch error.OutOfMemory;
 }
 
 /// `sealed_text` opened again; a value that does not open stays sealed text.
@@ -446,12 +488,30 @@ fn rewritten(
 ) Error![]const u8 {
     std.debug.assert(record_id.len > 0);
 
+    // JSON at the edge: a kept copy (a snapshot) as stored.
     var parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch
         return error.Invalid;
 
     if (parsed != .object) {
         return text;
     }
+
+    try rewrite(ctx, def, record_id, &parsed, way);
+
+    // JSON at the edge: the copy written back as it is stored.
+    return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
+}
+
+/// Each sealed field of `parsed` sealed or opened in place.
+fn rewrite(
+    ctx: *Ctx,
+    def: Def,
+    record_id: []const u8,
+    parsed: *std.json.Value,
+    way: Way,
+) Error!void {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(parsed.* == .object);
 
     for (def.fields) |field| {
         const value = parsed.object.getPtr(field.name) orelse continue;
@@ -467,6 +527,7 @@ fn rewritten(
 
         switch (way) {
             .seal => |sealing| {
+                // JSON at the edge: the field's value as its sealed copy stores it.
                 const json = std.json.Stringify.valueAlloc(ctx.arena, value.*, .{}) catch
                     return error.OutOfMemory;
 
@@ -484,6 +545,7 @@ fn rewritten(
                 const opened_value = try sealed_value.open(ctx.arena, key, at, value.string) orelse
                     continue;
 
+                // JSON at the edge: the field's value as its sealed copy stored it.
                 value.* = std.json.parseFromSliceLeaky(
                     std.json.Value,
                     ctx.arena,
@@ -493,8 +555,6 @@ fn rewritten(
             },
         }
     }
-
-    return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
 }
 
 /// What a type's own pages (its list of records) say of its sealing; empty for a type in

@@ -182,6 +182,23 @@ CREATE TABLE IF NOT EXISTS access (
 
 CREATE INDEX IF NOT EXISTS access_who ON access(who, status);
 
+-- Who each type is open to by default (its definition's `access`), kept as rows so a read
+-- never parses a definition per record.
+CREATE TABLE IF NOT EXISTS type_access (
+    type_id TEXT NOT NULL REFERENCES content_types(id) ON DELETE CASCADE,
+    who     TEXT NOT NULL,
+    PRIMARY KEY (type_id, who)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS type_access_made AFTER INSERT ON content_types BEGIN
+    INSERT OR IGNORE INTO type_access (type_id, who)
+        SELECT NEW.id, value FROM json_each(NEW.definition, '$.access');
+END;
+CREATE TRIGGER IF NOT EXISTS type_access_changed
+AFTER UPDATE OF definition ON content_types BEGIN
+    DELETE FROM type_access WHERE type_id = NEW.id;
+    INSERT OR IGNORE INTO type_access (type_id, who)
+        SELECT NEW.id, value FROM json_each(NEW.definition, '$.access');
+END;
 CREATE TABLE IF NOT EXISTS access_answers (
     rule        TEXT NOT NULL,
     target      TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
@@ -208,6 +225,9 @@ CREATE INDEX IF NOT EXISTS record_values_lookup
     ON record_values(type_id, field, value, record) WHERE slot = 'live' AND kind <> 'long';
 CREATE INDEX IF NOT EXISTS record_values_referrers
     ON record_values(value) WHERE slot = 'live' AND kind = 'ref';
+-- Every reference in the order Health reads them: a page of them is a seek.
+CREATE INDEX IF NOT EXISTS record_values_links
+    ON record_values(value, record, field) WHERE kind = 'ref';
 
 CREATE VIRTUAL TABLE IF NOT EXISTS record_search USING fts5(
     text,
@@ -970,3 +990,83 @@ CREATE TABLE IF NOT EXISTS merge_reviews (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS merge_reviews_branch ON merge_reviews (branch, id);
+
+-- Raised by every write to a definition: a process keeping decoded definitions reads them
+-- again only when it changed.
+CREATE TABLE IF NOT EXISTS schema_generation (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    n  INTEGER NOT NULL
+) STRICT;
+INSERT OR IGNORE INTO schema_generation (id, n) VALUES (1, 0);
+CREATE TRIGGER IF NOT EXISTS schema_generation_content_types_insert
+AFTER INSERT ON content_types BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_content_types_update
+AFTER UPDATE ON content_types BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_content_types_delete
+AFTER DELETE ON content_types BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_field_groups_insert
+AFTER INSERT ON field_groups BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_field_groups_update
+AFTER UPDATE ON field_groups BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_field_groups_delete
+AFTER DELETE ON field_groups BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_taxonomies_insert
+AFTER INSERT ON taxonomies BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_taxonomies_update
+AFTER UPDATE ON taxonomies BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_taxonomies_delete
+AFTER DELETE ON taxonomies BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_settings_insert
+AFTER INSERT ON settings BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_settings_update
+AFTER UPDATE ON settings BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_settings_delete
+AFTER DELETE ON settings BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_sandboxed_plugins_insert
+AFTER INSERT ON sandboxed_plugins BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_sandboxed_plugins_update
+AFTER UPDATE ON sandboxed_plugins BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS schema_generation_sandboxed_plugins_delete
+AFTER DELETE ON sandboxed_plugins BEGIN
+    UPDATE schema_generation SET n = n + 1 WHERE id = 1;
+END;
+
+-- Each entry's units as rows, filled as it is written: a filter by unit reads an index,
+-- never every entry's list.
+CREATE TABLE IF NOT EXISTS activity_units (
+    unit     TEXT NOT NULL,
+    activity INTEGER NOT NULL REFERENCES activity(id),
+    PRIMARY KEY (unit, activity)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS activity_units_kept AFTER INSERT ON activity BEGIN
+    INSERT OR IGNORE INTO activity_units (unit, activity)
+        SELECT value, NEW.id FROM json_each(NEW.units) WHERE json_valid(NEW.units);
+END;

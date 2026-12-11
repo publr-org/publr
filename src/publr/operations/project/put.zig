@@ -73,10 +73,8 @@ pub const Put = struct {
         .units = &.{.{
             .kind = "record",
             .id = example_draft_id,
-            .rows = .{
-                .text = "{\"records\":[{\"id\":\"c3d4e5f60718293a4b5c6d7e\",\"status\":" ++
-                    "\"published\"}],\"record_values\":[]}",
-            },
+            .rows = .example_of("{\"records\":[{\"id\":\"c3d4e5f60718293a4b5c6d7e\"," ++
+                "\"status\":\"published\"}],\"record_values\":[]}"),
         }},
     };
     pub const example_out: Out = .{

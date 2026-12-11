@@ -157,22 +157,16 @@ fn heard(ctx: *Ctx, plugin: []const u8, speech: sdk_ai.Speech) Error![]const u8 
     const SDK = @import("../../server/registry.zig").SDK;
     const found = try providers.registered(ctx, plugin) orelse return error.NotFound;
     const operation = found.operation_of("transcribe") orelse return error.NotFound;
-    const input = std.json.Stringify.valueAlloc(ctx.arena, speech, .{}) catch {
-        return error.OutOfMemory;
-    };
     const saved = ctx.caller;
 
     ctx.caller = .system;
     defer ctx.caller = saved;
 
-    const output = try SDK.call_json(ctx, operation, input);
     const Said = struct {
         text: []const u8,
     };
-    const said = std.json.parseFromSliceLeaky(Said, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch return error.Invalid;
+    // The recording reaches the provider as it is, no JSON around it.
+    const said = try SDK.call_named(ctx, operation, sdk_ai.Speech, Said, speech);
 
     return said.text;
 }

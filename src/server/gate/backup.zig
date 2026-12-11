@@ -342,6 +342,7 @@ fn write_about(site: Site, arena: std.mem.Allocator, root: []const u8, about: Ab
     std.debug.assert(root.len > 0);
     std.debug.assert(about.at_ms > 0);
 
+    // JSON at the edge: the backup's about file, written to disk beside it.
     const text = try std.json.Stringify.valueAlloc(arena, about, .{
         .whitespace = .indent_2,
     });
@@ -363,6 +364,7 @@ fn read_about(site: Site, arena: std.mem.Allocator, root: []const u8) !About {
         .limited(about_bytes_max),
     );
 
+    // JSON at the edge: the backup's about file, read from disk.
     return std.json.parseFromSliceLeaky(About, arena, text, .{
         .ignore_unknown_fields = true,
     });

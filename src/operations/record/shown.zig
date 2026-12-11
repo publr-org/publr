@@ -129,9 +129,7 @@ fn apply_type(
             continue;
         }
 
-        const fields = std.json.parseFromSliceLeaky(std.json.Value, arena, document.text, .{
-            .allocate = .alloc_always,
-        }) catch std.json.Value.null;
+        const fields = document.tree(arena) catch std.json.Value.null;
 
         var item: std.json.ObjectMap = .empty;
 

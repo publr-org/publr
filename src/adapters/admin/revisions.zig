@@ -1,5 +1,5 @@
 const std = @import("std");
-const json = @import("../../lib/json.zig");
+const Json = @import("../../publr/operation.zig").Json;
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const types = @import("../../operations/content_type.zig");
@@ -113,7 +113,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .seq = seq,
     }) catch |err| return admin.fail(&session, err, back);
     const arena = session.arena;
-    const document = snapshot_object(arena, item.document.?.text) catch |err| {
+    const document = snapshot_object(arena, item.document.?) catch |err| {
         return admin.fail(&session, err, back);
     };
     const fields = try fields_of(arena, got.definition.fields, document);
@@ -188,6 +188,7 @@ fn fields_of(
 
     for (definitions) |def| {
         const value: []const u8 = if (document.get(def.name)) |present|
+            // JSON at the edge: the field's value in the snapshot, shown for the person to read.
             std.json.Stringify.valueAlloc(arena, present, .{
                 .whitespace = .indent_2,
             }) catch {
@@ -260,9 +261,13 @@ fn number_field(form: *const Form, name: []const u8) ?i64 {
     return std.fmt.parseInt(i64, text, 10) catch null;
 }
 
-fn snapshot_object(arena: std.mem.Allocator, text: []const u8) error{Invalid}!std.json.ObjectMap {
-    std.debug.assert(json.depth_max > 0);
-    const document = json.parse(std.json.Value, arena, text, .{}) catch return error.Invalid;
+fn snapshot_object(
+    arena: std.mem.Allocator,
+    snapshot: Json,
+) error{ Invalid, OutOfMemory }!std.json.ObjectMap {
+    std.debug.assert(snapshot.bytes.len > 0);
+
+    const document = try snapshot.tree(arena);
 
     if (document != .object) {
         return error.Invalid;

@@ -748,6 +748,7 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Value {
     std.debug.assert(text.len > 0);
     std.debug.assert(text[0] == '{');
 
+    // JSON at the edge: a test helper, reading the documents the tests below write by hand.
     return std.json.parseFromSliceLeaky(Value, arena, text, .{});
 }
 

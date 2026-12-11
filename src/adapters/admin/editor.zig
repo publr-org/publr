@@ -21,6 +21,7 @@ const term_operations = @import("../../operations/term.zig");
 const definitions = @import("definitions.zig");
 const display = @import("display.zig");
 const schema_space = @import("schema_space.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -38,11 +39,11 @@ const keyed = definitions.keyed;
 
 pub const Record = fields.Record;
 
-/// A loaded document: its row, the slot it was read from, its document as JSON text.
+/// A loaded document: its row, the slot it was read from, its document as read.
 pub const Loaded = struct {
     row: Record,
     slot: []const u8,
-    document: []const u8,
+    document: sdk.operation.Json,
     /// What is scheduled for it (`record.transition_at`), soonest first.
     scheduled: []const Scheduled = &.{},
     /// The scheduled version shown (`?version=`): its entry; 0 for the record as it is.
@@ -224,7 +225,7 @@ pub fn Editor(comptime domain: Domain) type {
                 return session.response.redirect(.see_other, location);
             }
 
-            const document = try parse(session.arena, shape.loaded.?.document) orelse {
+            const document = try read_loaded(session.arena, shape.loaded.?.document) orelse {
                 return admin.fail(&session, error.Invalid, back);
             };
 
@@ -260,7 +261,7 @@ pub fn Editor(comptime domain: Domain) type {
             }
 
             const form_defs = try varied(session, def.fields, .{});
-            const document = fields.decode.document_of(
+            const document = try fields.decode.document_of(
                 session.arena,
                 admin.kinds_of(session),
                 session.zone.rule,
@@ -309,7 +310,7 @@ pub fn Editor(comptime domain: Domain) type {
                 .type = shape.def.handle,
                 .id = id,
             });
-            const document = fields.decode.document_of(
+            const document = try fields.decode.document_of(
                 session.arena,
                 admin.kinds_of(session),
                 session.zone.rule,
@@ -329,9 +330,7 @@ pub fn Editor(comptime domain: Domain) type {
                     _ = registry.SDK.dispatch(&session.ctx, operations.SaveVersion, .{
                         .id = id,
                         .version = version,
-                        .document = .{
-                            .text = document,
-                        },
+                        .document = document,
                     }) catch |err| return refused(session, shape, form, err, document);
 
                     return saved(session, id);
@@ -346,9 +345,7 @@ pub fn Editor(comptime domain: Domain) type {
 
             var in: operations.Save.In = .{
                 .id = id,
-                .document = .{
-                    .text = document,
-                },
+                .document = document,
                 .expected_version = expected,
             };
 
@@ -369,10 +366,10 @@ pub fn Editor(comptime domain: Domain) type {
             session: *Session,
             shape: Shape,
             form: *const Form,
-            document: []const u8,
+            document: Json,
         ) Error!?[]const u8 {
             std.debug.assert(shape.def.kind == .settings);
-            std.debug.assert(document.len > 0);
+            std.debug.assert(document.bytes.len > 0);
 
             // Settings sets are records' types only: a term editor never has one.
             if (comptime !@hasField(operations.List.In, "type")) {
@@ -383,9 +380,7 @@ pub fn Editor(comptime domain: Domain) type {
 
             _ = registry.SDK.dispatch(&session.ctx, settings_operations.Save, .{
                 .name = shape.def.handle,
-                .values = .{
-                    .text = document,
-                },
+                .values = document,
             }) catch |err| {
                 try refused(session, shape, form, err, document);
 
@@ -703,7 +698,7 @@ pub fn Editor(comptime domain: Domain) type {
             }
 
             const shape = try load(session, id) orelse return;
-            const document = try parse(session.arena, shape.loaded.?.document) orelse {
+            const document = try read_loaded(session.arena, shape.loaded.?.document) orelse {
                 return admin.fail(session, error.Invalid, location);
             };
             const problems = try session.arena.alloc(Problem, told.len);
@@ -814,7 +809,7 @@ pub fn Editor(comptime domain: Domain) type {
             // Settings that do not read are an error page, never an empty form a save would
             // write back over them.
             const document = if (shape.loaded) |full|
-                try parse(session.arena, full.document) orelse {
+                try read_loaded(session.arena, full.document) orelse {
                     return admin.fail(&session, error.Invalid, "/admin/settings");
                 }
             else
@@ -850,7 +845,7 @@ pub fn Editor(comptime domain: Domain) type {
                 .loaded = .{
                     .row = row,
                     .slot = full.slot,
-                    .document = full.document.text,
+                    .document = full.document,
                     .scheduled = if (@hasField(@TypeOf(full), "scheduled"))
                         full.scheduled
                     else
@@ -952,7 +947,7 @@ pub fn Editor(comptime domain: Domain) type {
             std.debug.assert(session.signed_in());
 
             const shape = try load(session, id) orelse return;
-            const document = try parse(session.arena, shape.loaded.?.document) orelse {
+            const document = try read_loaded(session.arena, shape.loaded.?.document) orelse {
                 return admin.fail(session, error.Invalid, back);
             };
             const location = try page_of(session, id, shape.loaded.?.version);
@@ -1040,9 +1035,9 @@ pub fn Editor(comptime domain: Domain) type {
             shape: Shape,
             form: *const Form,
             err: anyerror,
-            document: []const u8,
+            document: Json,
         ) Error!void {
-            std.debug.assert(document.len > 0);
+            std.debug.assert(document.bytes.len > 0);
             std.debug.assert(session.signed_in());
 
             if (wants_json(session)) {
@@ -1054,7 +1049,7 @@ pub fn Editor(comptime domain: Domain) type {
             }
 
             const problems = try problems_of(session, shape, document);
-            const value = try parse(session.arena, document) orelse {
+            const value = try read_loaded(session.arena, document) orelse {
                 return admin.fail(session, error.Invalid, back);
             };
             const how: Answer = if (wants_fragment(session)) .fragment else .page;
@@ -1079,9 +1074,9 @@ pub fn Editor(comptime domain: Domain) type {
             session: *Session,
             shape: Shape,
             err: anyerror,
-            document: []const u8,
+            document: Json,
         ) Error!void {
-            std.debug.assert(document.len > 0);
+            std.debug.assert(document.bytes.len > 0);
             std.debug.assert(session.signed_in());
 
             const reason = try reason_of(session, shape, err, document);
@@ -1100,9 +1095,9 @@ pub fn Editor(comptime domain: Domain) type {
             session: *Session,
             shape: Shape,
             err: anyerror,
-            document: []const u8,
+            document: Json,
         ) Error![]const u8 {
-            std.debug.assert(document.len > 0);
+            std.debug.assert(document.bytes.len > 0);
             std.debug.assert(shape.def.handle.len > 0);
 
             if (err == error.Conflict) {
@@ -1145,9 +1140,9 @@ pub fn Editor(comptime domain: Domain) type {
         fn problems_of(
             session: *Session,
             shape: Shape,
-            document: []const u8,
+            document: Json,
         ) Error![]const Problem {
-            std.debug.assert(document.len > 0);
+            std.debug.assert(document.bytes.len > 0);
             std.debug.assert(shape.def.handle.len > 0);
 
             const Validate = operations.Validate;
@@ -1358,7 +1353,7 @@ pub fn Editor(comptime domain: Domain) type {
             const handle = form.text("type") orelse return admin.fail(session, error.Invalid, back);
             const def = try definition_of(session, handle) orelse return;
             const defs = try varied(session, def.fields, .{});
-            const document = fields.decode.document_of(
+            const document = try fields.decode.document_of(
                 session.arena,
                 admin.kinds_of(session),
                 session.zone.rule,
@@ -1376,16 +1371,12 @@ pub fn Editor(comptime domain: Domain) type {
             } else {
                 const found = registry.SDK.dispatch(&session.ctx, operations.Markers, .{
                     .type = handle,
-                    .document = .{
-                        .text = document,
-                    },
+                    .document = document,
                     .id = form.text("id") orelse "",
                 }) catch |err| return admin.fail(session, err, back);
                 const helped = registry.SDK.dispatch(&session.ctx, operations.Helps, .{
                     .type = handle,
-                    .document = .{
-                        .text = document,
-                    },
+                    .document = document,
                 }) catch |err| return admin.fail(session, err, back);
 
                 const version = std.fmt.parseInt(i64, form.text("version") orelse "", 10) catch 0;
@@ -1416,14 +1407,11 @@ pub fn Editor(comptime domain: Domain) type {
                 return &.{};
             } else {
                 const value = document orelse return &.{};
-                const text = std.json.Stringify.valueAlloc(session.arena, value, .{}) catch {
-                    return error.OutOfMemory;
-                };
+                // Dropped error: a tree always lays out; only memory can fail.
+                const laid = Json.from_tree(session.arena, value) catch return error.OutOfMemory;
                 const found = registry.SDK.dispatch(&session.ctx, operations.Markers, .{
                     .type = handle,
-                    .document = .{
-                        .text = text,
-                    },
+                    .document = laid,
                     .id = id,
                 }) catch return &.{};
                 const items = try session.arena.alloc(
@@ -1462,14 +1450,11 @@ pub fn Editor(comptime domain: Domain) type {
                 return &.{};
             } else {
                 const value = document orelse return &.{};
-                const text = std.json.Stringify.valueAlloc(session.arena, value, .{}) catch {
-                    return error.OutOfMemory;
-                };
+                // Dropped error: a tree always lays out; only memory can fail.
+                const laid = Json.from_tree(session.arena, value) catch return error.OutOfMemory;
                 const found = registry.SDK.dispatch(&session.ctx, operations.Helps, .{
                     .type = handle,
-                    .document = .{
-                        .text = text,
-                    },
+                    .document = laid,
                 }) catch return &.{};
                 const items = try session.arena.alloc(
                     views.RecordEditor.HelpsItem,
@@ -1976,6 +1961,7 @@ fn held_text(arena: std.mem.Allocator, document: ?Value, field: []const u8) ![]c
     return switch (value) {
         .null => "",
         .string => |text| text,
+        // JSON at the edge: the value goes in a plugin panel frame's address, read by its page.
         else => try std.json.Stringify.valueAlloc(arena, value, .{}),
     };
 }
@@ -2322,7 +2308,7 @@ fn changed_of_form(
     def: Def,
     id: []const u8,
     version: i64,
-    document: []const u8,
+    document: Json,
 ) Error![]const Marker {
     std.debug.assert(id.len <= 128);
     std.debug.assert(version >= 0);
@@ -2334,9 +2320,7 @@ fn changed_of_form(
     const arena = session.arena;
     const row = store.records.get(session.ctx.db, arena, id) catch null;
     const found = row orelse return &.{};
-    const parsed = @import("../../lib/json.zig").parse(Value, arena, document, .{
-        .allocate = .alloc_always,
-    }) catch return &.{};
+    const parsed = try document.tree(arena);
     const names = try changed_names(session, def, found, version, parsed);
     const out = try arena.alloc(Marker, names.len);
 
@@ -3591,15 +3575,12 @@ fn slug_prefixes_of(session: *Session, def: Def) Error![]const fields.SlugPrefix
     return out;
 }
 
-/// A document as a value; null when it does not read as an object. Out of memory stays so.
-fn parse(arena: std.mem.Allocator, text: []const u8) Error!?Value {
-    std.debug.assert(text.len > 0);
-    std.debug.assert(fields.json_bytes_max > 0);
+/// A loaded document as a value, read from the form it came in, no text between; null when
+/// it is not an object.
+fn read_loaded(arena: std.mem.Allocator, document: sdk.operation.Json) Error!?Value {
+    std.debug.assert(document.bytes.len > 0);
 
-    const json = @import("../../lib/json.zig");
-    const value = json.parse(Value, arena, text, .{}) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else null;
-    };
+    const value = try document.tree(arena);
 
     return if (value == .object) value else null;
 }
@@ -3920,6 +3901,7 @@ fn sealed_opener(
             continue;
         }
 
+        // JSON at the edge: what the person's browser reads to open the sealed record.
         return std.json.Stringify.valueAlloc(arena, .{
             .vault = found.vault,
             .instance = found.instance,

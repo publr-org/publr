@@ -5,6 +5,7 @@ const registry = @import("../server/registry.zig");
 const model = @import("../model.zig");
 const store = @import("../store.zig");
 const view_operations = @import("view.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -44,9 +45,10 @@ pub const Default = struct {
         }) catch return error.OutOfMemory;
 
         return .{
-            .query = .{
-                .text = model.view.encode(ctx.arena, resolved.start) catch return error.Invalid,
-            },
+            .query = try Json.from_text(
+                ctx.arena,
+                model.view.encode(ctx.arena, resolved.start) catch return error.Invalid,
+            ),
             .layer = @tagName(resolved.layer),
             .everyone = everyone != null,
             .title_field = row.def.title_field,
@@ -93,7 +95,7 @@ pub const SaveDefault = struct {
         }
 
         const row = try type_of(ctx, in.type);
-        const checked = try view_operations.check_query(ctx, in.query.text);
+        const checked = try view_operations.check_query(ctx, (try in.query.to_text(ctx.arena)));
         var filters = model.view.decode(ctx.arena, checked) catch return error.Invalid;
 
         filters.types = &.{};
@@ -338,24 +340,26 @@ test "a type's default view: core's, everyone's, the caller's own; reset goes a 
         .type = "post",
     });
     try std.testing.expectEqualStrings("core", fresh.layer);
-    try std.testing.expect(std.mem.indexOf(u8, fresh.query.text, "\"-updated\"") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try fresh.query.to_text(std.heap.page_allocator)),
+            "\"-updated\"",
+        ) != null,
+    );
     try std.testing.expectEqualStrings("Views", fresh.filterable[2].label);
     try std.testing.expectEqualStrings("more", fresh.filterable[2].operators[3].id);
 
     const everyone_in: SaveDefault.In = .{
         .type = "post",
-        .query = .{
-            .text = "{\"order\":\"title\"}",
-        },
+        .query = .example_of("{\"order\":\"title\"}"),
         .for_everyone = true,
     };
     try std.testing.expectError(error.Denied, SDK.dispatch(&ada, SaveDefault, everyone_in));
     _ = try SDK.dispatch(&root, SaveDefault, everyone_in);
     _ = try SDK.dispatch(&ada, SaveDefault, .{
         .type = "post",
-        .query = .{
-            .text = "{\"order\":\"-views\",\"per_page\":50}",
-        },
+        .query = .example_of("{\"order\":\"-views\",\"per_page\":50}"),
     });
 
     const mine = try SDK.dispatch(&ada, Default, .{
@@ -363,8 +367,20 @@ test "a type's default view: core's, everyone's, the caller's own; reset goes a 
     });
     try std.testing.expectEqualStrings("mine", mine.layer);
     try std.testing.expect(mine.everyone);
-    try std.testing.expect(std.mem.indexOf(u8, mine.query.text, "\"-views\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, mine.query.text, "\"type_view\":true") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try mine.query.to_text(std.heap.page_allocator)),
+            "\"-views\"",
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try mine.query.to_text(std.heap.page_allocator)),
+            "\"type_view\":true",
+        ) != null,
+    );
     try std.testing.expectEqualStrings("everyone", (try SDK.dispatch(&root, Default, .{
         .type = "post",
     })).layer);

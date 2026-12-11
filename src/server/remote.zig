@@ -9,6 +9,7 @@ const identity_module = @import("../adapters/rest/identity.zig");
 const registry = @import("registry.zig");
 const sdk = @import("../sdk.zig");
 const Project = @import("project.zig").Project;
+const branch = @import("../operations/branch.zig");
 
 pub const route = "/api/cli";
 const body_bytes_max: u32 = 1 << 20;
@@ -60,6 +61,7 @@ pub fn handle(
         });
     }
 
+    // JSON at the edge: the command words another machine's `publr` posts to `/api/cli`.
     const envelope = std.json.parseFromSliceLeaky(Envelope, ctx.arena, request.body, .{
         .ignore_unknown_fields = true,
     }) catch {
@@ -102,6 +104,11 @@ pub fn run_words(
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
     var failed: []const u8 = "";
+    var options = options_of(project, device);
+
+    options.err = &err.writer;
+    options.failed = &failed;
+
     const code = cli.CLI(registry.SDK).run(
         project.connection,
         project.io,
@@ -109,25 +116,7 @@ pub fn run_words(
         project.auth,
         args,
         &out.writer,
-        .{
-            .now_ms = project.now_ms(),
-            .test_clock = project.test_clock(),
-            .err = &err.writer,
-            .sandboxed_plugins = project.sandboxed_plugins,
-            .scratch = project.scratch,
-            .call_scratch = project.call_scratch,
-            .plugin_memory = project.plugin_memory,
-            .plugin_states = project.plugin_states,
-            .files = project.files,
-            .apps = project.apps_folder(),
-            .agents = project.agents,
-            .live = project.live,
-            .updater = project.updater,
-            .opened_key = project.opened_key,
-            .translations = if (project.languages) |languages| languages.view() else null,
-            .device = device,
-            .failed = &failed,
-        },
+        options,
     ) catch |failure| blk: {
         err.writer.print("publr: {s}\n", .{@errorName(failure)}) catch {
             return error.OutOfMemory;
@@ -140,6 +129,29 @@ pub fn run_words(
         .out = out.written(),
         .err = err.written(),
         .failure = failed,
+    };
+}
+
+/// What a command run here as `device` runs with: this server's parts.
+fn options_of(project: *const Project, device: sdk.Caller) cli.Options {
+    std.debug.assert(device == .token);
+
+    return .{
+        .now_ms = project.now_ms(),
+        .test_clock = project.test_clock(),
+        .sandboxed_plugins = project.sandboxed_plugins,
+        .scratch = project.scratch,
+        .call_scratch = project.call_scratch,
+        .plugin_memory = project.plugin_memory,
+        .plugin_states = project.plugin_states,
+        .files = project.files,
+        .apps = project.apps_folder(),
+        .agents = project.agents,
+        .live = project.live,
+        .updater = project.updater,
+        .opened_key = project.opened_key,
+        .translations = if (project.languages) |languages| languages.view() else null,
+        .device = device,
     };
 }
 
@@ -217,26 +229,23 @@ fn copy_of(
 ) error{OutOfMemory}!Found {
     std.debug.assert(device == .token);
 
-    const list = registry.copies_list orelse return .{
-        .refused = try refused("Branches are unavailable here"),
-    };
-    const dot = std.mem.indexOfScalar(u8, list, '.').?;
-    const words = [_][]const u8{ list[0..dot], list[dot + 1 ..] };
-    const listed = try run_words(project, arena, device, &words);
-
-    if (listed.code != 0) {
+    if (registry.copies_list == null) {
         return .{
-            .refused = listed,
+            .refused = try refused("Branches are unavailable here"),
         };
     }
 
-    const parsed = std.json.parseFromSliceLeaky(Copies, arena, listed.out, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch return .{
-        .refused = try refused("The copies could not be read"),
+    const listed = copies_seen(project, arena, device) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        // Dropped error: the device is told the copies could not be read, as before.
+        return .{
+            .refused = try refused("The copies could not be read"),
+        };
     };
-    const copy = copy_named(parsed.copies, name) orelse return .{
+    const copy = copy_named(listed.copies, name) orelse return .{
         .refused = try refused("No environment, branch or alias of that name"),
     };
 
@@ -249,6 +258,26 @@ fn copy_of(
     return .{
         .copy = copy,
     };
+}
+
+/// The copies the device sees: `branch.list` run here as the device, its answer as it is.
+fn copies_seen(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+) cli.Error!branch.List.Out {
+    std.debug.assert(device == .token);
+
+    var ctx = try cli.context_of(
+        project.connection,
+        project.io,
+        arena,
+        project.auth,
+        device,
+        options_of(project, device),
+    );
+
+    return registry.SDK.dispatch(&ctx, branch.List, .{});
 }
 
 fn refused(text: []const u8) error{OutOfMemory}!Answer {
@@ -298,15 +327,7 @@ fn run_copy(
 }
 
 /// One copy as `branch list` and `open` answer it: what `--env` needs.
-pub const Copy = struct {
-    name: []const u8,
-    aliases: []const []const u8 = &.{},
-    address: []const u8 = "",
-    current: bool = false,
-};
-pub const Copies = struct {
-    copies: []const Copy,
-};
+pub const Copy = branch.Entry;
 
 /// The copy called `name`, by its slug or an alias; null when none is.
 pub fn copy_named(copies: []const Copy, name: []const u8) ?Copy {

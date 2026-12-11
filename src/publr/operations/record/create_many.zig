@@ -27,12 +27,8 @@ pub const CreateMany = struct {
     pub const example: In = .{
         .type = "post",
         .documents = &.{
-            .{
-                .text = "{\"title\":\"First\",\"body\":\"One\"}",
-            },
-            .{
-                .text = "{\"title\":\"Second\"}",
-            },
+            .example_of("{\"title\":\"First\",\"body\":\"One\"}"),
+            .example_of("{\"title\":\"Second\"}"),
         },
     };
     pub const example_out: Out = .{

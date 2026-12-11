@@ -466,6 +466,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             if (raw.kind == .json) {
+                // JSON at the edge: `set:json`, data written into the page for the browser.
                 const json = try vm.check(api.JS_JSONStringify(
                     vm.context,
                     value,
@@ -638,10 +639,6 @@ pub fn property_names(vm: *VM, object: Value) ![]const []const u8 {
     }
 
     defer api.JS_FreePropertyEnum(vm.context, table, count);
-
-    if (count > 128) {
-        return error.TooManyJavaScriptProperties;
-    }
 
     const names = try vm.arena.alloc([]const u8, count);
 

@@ -46,6 +46,8 @@ pub fn of(arena: std.mem.Allocator, query: *const tree.Query) error{OutOfMemory}
             .traversal => |traversal| {
                 whole = whole or try steps_read(arena, &names, traversal.steps);
             },
+            // `references()` looks through every field of `@` without naming one.
+            .call => |call| whole = whole or reads_every_field(call),
             else => {},
         }
     }
@@ -125,6 +127,15 @@ fn steps_take(steps: []const tree.Step) Taken {
     }
 
     return .documents;
+}
+
+/// A call reading every field of the document it runs on, naming none.
+fn reads_every_field(call: tree.Call) bool {
+    std.debug.assert(call.name.len > 0);
+
+    const global = call.namespace.len == 0 or std.mem.eql(u8, call.namespace, "global");
+
+    return global and std.mem.eql(u8, call.name, "references");
 }
 
 /// `count(...)` reads how many documents there are, never a field of one.
@@ -290,4 +301,9 @@ test "whole documents: a bare star, a spread, this, a bare reference" {
     try std.testing.expect((try reads_of(arena, ordered)).whole);
     try std.testing.expect((try reads_of(arena, "(*[_type == \"product\"])[0]")).whole);
     try std.testing.expect((try reads_of(arena, "defined(*[_type == \"product\"][0])")).whole);
+
+    // `references()` looks through every field, naming none.
+    const referring = "*[references(\"abc\")]{ _id }";
+
+    try std.testing.expect((try reads_of(arena, referring)).whole);
 }

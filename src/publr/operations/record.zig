@@ -106,9 +106,7 @@ pub const Create = struct {
     pub const Out = model.Created;
     pub const example: In = .{
         .type = "post",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     };
     pub const example_out: Out = .{
         .id = example_id,
@@ -155,9 +153,7 @@ pub const Get = struct {
     pub const example_out: Out = .{
         .record = example_record,
         .slot = "live",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     };
     pub const field_docs: operation.Docs(In) = .{
         .id = "The record id",
@@ -200,9 +196,7 @@ pub const Save = struct {
     pub const Out = model.Saved;
     pub const example: In = .{
         .id = example_id,
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     };
     pub const example_out: Out = .{
         .version = 3,
@@ -385,9 +379,7 @@ pub const Validate = struct {
     pub const Out = model.Report;
     pub const example: In = .{
         .type = "post",
-        .document = .{
-            .text = "{\"body\":\"no title\",\"extra\":1}",
-        },
+        .document = .example_of("{\"body\":\"no title\",\"extra\":1}"),
     };
     pub const example_out: Out = .{
         .valid = false,

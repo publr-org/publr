@@ -75,16 +75,20 @@ pub fn count_of(session: *Session, entry: Entry) []const u8 {
         return "";
     }
 
-    const output = registry.SDK.call_json(&session.ctx, entry.count, "{}") catch |err| {
-        std.log.warn("plugin {s}: count {s}: {t}", .{ entry.plugin, entry.count, err });
-        return "";
-    };
     const Counted = struct {
         count: i64,
     };
-    const counted = std.json.parseFromSliceLeaky(Counted, session.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return "";
+    const Asked = struct {};
+    const counted = registry.SDK.call_named(
+        &session.ctx,
+        entry.count,
+        Asked,
+        Counted,
+        .{},
+    ) catch |err| {
+        std.log.warn("plugin {s}: count {s}: {t}", .{ entry.plugin, entry.count, err });
+        return "";
+    };
 
     return std.fmt.allocPrint(session.arena, "{d}", .{counted.count}) catch "";
 }

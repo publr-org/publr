@@ -194,22 +194,9 @@ test "values already of the modifier's type are changed where they lie; a failed
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const memory = arena_state.allocator();
-    const Fake = struct {
-        reads: ?*mod_reads.Reads = null,
-        memory: std.mem.Allocator,
-        lists: u32 = 0,
-
-        pub fn arena(self: *const @This()) std.mem.Allocator {
-            return self.memory;
-        }
-
-        pub fn call_json(self: *@This(), name: []const u8, _: []const u8) Error![]const u8 {
-            std.debug.assert(name.len > 0);
-
-            self.lists += 1;
-
-            return error.NotFound;
-        }
+    const Fake = mod_reads.StandIn;
+    const Found = struct {
+        count: u32 = 0,
     };
     const Price = struct {
         id: []const u8,
@@ -220,10 +207,10 @@ test "values already of the modifier's type are changed where they lie; a failed
         fn run(ctx: *Fake, price: *Price) Error!void {
             std.debug.assert(price.id.len > 0);
 
-            _ = behind_of(ctx).reads.?.answer(u8, "record.query", .{
+            _ = behind_of(ctx).reads.?.answer(Found, "record.query", .{
                 .id = price.id,
             }) catch |err| switch (err) {
-                error.NotFound => 0,
+                error.NotFound => Found{},
                 else => return err,
             };
 
@@ -239,6 +226,7 @@ test "values already of the modifier's type are changed where they lie; a failed
     };
     var fake: Fake = .{
         .memory = memory,
+        .refused = error.NotFound,
     };
     var prices = [_]Price{
         .{
@@ -268,7 +256,7 @@ test "values already of the modifier's type are changed where they lie; a failed
     try std.testing.expectEqual(@as(?[]const u8, null), prices[1].note);
     try std.testing.expectEqual(@as(i64, 14), prices[2].cents);
     try std.testing.expectEqual(@as(?*mod_reads.Reads, null), fake.reads);
-    try std.testing.expectEqual(@as(u32, 3), fake.lists);
+    try std.testing.expectEqual(@as(u32, 3), fake.calls);
 
     try run_values(Price, Modifier.run, &fake, prices[0..0]);
 }

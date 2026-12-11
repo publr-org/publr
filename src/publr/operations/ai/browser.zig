@@ -56,9 +56,7 @@ pub const Browse = struct {
     };
     pub const example: In = .{
         .id = conversation.example_id,
-        .call = .{
-            .text = example_call,
-        },
+        .call = .example_of(example_call),
     };
     pub const example_out: Out = .{
         .number = 1,

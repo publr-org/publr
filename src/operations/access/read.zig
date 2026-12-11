@@ -13,12 +13,12 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 const access = model.access;
 
-/// The filter's three values, each a JSON array: the reader's who keys, the statuses that
-/// are live, and what rules opened (`rule:<name> <record id>`).
+/// The filter's three lists: the reader's who keys, the statuses that are live, and what
+/// rules opened (`rule:<name> <record id>`).
 pub const Filter = struct {
-    keys_json: []const u8,
-    live_json: []const u8,
-    opened_json: []const u8,
+    keys: []const []const u8,
+    live: []const []const u8,
+    opened: []const []const u8,
 };
 
 /// What a read reaches: the records of some types (a list), or one record.
@@ -34,17 +34,17 @@ pub fn filter_of(ctx: *Ctx, granted: *const Grant, scope: Scope) Error!?Filter {
 
     const asked = granted.reader orelse return null;
     const reader = try with_held(ctx, asked);
-    const live = try live_json(ctx);
+    const live = try live_of(ctx);
 
     return .{
-        .keys_json = try sdk.stringify(ctx.arena, try reader.keys(ctx.arena)),
-        .live_json = live,
-        .opened_json = try opened_json(ctx, reader, scope, live),
+        .keys = try reader.keys(ctx.arena),
+        .live = live,
+        .opened = try opened_of(ctx, reader, scope, live),
     };
 }
 
-/// The statuses that open a row, as a JSON array.
-pub fn live_json(ctx: *Ctx) Error![]const u8 {
+/// The statuses that open a row.
+pub fn live_of(ctx: *Ctx) Error![]const []const u8 {
     std.debug.assert(ctx.now_ms >= 0);
 
     var live: std.ArrayList([]const u8) = .empty;
@@ -57,7 +57,7 @@ pub fn live_json(ctx: *Ctx) Error![]const u8 {
 
     std.debug.assert(live.items.len > 0);
 
-    return sdk.stringify(ctx.arena, live.items);
+    return live.items;
 }
 
 /// Every status rows may take: core's, the compiled-in plugins', then each installed
@@ -223,15 +223,16 @@ fn ask_keys(
 ) Error!void {
     std.debug.assert(by.operation.len > by.plugin.len);
 
-    const input = try sdk.stringify(ctx.arena, try asked_of(ctx, reader, "", &.{}, false));
-    const output = call_as_plugin(ctx, by.plugin, by.operation, input) catch |err| {
+    const asked = try asked_of(ctx, reader, "", &.{}, false);
+    const answer = call_as_plugin(access.Keys, ctx, by.plugin, by.operation, asked) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
         std.log.warn("{s} said no keys: {t}", .{ by.operation, err });
 
         return;
     };
-    const answer = std.json.parseFromSliceLeaky(access.Keys, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return;
 
     for (answer.keys) |name| {
         const whole = try std.mem.concat(ctx.arena, u8, &.{ by.plugin, ":", name });
@@ -279,16 +280,20 @@ fn asked_of(
 /// A plugin's own operation, run as the system on the plugin's behalf: what it answers is
 /// the same whoever's read asked it.
 fn call_as_plugin(
+    comptime Out: type,
     ctx: *Ctx,
     plugin: []const u8,
     operation: []const u8,
-    input: []const u8,
-) anyerror![]const u8 {
+    asked: access.Asked,
+) anyerror!Out {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(operation.len > plugin.len);
 
     if (ctx.access_stand_in) |stand_in| {
-        return stand_in.answer(stand_in.context, ctx.arena, operation, input);
+        const input = try sdk.operation.Json.of(ctx.arena, asked);
+        const answer = try stand_in.answer(stand_in.context, ctx.arena, operation, input);
+
+        return answer.as(Out, ctx.arena);
     }
 
     var system = ctx.*;
@@ -299,7 +304,9 @@ fn call_as_plugin(
     system.app_plugins = null;
     system.reads = null;
 
-    const output = try registry.SDK.call_json(&system, operation, input);
+    // Asked with the struct and answered in one: no JSON, whether the plugin is compiled in
+    // or installed.
+    const output = try registry.SDK.call_named(&system, operation, access.Asked, Out, asked);
 
     ctx.next_operation_id = system.next_operation_id;
 
@@ -308,25 +315,25 @@ fn call_as_plugin(
 
 /// What rules opened to `reader` among the records `scope` reaches, as `open_clause` binds
 /// it. Only records whose rows or type default name a rule are asked about.
-fn opened_json(
+fn opened_of(
     ctx: *Ctx,
     reader: access.Reader,
     scope: Scope,
-    live: []const u8,
-) Error![]const u8 {
-    std.debug.assert(live.len > 1);
+    live: []const []const u8,
+) Error![]const []const u8 {
+    std.debug.assert(live.len > 0);
 
     const known = try rules(ctx);
 
     if (known.len == 0) {
-        return "[]";
+        return &.{};
     }
 
     const named = switch (scope) {
         .types => |ids| if (ids.len == 0) &.{} else try store.access.named_rules(
             ctx.db,
             ctx.arena,
-            try sdk.stringify(ctx.arena, ids),
+            ids,
             null,
             live,
         ),
@@ -354,7 +361,7 @@ fn opened_json(
         }
     }
 
-    return sdk.stringify(ctx.arena, pairs.items);
+    return pairs.items;
 }
 
 /// The ids among `ids` that `rule` opens to `reader`. A static rule's kept answers first,
@@ -372,10 +379,7 @@ fn answers(
         return ask_rule(ctx, reader, rule, ids);
     }
 
-    const kept = try store.access.kept_answers(ctx.db, ctx.arena, rule.name, try sdk.stringify(
-        ctx.arena,
-        ids,
-    ));
+    const kept = try store.access.kept_answers(ctx.db, ctx.arena, rule.name, ids);
     var open: std.ArrayList([]const u8) = .empty;
     var missing: std.ArrayList([]const u8) = .empty;
 
@@ -444,14 +448,20 @@ fn ask_rule(
     while (start < ids.len) : (start += access.rule_batch_max) {
         const batch = ids[start..@min(ids.len, start + access.rule_batch_max)];
         const asked = try asked_of(ctx, reader, rule.name, batch, rule.kind == .static);
-        const input = try sdk.stringify(ctx.arena, asked);
-        const output = call_as_plugin(ctx, rule.plugin, rule.operation, input) catch |err| {
+        const answer = call_as_plugin(
+            access.Opened,
+            ctx,
+            rule.plugin,
+            rule.operation,
+            asked,
+        ) catch |err| {
+            if (err == error.OutOfMemory) {
+                return error.OutOfMemory;
+            }
+
             std.log.warn("access rule {s} did not answer: {t}", .{ rule.name, err });
             continue;
         };
-        const answer = std.json.parseFromSliceLeaky(access.Opened, ctx.arena, output, .{
-            .ignore_unknown_fields = true,
-        }) catch continue;
 
         for (answer.open) |id| {
             if (contains(batch, id)) {
@@ -484,7 +494,7 @@ pub fn opens(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!bool {
         .record = id,
     }) orelse return true;
 
-    return store.access.opens(ctx.db, id, filter.keys_json, filter.live_json, filter.opened_json);
+    return store.access.opens(ctx.db, id, filter.keys, filter.live, filter.opened);
 }
 
 /// Why `granted`'s reader may not open a record that is there and live.
@@ -602,9 +612,9 @@ pub fn file_opens(ctx: *Ctx, asked: access.Reader, id: []const u8) Error!bool {
     std.debug.assert(ctx.now_ms >= 0);
 
     const reader = try with_held(ctx, asked);
-    const keys = try sdk.stringify(ctx.arena, try reader.keys(ctx.arena));
-    const live = try live_json(ctx);
-    const opened = try opened_json(ctx, reader, .{
+    const keys = try reader.keys(ctx.arena);
+    const live = try live_of(ctx);
+    const opened = try opened_of(ctx, reader, .{
         .record = id,
     }, live);
 
@@ -616,5 +626,5 @@ pub fn file_opens(ctx: *Ctx, asked: access.Reader, id: []const u8) Error!bool {
 pub fn file_open_to_anyone(ctx: *Ctx, id: []const u8) Error!bool {
     std.debug.assert(id.len > 0);
 
-    return store.access.file_opens(ctx.db, id, "[\"anyone\"]", try live_json(ctx), "[]");
+    return store.access.file_opens(ctx.db, id, &.{"anyone"}, try live_of(ctx), &.{});
 }

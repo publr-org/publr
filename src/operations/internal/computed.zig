@@ -269,6 +269,7 @@ fn worked_batch(ctx: *Ctx, batch: Batch, rows: []const Row) Error![]const u8 {
     const kept = ctx.arena.alloc(bool, rows.len) catch return error.OutOfMemory;
 
     for (rows, documents, changed) |row, *document, *differs| {
+        // JSON at the edge: an internal record's document as stored.
         document.* = std.json.parseFromSliceLeaky(Value, ctx.arena, row.document, .{}) catch {
             return error.Invalid;
         };
@@ -286,7 +287,7 @@ fn worked_batch(ctx: *Ctx, batch: Batch, rows: []const Row) Error![]const u8 {
         const after = try values_of(ctx, documents, field);
 
         for (before, after, kept, changed) |was, now, *same, *differs| {
-            same.* = std.mem.eql(u8, was, now);
+            same.* = same_value(was, now);
             differs.* = differs.* or !same.*;
         }
 
@@ -300,25 +301,28 @@ fn worked_batch(ctx: *Ctx, batch: Batch, rows: []const Row) Error![]const u8 {
     return stored(ctx, batch.scope, rows, documents, changed);
 }
 
-/// Each document's value of `field` as JSON text; empty where it has none.
-fn values_of(ctx: *Ctx, documents: []const Value, field: []const u8) Error![]const []const u8 {
+/// Each document's value of `field` as it is; null where it has none. A field worked out is
+/// put in place of the old value, so the old one stays as it was to compare with.
+fn values_of(ctx: *Ctx, documents: []const Value, field: []const u8) Error![]const ?Value {
     std.debug.assert(field.len > 0);
     std.debug.assert(documents.len > 0);
 
-    const texts = ctx.arena.alloc([]const u8, documents.len) catch return error.OutOfMemory;
+    const values = ctx.arena.alloc(?Value, documents.len) catch return error.OutOfMemory;
 
-    for (documents, texts) |document, *text| {
-        const value = document.object.get(field) orelse {
-            text.* = "";
-            continue;
-        };
-
-        text.* = std.json.Stringify.valueAlloc(ctx.arena, value, .{}) catch {
-            return error.OutOfMemory;
-        };
+    for (documents, values) |document, *value| {
+        value.* = document.object.get(field);
     }
 
-    return texts;
+    return values;
+}
+
+/// Whether two of a field's values are the same, compared as they lie.
+fn same_value(was: ?Value, now: ?Value) bool {
+    if (was == null or now == null) {
+        return was == null and now == null;
+    }
+
+    return @import("../../publr/equal.zig").values(was.?, now.?);
 }
 
 /// `field` of every document worked out by its plugin, then by its modifiers, while what
@@ -520,6 +524,7 @@ fn stored(
     var total: u64 = 0;
 
     for (rows, documents, texts, changed) |row, document, *text, differs| {
+        // JSON at the edge: the document as its internal record stores it.
         text.* = std.json.Stringify.valueAlloc(ctx.arena, document, .{}) catch {
             return error.OutOfMemory;
         };

@@ -23,9 +23,7 @@ pub const SaveSystem = struct {
     pub const In = struct {
         app: []const u8,
         /// One document: the app's tokens, `[{ "name", "value" }]`, as many as it holds.
-        tokens: operation.Json = .{
-            .text = "[]",
-        },
+        tokens: operation.Json = .example_of("[]"),
         fonts: []const app.Font = &.{},
         /// One document: `design/system.zon` as JSON.
         system: ?operation.Json = null,
@@ -38,9 +36,7 @@ pub const SaveSystem = struct {
     };
     pub const example: In = .{
         .app = "www",
-        .tokens = .{
-            .text = "[{\"name\":\"color-brand\",\"value\":\"#2f5d54\"}]",
-        },
+        .tokens = .example_of("[{\"name\":\"color-brand\",\"value\":\"#2f5d54\"}]"),
         .fonts = &.{.{
             .family = "Inter",
             .url = "https://fonts.googleapis.com/css2?family=Inter",

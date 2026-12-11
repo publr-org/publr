@@ -53,12 +53,15 @@ pub fn decode(arena: std.mem.Allocator, row: store.sandboxed_plugins.Row) Error!
     return .{
         .row = row,
         .manifest = try parse_manifest(arena, row.manifest),
+        // JSON at the edge: the plugin's grants as its row stores them.
         .granted = json.parse([]const []const u8, arena, row.granted, parse_options) catch {
             return error.Invalid;
         },
+        // JSON at the edge: the plugin's grants as its row stores them.
         .denied = json.parse([]const []const u8, arena, row.denied, parse_options) catch {
             return error.Invalid;
         },
+        // JSON at the edge: the plugin's grants as its row stores them.
         .grants = json.parse([]const permission.Held, arena, row.grants, parse_options) catch {
             return error.Invalid;
         },
@@ -84,6 +87,7 @@ pub fn parse_manifest(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
 
     // Its texts point into `text` where they hold no escapes: a manifest is large, and
     // whoever holds it holds the row it came from.
+    // JSON at the edge: a manifest as its plugin's row stores it or its module carries it.
     var manifest = json.parse(sandboxed_plugin.Manifest, arena, text, .{
         .allocate = .alloc_if_needed,
         .ignore_unknown_fields = true,
@@ -129,6 +133,7 @@ pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
         dimensions: @FieldType(sandboxed_plugin.Manifest, "dimensions") = &.{},
         custom_fields: @FieldType(sandboxed_plugin.Manifest, "custom_fields") = &.{},
     };
+    // JSON at the edge: a manifest as its plugin's row stores it.
     const provided = json.parse(Provided, arena, text, .{
         .allocate = .alloc_if_needed,
         .ignore_unknown_fields = true,
@@ -246,6 +251,7 @@ fn flags_of(
 }
 
 pub fn encode(arena: std.mem.Allocator, value: anytype) Error![]const u8 {
+    // JSON at the edge: the plugin's grants as its row stores them.
     return sdk.stringify(arena, value);
 }
 

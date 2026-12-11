@@ -111,6 +111,7 @@ fn installed_modules(
             return error.Unavailable;
         }
 
+        // JSON at the edge: what `plugin list` prints, run as the CLI runs it.
         const page = try std.json.parseFromSliceLeaky(Page, arena, answer.written(), .{
             .ignore_unknown_fields = true,
         });
@@ -150,6 +151,7 @@ fn hash_of(arena: std.mem.Allocator, asker: Asker, name: []const u8) ![]const u8
         return error.Unavailable;
     }
 
+    // JSON at the edge: what `plugin get` prints, run as the CLI runs it.
     const detail = try std.json.parseFromSliceLeaky(Detail, arena, answer.written(), .{
         .ignore_unknown_fields = true,
     });
@@ -299,6 +301,7 @@ pub fn finished(
     std.debug.assert(request.name.len > 0);
     std.debug.assert(built.len > 0);
 
+    // JSON at the edge: the plugin's source files, kept in the module file's source section.
     const source = try std.json.Stringify.valueAlloc(init.arena.allocator(), finish.files, .{});
     const stores = if (finish.views) |folder| try stores_of(init, folder) else null;
     const components = try components_of(init, request.dir);
@@ -557,6 +560,7 @@ pub fn prepare(
         dir: []const u8,
     };
 
+    // JSON at the edge: the prepared build, printed for the `publr` command that compiles it.
     try std.json.Stringify.value(Answer{
         .args = ready.args,
         .module = built,
@@ -916,6 +920,7 @@ fn components_of(init: std.process.Init, dir: []const u8) !?[]const u8 {
         return null;
     }
 
+    // JSON at the edge: the plugin's components, kept in the module file's components section.
     return try std.json.Stringify.valueAlloc(arena, found.items, .{});
 }
 
@@ -941,7 +946,7 @@ fn write_manifest(
     init: std.process.Init,
     path: []const u8,
     carried: Carried,
-) ![]const u8 {
+) !std.json.Value {
     std.debug.assert(path.len > 0);
 
     const cwd = std.Io.Dir.cwd();
@@ -950,12 +955,14 @@ fn write_manifest(
     // WAMR rewrites the bytes it loads, so it gets a copy of its own.
     const read = try manifest_of(init.gpa, arena, try arena.dupe(u8, module));
     // What it uses and the Publr it was built with, read from the module itself.
-    const manifest = try @import("plugin_build/uses.zig").stamped(
+    const stamped = try @import("plugin_build/uses.zig").stamped(
         arena,
         module,
         read.manifest,
         @import("../publr/version.zig").version,
     );
+    // JSON at the edge: the manifest, written into the module file's `publr` section.
+    const manifest = try std.json.Stringify.valueAlloc(arena, stamped, .{});
     var output: std.Io.Writer.Allocating = .init(arena);
 
     std.debug.assert(manifest.len > 0);
@@ -987,19 +994,19 @@ fn write_manifest(
         .data = output.written(),
     });
 
-    return manifest;
+    return stamped;
 }
 
 /// What the plugin brings that its sandboxed build left out, said on stderr: it builds, and
 /// runs without them.
-fn warn_left_out(init: std.process.Init, name: []const u8, manifest: []const u8) !void {
+fn warn_left_out(init: std.process.Init, name: []const u8, manifest: std.json.Value) !void {
     std.debug.assert(name.len > 0);
-    std.debug.assert(manifest.len > 0);
+    std.debug.assert(manifest == .object);
 
     const Declared = struct {
         left_out: []const []const u8 = &.{},
     };
-    const declared = try std.json.parseFromSliceLeaky(Declared, init.arena.allocator(), manifest, .{
+    const declared = try std.json.parseFromValueLeaky(Declared, init.arena.allocator(), manifest, .{
         .ignore_unknown_fields = true,
     });
 

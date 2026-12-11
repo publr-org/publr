@@ -11,27 +11,49 @@ pub fn parse(
     text: []const u8,
     options: std.json.ParseOptions,
 ) Error!Shape {
-    var scanner = std.json.Scanner.initCompleteInput(arena, text);
-    defer scanner.deinit();
-    var depth: u32 = 0;
+    if (!nesting_fits(text)) {
+        return error.NestingTooDeep;
+    }
 
-    while (true) {
-        switch (try scanner.next()) {
-            .object_begin, .array_begin => {
-                if (depth == depth_max) return error.NestingTooDeep;
+    return std.json.parseFromSliceLeaky(Shape, arena, text, options);
+}
+
+/// Whether `text` nests no deeper than `depth_max`, counted byte by byte: brackets inside
+/// strings are skipped by the same rules the scanner reads strings with, so what it counts
+/// is what the parse would recurse into before it could fail. A few instructions a byte, not
+/// a second tokenizing.
+pub fn nesting_fits(text: []const u8) bool {
+    std.debug.assert(text.len <= 1 << 30);
+
+    var depth: u32 = 0;
+    var in_string = false;
+    var escaped = false;
+
+    for (text) |byte| {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (byte == '\\') {
+                escaped = true;
+            } else if (byte == '"') {
+                in_string = false;
+            }
+
+            continue;
+        }
+
+        switch (byte) {
+            '"' => in_string = true,
+            '[', '{' => {
+                if (depth == depth_max) return false;
                 depth += 1;
             },
-            .object_end, .array_end => {
-                std.debug.assert(depth > 0);
-                depth -= 1;
-            },
-            .end_of_document => break,
+            ']', '}' => depth -|= 1,
             else => {},
         }
     }
 
-    std.debug.assert(depth == 0);
-    return std.json.parseFromSliceLeaky(Shape, arena, text, options);
+    return true;
 }
 
 /// Where and why `text` does not read as `Shape`, for a person to fix it:

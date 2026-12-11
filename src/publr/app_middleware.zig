@@ -251,6 +251,7 @@ pub const Request = struct {
     pub fn json(request: *const Request, value: anytype) Response {
         std.debug.assert(request.held().http.path().len > 0);
 
+        // JSON at the edge: a route's answer to the browser or an outside caller.
         const text = std.json.Stringify.valueAlloc(request.arena, value, .{}) catch
             @panic("out of memory");
 

@@ -21,6 +21,9 @@ const children = @import("virtual/children.zig");
 /// the children's type.
 pub const children_max: u32 = 50;
 
+/// Children reads kept across a reader's pages.
+pub const Reads = children.Reads;
+
 pub const Expanding = struct {
     /// The parent read's status and owner filters (`status:is:published`,
     /// `created:by:<id>`), kept for the children so they read as their parents did.
@@ -29,6 +32,8 @@ pub const Expanding = struct {
     types: *Types,
     /// Only the virtual fields named here; empty works out every one.
     only: []const []const u8 = &.{},
+    /// A reader going through many pages keeps its children reads here, worked out once.
+    reads: ?*Reads = null,
 };
 
 /// Each document's virtual fields worked out, in place.
@@ -65,30 +70,48 @@ pub fn expand(
             const named = expanding.only.len == 0 or named_in(expanding.only, field.name);
 
             if (model.field.is_virtual(field.kind) and field.options.to.len == 1 and named) {
-                try expand_field(ctx, record.type, field, found, documents, clauses);
+                try expand_field(ctx, record.type, field, found, documents, .{
+                    .clauses = clauses,
+                    .types = types,
+                    .only = expanding.only,
+                    .reads = expanding.reads,
+                });
             }
         }
     }
 }
 
-/// One record's document, as JSON text, with its virtual fields worked out.
-pub fn expand_one(ctx: *Ctx, record: Record, text: []const u8) Error![]const u8 {
-    std.debug.assert(text.len > 0);
+/// One record's document with its virtual fields worked out, in place.
+pub fn expand_one(ctx: *Ctx, record: Record, document: *Value) Error!void {
     std.debug.assert(record.id.len > 0);
 
-    const json = @import("../../lib/json.zig");
-    var documents = [_]Value{json.parse(Value, ctx.arena, text, .{}) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else text;
-    }};
+    const row = try records.domain.definition.find(ctx, record.type) orelse return;
+
+    // A type with no virtual field has nothing to work out: its document goes on untouched.
+    if (!any_virtual(row.def.fields)) {
+        return;
+    }
+
+    var documents = [_]Value{document.*};
     var types: Types = .{};
 
     try expand(ctx, &.{record}, &documents, .{
         .types = &types,
     });
 
-    return std.json.Stringify.valueAlloc(ctx.arena, documents[0], .{}) catch {
-        return error.OutOfMemory;
-    };
+    document.* = documents[0];
+}
+
+fn any_virtual(fields: []const model.field.Def) bool {
+    std.debug.assert(fields.len <= model.field.fields_max);
+
+    for (fields) |field| {
+        if (model.field.is_virtual(field.kind)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /// One virtual field over the page's records of one type: each parent's document read once,
@@ -99,7 +122,7 @@ fn expand_field(
     def: model.field.Def,
     found: []const Record,
     documents: []Value,
-    clauses: []const []const u8,
+    expanding: Expanding,
 ) Error!void {
     std.debug.assert(model.field.is_virtual(def.kind));
     std.debug.assert(type_handle.len > 0);
@@ -120,7 +143,7 @@ fn expand_field(
         return;
     }
 
-    try children.read_children(ctx, def, parents.items, clauses);
+    try children.read_children(ctx, def, parents.items, expanding.clauses, expanding.reads);
 
     for (parents.items) |*parent| {
         try children.place(ctx.arena, def, parent);

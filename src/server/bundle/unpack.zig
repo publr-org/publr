@@ -184,6 +184,7 @@ fn parse_manifest(arena: std.mem.Allocator, about: []const u8) !bundle.Manifest 
         return error.NotABundle;
     }
 
+    // JSON at the edge: the manifest file read from a bundle archive.
     const manifest = std.json.parseFromSliceLeaky(bundle.Manifest, arena, about, .{
         .ignore_unknown_fields = true,
     }) catch return error.NotABundle;

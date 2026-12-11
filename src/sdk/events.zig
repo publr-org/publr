@@ -11,6 +11,8 @@ const Ctx = sdk.Ctx;
 const Event = sdk.Event;
 const Emitted = Event.Emitted;
 const Passed = sdk.sandboxed_plugins.Passed;
+const events_raised = @import("events_raised.zig");
+const Raised = events_raised.Raised;
 
 pub fn Events(comptime SDK: type, comptime registry: sdk.Registry) type {
     return struct {
@@ -24,17 +26,37 @@ pub fn Events(comptime SDK: type, comptime registry: sdk.Registry) type {
         /// Kept for the `on` hooks, in the write's transaction: one job per hook that hears
         /// it (`on:<event>`, `#2` for a plugin's second), its payload the job's input, run
         /// from the queue once the write commits. A hook that could not be queued fails the
-        /// write, as a site change not raised does: it would never hear it.
-        pub fn queue(ctx: *Ctx, emitted: Emitted) void {
-            std.debug.assert(emitted.name.len > 0);
-            std.debug.assert(emitted.operation_id != 0);
+        /// write, as a site change not raised does: it would never hear it. The payload is
+        /// written as JSON here only, as the queue keeps it.
+        pub fn queue(ctx: *Ctx, raised: Raised) void {
+            std.debug.assert(raised.name.len > 0);
+            std.debug.assert(raised.operation_id != 0);
 
-            queue_hooks(ctx, emitted, .{
-                .json = emitted.subject,
-            }) catch |err| {
+            queue_stored(ctx, raised) catch |err| {
                 ctx.dependency_failure = true;
-                std.log.warn("events: {s} not queued: {t}", .{ emitted.name, err });
+                std.log.warn("events: {s} not queued: {t}", .{ raised.name, err });
             };
+        }
+
+        /// The payload written as JSON once, as every hook's job keeps it. One over a job's
+        /// input limit stays the value it is, cut to what each installed hook names where
+        /// it lies (`queue_passed`).
+        fn queue_stored(ctx: *Ctx, raised: Raised) QueueError!void {
+            std.debug.assert(raised.payload.bytes().len > 0);
+
+            const stored = try events_raised.stored_json(ctx.arena, raised.payload);
+            const kept: Passed = if (stored.len > job_queue.input_bytes_max)
+                raised.payload
+            else
+                .{
+                    .json = stored,
+                };
+
+            return queue_hooks(ctx, .{
+                .operation_id = raised.operation_id,
+                .name = raised.name,
+                .subject = "",
+            }, kept);
         }
 
         /// `queue` for an installed operation's answer as its plugin handed it over: each
@@ -71,7 +93,7 @@ pub fn Events(comptime SDK: type, comptime registry: sdk.Registry) type {
                     const ordinal = ordinal_of(index, event);
 
                     if (whole == null) {
-                        whole = try ctx.sandboxed_plugins.?.json_of(ctx.arena, payload, .answer);
+                        whole = try events_raised.stored_json(ctx.arena, payload);
                     }
 
                     try queue_one(ctx, comptime owner_at(index), ordinal, emitted.name, whole.?);

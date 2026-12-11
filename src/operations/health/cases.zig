@@ -186,6 +186,8 @@ pub fn walk(
         .only => |target| key_target.set(target),
     }
 
+    const sharing = try sharing_of(ctx);
+
     while (true) {
         const begun = scratch.mark();
         defer scratch.rewind(begun);
@@ -194,7 +196,7 @@ pub fn walk(
             .target = key_target.text(),
             .holder = key_holder.text(),
             .field = key_field.text(),
-        }, chunk_links) catch return error.Failed;
+        }, sharing.unshared, chunk_links) catch return error.Failed;
 
         for (links) |link| {
             if (held.len > 0 and !std.mem.eql(u8, held.target(), link.target)) {
@@ -373,6 +375,8 @@ pub fn each_holder(
     var key_field: Fixed(field_len_max) = .{};
     var last_holder: Fixed(id_len_max) = .{};
 
+    const sharing = try sharing_of(ctx);
+
     while (true) {
         const begun = scratch.mark();
         defer scratch.rewind(begun);
@@ -381,7 +385,7 @@ pub fn each_holder(
             .target = target,
             .holder = key_holder.text(),
             .field = key_field.text(),
-        }, chunk_links) catch return error.Failed;
+        }, sharing.unshared, chunk_links) catch return error.Failed;
 
         for (links) |link| {
             if (!std.mem.eql(u8, link.target, target)) {
@@ -442,19 +446,7 @@ fn broken(types: *Types, link: Link) Error!?Broken {
         return null;
     }
 
-    const shared = model.content_type.shared_of(.{
-        .handle = target.handle,
-        .name = target.name,
-        .app = target.app,
-        .shared = target.shared,
-        .fields = &.{},
-    });
-    const reached = if (holder.app.len == 0)
-        target.app.len == 0
-    else
-        model.content_type.reaches(target.app, shared, holder.app);
-
-    if (reached) {
+    if (reaches(holder, target)) {
         return null;
     }
 
@@ -491,6 +483,91 @@ fn kept_now(ctx: *Ctx, open: *const Open) Error!bool {
     const same_reason = std.mem.eql(u8, kept.reason, @tagName(open.reason));
 
     return same_reason and kept.holders == open.holders_total;
+}
+
+/// Whether a record of type `holder` may point at a record of type `target`: the target's
+/// type is Global and so is the holder's, or it is shared with the holder's app.
+fn reaches(holder: Brief, target: Brief) bool {
+    std.debug.assert(holder.id.len > 0);
+    std.debug.assert(target.id.len > 0);
+
+    const shared = model.content_type.shared_of(.{
+        .handle = target.handle,
+        .name = target.name,
+        .app = target.app,
+        .shared = target.shared,
+        .fields = &.{},
+    });
+
+    return if (holder.app.len == 0)
+        target.app.len == 0
+    else
+        model.content_type.reaches(target.app, shared, holder.app);
+}
+
+/// The sharing rules as the store reads them, from every type: the pairs where a record of
+/// the first type may not point at one of the second (`"<holder type id> <target type id>"`,
+/// media left out: a file is open to every app), and each type that lives in an app
+/// (`"<type id> <app>"`).
+pub const Sharing = struct {
+    unshared: []const []const u8,
+    apps: []const []const u8,
+};
+
+fn sharing_of(ctx: *Ctx) Error!Sharing {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const arena = ctx.arena;
+    const briefs = store.content_types.list_briefs(ctx.db, arena) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Failed,
+    };
+    var unshared: std.ArrayList([]const u8) = .empty;
+    var apps: std.ArrayList([]const u8) = .empty;
+
+    for (briefs) |holder| {
+        if (holder.app.len > 0) {
+            try apps.append(arena, try std.fmt.allocPrint(arena, "{s} {s}", .{
+                holder.id,
+                holder.app,
+            }));
+        }
+
+        for (briefs) |target| {
+            if (target.kind == .media or reaches(holder, target)) {
+                continue;
+            }
+
+            try unshared.append(arena, try std.fmt.allocPrint(arena, "{s} {s}", .{
+                holder.id,
+                target.id,
+            }));
+        }
+    }
+
+    std.debug.assert(apps.items.len <= briefs.len);
+
+    return .{
+        .unshared = unshared.items,
+        .apps = apps.items,
+    };
+}
+
+/// Health's cases counted, open and kept, in one reading of the store.
+pub fn counts(ctx: *Ctx) Error!store.values.HealthCounts {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const sharing = try sharing_of(ctx);
+
+    return store.values.health_counts(
+        ctx.db,
+        ctx.arena,
+        sharing.unshared,
+        sharing.apps,
+    ) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Failed,
+    };
 }
 
 /// The types the pointers name, each read the first time it is asked for and kept for the

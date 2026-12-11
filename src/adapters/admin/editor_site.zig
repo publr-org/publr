@@ -33,6 +33,7 @@ pub fn json(session: *const Session, app_name: ?[]const u8) admin.Error![]const 
             .theme = &.{},
         };
 
+        // JSON at the edge: the canvas's styles in `data-editor-site`, read by the browser.
         return std.json.Stringify.valueAlloc(arena, bare, .{});
     };
     var styles: std.ArrayList([]const u8) = .empty;
@@ -55,6 +56,7 @@ pub fn json(session: *const Session, app_name: ?[]const u8) admin.Error![]const 
         .theme = try theme(arena, app),
     };
 
+    // JSON at the edge: the canvas's styles and tokens in `data-editor-site`, read by the browser.
     return std.json.Stringify.valueAlloc(arena, site, .{});
 }
 

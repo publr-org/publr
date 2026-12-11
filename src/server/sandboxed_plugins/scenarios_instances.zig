@@ -28,6 +28,7 @@ fn remembered(scenario: *Scenario, name: []const u8, value: u32) !Remembered {
 
     std.debug.assert(answer.len > 0);
 
+    // JSON at the edge: the scenario reads the answer as an outside caller does.
     return std.json.parseFromSliceLeaky(Remembered, arena, answer, .{});
 }
 

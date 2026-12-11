@@ -6,7 +6,7 @@ const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
 const record_operations = @import("../../../operations/record.zig");
 const design = @import("../../../model/design.zig");
-const json = @import("../../../lib/json.zig");
+const Json = @import("../../../publr/operation.zig").Json;
 
 const Session = admin.Session;
 
@@ -141,12 +141,16 @@ fn each(
             .purpose = .edit,
         });
 
-        for (listed.records, listed.documents) |record, text| {
-            const parsed = json.parse(Document, arena, text.text, .{
-                .ignore_unknown_fields = true,
-                .allocate = .alloc_always,
-            });
-            const document = parsed catch continue;
+        for (listed.records, listed.documents) |record, held| {
+            // Copied out of the page's scratch: what the document is read into stays in it.
+            const kept: Json = .{
+                .bytes = try arena.dupe(u8, held.bytes),
+            };
+            // Dropped error: a record not shaped as an override is no override; skipped.
+            const document = kept.as(Document, arena) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Invalid => continue,
+            };
 
             try visit(visitor, session, .{
                 .id = try arena.dupe(u8, record.id),
@@ -171,7 +175,7 @@ pub fn save(session: *Session, handle: []const u8, app_name: []const u8, documen
     std.debug.assert(app_name.len > 0);
 
     const arena = session.arena;
-    const text = try json_of(arena, handle, document);
+    const value = try value_of(arena, handle, document);
     const templated = std.mem.eql(u8, handle, design.template_handle);
     const key = if (templated) document.route else document.name;
     const existing = try list(session, handle, app_name, key);
@@ -179,9 +183,7 @@ pub fn save(session: *Session, handle: []const u8, app_name: []const u8, documen
     if (existing.len > 0) {
         const saved = try registry.SDK.dispatch(&session.ctx, record_operations.Save, .{
             .id = existing[0].id,
-            .document = .{
-                .text = text,
-            },
+            .document = value,
             .expected_version = existing[0].version,
         });
 
@@ -196,9 +198,7 @@ pub fn save(session: *Session, handle: []const u8, app_name: []const u8, documen
 
     const created = try registry.SDK.dispatch(&session.ctx, record_operations.Create, .{
         .type = handle,
-        .document = .{
-            .text = text,
-        },
+        .document = value,
         .app = app_name,
     });
 
@@ -225,11 +225,9 @@ pub fn remove(session: *Session, handle: []const u8, app_name: []const u8, name:
 }
 
 /// The document a type's record takes: its own fields only.
-fn json_of(arena: std.mem.Allocator, handle: []const u8, document: Document) ![]const u8 {
+fn value_of(arena: std.mem.Allocator, handle: []const u8, document: Document) !Json {
     std.debug.assert(design.is_design(handle));
     std.debug.assert(document.html.len <= 4 << 20);
-
-    const options: std.json.Stringify.Options = .{};
 
     if (std.mem.eql(u8, handle, design.template_handle)) {
         const fields = .{
@@ -238,7 +236,7 @@ fn json_of(arena: std.mem.Allocator, handle: []const u8, document: Document) ![]
             .output = document.output,
         };
 
-        return std.json.Stringify.valueAlloc(arena, fields, options);
+        return Json.of(arena, fields);
     }
 
     if (std.mem.eql(u8, handle, design.part_handle)) {
@@ -249,7 +247,7 @@ fn json_of(arena: std.mem.Allocator, handle: []const u8, document: Document) ![]
             .output = document.output,
         };
 
-        return std.json.Stringify.valueAlloc(arena, fields, options);
+        return Json.of(arena, fields);
     }
 
     std.debug.assert(document.variants.len <= design.pattern_settings.variants_max);
@@ -266,10 +264,10 @@ fn json_of(arena: std.mem.Allocator, handle: []const u8, document: Document) ![]
         .disabled_color_contexts = document.disabled_color_contexts,
     };
 
-    return std.json.Stringify.valueAlloc(arena, fields, options);
+    return Json.of(arena, fields);
 }
 
-test "json_of: a pattern keeps its variants and color settings as fields" {
+test "value_of: a pattern keeps its variants and color settings as fields" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -287,7 +285,7 @@ test "json_of: a pattern keeps its variants and color settings as fields" {
         },
     };
     const disabled = [_][]const u8{"slate"};
-    const text = try json_of(arena, design.pattern_handle, .{
+    const value = try value_of(arena, design.pattern_handle, .{
         .name = "hero",
         .html = "<p>a</p>",
         .variants = &variants,
@@ -295,9 +293,7 @@ test "json_of: a pattern keeps its variants and color settings as fields" {
         .default_color_context = "terracotta",
         .disabled_color_contexts = &disabled,
     });
-    const read = try json.parse(Document, arena, text, .{
-        .ignore_unknown_fields = true,
-    });
+    const read = try value.as(Document, arena);
 
     try std.testing.expectEqual(@as(usize, 2), read.variants.len);
     try std.testing.expectEqualStrings("On dark", read.variants[1].description);
@@ -305,10 +301,10 @@ test "json_of: a pattern keeps its variants and color settings as fields" {
     try std.testing.expectEqualStrings("terracotta", read.default_color_context);
     try std.testing.expectEqualStrings("slate", read.disabled_color_contexts[0]);
 
-    const part = try json_of(arena, design.part_handle, .{
+    const part = try value_of(arena, design.part_handle, .{
         .name = "header",
         .html = "<p>h</p>",
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, part, "variants") == null);
+    try std.testing.expect((try part.tree(arena)).object.get("variants") == null);
 }

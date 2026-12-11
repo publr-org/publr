@@ -41,6 +41,7 @@ fn write_bridge(writer: *std.Io.Writer, view: View) std.Io.Writer.Error!void {
     var json: [view_json_max]u8 = undefined;
     var fixed: std.Io.Writer = .fixed(&json);
 
+    // JSON at the edge: who is looking and the page, in the frame's script for the browser.
     std.json.Stringify.value(view, .{
         .emit_null_optional_fields = false,
     }, &fixed) catch {

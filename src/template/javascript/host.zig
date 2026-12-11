@@ -85,17 +85,7 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             if (std.mem.eql(u8, method, "languages")) {
-                const text = try frame.ctx.languages_json();
-                const terminated = try vm.arena.dupeSentinel(u8, text, 0);
-
-                const listed = api.JS_ParseJSON(
-                    vm.context,
-                    terminated.ptr,
-                    terminated.len,
-                    "publr:data",
-                );
-
-                return vm.check(listed);
+                return json(vm, try frame.ctx.languages());
             }
 
             // `Date`'s now: the build's for a template built ahead, the request's for a
@@ -183,12 +173,12 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
                 return optional(vm, try ctx.user_field(text));
             }
 
+            // The input as the script handed it over, read part by part.
             if (std.mem.eql(u8, method, "call")) {
                 const given = try vm.item(args, 1);
                 defer vm.free(given);
-                const input = if (api.JS_IsString(given)) try string(vm, given) else "";
 
-                return answer(vm, try ctx.call_with(text, input));
+                return answer(vm, try ctx.call_with(text, try walked(vm, given, 0)));
             }
 
             if (std.mem.eql(u8, method, "redirect")) {
@@ -453,24 +443,23 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
         fn data_value(vm: *VM, frame: *Frame, data: Ctx.Data, depth: u32) anyerror!Value {
             const document = try data.javascript_value(vm.arena);
             std.debug.assert(document == .object);
-            const object = try json(vm, document);
+            // Built field by field: a repeater's rows once, as rows, never first as plain
+            // values to be replaced.
+            const object = try vm.check(api.JS_NewObject(vm.context));
             errdefer vm.free(object);
             var fields = document.object.iterator();
 
             while (fields.next()) |field| {
                 const value = field.value_ptr.*;
-
-                if (value != .array) {
-                    continue;
-                }
-
-                const has_rows = for (value.array.items) |item| {
+                const has_rows = value == .array and for (value.array.items) |item| {
                     if (item == .object) break true;
                 } else false;
 
                 if (has_rows) {
                     const rows = try data.getItems(vm.arena, field.key_ptr.*);
                     try vm.set(object, field.key_ptr.*, try rows_at(vm, frame, rows, depth));
+                } else {
+                    try vm.set(object, field.key_ptr.*, try built(vm, value, 0));
                 }
             }
 
@@ -578,18 +567,63 @@ fn decoded(arena: std.mem.Allocator, value: std.json.Value) std.json.Value {
     return std.json.parseFromSliceLeaky(std.json.Value, arena, value.string, .{}) catch value;
 }
 
+/// `value` as the engine's own value, built part by part: no JSON written for the engine to
+/// parse back.
 fn json(vm: *VM, value: std.json.Value) !Value {
-    const text = try std.json.Stringify.valueAlloc(vm.arena, value, .{});
-    // QuickJS reads to a terminating NUL, not to the length given: without one it reads
-    // whatever the arena holds next.
-    const terminated = try vm.arena.dupeSentinel(u8, text, 0);
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
 
-    std.debug.assert(terminated.len == text.len);
-
-    return vm.check(api.JS_ParseJSON(vm.context, terminated.ptr, terminated.len, "publr:data"));
+    return built(vm, value, 0);
 }
 
-/// `query(groq, params)`: the answer as plain JSON.
+fn built(vm: *VM, value: std.json.Value, depth: u32) anyerror!Value {
+    std.debug.assert(depth <= 65);
+
+    if (depth > 64) {
+        return error.EntryNestingLimit;
+    }
+
+    switch (value) {
+        .null => return api.publr_js_null(),
+        .bool => |yes| return api.publr_js_boolean(vm.context, @intFromBool(yes)),
+        .integer => |number| return api.publr_js_number(vm.context, @floatFromInt(number)),
+        .float => |number| return api.publr_js_number(vm.context, number),
+        .number_string => |digits| {
+            // Dropped error: digits that do not read as a number are NaN, as JavaScript reads them.
+            const number = std.fmt.parseFloat(f64, digits) catch std.math.nan(f64);
+
+            return api.publr_js_number(vm.context, number);
+        },
+        .string => |text| return vm.string(text),
+        .array => |list| {
+            const array = try vm.check(api.JS_NewArray(vm.context));
+            errdefer vm.free(array);
+
+            for (list.items, 0..) |one, index| {
+                const made = try built(vm, one, depth + 1);
+
+                if (api.JS_SetPropertyUint32(vm.context, array, @intCast(index), made) < 0) {
+                    return error.JavaScript;
+                }
+            }
+
+            return array;
+        },
+        .object => |map| {
+            const object = try vm.check(api.JS_NewObject(vm.context));
+            errdefer vm.free(object);
+            var entries = map.iterator();
+
+            while (entries.next()) |entry| {
+                try vm.set(object, entry.key_ptr.*, try built(vm, entry.value_ptr.*, depth + 1));
+            }
+
+            return object;
+        },
+    }
+}
+
+/// `query(groq, params)`: the answer as plain data, the parameters as the script handed
+/// them over.
 fn queried(vm: *VM, frame: anytype, args: Value) !Value {
     std.debug.assert(api.JS_IsArray(args));
 
@@ -598,9 +632,9 @@ fn queried(vm: *VM, frame: anytype, args: Value) !Value {
     const given = try vm.item(args, 1);
     defer vm.free(given);
     const text = try string(vm, text_value);
-    const params = if (api.JS_IsString(given)) try string(vm, given) else "{}";
+    const params = try walked(vm, given, 0);
 
-    return json_text(vm, try frame.ctx.run_query(text, params));
+    return json(vm, try frame.ctx.run_query(text, params));
 }
 
 /// `media(id)`: the file a media field names, or null.
@@ -616,16 +650,7 @@ fn viewed(vm: *VM, frame: anytype, args: Value) !Value {
 
     const found = try frame.ctx.media(try string(vm, id_value)) orelse return api.publr_js_null();
 
-    return json_text(vm, found);
-}
-
-/// JSON text as a JavaScript value, as a query answers it.
-fn json_text(vm: *VM, text: []const u8) !Value {
-    std.debug.assert(text.len > 0);
-
-    const terminated = try vm.arena.dupeSentinel(u8, text, 0);
-
-    return vm.check(api.JS_ParseJSON(vm.context, terminated.ptr, terminated.len, "publr:query"));
+    return json(vm, found);
 }
 
 fn optional(vm: *VM, text: ?[]const u8) !Value {
@@ -723,10 +748,119 @@ fn money(vm: *VM, ctx: anytype, args: Value) !Value {
     return vm.string(try ctx.money(amount, currency));
 }
 
+/// What a page's script handed over, read as it lies: an object or array walked part by
+/// part, never written as JSON in the script to be parsed here. Text the template's author
+/// wrote is read as JSON (`find('post', '{"slug":"a"}')`, as the API has taken it).
 fn parsed(vm: *VM, value: Value) !std.json.Value {
     std.debug.assert(!api.JS_IsException(value));
 
-    return std.json.parseFromSliceLeaky(std.json.Value, vm.arena, try string(vm, value), .{});
+    if (api.JS_IsString(value)) {
+        const text = try string(vm, value);
+
+        // JSON at the edge: text the template's author wrote, a public way to call `find`.
+        return std.json.parseFromSliceLeaky(std.json.Value, vm.arena, text, .{});
+    }
+
+    return walked(vm, value, 0);
+}
+
+pub fn walked(vm: *VM, value: Value, depth: u32) anyerror!std.json.Value {
+    std.debug.assert(!api.JS_IsException(value));
+
+    if (depth > 64) {
+        return error.EntryNestingLimit;
+    }
+
+    if (api.JS_IsString(value)) {
+        return .{
+            .string = try string(vm, value),
+        };
+    }
+
+    if (api.JS_IsNumber(value)) {
+        var number: f64 = 0;
+
+        if (api.JS_ToFloat64(vm.context, &number, value) < 0) return error.JavaScript;
+
+        // As JSON.stringify reads it: a number with no JSON is null.
+        if (!std.math.isFinite(number)) {
+            return .null;
+        }
+
+        const whole = @floor(number) == number and @abs(number) < 9.007199254740992e15;
+
+        return if (whole) .{
+            .integer = @intFromFloat(number),
+        } else .{
+            .float = number,
+        };
+    }
+
+    if (api.JS_IsBool(value)) {
+        return .{
+            .bool = api.JS_ToBool(vm.context, value) == 1,
+        };
+    }
+
+    if (api.JS_IsNull(value) or api.JS_IsUndefined(value)) {
+        return .null;
+    }
+
+    if (api.JS_IsArray(value)) {
+        const count = try vm.length(value);
+        var list: std.json.Array = .init(vm.arena);
+
+        for (0..count) |index| {
+            const item = try vm.item(value, @intCast(index));
+            defer vm.free(item);
+
+            try list.append(try walked(vm, item, depth + 1));
+        }
+
+        return .{
+            .array = list,
+        };
+    }
+
+    if (!api.JS_IsObject(value) or api.JS_IsFunction(vm.context, value)) {
+        return .null;
+    }
+
+    return walked_object(vm, value, depth);
+}
+
+/// An object read as JSON.stringify reads it: what its `toJSON` answers when it has one (a
+/// `Date`, as its ISO text), else its own fields, those holding `undefined` or a function
+/// left out.
+fn walked_object(vm: *VM, value: Value, depth: u32) anyerror!std.json.Value {
+    std.debug.assert(api.JS_IsObject(value));
+
+    const to_json = try vm.get(value, "toJSON");
+    defer vm.free(to_json);
+
+    if (api.JS_IsFunction(vm.context, to_json)) {
+        const made = try vm.check(api.JS_Call(vm.context, to_json, value, 0, null));
+        defer vm.free(made);
+
+        return walked(vm, made, depth + 1);
+    }
+
+    var map: std.json.ObjectMap = .empty;
+
+    for (try @import("render.zig").property_names(vm, value)) |name| {
+        const item = try vm.get(value, name);
+        defer vm.free(item);
+
+        if (api.JS_IsUndefined(item) or api.JS_IsFunction(vm.context, item)) {
+            continue;
+        }
+
+        try map.put(vm.arena, name, try walked(vm, item, depth + 1));
+    }
+
+    return .{
+        .object = map,
+    };
 }
 
 fn scalar_text(arena: std.mem.Allocator, value: std.json.Value) ![]const u8 {

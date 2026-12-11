@@ -288,14 +288,12 @@ const StandIn = struct {
         context: *anyopaque,
         arena: std.mem.Allocator,
         operation: []const u8,
-        input: []const u8,
-    ) anyerror![]const u8 {
+        input: sdk.operation.Json,
+    ) anyerror!sdk.operation.Json {
         std.debug.assert(operation.len > 0);
 
         const self: *StandIn = @ptrCast(@alignCast(context));
-        const in = try std.json.parseFromSliceLeaky(model.access.Asked, arena, input, .{
-            .ignore_unknown_fields = true,
-        });
+        const in = try input.as(model.access.Asked, arena);
 
         self.asked += 1;
 
@@ -305,17 +303,17 @@ const StandIn = struct {
             else
                 &.{};
 
-            return std.json.Stringify.valueAlloc(arena, model.access.Keys{
+            return sdk.operation.Json.of(arena, model.access.Keys{
                 .keys = keys,
-            }, .{});
+            });
         }
 
         const opens_all = std.mem.eql(u8, operation, "catalog.listed") or
             std.mem.eql(u8, in.user, "u_ann");
 
-        return std.json.Stringify.valueAlloc(arena, model.access.Opened{
+        return sdk.operation.Json.of(arena, model.access.Opened{
             .open = if (opens_all) in.ids else &.{},
-        }, .{});
+        });
     }
 
     fn on(

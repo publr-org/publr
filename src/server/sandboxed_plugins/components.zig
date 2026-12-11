@@ -32,6 +32,7 @@ pub fn read(
     const text = (wasm.section.find(bytes, plugin_manifest.components_section_name) catch {
         return error.InvalidComponents;
     }) orelse return;
+    // JSON at the edge: the components section stored in the plugin's module file.
     const carried = std.json.parseFromSliceLeaky([]const Carried, arena, text, .{}) catch {
         return error.InvalidComponents;
     };

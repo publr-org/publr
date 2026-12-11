@@ -188,6 +188,7 @@ fn read_json(comptime Value: type, io: std.Io, arena: std.mem.Allocator, path: [
 
     const text = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(file_bytes_max));
 
+    // JSON at the edge: the update's state file, read from disk.
     return std.json.parseFromSliceLeaky(Value, arena, text, .{
         .ignore_unknown_fields = true,
     });
@@ -197,6 +198,7 @@ fn read_json(comptime Value: type, io: std.Io, arena: std.mem.Allocator, path: [
 fn write_json(io: std.Io, arena: std.mem.Allocator, path: []const u8, value: anytype) !void {
     std.debug.assert(path.len > 0);
 
+    // JSON at the edge: the update's state file, written to disk.
     const text = try std.json.Stringify.valueAlloc(arena, value, .{
         .whitespace = .indent_2,
     });

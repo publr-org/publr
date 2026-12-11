@@ -41,6 +41,7 @@ pub fn seal(
     std.debug.assert(note.nonce.len == nonce_len);
 
     var buffer: [64]u8 = undefined;
+    // JSON at the edge: sealed into the `state` sent through the browser to the provider.
     const text = try std.json.Stringify.valueAlloc(arena, note, .{});
     const sealed = try secrets.seal_bound(arena, io, key, bound_of(&buffer, provider), text);
     const out = try arena.alloc(u8, base64.Encoder.calcSize(sealed.len));
@@ -76,6 +77,7 @@ pub fn open(
     const opened = try secrets.open(arena, key, bound_of(&buffer, provider), sealed) orelse {
         return null;
     };
+    // JSON at the edge: the `state` the provider sent back through the browser, opened.
     const note = std.json.parseFromSliceLeaky(Note, arena, opened, .{
         .allocate = .alloc_always,
     }) catch return null;

@@ -62,6 +62,7 @@ pub fn rename(connection: *db.Db, from: []const u8, to: []const u8) Error!void {
 pub const count_by_type = Store.count_by_type;
 pub const count_kept_by_type = Store.count_kept_by_type;
 pub const list = Store.list;
+pub const list_kept = Store.list_kept;
 pub const count = Store.count;
 pub const gather = Store.gather;
 pub const gathered = Store.gathered;

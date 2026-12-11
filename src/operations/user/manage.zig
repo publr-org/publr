@@ -64,10 +64,11 @@ pub const Update = struct {
 
         std.debug.assert(changed);
 
-        if (in.document) |text| {
+        if (in.document) |document| {
             const defs = try user_operations.fields.definition(ctx, found.user.id, in.roles);
+            const given = try document.tree(ctx.arena);
 
-            try user_operations.fields.write(ctx, found.user.id, defs, text.text);
+            try user_operations.fields.write_value(ctx, found.user.id, defs, given);
         }
 
         return .{
@@ -108,7 +109,7 @@ pub const Delete = struct {
             return error.Conflict;
         }
 
-        const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{found.user.id}) catch {
+        const key = ctx.arena.dupe([]const u8, &.{found.user.id}) catch {
             return error.OutOfMemory;
         };
         const label = std.fmt.allocPrint(ctx.arena, "User {s} ({s})", .{

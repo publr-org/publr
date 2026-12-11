@@ -122,9 +122,7 @@ pub const Get = struct {
     };
     pub const example_out: Out = .{
         .name = "site",
-        .values = .{
-            .text = example_values,
-        },
+        .values = .example_of(example_values),
     };
     pub const field_docs: operation.Docs(In) = .{
         .name = "The set's name",
@@ -149,9 +147,7 @@ pub const Save = struct {
     };
     pub const example: In = .{
         .name = "site",
-        .values = .{
-            .text = "{\"phone\":\"+48 600 000 000\"}",
-        },
+        .values = .example_of("{\"phone\":\"+48 600 000 000\"}"),
     };
     pub const example_out: Out = .{
         .name = "site",

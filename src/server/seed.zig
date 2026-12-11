@@ -107,25 +107,11 @@ fn documents_of(arena: std.mem.Allocator, text: []const u8) !?[]const []const u8
     }
 
     if (trimmed[0] == '[') {
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, trimmed, .{}) catch {
-            return null;
+        // Dropped error: a file that does not read as JSON is neither shape.
+        return items_of(arena, trimmed) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => null,
         };
-
-        if (parsed != .array) {
-            return null;
-        }
-
-        const documents = try arena.alloc([]const u8, parsed.array.items.len);
-
-        for (parsed.array.items, documents) |item, *document| {
-            if (item != .object) {
-                return null;
-            }
-
-            document.* = try std.json.Stringify.valueAlloc(arena, item, .{});
-        }
-
-        return documents;
     }
 
     var documents: std.ArrayList([]const u8) = .empty;
@@ -146,6 +132,42 @@ fn documents_of(arena: std.mem.Allocator, text: []const u8) !?[]const []const u8
     }
 
     return documents.items;
+}
+
+/// Each object of the array `text` as the file has it, never written again; null when an
+/// item is not an object.
+fn items_of(arena: std.mem.Allocator, text: []const u8) !?[]const []const u8 {
+    std.debug.assert(text.len > 0 and text[0] == '[');
+
+    var scanner = std.json.Scanner.initCompleteInput(arena, text);
+    defer scanner.deinit();
+
+    var items: std.ArrayList([]const u8) = .empty;
+
+    if (try scanner.next() != .array_begin) {
+        return null;
+    }
+
+    while (true) {
+        const start = scanner.cursor;
+
+        switch (try scanner.peekNextTokenType()) {
+            .array_end => break,
+            .object_begin => {},
+            else => return null,
+        }
+
+        try scanner.skipValue();
+        try items.append(arena, std.mem.trim(u8, text[start..scanner.cursor], " \t\r\n,"));
+    }
+
+    _ = try scanner.next();
+
+    if (try scanner.next() != .end_of_document) {
+        return null;
+    }
+
+    return items.items;
 }
 
 fn send(

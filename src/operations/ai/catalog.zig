@@ -146,6 +146,7 @@ pub fn chosen(ctx: *Ctx, entry: Entry, wanted: []const u8) Error!Entry {
         std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.arena, .limited(history_bytes_max)) catch {
             return ctx.fail(no_module);
         };
+    // JSON at the edge: the list of versions from the plugins server or its folder.
     const history = std.json.parseFromSliceLeaky(History, ctx.arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -215,6 +216,7 @@ pub fn read_translations(ctx: *Ctx, locale: []const u8) Error!Index {
 fn index_of(ctx: *Ctx, text: []const u8) Index {
     std.debug.assert(text.len <= index_bytes_max);
 
+    // JSON at the edge: the translations index from the plugins server or its folder.
     return std.json.parseFromSliceLeaky(Index, ctx.arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -294,6 +296,7 @@ pub fn kept(ctx: *Ctx) Error!Kept {
     }
 
     const text = try store.settings.get(ctx.db, ctx.arena, kept_key);
+    // JSON at the edge: the catalog as its setting stores it.
     var found: Kept = if (text) |json| std.json.parseFromSliceLeaky(Kept, ctx.arena, json, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -325,6 +328,7 @@ pub fn refresh(ctx: *Ctx, in: struct {}) Error!void {
             break :blk null;
         },
     };
+    // JSON at the edge: the catalog as its setting stores it.
     const text = std.json.Stringify.valueAlloc(ctx.arena, Kept{
         .at = ctx.now_ms,
         .reached = file != null,
@@ -358,6 +362,7 @@ pub fn read(ctx: *Ctx) Error!File {
             return ctx.fail(unreachable_failure);
         };
 
+    // JSON at the edge: the catalog file from the plugins server or its folder.
     const file = std.json.parseFromSliceLeaky(File, ctx.arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -484,6 +489,7 @@ fn built_for_here(ctx: *Ctx, entry: Entry, manifest: []const u8) Error!void {
     std.debug.assert(manifest.len > 0);
 
     const running = @import("../../publr/version.zig").version;
+    // JSON at the edge: the signed manifest downloaded with the module.
     const signed = std.json.parseFromSliceLeaky(Signed, ctx.arena, manifest, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {

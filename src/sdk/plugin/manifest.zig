@@ -835,6 +835,7 @@ pub fn write(
     // An answer many operations share is written once.
     sandboxed_plugin.share_shapes(arena, &complete) catch return error.WriteFailed;
 
+    // JSON at the edge: the plugin's manifest, a file shipped with its module.
     try std.json.Stringify.value(complete, .{
         .emit_null_optional_fields = false,
     }, writer);

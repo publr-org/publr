@@ -52,6 +52,7 @@ pub fn asked(arena: std.mem.Allocator, asker: anytype) ![]const published.Interf
             return error.Unavailable;
         }
 
+        // JSON at the edge: what `plugin interfaces` prints, run as the CLI runs it.
         const page = std.json.parseFromSliceLeaky(Page, arena, answer.written(), .{
             .ignore_unknown_fields = true,
             .allocate = .alloc_always,
@@ -85,6 +86,7 @@ pub fn from_file(init: std.process.Init, path: []const u8) ![]const published.In
     const Listing = struct {
         interfaces: []const published.Interface = &.{},
     };
+    // JSON at the edge: the `--interfaces` file a builder for another site hands in.
     const listing = std.json.parseFromSliceLeaky(Listing, arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

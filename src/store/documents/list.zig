@@ -27,8 +27,50 @@ pub const Match = struct {
 
 pub const Record = @import("../../publr/model/document.zig").Record;
 
+/// A list statement a reader going through many pages keeps (`list_kept`): prepared once
+/// while the statement's text stays the same from page to page, finalized by `release` when
+/// the reader is done, never left behind it.
+pub const Kept = struct {
+    /// Where the kept statement's text lives: memory that outlasts the pages.
+    memory: std.mem.Allocator,
+    sql: []const u8 = "",
+    statement: ?db.Statement = null,
+
+    pub fn release(kept: *Kept) void {
+        std.debug.assert(kept.statement == null or kept.sql.len > 0);
+
+        if (kept.statement) |*statement| {
+            statement.finalize();
+        }
+
+        kept.statement = null;
+        kept.sql = "";
+    }
+
+    /// The statement for `text`: the kept one, rewound, when its text is the same; else
+    /// prepared and kept instead of the last.
+    fn statement_for(kept: *Kept, connection: *db.Db, text: []const u8) Error!*db.Statement {
+        std.debug.assert(text.len > 0);
+
+        if (kept.statement != null and std.mem.eql(u8, kept.sql, text)) {
+            kept.statement.?.reset();
+
+            return &kept.statement.?;
+        }
+
+        kept.release();
+
+        const sql = kept.memory.dupe(u8, text) catch return error.OutOfMemory;
+
+        kept.statement = try connection.prepare_dynamic(sql);
+        kept.sql = sql;
+
+        return &kept.statement.?;
+    }
+};
+
 /// Only the documents whose ids a JSON array lists.
-const list_ids = " AND r.id IN (SELECT value FROM json_each(?{d}))";
+const list_ids = " AND r.id IN (SELECT value FROM carray(?{d}))";
 
 /// The copy a list reads of the record `r`: the live one, or its latest.
 const live_slot = "'live'";
@@ -102,8 +144,8 @@ pub const Query = struct {
     /// drafts of some types the list spans and only live records of the rest.
     live_type_ids: []const []const u8 = &.{},
     live_statuses: []const []const u8 = &.{},
-    /// Only these documents: their ids as a JSON array of strings.
-    ids_json: ?[]const u8 = null,
+    /// Only these documents, by id.
+    ids: ?[]const []const u8 = null,
     changed: ?bool = null,
     /// Only documents with a transition waiting (true), or without one (false).
     requested: ?bool = null,
@@ -129,13 +171,20 @@ pub const Query = struct {
     latest: bool = false,
     order: Order = .updated_desc,
     /// Read without a staff grant: only records access opens to the reader, whose who keys
-    /// (`model/access.zig`) this JSON array lists, by rows whose status is in `access_live`.
-    reader_keys: ?[]const u8 = null,
-    access_live: []const u8 = "[\"active\"]",
-    /// What plugins' rules opened to the reader, `rule:<name> <record id>` each, a JSON array.
-    access_opened: []const u8 = "[]",
+    /// (`model/access.zig`) this lists, by rows whose status is in `access_live`.
+    reader_keys: ?[]const []const u8 = null,
+    access_live: []const []const u8 = &.{"active"},
+    /// What plugins' rules opened to the reader, `rule:<name> <record id>` each.
+    access_opened: []const []const u8 = &.{},
     /// Ordered by a field instead of `order`.
     sort: ?Sort = null,
+    /// Records after this id, in id order, instead of `order` and `offset`: a reader going
+    /// through every record a page at a time, each page picked up where the last ended.
+    after_id: ?[]const u8 = null,
+    /// Each record's title and slug read with it: a reader that never shows them (a query,
+    /// a field's children) leaves them out, and with them two joins a record.
+    /// Only for a list in a record column's order (`order`, not a title or a field).
+    named: bool = true,
     limit: u32 = 50,
     offset: u32 = 0,
 };
@@ -185,37 +234,60 @@ pub fn List(comptime tables: tables_module.Tables) type {
         const record_columns = "r.id, r.type_id, t.handle, r.status, r.changed, r.version, " ++
             "title.value, slug.value, r.created_by, r.updated_by, r.created_at, r.updated_at, " ++
             "r.app, r.requested, r.requested_by, r.held_back, r.pending_held_back";
-        fn joins(comptime slot: []const u8) []const u8 {
+        /// The same columns without the title and slug: null each.
+        const bare_columns = "r.id, r.type_id, t.handle, r.status, r.changed, r.version, " ++
+            "NULL, NULL, r.created_by, r.updated_by, r.created_at, r.updated_at, " ++
+            "r.app, r.requested, r.requested_by, r.held_back, r.pending_held_back";
+        /// The type's title and slug fields, as each joined row would look them up in its
+        /// definition: `title_of` and `slug_of` name the type `t` by its id.
+        const title_of = "json_extract(t.definition, '$.title_field')";
+        const slug_of = "(SELECT f.value ->> 'name' " ++
+            "FROM field_groups g, json_each(g.definition, '$.fields') f " ++
+            "WHERE g.scope = '" ++ tables.definitions ++ "' AND g.owner = t.id " ++
+            "AND f.value ->> 'kind' = 'slug' LIMIT 1)";
+
+        /// The definition `t`, the title `title` and the slug `slug` of the copy `slot`,
+        /// their field names found by `title_field` and `slug_field`.
+        fn joins(
+            comptime slot: []const u8,
+            comptime title_field: []const u8,
+            comptime slug_field: []const u8,
+        ) []const u8 {
             comptime std.debug.assert(slot.len > 0);
 
             return "JOIN " ++ tables.definitions ++ " t ON t.id = r.type_id " ++
                 "LEFT JOIN " ++ values ++ " title ON title.record = r.id AND title.slot = " ++
-                slot ++ " AND title.ordinal = 0 " ++
-                "AND title.field = json_extract(t.definition, '$.title_field') " ++
+                slot ++ " AND title.ordinal = 0 AND title.field = " ++ title_field ++ " " ++
                 "LEFT JOIN " ++ values ++ " slug ON slug.record = r.id AND slug.slot = " ++
-                slot ++ " AND slug.ordinal = 0 AND slug.field = (SELECT f.value ->> 'name' " ++
-                "FROM field_groups g, json_each(g.definition, '$.fields') f " ++
-                "WHERE g.scope = '" ++ tables.definitions ++ "' AND g.owner = t.id " ++
-                "AND f.value ->> 'kind' = 'slug' " ++
-                "LIMIT 1)";
+                slot ++ " AND slug.ordinal = 0 AND slug.field = " ++ slug_field;
         }
-        const record_joins = joins(live_slot);
-        const latest_joins = joins(latest_slot);
+        const record_joins = joins(live_slot, title_of, slug_of);
+        /// A list's joins: each type's title and slug fields read from its definition once a
+        /// statement (`named`), not again for every row joined.
+        const named_joins = " JOIN named n ON n.id = r.type_id " ++
+            joins(live_slot, "n.title_field", "n.slug_field");
+        const named_latest_joins = " JOIN named n ON n.id = r.type_id " ++
+            joins(latest_slot, "n.title_field", "n.slug_field");
         pub const select_record = "SELECT " ++ record_columns ++ " FROM " ++ table ++ " r " ++
             record_joins;
-        const select_latest = "SELECT " ++ record_columns ++ " FROM " ++ table ++ " r " ++
-            latest_joins;
+        const select_named = "SELECT " ++ record_columns ++ " FROM " ++ table ++ " r" ++
+            named_joins;
+        const select_named_latest = "SELECT " ++ record_columns ++ " FROM " ++ table ++ " r" ++
+            named_latest_joins;
 
         /// The joins bring one row per document, so a list ordered by a row column picks
         /// its page from the table alone and joins the page; a list ordered by title needs
         /// the join first.
         const list_by_record = "SELECT " ++ record_columns ++ " FROM (SELECT * FROM " ++
             table ++ " r WHERE ";
-        const list_by_title = select_record ++ " WHERE ";
-        const list_latest_by_title = select_latest ++ " WHERE ";
+        const list_bare = "SELECT " ++ bare_columns ++ " FROM (SELECT * FROM " ++ table ++
+            " r WHERE ";
+        const bare_joins = " JOIN " ++ tables.definitions ++ " t ON t.id = r.type_id";
+        const list_by_title = select_named ++ " WHERE ";
+        const list_latest_by_title = select_named_latest ++ " WHERE ";
         const list_search = " AND r.id IN (SELECT record FROM " ++ tables.search ++
             " WHERE " ++ tables.search ++ " MATCH ?{d} AND slot = {s})";
-        const FieldFilters = list_filters.Writer(values, tables.assignments);
+        const FieldFilters = list_filters.Writer(table, values, tables.assignments);
 
         /// The search, or a lookup field's fingerprint matching, in the slot each record
         /// is read in: `search` at `at`, then each lookup's field and fingerprint.
@@ -274,10 +346,35 @@ pub fn List(comptime tables: tables_module.Tables) type {
             var select = try connection.prepare_dynamic(text);
             defer select.finalize();
 
-            const next = try bind_query(&select, query);
+            return rows_of(&select, arena, query);
+        }
 
-            if (query.sort) |sort| {
-                try select.bind_text(next, sort.field);
+        /// `list` with the statement `kept` for the reader's next page, rewound after.
+        pub fn list_kept(
+            connection: *db.Db,
+            arena: std.mem.Allocator,
+            query: Query,
+            kept: *Kept,
+        ) Error![]Record {
+            std.debug.assert(query.type_ids.len > 0 and query.type_ids.len <= type_ids_max);
+            std.debug.assert(query.limit <= list_max);
+
+            const select = try kept.statement_for(connection, try build_list_sql(arena, query));
+            // Rewound once read: a statement left part-way holds the database open.
+            defer select.reset();
+
+            return rows_of(select, arena, query);
+        }
+
+        /// The rows of the list statement `select` (`build_list_sql`), bound and read.
+        fn rows_of(select: *db.Statement, arena: std.mem.Allocator, query: Query) Error![]Record {
+            std.debug.assert(query.limit <= list_max);
+            std.debug.assert(query.type_ids.len > 0);
+
+            const next = try bind_query(select, query);
+
+            if (query.sort != null and query.after_id == null) {
+                try select.bind_text(next, query.sort.?.field);
             }
 
             var records: std.ArrayList(Record) = .empty;
@@ -389,6 +486,22 @@ pub fn List(comptime tables: tables_module.Tables) type {
             return @intCast(@max(0, counted.count));
         }
 
+        /// The statement's first words: each listed type's title and slug fields, `named`,
+        /// read from its definition once. Its ids are the first placeholders, as the
+        /// conditions bind them.
+        fn write_named(writer: *std.Io.Writer, query: Query) Error!void {
+            std.debug.assert(query.type_ids.len > 0);
+            std.debug.assert(query.type_ids.len <= type_ids_max);
+
+            var bind_index: u32 = 1;
+
+            writer.writeAll("WITH named(id, title_field, slug_field) AS MATERIALIZED " ++
+                "(SELECT t.id, " ++ title_of ++ ", " ++ slug_of ++ " FROM " ++
+                tables.definitions ++ " t WHERE t.id IN (") catch return error.OutOfMemory;
+            try write_placeholders(writer, @intCast(query.type_ids.len), &bind_index);
+            writer.writeAll(")) ") catch return error.OutOfMemory;
+        }
+
         fn build_list_sql(arena: std.mem.Allocator, query: Query) Error![]const u8 {
             std.debug.assert(query.type_ids.len > 0);
             std.debug.assert(query.limit <= list_max);
@@ -397,9 +510,20 @@ pub fn List(comptime tables: tables_module.Tables) type {
             const writer = &sql.writer;
             const limit = @min(query.limit, list_max);
 
-            if (query.sort) |sort| {
-                try write_by_field(arena, writer, query, sort);
-            } else if (query.order == .title_asc or query.order == .title_desc) {
+            // Read after an id, the list goes in id order whatever it was asked to be in.
+            const by_id = query.after_id != null;
+            const by_title = query.order == .title_asc or query.order == .title_desc;
+            const bare = !query.named;
+
+            std.debug.assert(!bare or by_id or (query.sort == null and !by_title));
+
+            if (!bare) {
+                try write_named(writer, query);
+            }
+
+            if (query.sort != null and !by_id) {
+                try write_by_field(arena, writer, query, query.sort.?);
+            } else if (by_title and !by_id) {
                 const head = if (query.latest) list_latest_by_title else list_by_title;
                 const direction = if (query.order == .title_desc) " DESC" else "";
 
@@ -411,7 +535,7 @@ pub fn List(comptime tables: tables_module.Tables) type {
                     query.offset,
                 }) catch return error.OutOfMemory;
             } else {
-                const order: []const u8 = switch (query.order) {
+                const order: []const u8 = if (by_id) " ORDER BY r.id" else switch (query.order) {
                     .updated_desc => " ORDER BY r.updated_at DESC, r.id",
                     .updated_asc => " ORDER BY r.updated_at, r.id",
                     .created_desc => " ORDER BY r.created_at DESC, r.id",
@@ -421,13 +545,15 @@ pub fn List(comptime tables: tables_module.Tables) type {
                     .title_asc, .title_desc => unreachable,
                 };
 
-                writer.writeAll(list_by_record) catch return error.OutOfMemory;
+                writer.writeAll(if (bare) list_bare else list_by_record) catch {
+                    return error.OutOfMemory;
+                };
                 _ = try write_conditions(writer, query);
                 writer.print("{s} LIMIT {d} OFFSET {d}) r {s}{s}", .{
                     order,
                     limit,
                     query.offset,
-                    if (query.latest) latest_joins else record_joins,
+                    if (bare) bare_joins else if (query.latest) named_latest_joins else named_joins,
                     order,
                 }) catch return error.OutOfMemory;
             }
@@ -447,7 +573,7 @@ pub fn List(comptime tables: tables_module.Tables) type {
 
             var conditions: std.Io.Writer.Allocating = .init(arena);
             const field = try write_conditions(&conditions.writer, query);
-            const head = if (query.latest) select_latest else select_record;
+            const head = if (query.latest) select_named_latest else select_named;
             const slot = if (query.latest) latest_slot else live_slot;
             const direction = if (sort.descending) " DESC" else "";
 
@@ -495,8 +621,10 @@ pub fn List(comptime tables: tables_module.Tables) type {
             std.debug.assert(query.type_ids.len <= type_ids_max);
 
             var bind_index: u32 = 1;
+            // `+`: one type's records holding a value start from the values index (`looked_up`).
+            const head = if (looked_up(query)) "+r.type_id IN (" else "r.type_id IN (";
 
-            writer.writeAll("r.type_id IN (") catch return error.OutOfMemory;
+            writer.writeAll(head) catch return error.OutOfMemory;
             try write_placeholders(writer, @intCast(query.type_ids.len), &bind_index);
             writer.writeAll(")") catch return error.OutOfMemory;
 
@@ -509,7 +637,7 @@ pub fn List(comptime tables: tables_module.Tables) type {
 
             try write_live_types(writer, query, &bind_index);
 
-            if (query.ids_json != null) {
+            if (query.ids != null) {
                 writer.print(list_ids, .{bind_index}) catch return error.OutOfMemory;
                 bind_index += 1;
             }
@@ -565,17 +693,50 @@ pub fn List(comptime tables: tables_module.Tables) type {
             }
 
             try write_access(writer, query, &bind_index);
+            try write_after(writer, query, &bind_index);
 
             return bind_index;
         }
     };
 }
 
+/// Whether a filter finds its records through the values index: one type's records holding
+/// a value, or one of a few, in a field.
+fn looked_up(query: Query) bool {
+    std.debug.assert(query.filters.len <= filters_max);
+
+    if (query.type_ids.len != 1) {
+        return false;
+    }
+
+    for (query.filters) |filter| {
+        const equal = filter.operator == .is or filter.operator == .any_of;
+
+        if (equal and !filter.membership) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// Records after an id, its value bound at `bind_index`, when the list reads by id.
+fn write_after(writer: *std.Io.Writer, query: Query, bind_index: *u32) Error!void {
+    std.debug.assert(bind_index.* > 0);
+
+    if (query.after_id == null) {
+        return;
+    }
+
+    writer.print(" AND r.id > ?{d}", .{bind_index.*}) catch return error.OutOfMemory;
+    bind_index.* += 1;
+}
+
 /// Access: records with rows of their own or none (`own_access`), and for a reader, only
 /// the records open to them, the two values bound from `bind_index` on.
 fn write_access(writer: *std.Io.Writer, query: Query, bind_index: *u32) Error!void {
     std.debug.assert(bind_index.* > 0);
-    std.debug.assert(query.access_live.len > 1);
+    std.debug.assert(query.reader_keys == null or query.access_live.len > 0);
 
     if (query.own_access) |own| {
         const clause: []const u8 = if (own)
@@ -695,8 +856,8 @@ fn bind_query(select: *db.Statement, query: Query) Error!u31 {
         }
     }
 
-    if (query.ids_json) |ids| {
-        try select.bind_text(bind_index, ids);
+    if (query.ids) |ids| {
+        try select.bind_texts(bind_index, ids);
         bind_index += 1;
     }
 
@@ -737,10 +898,15 @@ fn bind_query(select: *db.Statement, query: Query) Error!u31 {
     }
 
     if (query.reader_keys) |keys| {
-        try select.bind_text(bind_index, keys);
-        try select.bind_text(bind_index + 1, query.access_live);
-        try select.bind_text(bind_index + 2, query.access_opened);
+        try select.bind_texts(bind_index, keys);
+        try select.bind_texts(bind_index + 1, query.access_live);
+        try select.bind_texts(bind_index + 2, query.access_opened);
         bind_index += 3;
+    }
+
+    if (query.after_id) |after| {
+        try select.bind_text(bind_index, after);
+        bind_index += 1;
     }
 
     return bind_index;

@@ -12,6 +12,7 @@ const uploads = @import("../../sdk/uploads.zig");
 const upload = @import("../media/upload.zig");
 const content_types = @import("../content_type.zig");
 const sealing = @import("../document/sealing.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -96,14 +97,11 @@ fn kept(
         .string = named,
     });
 
-    const text = std.json.Stringify.valueAlloc(ctx.arena, std.json.Value{
-        .object = document,
-    }, .{}) catch return error.OutOfMemory;
     const created = try registry.SDK.dispatch(ctx, record.Create, .{
         .type = def.handle,
-        .document = .{
-            .text = text,
-        },
+        .document = try Json.from_tree(ctx.arena, .{
+            .object = document,
+        }),
     });
 
     for (try store.values.slots_of(ctx.db, ctx.arena, created.id)) |slot| {

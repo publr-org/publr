@@ -37,6 +37,7 @@ pub fn verified(arena: std.mem.Allocator, proof: Proof) error{OutOfMemory}!bool 
         return false;
     }
 
+    // JSON at the edge: the signed manifest from the plugins server.
     const signed = std.json.parseFromSliceLeaky(Signed, arena, proof.manifest, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {

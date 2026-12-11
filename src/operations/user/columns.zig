@@ -35,6 +35,7 @@ pub const Columns = struct {
         };
         const saved = try store.settings.get(ctx.db, ctx.arena, key) orelse
             try store.settings.get(ctx.db, ctx.arena, key_of(in.list)) orelse "[]";
+        // JSON at the edge: the hidden columns as their setting stores them.
         const hidden = std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, saved, .{}) catch
             &.{};
 
@@ -83,6 +84,7 @@ pub const SetColumns = struct {
             std.mem.concat(ctx.arena, u8, &.{ key_of(in.list), ":", user }) catch {
                 return error.OutOfMemory;
             };
+        // JSON at the edge: the hidden columns as their setting stores them.
         const text = try sdk.stringify(ctx.arena, in.hidden);
 
         try store.settings.set(ctx.db, key, text, ctx.now_ms);

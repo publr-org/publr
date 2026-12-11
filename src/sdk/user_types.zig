@@ -61,6 +61,7 @@ pub fn apps_of(ctx: *const sdk.Ctx, declared: Declared) sdk.Error![]const []cons
 
     const key = try setting_key(ctx.arena, declared.name);
     const text = try store.settings.get(ctx.db, ctx.arena, key) orelse return declared.apps;
+    // JSON at the edge: the apps the administrator chose, stored as a settings value.
     const chosen = std.json.parseFromSliceLeaky(model.Setting, ctx.arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -184,20 +185,6 @@ pub fn giver_of(ctx: *const sdk.Ctx, name: []const u8) sdk.Error!?Declared {
     }
 
     return null;
-}
-
-/// The JSON list `store.users.Window.type_roles` takes.
-pub fn roles_given_json(ctx: *const sdk.Ctx) sdk.Error![]const u8 {
-    std.debug.assert(ctx.now_ms >= 0);
-
-    const given = try roles_given(ctx);
-    const text = std.json.Stringify.valueAlloc(ctx.arena, given, .{}) catch {
-        return error.OutOfMemory;
-    };
-
-    std.debug.assert(text.len >= 2);
-
-    return text;
 }
 
 fn held_in(list: []const []const u8, name: []const u8) bool {

@@ -284,14 +284,13 @@ pub fn same(
     left: ?std.json.Value,
     right: ?std.json.Value,
 ) error{OutOfMemory}!bool {
+    _ = arena;
+
     const left_value = left orelse return right == null;
     const right_value = right orelse return false;
-    const left_text = try std.json.Stringify.valueAlloc(arena, left_value, .{});
-    const right_text = try std.json.Stringify.valueAlloc(arena, right_value, .{});
 
-    std.debug.assert(left_text.len > 0 and right_text.len > 0);
-
-    return std.mem.eql(u8, left_text, right_text);
+    // Compared as they lie: no text written for either side.
+    return @import("../../publr/equal.zig").values(left_value, right_value);
 }
 
 fn same_parts(arena: std.mem.Allocator, left: Parts, right: Parts) error{OutOfMemory}!bool {
@@ -320,6 +319,7 @@ pub fn parts_of(arena: std.mem.Allocator, kind: units.Kind, state: []const u8) !
         return parts;
     }
 
+    // JSON at the edge: the unit's canonical state, as merge keeps it in `merge_states`.
     const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, state, .{});
 
     for (rows.tables_of(kind)) |table| {
@@ -523,7 +523,9 @@ fn assemble(
 
     var tables: std.json.ObjectMap = .empty;
     var listed: std.json.ObjectMap = .empty;
+    // JSON at the edge: our canonical state, as merge keeps it in `merge_states`.
     const our_value = try std.json.parseFromSliceLeaky(std.json.Value, arena, ours, .{});
+    // JSON at the edge: their canonical state, as merge keeps it in `merge_states`.
     const their_value = try std.json.parseFromSliceLeaky(std.json.Value, arena, theirs, .{});
 
     for (rows.tables_of(kind)) |table| {
@@ -599,6 +601,7 @@ fn assemble(
         .object = listed,
     });
 
+    // JSON at the edge: the merged canonical state, kept by hash in `merge_states`.
     return std.json.Stringify.valueAlloc(arena, std.json.Value{
         .object = state,
     }, .{});

@@ -208,6 +208,7 @@ fn source_of(arena: std.mem.Allocator, frontmatter: Frontmatter, html: []const u
 
     for (frontmatter.props) |prop| {
         try writer.print(" {s}={{", .{prop.key});
+        // JSON at the edge: a frontmatter value as a literal in the page's template source.
         try std.json.Stringify.value(prop.value, .{}, writer);
         try writer.writeAll("}");
     }

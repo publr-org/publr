@@ -37,6 +37,7 @@ pub const operations = [_]type{
 pub const Sum = computed_operations.Sum;
 pub const HoldsUntil = computed_operations.HoldsUntil;
 const computed_operations = @import("internal/computed_operations.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 pub const Create = struct {
     pub const shape = public.Create;
@@ -60,12 +61,13 @@ pub const Create = struct {
         std.debug.assert(granted.allows());
 
         const target = try scope_of(ctx, in.plugin, in.app, in.kind, true);
-        const given = try object_of(ctx, in.document.text);
+        // The document as the record keeps it, written once; checked as the value it came as.
+        const document = try in.document.to_text(ctx.arena);
+        const given = try given_of(ctx, in.document, document.len);
         const scope = target.scope;
 
         try rules.check(ctx, target.collection, scope, given, null, null);
 
-        const document = in.document.text;
         const id = try records.insert(ctx.db, ctx.io, ctx.arena, scope, document, ctx.now_ms);
 
         // Records meant to vanish go as new ones come: no cleanup job, no trash step.
@@ -234,7 +236,7 @@ pub const Save = struct {
             return error.Invalid;
         }
 
-        const given = try object_of(ctx, in.document.text);
+        const given = try given_of(ctx, in.document, in.document.bytes.len);
         const row = try records.get(ctx.db, ctx.arena, target.scope, in.id) orelse {
             return error.NotFound;
         };
@@ -258,6 +260,7 @@ pub const Save = struct {
             _ = merged.object.orderedRemove(cleared);
         }
 
+        // JSON at the edge: the merged document as the internal record stores it.
         const text = std.json.Stringify.valueAlloc(ctx.arena, merged, .{}) catch {
             return error.OutOfMemory;
         };
@@ -540,7 +543,7 @@ pub const Find = struct {
             target_item.* = try item_of(ctx, target.collection, row);
 
             if (in.fields.len > 0) {
-                target_item.document.text = try only(ctx, target_item.document.text, in.fields);
+                target_item.document = try only(ctx.arena, target_item.document, in.fields);
             }
         }
 
@@ -582,12 +585,81 @@ pub fn matching(
     return if (field) |named| try match_of(collection, named, value.?) else null;
 }
 
-/// `document` with only its fields named in `fields`.
-fn only(ctx: *const Ctx, document: []const u8, fields: []const []const u8) Error![]const u8 {
+/// `document`, a map, with only its fields named in `fields`, in the order it holds them,
+/// each value copied as it lies. A field held twice is kept as its first.
+fn only(arena: std.mem.Allocator, document: Json, fields: []const []const u8) Error!Json {
     std.debug.assert(fields.len > 0);
     std.debug.assert(fields.len <= Find.fields_max);
 
-    return model.json_fields.only(ctx.arena, document, fields);
+    const free_value = @import("../publr/free_value.zig");
+    const value = try document.read(arena);
+
+    if (value.kind() != .map) {
+        return error.Invalid;
+    }
+
+    var builder: @import("../publr/free_builder.zig").Builder = .init(arena);
+    var taken: u64 = 0;
+    var entries = value.entries();
+
+    try builder.begin_map();
+
+    while (entries.next()) |entry| {
+        const named = field_at(fields, entry.key) orelse continue;
+        const bit = @as(u64, 1) << @intCast(named);
+
+        if (taken & bit != 0) {
+            continue;
+        }
+
+        taken |= bit;
+        try builder.key(entry.key);
+        try builder.put(entry.value);
+    }
+
+    try builder.end();
+
+    const kept: free_value.Value = try builder.done();
+
+    return Json.from(arena, kept);
+}
+
+/// Where `fields` names `key`; null when it does not.
+fn field_at(fields: []const []const u8, key: []const u8) ?u32 {
+    std.debug.assert(fields.len <= 64);
+
+    for (fields, 0..) |name, at| {
+        if (std.mem.eql(u8, name, key)) {
+            return @intCast(at);
+        }
+    }
+
+    return null;
+}
+
+test "a document is cut to the fields named, each value as it lies" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const text =
+        \\{"title":"Tea","lines":[{"a":1},{"a":[2,3]}],"price":{"PLN":500},"note":"a \"b\""}
+    ;
+    const document = try Json.from_text(arena, text);
+    const cut = try only(arena, document, &.{ "price", "title", "missing" });
+
+    try std.testing.expectEqualStrings(
+        "{\"title\":\"Tea\",\"price\":{\"PLN\":500}}",
+        try cut.to_text(arena),
+    );
+
+    const empty = try only(arena, .object, &.{"a"});
+
+    try std.testing.expectEqualStrings("{}", try empty.to_text(arena));
+    try std.testing.expectError(
+        error.Invalid,
+        only(arena, try Json.from_text(arena, "[1]"), &.{"a"}),
+    );
 }
 
 pub const Count = struct {
@@ -860,6 +932,25 @@ pub fn reaches_other(ctx: *Ctx, owner: []const u8, kind: []const u8, writes: boo
     return named_write or wide or model.permission.contains(read.records, name);
 }
 
+/// The document a caller gave, `size` bytes as it counts: read where the value lies, never
+/// written to be parsed again.
+fn given_of(ctx: *Ctx, given: Json, size: u64) Error!Value {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (size == 0 or size > model.internal_record.document_bytes_max) {
+        return error.Invalid;
+    }
+
+    const tree = try given.tree(ctx.arena);
+
+    if (tree != .object) {
+        return error.Invalid;
+    }
+
+    return tree;
+}
+
+/// A record's document as stored.
 fn object_of(ctx: *Ctx, text: []const u8) Error!Value {
     std.debug.assert(ctx.now_ms >= 0);
 
@@ -867,6 +958,7 @@ fn object_of(ctx: *Ctx, text: []const u8) Error!Value {
         return error.Invalid;
     }
 
+    // JSON at the edge: an internal record's document as stored.
     const parsed = std.json.parseFromSliceLeaky(Value, ctx.arena, text, .{}) catch {
         return error.Invalid;
     };
@@ -931,27 +1023,26 @@ fn item_of(ctx: *const Ctx, collection: Collection, row: records.Row) Error!Item
     std.debug.assert(row.id.len > 0);
     std.debug.assert(row.version > 0);
 
-    var document = row.document;
     const visibility = @import("document/visibility.zig");
+    var document: Json = undefined;
 
     if (visibility.any_hidden(collection.rules)) {
         const text = row.document;
+        // JSON at the edge: an internal record's document as stored.
         var parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch {
             return error.Invalid;
         };
 
         visibility.strip(ctx, collection.rules, &parsed);
-        document = std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch {
-            return error.OutOfMemory;
-        };
+        document = try Json.from_tree(ctx.arena, parsed);
+    } else {
+        document = try Json.from_text(ctx.arena, row.document);
     }
 
     return .{
         .id = row.id,
         .version = row.version,
-        .document = .{
-            .text = document,
-        },
+        .document = document,
         .created_at = row.created_at,
         .updated_at = row.updated_at,
     };
@@ -1034,24 +1125,18 @@ test "internal records: a plugin's own, in its app, found by an indexed field" {
 
     const first = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\",\"count\":1}",
-        },
+        .document = .example_of("{\"name\":\"Ada\",\"count\":1}"),
     });
     _ = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Bob\"}",
-        },
+        .document = .example_of("{\"name\":\"Bob\"}"),
     });
 
     var in_shop = greeter;
     in_shop.app = "shop";
     _ = try SDK.dispatch(&in_shop, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\"}",
-        },
+        .document = .example_of("{\"name\":\"Ada\"}"),
     });
 
     const found = (try SDK.dispatch(&greeter, FindOne, .{
@@ -1064,9 +1149,7 @@ test "internal records: a plugin's own, in its app, found by an indexed field" {
     const saved = try SDK.dispatch(&greeter, Save, .{
         .kind = "visit",
         .id = first.id,
-        .document = .{
-            .text = "{\"count\":2}",
-        },
+        .document = .example_of("{\"count\":2}"),
         .expected_version = 1,
     });
     try std.testing.expectEqual(@as(i64, 2), saved.version);
@@ -1075,15 +1158,21 @@ test "internal records: a plugin's own, in its app, found by an indexed field" {
         .kind = "visit",
         .id = first.id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"Ada\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"count\":2") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(std.heap.page_allocator)), "\"Ada\"") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "\"count\":2",
+        ) != null,
+    );
 
     const stale = SDK.dispatch(&greeter, Save, .{
         .kind = "visit",
         .id = first.id,
-        .document = .{
-            .text = "{\"count\":3}",
-        },
+        .document = .example_of("{\"count\":3}"),
         .expected_version = 1,
     });
     try std.testing.expectError(error.Conflict, stale);
@@ -1112,7 +1201,10 @@ test "internal records: a plugin's own, in its app, found by an indexed field" {
         .fields = &.{"name"},
     });
     try std.testing.expectEqualStrings(first.id, oldest.records[0].id);
-    try std.testing.expectEqualStrings("{\"name\":\"Ada\"}", oldest.records[0].document.text);
+    try std.testing.expectEqualStrings(
+        "{\"name\":\"Ada\"}",
+        (try oldest.records[0].document.to_text(std.heap.page_allocator)),
+    );
 
     const counted = try SDK.dispatch(&greeter, Count, .{
         .kind = "visit",
@@ -1154,17 +1246,13 @@ test "internal records: a save empties the fields it is told to clear, and keeps
 
     const made = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\",\"count\":4}",
-        },
+        .document = .example_of("{\"name\":\"Ada\",\"count\":4}"),
     });
 
     _ = try SDK.dispatch(&greeter, Save, .{
         .kind = "visit",
         .id = made.id,
-        .document = .{
-            .text = "{}",
-        },
+        .document = .example_of("{}"),
         .clear = &.{ "count", "never_there" },
     });
 
@@ -1173,17 +1261,19 @@ test "internal records: a save empties the fields it is told to clear, and keeps
         .id = made.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"Ada\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "count") == null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(std.heap.page_allocator)), "\"Ada\"") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(std.heap.page_allocator)), "count") == null,
+    );
 
     const names: [clear_max + 1][]const u8 = @splat("name");
 
     try std.testing.expectError(error.Invalid, SDK.dispatch(&greeter, Save, .{
         .kind = "visit",
         .id = made.id,
-        .document = .{
-            .text = "{}",
-        },
+        .document = .example_of("{}"),
         .clear = &names,
     }));
 }
@@ -1197,9 +1287,7 @@ test "internal records: nobody else's, and with no plugin running only for those
     greeter.plugin = "greeter";
     _ = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\"}",
-        },
+        .document = .example_of("{\"name\":\"Ada\"}"),
     });
 
     const named_other = SDK.dispatch(&greeter, Find, .{
@@ -1251,43 +1339,41 @@ test "internal records in GROQ: the plugin's own, in its app, and nobody else's"
     greeter.plugin = "greeter";
     _ = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\",\"count\":1}",
-        },
+        .document = .example_of("{\"name\":\"Ada\",\"count\":1}"),
     });
     _ = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Bob\",\"count\":2}",
-        },
+        .document = .example_of("{\"name\":\"Bob\",\"count\":2}"),
     });
 
     var in_shop = greeter;
     in_shop.app = "shop";
     _ = try SDK.dispatch(&in_shop, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\"}",
-        },
+        .document = .example_of("{\"name\":\"Ada\"}"),
     });
 
     const named = try SDK.dispatch(&greeter, Query, .{
         .query = "*[_type == \"greeter.visit\" && name == $name]{ name, count }",
-        .params = .{
-            .text = "{\"name\":\"Ada\"}",
-        },
+        .params = .example_of("{\"name\":\"Ada\"}"),
     });
-    try std.testing.expectEqualStrings("[{\"name\":\"Ada\",\"count\":1}]", named.result.text);
+    try std.testing.expectEqualStrings(
+        "[{\"name\":\"Ada\",\"count\":1}]",
+        (try named.result.to_text(std.heap.page_allocator)),
+    );
 
     const counted = try SDK.dispatch(&greeter, Query, .{
         .query = "*[_type == \"greeter.visit\" && count > 1] | order(_createdAt desc).name",
     });
-    try std.testing.expectEqualStrings("[\"Bob\"]", counted.result.text);
+    try std.testing.expectEqualStrings(
+        "[\"Bob\"]",
+        (try counted.result.to_text(std.heap.page_allocator)),
+    );
 
     const every = try SDK.dispatch(&greeter, Query, .{
         .query = "count(*[_type == \"greeter.visit\"])",
     });
-    try std.testing.expectEqualStrings("2", every.result.text);
+    try std.testing.expectEqualStrings("2", (try every.result.to_text(std.heap.page_allocator)));
 
     var stranger = project.ctx(.anonymous);
     stranger.plugin = "farewell";
@@ -1365,9 +1451,7 @@ test "internal records: a write raises its keys, and a page's read names them" {
     const start = (try raised_since(&greeter, 0)).revision;
     const made = try SDK.dispatch(&greeter, Create, .{
         .kind = "visit",
-        .document = .{
-            .text = "{\"name\":\"Ada\"}",
-        },
+        .document = .example_of("{\"name\":\"Ada\"}"),
     });
     const record_key = try std.fmt.allocPrint(greeter.arena, "internal:greeter/visit/{s}", .{
         made.id,
@@ -1380,9 +1464,7 @@ test "internal records: a write raises its keys, and a page's read names them" {
     _ = try SDK.dispatch(&greeter, Save, .{
         .kind = "visit",
         .id = made.id,
-        .document = .{
-            .text = "{\"count\":2}",
-        },
+        .document = .example_of("{\"count\":2}"),
     });
     try std.testing.expect((try raised_since(&greeter, created.revision)).revision >
         created.revision);

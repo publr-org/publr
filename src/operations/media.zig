@@ -70,15 +70,11 @@ test "media: upload in pieces, list and count, write, tag, move, fold a folder, 
 
     const photos = try term.published(&system, .{
         .taxonomy = "media_folders",
-        .document = .{
-            .text = "{\"name\":\"Photos\"}",
-        },
+        .document = .example_of("{\"name\":\"Photos\"}"),
     });
     const trips = try term.published(&system, .{
         .taxonomy = "media_folders",
-        .document = .{
-            .text = "{\"name\":\"Trips\"}",
-        },
+        .document = .example_of("{\"name\":\"Trips\"}"),
         .parent = photos.id,
     });
     const png = try encode.sample_png(std.testing.allocator, 8, 4);

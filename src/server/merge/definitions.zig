@@ -18,6 +18,7 @@ const fields_max: u32 = 4096;
 pub fn split(arena: std.mem.Allocator, parts: *Parts, definition: []const u8) !void {
     std.debug.assert(definition.len > 0);
 
+    // JSON at the edge: the definition as stored in its `definition` column.
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, definition, .{});
 
     if (parsed != .object) {
@@ -72,6 +73,7 @@ pub fn join(
         .array = fields,
     });
 
+    // JSON at the edge: the merged definition, stored as JSON in its `definition` column.
     return try std.json.Stringify.valueAlloc(arena, std.json.Value{
         .object = definition,
     }, .{});
@@ -123,6 +125,7 @@ fn names_in(arena: std.mem.Allocator, definition: ?[]const u8) ![]const []const 
     std.debug.assert(definition == null or definition.?.len <= 1 << 24);
 
     const text = definition orelse return &.{};
+    // JSON at the edge: the definition as stored in its `definition` column.
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch return &.{};
     var names: std.ArrayList([]const u8) = .empty;
 

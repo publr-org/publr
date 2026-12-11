@@ -23,7 +23,7 @@ pub fn translated(vm: *VM, ctx: anytype, rel: []const u8, args: Value) !Value {
     const plural = try text_at(vm, args, 2);
     const counted = try boolean_at(vm, args, 4);
     const count: ?f64 = if (counted) try number_at(vm, args, 3) else null;
-    const values = try values_of(vm, try text_at(vm, args, 5));
+    const values = try values_of(vm, args);
     const translator = if (@hasDecl(@TypeOf(ctx.*), "language"))
         (try ctx.language()).translator
     else
@@ -43,10 +43,18 @@ pub fn translated(vm: *VM, ctx: anytype, rel: []const u8, args: Value) !Value {
     }));
 }
 
-fn values_of(vm: *VM, json: []const u8) ![]const runtime.Placeholder {
-    std.debug.assert(json.len > 0);
+/// The message's `{name}` values, the object the script handed over read as it lies.
+fn values_of(vm: *VM, args: Value) ![]const runtime.Placeholder {
+    std.debug.assert(api.JS_IsArray(args));
 
-    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, vm.arena, json, .{});
+    const given = try vm.item(args, 5);
+    defer vm.free(given);
+
+    if (!api.JS_IsObject(given) or api.JS_IsArray(given)) {
+        return error.InvalidMessageValues;
+    }
+
+    const parsed = try @import("host.zig").walked(vm, given, 0);
 
     if (parsed != .object) {
         return error.InvalidMessageValues;

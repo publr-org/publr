@@ -83,6 +83,9 @@ fn projected(
 
     switch (passed) {
         .json => |text| {
+            // A payload the queue keeps as JSON (an event kept outside its write, an answer
+            // written for the queue), too large to wait whole.
+            // JSON at the edge: stored for `job_queue`, cut to the hook's fields.
             const tree = std.json.parseFromSliceLeaky(std.json.Value, memory, text, .{}) catch {
                 return error.Invalid;
             };

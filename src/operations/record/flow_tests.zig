@@ -68,9 +68,7 @@ test "a transition's authorize holds on every path that moves a record" {
     });
     const created = try SDK.dispatch(&editor, record.Create, .{
         .type = "guestbook.entry",
-        .document = .{
-            .text = "{\"title\":\"Lovely\"}",
-        },
+        .document = .example_of("{\"title\":\"Lovely\"}"),
     });
 
     // Not where the transition starts: refused by name.
@@ -130,9 +128,7 @@ test "a move in bulk raises each record's named transition, as a move of its own
 
     const created = try SDK.dispatch(&admin, record.Create, .{
         .type = "guestbook.entry",
-        .document = .{
-            .text = "{\"title\":\"Lovely\"}",
-        },
+        .document = .example_of("{\"title\":\"Lovely\"}"),
     });
     var trail: sdk.trail.Trail = .{
         .root = 1,
@@ -181,15 +177,11 @@ test "the trash: restore goes back where the record was, destroy is a person's, 
     });
     const archived = try SDK.dispatch(&editor, record.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Kept\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Kept\",\"body\":\"x\"}"),
     });
     const live = try SDK.dispatch(&editor, record.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Live\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Live\",\"body\":\"x\"}"),
     });
 
     _ = try SDK.dispatch(&editor, record.Transition, .{
@@ -214,12 +206,15 @@ test "the trash: restore goes back where the record was, destroy is a person's, 
     const counted = try SDK.dispatch(&editor, record.Query, .{
         .query = "count(*[_type == \"post\"])",
     });
-    try std.testing.expectEqualStrings("0", counted.result.text);
+    try std.testing.expectEqualStrings("0", (try counted.result.to_text(std.heap.page_allocator)));
     const with_trash = try SDK.dispatch(&editor, record.Query, .{
         .query = "count(*[_type == \"post\"])",
         .trashed = true,
     });
-    try std.testing.expectEqualStrings("2", with_trash.result.text);
+    try std.testing.expectEqualStrings(
+        "2",
+        (try with_trash.result.to_text(std.heap.page_allocator)),
+    );
 
     // Back to the status it had; a live one back where records start.
     const back = try SDK.dispatch(&editor, record.Transition, .{
@@ -354,9 +349,7 @@ test "a status standing in for another plugin's takes its meaning and is found b
 
     const sale = try SDK.dispatch(&admin, record.Create, .{
         .type = "shop.sale",
-        .document = .{
-            .text = "{\"title\":\"Tea\"}",
-        },
+        .document = .example_of("{\"title\":\"Tea\"}"),
     });
     const settled = try SDK.dispatch(&admin, record.Transition, .{
         .id = sale.id,
@@ -399,9 +392,7 @@ test "a Private type with roles ticked: those roles and administrators reach it,
 
     const made = try SDK.dispatch(&system, record.Create, .{
         .type = "orders.ledger",
-        .document = .{
-            .text = "{\"title\":\"#1001\"}",
-        },
+        .document = .example_of("{\"title\":\"#1001\"}"),
     });
     var contributor = harness.ctx(.{
         .user = .{

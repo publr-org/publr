@@ -10,6 +10,7 @@ const ids = @import("../../lib/id.zig");
 const term = @import("../term.zig");
 const library = @import("library.zig");
 const upload = @import("upload.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -281,15 +282,11 @@ const Folders = struct {
     fn made(ctx: *Ctx, wanted: []const u8, parent: ?[]const u8) Error![]const u8 {
         std.debug.assert(wanted.len > 0 and wanted.len <= folder_name_len_max);
 
-        const document = std.json.Stringify.valueAlloc(ctx.arena, .{
-            .name = wanted,
-        }, .{}) catch
-            return error.OutOfMemory;
         const created = try term.published(ctx, .{
             .taxonomy = media.folders_handle,
-            .document = .{
-                .text = document,
-            },
+            .document = try Json.document(ctx.arena, .{
+                .name = wanted,
+            }),
             .parent = parent,
         });
 

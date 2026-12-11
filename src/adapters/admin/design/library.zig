@@ -74,29 +74,17 @@ fn write_part_list(
     std.debug.assert(app.spec.name.len > 0);
     std.debug.assert(session.signed_in());
 
-    var keyed: Writer.Allocating = .init(session.arena);
-    var by_name: std.json.Stringify = .{
-        .writer = &keyed.writer,
-    };
-
-    try hand.write_parts(session, &by_name, app, page);
-
-    const parsed = try std.json.parseFromSliceLeaky(
-        std.json.Value,
-        session.arena,
-        keyed.written(),
-        .{},
-    );
+    const parts = try hand.parts_of(session, app, page);
 
     try json.beginArray();
 
-    for (parsed.object.keys(), parsed.object.values()) |name, source| {
+    for (parts) |part| {
         try json.write(.{
-            .name = name,
-            .label = source.object.get("label").?.string,
-            .html = source.object.get("html").?.string,
-            .overridden = source.object.get("overridden").?.bool,
-            .area = name,
+            .name = part.name,
+            .label = part.source.label,
+            .html = part.source.html,
+            .overridden = part.source.overridden,
+            .area = part.name,
         });
     }
 

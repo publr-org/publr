@@ -10,6 +10,7 @@ const registry = @import("../../server/registry.zig");
 const store = @import("../../store.zig");
 const jobs = @import("../job.zig");
 const term = @import("../term.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -223,14 +224,11 @@ pub fn folder_of(ctx: *Ctx, given: ?[]const u8) Error!?[]const u8 {
         }
     }
 
-    const document = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .name = wanted,
-    }, .{}) catch return error.OutOfMemory;
     const made = try term.published(ctx, .{
         .taxonomy = "media_folders",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.document(ctx.arena, .{
+            .name = wanted,
+        }),
     });
 
     std.debug.assert(made.id.len > 0);

@@ -119,6 +119,7 @@ pub fn prepare(
     const arena = ctx.arena;
     const user = try administrator(project, request, response, arena) orelse return;
     const path = try bundle_path(project, arena, user);
+    // JSON at the edge: the pack request a cloning machine posts to `/api/sites/pack`.
     const asked = std.json.parseFromSliceLeaky(Asked, arena, request.body, .{
         .ignore_unknown_fields = true,
     }) catch Asked{};

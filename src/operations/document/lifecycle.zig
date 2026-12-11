@@ -125,7 +125,7 @@ pub fn Of(comptime Domain: type) type {
         /// rows (a merge, a rollback): its status and its live document as JSON text.
         pub const Before = struct {
             status: []const u8,
-            live: ?[]const u8,
+            live: ?std.json.Value,
         };
 
         /// Taken before the rows are replaced; null when the document is not there.
@@ -138,7 +138,7 @@ pub fn Of(comptime Domain: type) type {
 
             return .{
                 .status = row.status,
-                .live = try live_text(ctx, row, type_row.def),
+                .live = try live_tree(ctx, row, type_row.def),
             };
         }
 
@@ -208,9 +208,9 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(was.status.len > 0);
 
             const live = flow_model.is_live(def.flow, row.status);
-            const now = try live_text(ctx, row, def);
+            const now = try live_tree(ctx, row, def);
             const replaced = if (was.live) |old|
-                now == null or !std.mem.eql(u8, old, now.?)
+                now == null or !@import("../../publr/equal.zig").values(old, now.?)
             else
                 now != null;
 
@@ -218,7 +218,7 @@ pub fn Of(comptime Domain: type) type {
                 const actor = ctx.author();
                 const kind = store.snapshots.revision;
 
-                const kept = try sealing.sealed_text(ctx, def, row.id, was.live.?);
+                const kept = try sealing.sealed_tree(ctx, def, row.id, was.live.?);
 
                 _ = try store.snapshots.take(ctx.db, row.id, kind, ctx.now_ms, actor, kept);
             }
@@ -231,19 +231,21 @@ pub fn Of(comptime Domain: type) type {
             const heard = try transition_heard(ctx, def, row.id, was.status, row.status);
 
             mark_live_change(ctx, def.flow, was.status, row.status);
-            ctx.emit_json(heard.name, heard.payload, false);
+            ctx.emit_passed(heard.name, heard.payload, heard.key, false);
         }
 
-        fn live_text(ctx: *Ctx, row: Record, def: store.definitions.Def) Error!?[]const u8 {
+        fn live_tree(
+            ctx: *Ctx,
+            row: Record,
+            def: store.definitions.Def,
+        ) Error!?std.json.Value {
             std.debug.assert(row.id.len > 0);
 
             if (!try values.has_slot(ctx.db, row.id, values.live)) {
                 return null;
             }
 
-            const live = try document.document_of(ctx, row.id, values.live, def);
-
-            return std.json.Stringify.valueAlloc(ctx.arena, live, .{}) catch error.OutOfMemory;
+            return try document.document_of(ctx, row.id, values.live, def);
         }
 
         /// A move that puts the document live or takes it off changes what visitors see: a
@@ -369,11 +371,11 @@ pub fn Of(comptime Domain: type) type {
 
             _ = try purge(ctx, granted, row.id);
             try registry.SDK.hooks_on(ctx, .after, heard.name, heard.payload, true);
-            ctx.emit_json(heard.name, heard.payload, false);
+            ctx.emit_passed(heard.name, heard.payload, heard.key, false);
 
             if (named) {
                 try registry.SDK.hooks_on(ctx, .after, heard.named, heard.payload, true);
-                ctx.emit_json(heard.named, heard.payload, false);
+                ctx.emit_passed(heard.named, heard.payload, heard.key, false);
             }
 
             return .{
@@ -599,11 +601,11 @@ pub fn Of(comptime Domain: type) type {
 
             mark_live_change(ctx, flow, row.status, to);
             try registry.SDK.hooks_on(ctx, .after, heard.name, heard.payload, true);
-            ctx.emit_json(heard.name, heard.payload, false);
+            ctx.emit_passed(heard.name, heard.payload, heard.key, false);
 
             if (heard.named.len > 0) {
                 try registry.SDK.hooks_on(ctx, .after, heard.named, heard.payload, true);
-                ctx.emit_json(heard.named, heard.payload, false);
+                ctx.emit_passed(heard.named, heard.payload, heard.key, false);
             }
 
             return .{
@@ -618,8 +620,10 @@ pub fn Of(comptime Domain: type) type {
             /// The transition's own hook point, `<plugin>.<type>_<transition>`; empty for a
             /// type no plugin declares, or a move no transition names.
             named: []const u8,
-            /// The move as JSON (`model.flow.Transitioned`).
-            payload: []const u8,
+            /// The move (`model.flow.Transitioned`) as a value its hooks read where it lies.
+            payload: sdk.sandboxed_plugins.Passed,
+            /// What the move names on the call's trail: the record.
+            key: []const u8,
         };
 
         /// What hooks on every transition of the record's type hear, and the name they
@@ -657,7 +661,12 @@ pub fn Of(comptime Domain: type) type {
             return .{
                 .name = name,
                 .named = named,
-                .payload = try sdk.stringify(ctx.arena, payload),
+                .payload = try sdk.events_raised.passed_of(
+                    model.flow.Transitioned,
+                    ctx.arena,
+                    &payload,
+                ),
+                .key = id,
             };
         }
 

@@ -129,6 +129,7 @@ pub fn newer_in(
         draft: bool = false,
         prerelease: bool = false,
     };
+    // JSON at the edge: GitHub's answer listing the releases.
     const listed = try std.json.parseFromSliceLeaky([]const Listed, arena, listing, .{
         .ignore_unknown_fields = true,
     });

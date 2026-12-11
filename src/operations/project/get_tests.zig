@@ -41,9 +41,7 @@ test "project.get reads a unit's rows as project.put takes them: plugins and adm
     });
     const created = try SDK.dispatch(&admin, record.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Hello\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Hello\",\"body\":\"x\"}"),
     });
     const read = try get_one(&admin, "record", created.id);
     const shape = stored_rows.shape_of(.record);
@@ -51,14 +49,20 @@ test "project.get reads a unit's rows as project.put takes them: plugins and adm
 
     try std.testing.expectEqual(@as(usize, 1), read.units.len);
     try std.testing.expectEqualStrings(created.id, read.units[0].id);
-    try std.testing.expectEqualStrings(stored, read.units[0].rows.text);
+    try std.testing.expectEqualStrings(
+        stored,
+        (try read.units[0].rows.to_text(std.heap.page_allocator)),
+    );
     try std.testing.expect(std.mem.indexOf(u8, stored, "record_search") == null);
     try std.testing.expectEqual(@as(usize, 0), read.every.len);
     try std.testing.expectError(error.Denied, get_one(&editor, "record", created.id));
     try std.testing.expectError(error.Invalid, get_one(&admin, "media", created.id));
     const missing = try get_one(&admin, "record", "r_none");
 
-    try std.testing.expectEqualStrings("{}", missing.units[0].rows.text);
+    try std.testing.expectEqualStrings(
+        "{}",
+        (try missing.units[0].rows.to_text(std.heap.page_allocator)),
+    );
 
     const put = try SDK.dispatch(&admin, Put, .{
         .units = &.{.{
@@ -104,7 +108,13 @@ test "project.get lists every unit of a kind in order, a type by its id with its
     const post = try get_one(&admin, "content_type", post_id);
 
     try std.testing.expectEqualStrings("post", post.units[0].handle);
-    try std.testing.expect(std.mem.indexOf(u8, post.units[0].rows.text, "field_groups") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try post.units[0].rows.to_text(std.heap.page_allocator)),
+            "field_groups",
+        ) != null,
+    );
 
     const roles = try SDK.dispatch(&admin, Get, .{
         .kind = "role",

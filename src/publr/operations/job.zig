@@ -69,9 +69,7 @@ pub const List = struct {
             .id = 7,
             .plugin = "hello",
             .name = "show",
-            .input = .{
-                .text = "{\"greeting\":\"0a1b2c3d4e5f60718293a4b5\"}",
-            },
+            .input = .example_of("{\"greeting\":\"0a1b2c3d4e5f60718293a4b5\"}"),
             .due_at = 1792405860000,
             .attempts = 0,
             .state = "waiting",
@@ -116,9 +114,7 @@ pub const Answer = struct {
     };
     pub const example_out: Out = .{
         .state = "done",
-        .answer = .{
-            .text = "{\"ok\":true,\"reply\":\"OK\"}",
-        },
+        .answer = .example_of("{\"ok\":true,\"reply\":\"OK\"}"),
     };
     pub const field_docs: operation.Docs(In) = .{
         .id = "What the operation answered when it queued the work",
@@ -284,9 +280,7 @@ pub const Queue = struct {
     pub const Out = struct {};
     pub const example: In = .{
         .job = "remind",
-        .input = .{
-            .text = "{\"cart\":\"0a1b2c3d4e5f60718293a4b5\"}",
-        },
+        .input = .example_of("{\"cart\":\"0a1b2c3d4e5f60718293a4b5\"}"),
         .at_ms = 1_792_405_860_000,
     };
     pub const example_out: Out = .{};
@@ -316,9 +310,7 @@ pub const Dequeue = struct {
     pub const Out = struct {};
     pub const example: In = .{
         .job = "remind",
-        .input = .{
-            .text = "{\"cart\":\"0a1b2c3d4e5f60718293a4b5\"}",
-        },
+        .input = .example_of("{\"cart\":\"0a1b2c3d4e5f60718293a4b5\"}"),
     };
     pub const example_out: Out = .{};
     pub const field_docs: operation.Docs(In) = .{
@@ -352,15 +344,11 @@ pub const Result = struct {
     };
     pub const example: In = .{
         .job = "export",
-        .input = .{
-            .text = "{\"from\":\"2026-11-01\",\"to\":\"2026-11-30\"}",
-        },
+        .input = .example_of("{\"from\":\"2026-11-01\",\"to\":\"2026-11-30\"}"),
     };
     pub const example_out: Out = .{
         .state = "done",
-        .result = .{
-            .text = "{\"rows\":412}",
-        },
+        .result = .example_of("{\"rows\":412}"),
     };
     pub const field_docs: operation.Docs(In) = .{
         .job = "The job's name under the calling plugin",

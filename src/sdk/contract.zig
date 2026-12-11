@@ -346,9 +346,24 @@ pub fn setting_key(arena: std.mem.Allocator, contract: []const u8) error{OutOfMe
 pub fn choice_of(ctx: *sdk.Ctx, contract: []const u8) sdk.Error!Choice {
     std.debug.assert(contract.len > 0);
 
+    const memo = @import("request_memo.zig");
+    var key_buffer: [160]u8 = undefined;
+    const memo_key = std.fmt.bufPrint(&key_buffer, "memo:choice:{s}", .{contract}) catch {
+        // Dropped error: a name too long for the key is read without the memo.
+        return choice_read(ctx, contract);
+    };
+
+    return memo.remembered(Choice, ctx, memo_key, choice_read, .{contract});
+}
+
+fn choice_read(ctx: *sdk.Ctx, contract: []const u8) sdk.Error!Choice {
+    std.debug.assert(contract.len > 0);
+
     const key = try setting_key(ctx.arena, contract);
     const text = try store.settings.get(ctx.db, ctx.arena, key) orelse return .{};
 
+    // Dropped error: a choice that does not read is no choice: every provider as registered.
+    // JSON at the edge: the choice of providers, stored as a settings value.
     return wire_json.parse(Choice, ctx.arena, text, .{}) catch .{};
 }
 

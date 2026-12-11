@@ -44,6 +44,7 @@ const approval_pages = @import("admin/approvals.zig");
 const health_pages = @import("admin/health.zig");
 const rail_pages = @import("admin/rail.zig");
 const design_pages = @import("admin/design.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 pub const Request = http.Request;
 pub const Response = http.Response;
@@ -1719,9 +1720,7 @@ test "a settings set is a tab of General, saved live only after a guarded write"
     });
     const record = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"A post\"}",
-        },
+        .document = .example_of("{\"title\":\"A post\"}"),
     });
     _ = try registry.SDK.dispatch(&system, records.Publish, .{
         .id = record.id,
@@ -1762,7 +1761,9 @@ test "a settings set is a tab of General, saved live only after a guarded write"
     const home = try registry.SDK.dispatch(&system, records.Get, .{
         .id = after.records[0].id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, home.document.text, "Welcome home") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try home.document.to_text(arena)), "Welcome home") != null,
+    );
     const content = try registry.SDK.dispatch(&system, records.List, .{});
     try std.testing.expectEqual(@as(usize, 1), content.records.len);
     try std.testing.expectEqualStrings(record.id, content.records[0].id);
@@ -1839,9 +1840,7 @@ test "a long entry draws its items past the fold closed and answers their fields
     });
     const record = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "faqpage",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(arena, document),
     });
     const path = try std.fmt.allocPrint(arena, "/admin/content/{s}", .{record.id});
     const page = try flow.call("GET", path, "");

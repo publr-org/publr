@@ -115,6 +115,7 @@ pub fn keep_sent(
     }
 
     const key = try std.mem.concat(ctx.arena, u8, &.{ provider, ":", id });
+    // JSON at the edge: what was sent, as its internal record's document stores it.
     const document = std.json.Stringify.valueAlloc(ctx.arena, Sent{
         .to = message.to,
         .reference = message.reference,
@@ -141,6 +142,7 @@ pub fn sent_of(ctx: *sdk.Ctx, provider: []const u8, id: []const u8) sdk.Error!?S
         return null;
     };
 
+    // JSON at the edge: what was sent, as its internal record's document stores it.
     return std.json.parseFromSliceLeaky(Sent, ctx.arena, row.document, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

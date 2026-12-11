@@ -154,6 +154,7 @@ pub fn verified(ctx: *Ctx, token: []const u8) Error!?Claims {
 
     Base64.Decoder.decode(text, token[0..dot]) catch return null;
 
+    // JSON at the edge: the claims of a signed link a visitor brought back.
     const claims = std.json.parseFromSliceLeaky(Claims, ctx.arena, text, .{
         .allocate = .alloc_always,
     }) catch return null;
@@ -169,6 +170,7 @@ fn sign(arena: std.mem.Allocator, key: [32]u8, claims: Claims) Error![]const u8 
     std.debug.assert(claims.intent.len > 0);
     std.debug.assert(claims.subject.len > 0);
 
+    // JSON at the edge: the claims signed into a link sent out.
     const text = std.json.Stringify.valueAlloc(arena, claims, .{}) catch {
         return error.OutOfMemory;
     };

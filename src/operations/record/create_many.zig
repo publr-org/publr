@@ -112,9 +112,11 @@ pub const CreateMany = struct {
         var bytes: u64 = 0;
 
         for (documents) |document| {
-            bytes += document.text.len;
+            bytes += document.bytes.len;
 
-            if (document.text.len == 0 or document.text[0] != '{') {
+            const map: u8 = @backingInt(@import("../../publr/free_value.zig").Kind.map);
+
+            if (document.bytes.len == 0 or document.bytes[0] != map) {
                 return ctx.refuse(&.{.{
                     .field = "documents",
                     .message = "Every item must be a JSON object",
@@ -191,12 +193,8 @@ test "create_many: a batch made at once, published on asking, refused whole" {
     const made = try SDK.dispatch(&editor, CreateMany, .{
         .type = "post",
         .documents = &.{
-            .{
-                .text = "{\"title\":\"One\",\"body\":\"x\"}",
-            },
-            .{
-                .text = "{\"title\":\"Two\",\"body\":\"y\"}",
-            },
+            .example_of("{\"title\":\"One\",\"body\":\"x\"}"),
+            .example_of("{\"title\":\"Two\",\"body\":\"y\"}"),
         },
         .publish = true,
     });
@@ -206,12 +204,8 @@ test "create_many: a batch made at once, published on asking, refused whole" {
     const refused_whole = SDK.dispatch(&editor, CreateMany, .{
         .type = "post",
         .documents = &.{
-            .{
-                .text = "{\"title\":\"Three\",\"body\":\"z\"}",
-            },
-            .{
-                .text = "{\"title\":5}",
-            },
+            .example_of("{\"title\":\"Three\",\"body\":\"z\"}"),
+            .example_of("{\"title\":5}"),
         },
     });
 

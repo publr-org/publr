@@ -141,6 +141,7 @@ fn text_of(arena: std.mem.Allocator, value: Value, way: Way) ![]const u8 {
 fn lines_of(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
     std.debug.assert(text.len <= std.math.maxInt(u32));
 
+    // JSON at the edge: a setting column's value, stored in its row as JSON text.
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch return text;
 
     if (parsed != .object) {

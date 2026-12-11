@@ -95,9 +95,7 @@ test "a type in a vault keeps its records sealed in the database, opened as they
 
     const made = try SDK.dispatch(&system, record.Create, .{
         .type = "patient",
-        .document = .{
-            .text = "{\"title\":\"Case 12\",\"diagnosis\":\"Asthma\",\"visits\":3}",
-        },
+        .document = .example_of("{\"title\":\"Case 12\",\"diagnosis\":\"Asthma\",\"visits\":3}"),
     });
     const sealed = try stored(&system, made.id, "diagnosis");
 
@@ -118,7 +116,7 @@ test "a type in a vault keeps its records sealed in the database, opened as they
         .id = made.id,
     });
 
-    const text = got.document.text;
+    const text = (try got.document.to_text(std.heap.page_allocator));
 
     try std.testing.expect(std.mem.indexOf(u8, text, "\"diagnosis\":\"Asthma\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "\"visits\":3") != null);
@@ -126,9 +124,7 @@ test "a type in a vault keeps its records sealed in the database, opened as they
     // Written again unchanged: the same sealed bytes, so a save shows no change.
     _ = try SDK.dispatch(&system, record.Save, .{
         .id = made.id,
-        .document = .{
-            .text = "{\"title\":\"Case 12\",\"diagnosis\":\"Asthma\",\"visits\":3}",
-        },
+        .document = .example_of("{\"title\":\"Case 12\",\"diagnosis\":\"Asthma\",\"visits\":3}"),
     });
 
     try std.testing.expectEqualStrings(sealed, try stored(&system, made.id, "diagnosis"));
@@ -140,7 +136,13 @@ test "a type in a vault keeps its records sealed in the database, opened as they
     });
 
     try std.testing.expectEqual(@as(usize, 1), listed.documents.len);
-    try std.testing.expect(std.mem.indexOf(u8, listed.documents[0].text, "Asthma") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try listed.documents[0].to_text(std.heap.page_allocator)),
+            "Asthma",
+        ) != null,
+    );
 
     // A snapshot keeps it sealed, its title readable, and opens it again.
     const taken = try SDK.dispatch(&system, snapshots.Take, .{
@@ -158,7 +160,9 @@ test "a type in a vault keeps its records sealed in the database, opened as they
         .seq = taken.seq,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, kept.document.?.text, "Asthma") != null);
+    const kept_text = try kept.document.?.to_text(std.heap.page_allocator);
+
+    try std.testing.expect(std.mem.indexOf(u8, kept_text, "Asthma") != null);
 
     // The activity log never holds it.
     try std.testing.expectEqual(@as(u32, 0), try logged(&system, "Asthma"));
@@ -209,9 +213,9 @@ test "a field sealed on its own, found only by its exact value" {
 
     const made = try SDK.dispatch(&system, record.Create, .{
         .type = "applicant",
-        .document = .{
-            .text = "{\"title\":\"Ann\",\"pesel\":\"90010112345\",\"city\":\"Gdynia\"}",
-        },
+        .document = .example_of(
+            "{\"title\":\"Ann\",\"pesel\":\"90010112345\",\"city\":\"Gdynia\"}",
+        ),
     });
 
     // Only the field asked for is sealed; its fingerprint sits beside it, not the value.
@@ -259,7 +263,13 @@ test "a field sealed on its own, found only by its exact value" {
         .id = made.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "90010112345") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "90010112345",
+        ) != null,
+    );
 }
 
 test "a type moved into a vault seals the records it has, and moved out opens them again" {
@@ -285,9 +295,7 @@ test "a type moved into a vault seals the records it has, and moved out opens th
 
     const made = try SDK.dispatch(&system, record.Create, .{
         .type = "patient",
-        .document = .{
-            .text = "{\"title\":\"Case 3\",\"diagnosis\":\"Asthma\",\"visits\":2}",
-        },
+        .document = .example_of("{\"title\":\"Case 3\",\"diagnosis\":\"Asthma\",\"visits\":2}"),
     });
     const taken = try SDK.dispatch(&system, snapshots.Take, .{
         .id = made.id,
@@ -312,7 +320,9 @@ test "a type moved into a vault seals the records it has, and moved out opens th
         .id = made.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Asthma") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(std.heap.page_allocator)), "Asthma") != null,
+    );
 
     // Out of it again: opened, never sealed twice.
     _ = try SDK.dispatch(&system, types.Update, .{
@@ -347,9 +357,7 @@ test "a change scheduled for a sealed record is kept sealed, and published opene
 
     const made = try SDK.dispatch(&system, record.Create, .{
         .type = "patient",
-        .document = .{
-            .text = "{\"title\":\"Case 4\",\"diagnosis\":\"Asthma\",\"visits\":1}",
-        },
+        .document = .example_of("{\"title\":\"Case 4\",\"diagnosis\":\"Asthma\",\"visits\":1}"),
     });
 
     _ = try SDK.dispatch(&system, record.Publish, .{
@@ -357,9 +365,7 @@ test "a change scheduled for a sealed record is kept sealed, and published opene
     });
     _ = try SDK.dispatch(&system, record.Save, .{
         .id = made.id,
-        .document = .{
-            .text = "{\"title\":\"Case 4\",\"diagnosis\":\"Bronchitis\",\"visits\":1}",
-        },
+        .document = .example_of("{\"title\":\"Case 4\",\"diagnosis\":\"Bronchitis\",\"visits\":1}"),
     });
 
     const person_id = try store.users.insert(system.db, std.testing.io, system.arena, .{
@@ -403,6 +409,12 @@ test "a change scheduled for a sealed record is kept sealed, and published opene
         .id = made.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Bronchitis") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "Bronchitis",
+        ) != null,
+    );
     try std.testing.expect(sealed_value.is_sealed(try stored(&system, made.id, "diagnosis")));
 }

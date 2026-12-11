@@ -336,10 +336,7 @@ pub const SaveVersion = struct {
         }
 
         const at = try projected(ctx, record.row, record.def, found.entries, entry.id);
-        const json = @import("../../lib/json.zig");
-        const edited = json.parse(Value, ctx.arena, in.document.text, .{
-            .allocate = .alloc_always,
-        }) catch return error.Invalid;
+        const edited = in.document.tree(ctx.arena) catch return error.Invalid;
 
         if (edited != .object) {
             return error.Invalid;
@@ -360,23 +357,18 @@ pub const SaveVersion = struct {
             };
         }
 
-        const text = std.json.Stringify.valueAlloc(ctx.arena, Value{
-            .object = changes,
-        }, .{}) catch return error.OutOfMemory;
-
         if (kept) |draft| {
-            _ = try scheduled.set_changes(ctx, in.id, draft.id, text, null);
+            _ = try scheduled.set_changes(ctx, in.id, draft.id, changes, null);
         } else {
             _ = try scheduled.add(ctx, .{
                 .record_id = in.id,
                 .transition = "publish",
-                .changes = text,
                 .base_id = entry.id,
                 .due_at = 0,
                 .scheduled_by = person,
                 .scheduled_at = ctx.now_ms,
                 .state = "draft",
-            });
+            }, changes);
         }
 
         return .{
@@ -423,11 +415,7 @@ pub const SaveIntoScheduled = struct {
             merged.put(ctx.arena, key, value) catch return error.OutOfMemory;
         }
 
-        const text = std.json.Stringify.valueAlloc(ctx.arena, Value{
-            .object = merged,
-        }, .{}) catch return error.OutOfMemory;
-
-        _ = try scheduled.set_changes(ctx, in.id, entry.id, text, entry.held_back);
+        _ = try scheduled.set_changes(ctx, in.id, entry.id, merged, entry.held_back);
         _ = try scheduled.remove(ctx.db, in.id, draft.id);
 
         return .{

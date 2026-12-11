@@ -30,9 +30,7 @@ pub const System = struct {
     };
     // An app that declares no tokens or design system yet: the first a site has.
     pub const example_out: Out = .{
-        .tokens = .{
-            .text = "[]",
-        },
+        .tokens = .example_of("[]"),
         .fonts = &.{},
         .system = null,
         .saved = false,

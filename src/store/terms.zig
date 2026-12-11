@@ -35,6 +35,7 @@ pub const rename = Store.rename;
 pub const count_by_type = Store.count_by_type;
 pub const count_kept_by_type = Store.count_kept_by_type;
 pub const list = Store.list;
+pub const list_kept = Store.list_kept;
 pub const count = Store.count;
 
 /// How deep a hierarchy goes: a term at depth 16 has no children.
@@ -143,13 +144,13 @@ const nodes_from = "FROM terms r " ++
     "WHERE g.scope = 'taxonomies' AND g.owner = t.id " ++
     "AND f.value ->> 'kind' = 'slug' LIMIT 1) ";
 
-/// A taxonomy's terms shown (`?2`: a JSON array of the statuses shown, every one when
-/// empty) placed in tree order: a parent before its children, siblings by title, a term
-/// whose parent is not shown at the root, at most `depth_max` deep. Each with its depth,
-/// and its path, which sorts in that order.
+/// A taxonomy's terms shown (`?2`: the statuses shown, bound as a list; `?5`: 1 when that
+/// list applies, 0 for every status) placed in tree order: a parent before its children,
+/// siblings by title, a term whose parent is not shown at the root, at most `depth_max` deep.
+/// Each with its depth, and its path, which sorts in that order.
 const placed_terms = "WITH RECURSIVE shown AS (SELECT r.id AS id, r.parent_id AS parent_id, " ++
     "r.status AS status, coalesce(title.value, '') AS title, slug.value AS slug " ++ nodes_from ++
-    "WHERE r.type_id = ?1 AND (?2 = '' OR r.status IN (SELECT value FROM json_each(?2)))), " ++
+    "WHERE r.type_id = ?1 AND (?5 = 0 OR r.status IN carray(?2))), " ++
     "placed(id, parent_id, status, title, slug, depth, path) AS (" ++
     "SELECT id, parent_id, status, title, slug, 0, title || char(31) || id FROM shown " ++
     "WHERE parent_id IS NULL OR parent_id = id OR parent_id NOT IN (SELECT id FROM shown) " ++
@@ -168,10 +169,10 @@ pub const Placed = struct {
     depth: i64,
 };
 
-/// Which of a taxonomy's terms a page of its tree reads: those of `statuses_json` (a JSON
-/// array; every status when empty), `limit` of them from `offset`, in tree order.
+/// Which of a taxonomy's terms a page of its tree reads: those in `statuses` (every status
+/// when empty), `limit` of them from `offset`, in tree order.
 pub const Window = struct {
-    statuses_json: []const u8 = "",
+    statuses: []const []const u8 = &.{},
     offset: u32 = 0,
     limit: u32,
 };
@@ -191,7 +192,10 @@ pub fn tree_page(
     defer select.finalize();
 
     try select.bind_text(1, taxonomy_id);
-    try select.bind_text(2, window.statuses_json);
+
+    try select.bind_texts(2, window.statuses);
+    try select.bind_int(5, @intFromBool(window.statuses.len > 0));
+
     try select.bind_int(3, window.limit);
     try select.bind_int(4, window.offset);
 
@@ -210,16 +214,18 @@ pub fn tree_page(
 pub fn tree_count(
     connection: *db.Db,
     taxonomy_id: []const u8,
-    statuses_json: []const u8,
+    statuses: []const []const u8,
 ) Error!u32 {
     std.debug.assert(taxonomy_id.len > 0);
-    std.debug.assert(statuses_json.len <= 4096);
+    std.debug.assert(statuses.len <= 64);
 
     var select = try connection.prepare(placed_terms ++ "SELECT count(*) FROM placed");
     defer select.finalize();
 
     try select.bind_text(1, taxonomy_id);
-    try select.bind_text(2, statuses_json);
+
+    try select.bind_texts(2, statuses);
+    try select.bind_int(5, @intFromBool(statuses.len > 0));
 
     std.debug.assert(try select.step());
 
@@ -481,7 +487,7 @@ test "terms: a page of the tree in order, a hidden parent's child at the root, l
     });
     try std.testing.expectEqualStrings("a1", middle[0].title);
     try std.testing.expectEqualStrings("a2", middle[1].title);
-    try std.testing.expectEqual(5, try tree_count(connection, taxonomy_id, ""));
+    try std.testing.expectEqual(5, try tree_count(connection, taxonomy_id, &.{}));
 
     var hide = try connection.prepare("UPDATE terms SET status = 'draft' WHERE id = ?1");
     defer hide.finalize();
@@ -489,13 +495,13 @@ test "terms: a page of the tree in order, a hidden parent's child at the root, l
     try hide.exec();
 
     const live = try tree_page(connection, arena, taxonomy_id, .{
-        .statuses_json = "[\"published\"]",
+        .statuses = &.{"published"},
         .limit = 10,
     });
     try std.testing.expectEqual(4, live.len);
     try std.testing.expectEqualStrings(zeta, live[3].id);
     try std.testing.expectEqual(0, live[3].depth);
-    try std.testing.expectEqual(4, try tree_count(connection, taxonomy_id, "[\"published\"]"));
+    try std.testing.expectEqual(4, try tree_count(connection, taxonomy_id, &.{"published"}));
 
     const named = try find_named(connection, arena, taxonomy_id, .anywhere, "A");
     try std.testing.expectEqualStrings(alpha, named.?);

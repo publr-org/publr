@@ -35,20 +35,17 @@ pub const operations = [_]type{
 const page_default = public.page_default;
 const page_max: u32 = 200;
 
-/// A page of cases from a walk of all of them: the ones after `after`, up to `limit`, with
-/// titles; the kept ones counted over all.
+/// A page of cases: the ones after `after`, up to `limit`, with titles. The walk stops once
+/// the page is full.
 const Paging = struct {
     in: List.In,
     shown: std.ArrayList(Case) = .empty,
-    kept: u32 = 0,
     next: []const u8 = "",
     /// The target of the last case shown: a target's cases stay on one page.
     last: []const u8 = "",
 
     fn visit(paging: *Paging, ctx: *Ctx, case: Case) Error!bool {
         std.debug.assert(case.target.len > 0);
-
-        paging.kept += @intFromBool(case.kept);
 
         const listed = !case.kept or paging.in.kept;
         const past = paging.in.after.len == 0 or
@@ -62,7 +59,7 @@ const Paging = struct {
 
         if (full and !std.mem.eql(u8, case.target, paging.last)) {
             paging.next = paging.last;
-            return true;
+            return false;
         }
 
         const shown = try cases_module.titled(ctx, case);
@@ -95,17 +92,22 @@ pub const List = struct {
             return error.Invalid;
         }
 
+        // A page continues after a case's target: never longer than an id.
+        if (in.after.len > model.validate.id_len_max) {
+            return error.Invalid;
+        }
+
         var paging: Paging = .{
             .in = in,
         };
 
         try cases_module.walk(ctx, .count, .{
-            .after = "",
+            .after = in.after,
         }, &paging, Paging.visit);
 
         return .{
             .cases = paging.shown.items,
-            .kept = paging.kept,
+            .kept = (try cases_module.counts(ctx)).kept,
             .next = paging.next,
         };
     }
@@ -127,23 +129,10 @@ pub const Count = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.now_ms >= 0);
 
-        const Counting = struct {
-            count: u32 = 0,
-
-            fn visit(counting: *@This(), _: *Ctx, case: Case) Error!bool {
-                counting.count += @intFromBool(!case.kept);
-
-                return true;
-            }
-        };
-        var counting: Counting = .{};
-
-        try cases_module.walk(ctx, .count, .{
-            .after = "",
-        }, &counting, Counting.visit);
+        const counted = try cases_module.counts(ctx);
 
         return .{
-            .count = counting.count,
+            .count = counted.open,
         };
     }
 };

@@ -176,6 +176,7 @@ fn print_example(comptime Operation: type, out: *std.Io.Writer) Error!void {
         .whitespace = .indent_2,
     };
 
+    // JSON at the edge: the example answer printed in the command line's help.
     std.json.Stringify.value(Operation.example_out, options, &json) catch
         return error.WriteFailed;
 

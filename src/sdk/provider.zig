@@ -3,6 +3,7 @@
 const std = @import("std");
 const model = @import("../model/sign_in.zig");
 const public = @import("../publr/sign_in.zig");
+const Json = @import("operation.zig").Json;
 
 pub const SignInProvider = model.Declared;
 pub const providers_max = model.providers_max;
@@ -114,45 +115,43 @@ pub const testing = struct {
         context: *anyopaque,
         arena: std.mem.Allocator,
         operation: []const u8,
-        input: []const u8,
-    ) anyerror![]const u8 {
+        input: Json,
+    ) anyerror!Json {
         std.debug.assert(operation.len > "trust.".len);
-        std.debug.assert(input.len > 0);
+        std.debug.assert(input.bytes.len > 0);
 
         const seen: *Seen = @ptrCast(@alignCast(context));
         const step = operation["trust.".len..];
-        const parse = std.json.parseFromSliceLeaky;
-        const options: std.json.ParseOptions = .{
-            .ignore_unknown_fields = true,
-        };
 
         if (std.mem.eql(u8, step, "never")) {
-            return "{\"available\":false}";
+            return Json.of(arena, public.Available{
+                .available = false,
+            });
         }
 
         if (std.mem.eql(u8, step, "authorize")) {
-            const asked = try parse(public.Authorize, arena, input, options);
+            const asked = try input.as(public.Authorize, arena);
 
-            return std.json.Stringify.valueAlloc(arena, public.Location{
+            return Json.of(arena, public.Location{
                 .url = try std.fmt.allocPrint(
                     arena,
                     "https://provider.test/authorize?redirect_uri={s}&state={s}" ++
                         "&code_challenge={s}",
                     .{ asked.callback_url, asked.state, asked.code_challenge },
                 ),
-            }, .{});
+            });
         }
 
         if (std.mem.eql(u8, step, "exchange")) {
-            return claims_json(arena, try parse(public.Callback, arena, input, options));
+            return claims_of(arena, try input.as(public.Callback, arena));
         }
 
         if (std.mem.eql(u8, step, "read")) {
-            return read_json(arena, try parse(public.Header, arena, input, options));
+            return read_of(arena, try input.as(public.Header, arena));
         }
 
         if (std.mem.eql(u8, step, "send")) {
-            const asked = try parse(public.Send, arena, input, options);
+            const asked = try input.as(public.Send, arena);
             const link = try copied(&seen.buffer, asked.link);
 
             seen.sent = .{
@@ -161,56 +160,53 @@ pub const testing = struct {
                 .code = try copied(&seen.code_buffer, asked.code),
             };
 
-            return "{\"sent\":true}";
+            return Json.of(arena, public.Sent{
+                .sent = true,
+            });
         }
 
         if (std.mem.eql(u8, step, "linked")) {
-            const asked = try parse(public.Callback, arena, input, options);
+            const asked = try input.as(public.Callback, arena);
 
-            return std.json.Stringify.valueAlloc(arena, public.Claims{
+            return Json.of(arena, public.Claims{
                 .provider = asked.provider,
                 .subject = asked.value,
                 .email = asked.value,
                 .verified = true,
-            }, .{});
+            });
         }
 
         return prompt_step(arena, step, input);
     }
 
-    fn prompt_step(arena: std.mem.Allocator, step: []const u8, input: []const u8) ![]const u8 {
+    fn prompt_step(arena: std.mem.Allocator, step: []const u8, input: Json) !Json {
         std.debug.assert(step.len > 0);
 
-        const parse = std.json.parseFromSliceLeaky;
-        const options: std.json.ParseOptions = .{
-            .ignore_unknown_fields = true,
-        };
-
         if (std.mem.eql(u8, step, "options")) {
-            const asked = try parse(public.Challenge, arena, input, options);
+            const asked = try input.as(public.Challenge, arena);
 
-            return std.json.Stringify.valueAlloc(arena, public.Prompt{
+            return Json.of(arena, public.Prompt{
                 .mode = if (asked.user.len > 0) "create" else "get",
                 .credentials = &.{"pk1"},
-            }, .{});
+            });
         }
 
         // The stand-in's "signature": the client data is the challenge itself; the user
         // handle is the person's email.
         if (std.mem.eql(u8, step, "prompted")) {
-            const asked = try parse(public.Callback, arena, input, options);
+            const asked = try input.as(public.Callback, arena);
             const passkey = asked.passkey orelse return error.BadCredentials;
 
             if (!std.mem.eql(u8, passkey.client_data, asked.code_verifier)) {
                 return error.BadCredentials;
             }
 
-            return std.json.Stringify.valueAlloc(arena, public.Claims{
+            return Json.of(arena, public.Claims{
                 .provider = asked.provider,
                 .subject = passkey.id,
                 .email = passkey.user_handle,
                 .verified = true,
-            }, .{});
+            });
         }
 
         return error.NotFound;
@@ -228,7 +224,7 @@ pub const testing = struct {
         return buffer[0..text.len];
     }
 
-    fn claims_json(arena: std.mem.Allocator, callback: public.Callback) ![]const u8 {
+    fn claims_of(arena: std.mem.Allocator, callback: public.Callback) !Json {
         std.debug.assert(callback.code.len > 0);
 
         if (std.mem.eql(u8, callback.code, "refuse")) {
@@ -240,7 +236,10 @@ pub const testing = struct {
         }
 
         if (std.mem.eql(u8, callback.code, "other")) {
-            return "{\"provider\":\"github\",\"subject\":\"1\"}";
+            return Json.of(arena, public.Claims{
+                .provider = "github",
+                .subject = "1",
+            });
         }
 
         var parts = std.mem.splitScalar(u8, callback.code, ':');
@@ -248,31 +247,31 @@ pub const testing = struct {
         const email = parts.next();
         const unverified = parts.next() != null;
 
-        return std.json.Stringify.valueAlloc(arena, public.Claims{
+        return Json.of(arena, public.Claims{
             .provider = callback.provider,
             .subject = id,
             .email = email,
             .verified = email != null and !unverified,
             .name = "Trusted Person",
-        }, .{});
+        });
     }
 
-    fn read_json(arena: std.mem.Allocator, header: public.Header) ![]const u8 {
+    fn read_of(arena: std.mem.Allocator, header: public.Header) !Json {
         std.debug.assert(header.provider.len > 0);
 
-        const colon = std.mem.indexOfScalar(u8, header.value, ':') orelse return "{}";
+        const colon = std.mem.indexOfScalar(u8, header.value, ':') orelse return .object;
 
         if (colon == 0 or colon + 1 == header.value.len) {
-            return "{}";
+            return .object;
         }
 
-        return std.json.Stringify.valueAlloc(arena, public.Read{
+        return Json.of(arena, public.Read{
             .claims = .{
                 .provider = header.provider,
                 .subject = header.value[0..colon],
                 .email = header.value[colon + 1 ..],
                 .verified = true,
             },
-        }, .{});
+        });
     }
 };

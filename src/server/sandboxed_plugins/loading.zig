@@ -14,6 +14,7 @@ const translations_module = @import("translations.zig");
 const components_module = @import("components.zig");
 const interactive_module = @import("interactive.zig");
 const transient_module = @import("transient.zig");
+const Loaded = @import("loaded.zig").Loaded;
 
 const Host = sandboxed_plugins.Host;
 const sandboxed_plugins_max = sandboxed_plugins.sandboxed_plugins_max;
@@ -80,7 +81,7 @@ pub fn load_all(host: *Host, connection: *@import("../../lib/db.zig").Db) !void 
     if (host.transient) |transient| {
         for (transient.plugins) |plugin| {
             load_transient(host, plugin) catch |err| {
-                std.log.err("plugin {s} did not load: {t}", .{ plugin.row.name, err });
+                std.log.err("plugin {s} did not load: {t}", .{ plugin.given.name, err });
             };
         }
     }
@@ -139,15 +140,17 @@ fn fit_heap(host: *Host, rows: []const store.sandboxed_plugins.Row) !void {
 fn load_transient(host: *Host, plugin: transient_module.Plugin) !void {
     std.debug.assert(plugin.bytes.len > 0);
 
-    if (host.find_loaded(plugin.row.name) != null) {
+    if (host.find_loaded(plugin.given.name) != null) {
         std.log.err("plugin {s} is installed here: --plugin {s} left out", .{
-            plugin.row.name,
-            plugin.row.name,
+            plugin.given.name,
+            plugin.given.name,
         });
         return;
     }
 
-    try load_bytes(host, plugin.row, try host.gpa.dupe(u8, plugin.bytes));
+    try load_bytes(host, .{
+        .given = plugin.given,
+    }, try host.gpa.dupe(u8, plugin.bytes));
     host.loaded.items[host.loaded.items.len - 1].transient = host.transient;
 }
 
@@ -177,7 +180,9 @@ fn load_one(host: *Host, row: store.sandboxed_plugins.Row) !void {
     std.debug.assert(files_module.valid_hash(row.hash));
 
     try fits_here(host, row);
-    try load_bytes(host, row, try host.files.read(host.gpa, row.hash));
+    try load_bytes(host, .{
+        .stored = row,
+    }, try host.files.read(host.gpa, row.hash));
 }
 
 /// Refuses to load a plugin this Publr cannot run (Publr was stepped back, or the item it
@@ -189,6 +194,7 @@ fn fits_here(host: *Host, row: store.sandboxed_plugins.Row) !void {
     defer arena_state.deinit();
 
     const fit = @import("../../operations/plugin/fit.zig");
+    // JSON at the edge: the manifest, stored in the plugin's `sandboxed_plugins` row.
     const needs = std.json.parseFromSliceLeaky(fit.Needs, arena_state.allocator(), row.manifest, .{
         .ignore_unknown_fields = true,
     }) catch return error.Invalid;
@@ -200,8 +206,10 @@ fn fits_here(host: *Host, row: store.sandboxed_plugins.Row) !void {
     return error.DoesNotFit;
 }
 
-fn load_bytes(host: *Host, row: store.sandboxed_plugins.Row, bytes: []u8) !void {
-    std.debug.assert(row.name.len > 0);
+fn load_bytes(host: *Host, from: Loaded.From, bytes: []u8) !void {
+    const name = from.name();
+
+    std.debug.assert(name.len > 0);
     std.debug.assert(bytes.len > 0);
 
     // Read before loading: the runtime rewrites the bytes it loads.
@@ -211,9 +219,10 @@ fn load_bytes(host: *Host, row: store.sandboxed_plugins.Row, bytes: []u8) !void 
         .ignore_unknown_fields = true,
     };
     // Its manifest was read when it was added; one that no longer reads translates nothing.
-    const said = std.json.parseFromSliceLeaky(Translates, arena, row.manifest, reading) catch
+    // JSON at the edge: the manifest, stored in the plugin's row or carried in its module.
+    const said = std.json.parseFromSliceLeaky(Translates, arena, from.manifest(), reading) catch
         Translates{};
-    const brought = try translations_module.of(arena, row.name, said, bytes);
+    const brought = try translations_module.of(arena, name, said, bytes);
 
     try host.translations.appendSlice(arena, brought);
 
@@ -223,18 +232,18 @@ fn load_bytes(host: *Host, row: store.sandboxed_plugins.Row, bytes: []u8) !void 
     if (code) |found| {
         if (found.len > 0) {
             try host.stores.append(arena, .{
-                .plugin = try arena.dupe(u8, row.name),
+                .plugin = try arena.dupe(u8, name),
                 .code = try arena.dupe(u8, found),
             });
         }
     }
 
-    try components_module.read(arena, row.name, bytes, &host.components);
-    try interactive_module.read(arena, row.name, bytes, &host.interactive);
+    try components_module.read(arena, name, bytes, &host.components);
+    try interactive_module.read(arena, name, bytes, &host.interactive);
 
     const slot = try host.loaded.addOne(host.gpa);
     errdefer _ = host.loaded.pop();
 
-    try slot.init(host.gpa, &host.runtime, row, bytes);
+    try slot.init(host.gpa, &host.runtime, from, bytes);
     slot.requests = &host.requests;
 }

@@ -5,6 +5,7 @@ const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const public = @import("../../publr/operations/project/get.zig");
 const store = @import("../../store.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -49,15 +50,16 @@ pub const Get = struct {
                 return error.Invalid;
             }
 
-            const rows = try stored_rows.read(ctx.db, ctx.arena, rows_shape, id);
-            const handle = try handle_of(ctx.arena, rows_shape, rows);
+            // The unit's rows as the database writes them out (canonical JSON), read once.
+            const rows = try Json.from_text(
+                ctx.arena,
+                try stored_rows.read(ctx.db, ctx.arena, rows_shape, id),
+            );
 
             slot.* = .{
                 .id = id,
-                .handle = handle,
-                .rows = .{
-                    .text = rows,
-                },
+                .handle = try handle_of(ctx.arena, rows_shape, rows),
+                .rows = rows,
             };
         }
 
@@ -107,30 +109,38 @@ fn listed(ctx: *Ctx, rows_shape: stored_rows.Shape, after: []const u8) Error![]c
 fn handle_of(
     arena: std.mem.Allocator,
     rows_shape: stored_rows.Shape,
-    rows: []const u8,
+    rows: Json,
 ) Error![]const u8 {
-    std.debug.assert(rows.len > 0);
+    std.debug.assert(rows.bytes.len > 0);
     std.debug.assert(rows_shape.own.name.len > 0);
 
     if (!rows_shape.handled) {
         return "";
     }
 
-    const Row = struct {
-        handle: []const u8,
-    };
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, rows, .{}) catch {
+    const tree = try rows.tree(arena);
+
+    if (tree != .object) {
         return error.Invalid;
-    };
-    const own = parsed.object.get(rows_shape.own.name) orelse return "";
+    }
+
+    const own = tree.object.get(rows_shape.own.name) orelse return "";
 
     if (own != .array or own.array.items.len != 1) {
         return "";
     }
 
-    const row = std.json.parseFromValueLeaky(Row, arena, own.array.items[0], .{
-        .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
+    const row = own.array.items[0];
 
-    return row.handle;
+    if (row != .object) {
+        return error.Invalid;
+    }
+
+    const handle = row.object.get("handle") orelse return error.Invalid;
+
+    if (handle != .string) {
+        return error.Invalid;
+    }
+
+    return handle.string;
 }

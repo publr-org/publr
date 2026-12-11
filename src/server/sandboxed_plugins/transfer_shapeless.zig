@@ -4,6 +4,8 @@ const std = @import("std");
 const free_json = @import("../../sdk/free_json.zig");
 const free_value = @import("../../publr/free_value.zig");
 const given_module = @import("given.zig");
+const given_free = @import("given_free.zig");
+const given_tree = @import("given_tree.zig");
 const laid_module = @import("laid.zig");
 const transfer = @import("transfer.zig");
 
@@ -46,13 +48,14 @@ pub fn move_free(
         }), at);
     }
 
-    const text = try given.json_of(from, bytes, .left_out);
+    // Built from where the value lies: no text between.
+    const made = try given_free.of(given, from, bytes, .left_out);
 
-    return layout.free(at, (try free_json.from_text(layout.scratch, text)).bytes);
+    return layout.free(at, made.bytes);
 }
 
 /// A union to a union: the alternative of the same name, its payload moved. A union one
-/// side has and the other does not goes through the JSON it stands for.
+/// side has and the other does not goes through the tree it stands for.
 pub fn move_choice(
     layout: *Layout,
     to: u32,
@@ -67,10 +70,7 @@ pub fn move_choice(
     std.debug.assert(want.kind == .choice or have.kind == .choice);
 
     if (want.kind != .choice or have.kind != .choice) {
-        const text = try given.json_of(from, bytes, .left_out);
-        const tree = std.json.parseFromSliceLeaky(std.json.Value, layout.scratch, text, .{}) catch {
-            return error.Invalid;
-        };
+        const tree = try given_tree.of(given, from, bytes, .left_out);
 
         return layout.write(to, tree, at);
     }

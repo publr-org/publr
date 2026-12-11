@@ -26,6 +26,7 @@ pub fn values_of(arena: std.mem.Allocator, row: Row) !RowValues {
     const manifest = try plugin_state.parse_manifest(arena, row.manifest);
     const granted = try names_in(arena, row.granted);
     const denied = try names_in(arena, row.denied);
+    // JSON at the edge: the plugin row's `grants` column as stored.
     const grants = std.json.parseFromSliceLeaky(
         []const @import("../../../model/permission.zig").Held,
         arena,
@@ -75,6 +76,7 @@ fn names_in(arena: std.mem.Allocator, text: []const u8) ![]const []const u8 {
         .allocate = .alloc_always,
     };
 
+    // JSON at the edge: the plugin row's `granted` or `denied` column as stored.
     return std.json.parseFromSliceLeaky([]const []const u8, arena, text, options) catch {
         return error.Invalid;
     };

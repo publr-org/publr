@@ -235,6 +235,12 @@ fn stepped(
         .json => return current,
         .laid => |piece| piece,
     };
+
+    // One that answered nothing leaves them as they were.
+    if (@import("held.zig").is_nothing(answered)) {
+        return current;
+    }
+
     var standing: applied.Opened = undefined;
     var answer: applied.Opened = undefined;
 

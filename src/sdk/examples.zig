@@ -86,7 +86,10 @@ fn run_one(
     };
 
     // The answer as a caller reads it: what it serialises to, read back.
+    // A test step (`test-native-plugins`): the answer checked as REST, CLI or MCP gets it.
+    // JSON at the edge: written as an outside caller gets it, on purpose.
     const text = try sdk.stringify(admin.arena, out);
+    // JSON at the edge: read back as that caller reads it.
     const read = try std.json.parseFromSliceLeaky(Operation.Out, admin.arena, text, .{});
 
     try shape.same(Operation.example_out, read);

@@ -534,27 +534,29 @@ pub fn ids_of_collection(
     arena: std.mem.Allocator,
     plugin: []const u8,
     kind: []const u8,
-) Error![]const u8 {
+) Error![]const []const u8 {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(kind.len > 0);
 
     var select = try connection.prepare(
-        "SELECT json_group_array(id) AS ids FROM internal_records WHERE plugin = ?1 AND kind = ?2",
+        "SELECT id FROM internal_records WHERE plugin = ?1 AND kind = ?2",
     );
     defer select.finalize();
 
     try select.bind_text(1, plugin);
     try select.bind_text(2, kind);
 
-    if (!try select.step()) {
-        return "[]";
+    var found: std.ArrayList([]const u8) = .empty;
+
+    while (try select.step()) {
+        const Found = struct {
+            id: []const u8,
+        };
+
+        found.append(arena, (try select.read(Found, arena)).id) catch return error.OutOfMemory;
     }
 
-    const Ids = struct {
-        ids: []const u8,
-    };
-
-    return (try select.read(Ids, arena)).ids;
+    return found.items;
 }
 
 test "expired records go, in every app, by their creation or last change" {

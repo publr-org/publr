@@ -31,6 +31,7 @@ pub fn read(
     const text = (wasm.section.find(bytes, plugin_manifest.interactive_section_name) catch {
         return error.InvalidInteractive;
     }) orelse return;
+    // JSON at the edge: the interactive section stored in the plugin's module file.
     const carried = std.json.parseFromSliceLeaky(Carried, arena, text, .{
         .allocate = .alloc_always,
     }) catch return error.InvalidInteractive;
@@ -39,13 +40,43 @@ pub fn read(
         return error.InvalidInteractive;
     }
 
+    const components = try components_text(arena, text) orelse return error.InvalidInteractive;
+
     try into.append(arena, .{
         .plugin = try arena.dupe(u8, plugin),
-        .components = try std.json.Stringify.valueAlloc(arena, carried.components, .{}),
+        .components = try arena.dupe(u8, components),
         .render = carried.render,
         .browser = carried.browser,
         .classes = carried.classes,
     });
+}
+
+/// The components' own text in the section, as stored: what the apps read, never written
+/// again. Null when the section holds none.
+fn components_text(arena: std.mem.Allocator, text: []const u8) !?[]const u8 {
+    std.debug.assert(text.len > 0);
+
+    var scanner = std.json.Scanner.initCompleteInput(arena, text);
+    defer scanner.deinit();
+
+    if (try scanner.next() != .object_begin) {
+        return null;
+    }
+
+    while (true) {
+        const key = switch (try scanner.next()) {
+            .object_end => return null,
+            .string => |name| name,
+            else => return null,
+        };
+        const start = scanner.cursor;
+
+        try scanner.skipValue();
+
+        if (std.mem.eql(u8, key, "components")) {
+            return std.mem.trim(u8, text[start..scanner.cursor], " \t\r\n:");
+        }
+    }
 }
 
 /// The section's text for a build's four files (`components.json` as it is).
@@ -59,8 +90,10 @@ pub fn section(
     std.debug.assert(components.len > 0);
     std.debug.assert(render.len > 0);
 
+    // JSON at the edge: the build's `components.json` file, read from its folder.
     const listed = try std.json.parseFromSliceLeaky(std.json.Value, arena, components, .{});
 
+    // JSON at the edge: the interactive section, written into the plugin's module file.
     return std.json.Stringify.valueAlloc(arena, Carried{
         .components = listed,
         .render = render,

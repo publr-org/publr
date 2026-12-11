@@ -45,7 +45,7 @@ pub fn Of(comptime Domain: type) type {
                 return error.Invalid;
             }
 
-            var parsed = @import("../../lib/json.zig").parse(
+            const parsed = @import("../../lib/json.zig").parse(
                 std.json.Value,
                 ctx.arena,
                 text,
@@ -53,6 +53,21 @@ pub fn Of(comptime Domain: type) type {
             ) catch {
                 return error.Invalid;
             };
+
+            return checked_document(ctx, def, parsed, fresh, drafting);
+        }
+
+        /// A document already a tree (a save's merge, a value handed over) validated as
+        /// `parse_document` validates text: no text written to be parsed again. `def` as
+        /// `stored_def` gives it.
+        pub fn checked_document(
+            ctx: *Ctx,
+            def: Def,
+            given: Value,
+            fresh: bool,
+            drafting: bool,
+        ) Error!Value {
+            var parsed = given;
             const known = registry.kinds(ctx);
 
             if (parsed == .object) {
@@ -542,8 +557,7 @@ pub fn Of(comptime Domain: type) type {
             }
 
             const document = try document_of(ctx, row.id, values.live, def);
-            const plain = try std.json.Stringify.valueAlloc(ctx.arena, document, .{});
-            const text = try @import("sealing.zig").sealed_text(ctx, def, row.id, plain);
+            const text = try @import("sealing.zig").sealed_tree(ctx, def, row.id, document);
 
             _ = try store.snapshots.take(
                 ctx.db,

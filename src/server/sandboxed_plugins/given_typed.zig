@@ -1,8 +1,8 @@
 //! A value a plugin hands over, read straight into one of core's own types: fields found by
 //! their names, enum tags by theirs, an optional holding nothing as `null`. No JSON is written
-//! or parsed on the way, but where core's own type is JSON by its definition: what core keeps
-//! as JSON (`operation.Json`, written once from where the value lies) and a type that says
-//! how it reads from JSON (`jsonParse`), which reads what `given_json.zig` writes.
+//! or parsed on the way, but where core's own type says how it reads from JSON (`jsonParse`),
+//! which reads what `given_json.zig` writes. A value whose shape comes with the data, or a
+//! union, read into a plain type goes through the free value it stands for (`given_free`).
 const std = @import("std");
 const operation = @import("../../sdk/operation.zig");
 const dimension_input = @import("../../sdk/dimension_input.zig");
@@ -20,6 +20,51 @@ pub const Options = struct {
     /// How an optional holding nothing is written into what core keeps as JSON.
     absent: given_module.Absent = .left_out,
 };
+
+/// Whether `Shape` lies as its one field (`publr_form = .lone` with a single field).
+fn lone_one(comptime Shape: type) bool {
+    comptime {
+        std.debug.assert(@sizeOf(Shape) < 1 << 24);
+
+        if (!form_is(Shape, "lone")) {
+            return false;
+        }
+
+        return @typeInfo(Shape).@"struct".field_names.len == 1;
+    }
+}
+
+/// Whether `Shape` says it lies as `form` (`publr_form`).
+fn form_is(comptime Shape: type, comptime form: []const u8) bool {
+    comptime {
+        std.debug.assert(form.len > 0);
+
+        if (@typeInfo(Shape) != .@"struct" or !@hasDecl(Shape, "publr_form")) {
+            return false;
+        }
+
+        return std.mem.eql(u8, @tagName(Shape.publr_form), form);
+    }
+}
+
+/// Whether `Shape` lies as a keyed list (`publr_form = .keyed`): one field, a list of pairs.
+fn keyed(comptime Shape: type) bool {
+    comptime {
+        std.debug.assert(@sizeOf(Shape) < 1 << 24);
+
+        if (@typeInfo(Shape) != .@"struct" or !@hasDecl(Shape, "publr_form")) {
+            return false;
+        }
+
+        if (!std.mem.eql(u8, @tagName(Shape.publr_form), "keyed")) {
+            return false;
+        }
+
+        const fields = @typeInfo(Shape).@"struct".field_names;
+
+        return fields.len == 1 and @typeInfo(@FieldType(Shape, fields[0])) == .pointer;
+    }
+}
 
 /// Whether `Shape` reads and writes itself as JSON in a way only it knows.
 pub fn through_json(comptime Shape: type) bool {
@@ -68,20 +113,76 @@ pub fn read(
 
     std.debug.assert(bytes.len >= given.described.span(node));
 
+    // The plugin's value whose shape comes with the data is core's in the same bytes:
+    // copied as it lies; any other shape built into one from where it lies.
     if (Shape == operation.Json) {
+        const free = try @import("given_free.zig").of(given, node, bytes, options.absent);
+
         return .{
-            .text = try given.json_of(node, bytes, options.absent),
+            .bytes = free.bytes,
         };
     }
 
-    // A value whose shape comes with the data, or a union, where core's type is a plain
-    // one: read as the JSON it stands for.
-    const shapeless = said.kind == .free or said.kind == .choice;
+    // A decimal read from its units.
+    if (comptime form_is(Shape, "decimal")) {
+        if (said.kind == .int and said.decimal) {
+            return .{
+                .units = std.math.cast(i64, given.int(node, bytes)) orelse return error.Invalid,
+            };
+        }
+    }
 
+    // A reference read from the id it lies as.
+    if (comptime lone_one(Shape)) {
+        const field = comptime @import("../../sdk/plugin/shape_wire.zig").only_field(Shape);
+        const Field = @FieldType(Shape, field);
+
+        if (said.kind == .text or (said.kind == .object and said.lone)) {
+            var made: Shape = undefined;
+
+            @field(made, field) = try read(Field, given, node, bytes, options);
+
+            return made;
+        }
+    }
+
+    // A keyed list (money) read as the pairs it lies as, no JSON between.
+    if (comptime keyed(Shape)) {
+        if (said.kind == .list and said.keyed) {
+            const field = comptime @typeInfo(Shape).@"struct".field_names[0];
+            var made: Shape = .{};
+
+            @field(made, field) = try read(@FieldType(Shape, field), given, node, bytes, options);
+
+            return made;
+        }
+    }
+
+    // A tree: read where the value lies.
+    if (Shape == std.json.Value) {
+        return @import("given_tree.zig").of(given, node, bytes, options.absent);
+    }
+
+    // A type that reads its own JSON: read from the JSON the value stands for.
     if (comptime through_json(Shape)) {
+        // JSON at the edge: core's type reads only its own JSON (`held.describable` false).
         return parsed(Shape, given, try given.json_of(node, bytes, options.absent), options);
-    } else if (shapeless) {
-        return parsed(Shape, given, try given.json_of(node, bytes, options.absent), options);
+    }
+
+    // A value whose shape comes with the data, or a union, where core's type is a plain
+    // one: read through the free value it stands for; through its JSON where something in
+    // core's type reads its own.
+    if (said.kind == .free or said.kind == .choice) {
+        if (comptime !@import("held.zig").describable(Shape)) {
+            const tree = try @import("given_tree.zig").of(given, node, bytes, options.absent);
+            const trees = @import("../../sdk/trees.zig");
+
+            return trees.read(Shape, given.arena, tree, options.ignore_unknown);
+        }
+
+        const free = @import("given_free.zig");
+
+        return free.read(Shape, given, node, bytes, options.absent, options.ignore_unknown);
     }
 
     if (said.kind == .pointer) {
@@ -137,6 +238,7 @@ pub fn read(
 fn parsed(comptime Shape: type, given: *Given, text: []const u8, options: Options) Error!Shape {
     std.debug.assert(text.len > 0);
 
+    // JSON at the edge: a type that reads only its own JSON (`jsonParse`), read that one way.
     return json.parse(Shape, given.arena, text, .{
         .allocate = .alloc_always,
         .ignore_unknown_fields = options.ignore_unknown,

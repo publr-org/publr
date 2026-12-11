@@ -107,10 +107,11 @@ fn printed(context: Context, handle: []const u8, route: ?[]const u8) ![]const Pr
     var out: std.ArrayList(Printed) = .empty;
 
     for (listed.documents) |text| {
-        const document = json.parse(Printed, arena, text.text, .{
-            .ignore_unknown_fields = true,
-        });
-        const read = document catch continue;
+        // Read as the struct straight from the value: no JSON between.
+        const read = text.as(Printed, arena) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            continue;
+        };
 
         if (read.output.len > 0) {
             try out.append(arena, read);

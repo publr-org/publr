@@ -26,14 +26,14 @@ pub const Module = struct {
 pub fn run(
     init: std.process.Init,
     built: []const u8,
-    manifest_json: []const u8,
+    manifest_tree: std.json.Value,
     modules: []const Module,
 ) !bool {
     std.debug.assert(built.len > 0);
-    std.debug.assert(manifest_json.len > 0);
+    std.debug.assert(manifest_tree == .object);
 
     const arena = init.arena.allocator();
-    var manifest = try std.json.parseFromSliceLeaky(Manifest, arena, manifest_json, .{
+    var manifest = try std.json.parseFromValueLeaky(Manifest, arena, manifest_tree, .{
         .ignore_unknown_fields = true,
     });
 
@@ -258,7 +258,9 @@ fn passes(ctx: *sdk.Ctx, name: []const u8, example: []const u8, documented: []co
 
         return lacking;
     };
+    // JSON at the edge: the example's `out:` as its author wrote it in the manifest.
     const wanted = try std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, documented, .{});
+    // JSON at the edge: the example's answer as an outside caller reads it, checked whole.
     const got = try std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, answer, .{});
 
     shape.same_json(wanted, got) catch {

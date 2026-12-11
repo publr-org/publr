@@ -179,9 +179,7 @@ test "term lifecycle: pending edits, publish, delete; purge refuses children and
     var anon = harness.ctx(.anonymous);
     const created = try SDK.dispatch(&admin, term_operations.Create, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"One\"}",
-        },
+        .document = .example_of("{\"name\":\"One\"}"),
     });
     _ = try SDK.dispatch(&admin, Publish, .{
         .id = created.id,
@@ -189,9 +187,7 @@ test "term lifecycle: pending edits, publish, delete; purge refuses children and
 
     const parked = try SDK.dispatch(&admin, term_operations.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"name\":\"Two\"}",
-        },
+        .document = .example_of("{\"name\":\"Two\"}"),
     });
     try std.testing.expect(parked.changed);
     const public_view = try SDK.dispatch(&anon, term_operations.Get, .{
@@ -209,9 +205,7 @@ test "term lifecycle: pending edits, publish, delete; purge refuses children and
 
     _ = try SDK.dispatch(&admin, term_operations.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"name\":\"Three\"}",
-        },
+        .document = .example_of("{\"name\":\"Three\"}"),
     });
     _ = try SDK.dispatch(&admin, DiscardChanges, .{
         .id = created.id,
@@ -224,9 +218,7 @@ test "term lifecycle: pending edits, publish, delete; purge refuses children and
 
     const child = try SDK.dispatch(&admin, term_operations.Create, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"Child\"}",
-        },
+        .document = .example_of("{\"name\":\"Child\"}"),
         .parent = created.id,
     });
     try std.testing.expectError(error.Conflict, SDK.dispatch(&admin, Purge, .{

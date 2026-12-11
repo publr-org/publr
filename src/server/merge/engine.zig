@@ -12,6 +12,7 @@ const states = @import("states.zig");
 const labels = @import("labels.zig");
 const merge = @import("three_way.zig");
 const State = @import("state.zig").State;
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = publr.Ctx;
 const Unit = units.Unit;
@@ -45,9 +46,7 @@ const Putting = struct {
         try list.append(arena, .{
             .kind = @tagName(unit.kind),
             .id = try arena.dupe(u8, try id_of(working, unit, state, before)),
-            .rows = .{
-                .text = try arena.dupe(u8, try rows_of(working, state)),
-            },
+            .rows = try rows_of(arena, working, state),
         });
     }
 
@@ -74,18 +73,22 @@ const Putting = struct {
     }
 };
 
-/// A unit's rows by table, as `project.put` takes them; `{}` when it is not there.
-fn rows_of(arena: std.mem.Allocator, state: []const u8) ![]const u8 {
+/// A unit's rows by table, as `project.put` takes them, kept in `arena`; an empty object
+/// when it is not there. The state is read in `working`.
+fn rows_of(arena: std.mem.Allocator, working: std.mem.Allocator, state: []const u8) !Json {
+    std.debug.assert(state.len == 0 or state[0] == '{');
+
     if (state.len == 0) {
-        return "{}";
+        return Json.object;
     }
 
-    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, state, .{});
+    // JSON at the edge: the unit's canonical state, as merge keeps it in `merge_states`.
+    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, working, state, .{});
     const rows = if (parsed == .object) parsed.object.get("rows") else null;
 
     std.debug.assert(rows == null or rows.? == .object);
 
-    return std.json.Stringify.valueAlloc(arena, rows orelse return "{}", .{});
+    return Json.from_tree(arena, rows orelse return Json.object);
 }
 
 /// The id `project.put` knows a unit by: its key, but a type's and a taxonomy's (kept here
@@ -104,6 +107,7 @@ fn id_of(arena: std.mem.Allocator, unit: Unit, state: []const u8, before: []cons
             continue;
         }
 
+        // JSON at the edge: the unit's canonical state, as merge keeps it in `merge_states`.
         const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
         const own = units.rows_in(parsed, table);
 

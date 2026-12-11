@@ -144,7 +144,9 @@ fn line_of(arena: std.mem.Allocator, key: []const u8, value: std.json.Value) !?[
         .object => |map| if (map.count() == 0)
             return null
         else
+            // JSON at the edge: a nested setting written out for the person on the card.
             try std.json.Stringify.valueAlloc(arena, value, .{}),
+        // JSON at the edge: a number or other setting written out for the person on the card.
         else => try std.json.Stringify.valueAlloc(arena, value, .{}),
     };
 
@@ -202,6 +204,7 @@ fn list_in(arena: std.mem.Allocator, value: std.json.Value, key: []const u8) ![]
         if (item == .string) {
             try text.appendSlice(arena, item.string);
         } else {
+            // JSON at the edge: a list item that is no text, written out for the person.
             try text.appendSlice(arena, try std.json.Stringify.valueAlloc(arena, item, .{}));
         }
     }

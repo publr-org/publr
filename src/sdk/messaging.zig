@@ -6,6 +6,8 @@ const sdk = @import("../sdk.zig");
 const contract_module = @import("contract.zig");
 const public = @import("../publr/messaging.zig");
 const delivery = @import("messaging/delivery.zig");
+const events_raised = @import("events_raised.zig");
+const Passed = @import("sandboxed_plugins.zig").Passed;
 
 pub const Attachment = public.Attachment;
 pub const Stream = public.Stream;
@@ -75,54 +77,55 @@ fn message_of(comptime channel: []const u8, payload: anytype) Message {
     };
 }
 
-/// An emitted message (`messaging.email`, `sms`, `push`, its payload as JSON) with `sender`
-/// written as the plugin emitting it, over any it gave, so a provider knows whose it is;
-/// any other event as it is.
+/// An emitted message (`messaging.email`, `sms`, `push`, its payload a value as a plugin
+/// handed it over) with `sender` set to the plugin emitting it, over any it gave, so a
+/// provider knows whose it is; any other event as it is. A message is read into its own type
+/// and laid again: no JSON between.
 pub fn signed(
     arena: std.mem.Allocator,
     name: []const u8,
-    payload: []const u8,
+    payload: Passed,
     plugin: []const u8,
-) error{OutOfMemory}![]const u8 {
+) error{ OutOfMemory, Invalid }!Passed {
     std.debug.assert(name.len > 0);
-    std.debug.assert(payload.len > 0);
+    std.debug.assert(payload.bytes().len > 0);
 
-    const message = std.mem.eql(u8, name, Email.full_name) or
-        std.mem.eql(u8, name, Sms.full_name) or std.mem.eql(u8, name, Push.full_name);
-
-    if (!message or plugin.len == 0) {
+    if (plugin.len == 0) {
         return payload;
     }
 
-    var parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, payload, .{}) catch {
-        return payload;
-    };
+    inline for (.{ Email, Sms, Push }) |Event| {
+        if (std.mem.eql(u8, name, Event.full_name)) {
+            var message = try events_raised.read(Event.Payload, arena, payload);
 
-    if (parsed != .object) {
-        return payload;
+            message.sender = plugin;
+
+            return events_raised.passed_of(Event.Payload, arena, &message);
+        }
     }
 
-    try parsed.object.put(arena, "sender", .{
-        .string = plugin,
-    });
-
-    return std.json.Stringify.valueAlloc(arena, parsed, .{});
+    return payload;
 }
 
 test "an emitted message names the plugin that emitted it, over any it gave" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const given = "{\"to\":\"ada@example.com\",\"subject\":\"Hi\",\"text\":\"Hi\"," ++
-        "\"sender\":\"someone\"}";
-    const made = try signed(arena, Email.full_name, given, "orders");
-    const read = try std.json.parseFromSliceLeaky(Email.Payload, arena, made, .{
-        .ignore_unknown_fields = true,
-    });
+    const given: Email.Payload = .{
+        .to = "ada@example.com",
+        .subject = "Hi",
+        .text = "Hi",
+        .sender = "someone",
+    };
+    const passed = try events_raised.passed_of(Email.Payload, arena, &given);
+    const made = try signed(arena, Email.full_name, passed, "orders");
+    const read = try events_raised.read(Email.Payload, arena, made);
 
     try std.testing.expectEqualStrings("orders", read.sender);
     try std.testing.expectEqualStrings("orders", message_of("email", read).sender);
-    try std.testing.expectEqualStrings(given, try signed(arena, "orders.paid", given, "orders"));
+    const other = try signed(arena, "orders.paid", passed, "orders");
+
+    try std.testing.expectEqualSlices(u8, passed.bytes(), other.bytes());
 }
 
 /// The message as it leaves: its preheader opening the HTML, hidden; the one-click
@@ -264,26 +267,35 @@ pub fn deliver(ctx: *sdk.Ctx, given: Message) sdk.Error!?[]const u8 {
     return null;
 }
 
-/// Whether an emitted email (`messaging.email`, its payload as JSON) carries any of the
+/// What an emitted email's attachments name of the site's media, read where its payload
+/// lies.
+const Carried = struct {
+    attachments: []const struct {
+        media: []const u8 = "",
+    } = &.{},
+};
+
+/// Whether an emitted email (`messaging.email`, its payload a value) carries any of the
 /// site's media: its emitter must be able to read media (`media.read`).
-pub fn carries_media(arena: std.mem.Allocator, name: []const u8, payload: []const u8) bool {
+pub fn carries_media(arena: std.mem.Allocator, name: []const u8, payload: Passed) bool {
     std.debug.assert(name.len > 0);
-    std.debug.assert(payload.len > 0);
+    std.debug.assert(payload.bytes().len > 0);
 
     if (!std.mem.eql(u8, name, Email.full_name)) {
         return false;
     }
 
-    const Carried = struct {
-        attachments: []const struct {
-            media: []const u8 = "",
-        } = &.{},
-    };
-    const carried = std.json.parseFromSliceLeaky(Carried, arena, payload, .{
-        .ignore_unknown_fields = true,
-    }) catch return true;
+    // Dropped error: a payload that does not read is taken to carry media, the safe answer.
+    const carried = events_raised.read(Carried, arena, payload) catch return true;
 
-    for (carried.attachments) |attachment| {
+    return any_media(carried.attachments);
+}
+
+/// Whether any of `attachments` (each with a `media`) is one of the site's media.
+pub fn any_media(attachments: anytype) bool {
+    std.debug.assert(attachments.len <= std.math.maxInt(u32));
+
+    for (attachments) |attachment| {
         if (attachment.media.len > 0) {
             return true;
         }
@@ -294,21 +306,25 @@ pub fn carries_media(arena: std.mem.Allocator, name: []const u8, payload: []cons
 
 /// Whether every file an emitted email carries is one `plugin` made (`media.make`, a file of
 /// one of its own media types): its own files attach without `media.read`.
-pub fn carries_own_files_only(ctx: *sdk.Ctx, plugin: []const u8, payload: []const u8) bool {
+pub fn carries_own_files_only(ctx: *sdk.Ctx, plugin: []const u8, payload: Passed) bool {
     std.debug.assert(plugin.len > 0);
-    std.debug.assert(payload.len > 0);
+    std.debug.assert(payload.bytes().len > 0);
+
+    // Dropped error: a payload that does not read is not one of the plugin's own files.
+    const carried = events_raised.read(Carried, ctx.arena, payload) catch return false;
+
+    return own_files_only(ctx, plugin, carried.attachments);
+}
+
+/// Whether every one of `attachments` (each with a `media`) naming media is a file `plugin`
+/// made.
+pub fn own_files_only(ctx: *sdk.Ctx, plugin: []const u8, attachments: anytype) bool {
+    std.debug.assert(plugin.len > 0);
+    std.debug.assert(attachments.len <= std.math.maxInt(u32));
 
     const store = @import("../store.zig");
-    const Carried = struct {
-        attachments: []const struct {
-            media: []const u8 = "",
-        } = &.{},
-    };
-    const carried = std.json.parseFromSliceLeaky(Carried, ctx.arena, payload, .{
-        .ignore_unknown_fields = true,
-    }) catch return false;
 
-    for (carried.attachments) |attachment| {
+    for (attachments) |attachment| {
         if (attachment.media.len == 0) {
             continue;
         }

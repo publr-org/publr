@@ -344,7 +344,7 @@ fn held_fields(session: *Session, id: []const u8) Error!?std.json.Value {
         .purpose = .edit,
     }) catch return null;
 
-    return std.json.parseFromSliceLeaky(std.json.Value, session.arena, got.document.text, .{}) catch
+    return got.document.tree(session.arena) catch
         null;
 }
 
@@ -454,6 +454,7 @@ pub fn editor_frame(request: *Request, response: *Response, ctx: *Context) Error
     };
     const draw = kind.editor orelse return response.text(.not_found, "Not Found");
     const text = admin.query_param(&session, "value") orelse "";
+    // JSON at the edge: the value the form holds, in the editor frame's address.
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, session.arena, text, .{}) catch
         std.json.Value.null;
     // A struct kind's value is kept as its JSON text: the editor is told the struct.
@@ -531,13 +532,8 @@ fn options_drawn(ctx: *sdk.Ctx, dimension: site_dimensions.Setting, base: []cons
     const sandboxed = ctx.sandboxed_plugins orelse return null;
     const id = std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{ dimension.plugin, dimension.name }) catch
         return null;
-    const input = sdk.stringify(ctx.arena, field_kinds.Drawn{
+    return sandboxed.extra(ctx, .dimension_options, id, field_kinds.Drawn, []const u8, .{
         .base = base,
-    }) catch return null;
-    const answered = sandboxed.extra(ctx, .dimension_options, id, input) catch return null;
-
-    return std.json.parseFromSliceLeaky([]const u8, ctx.arena, answered, .{
-        .allocate = .alloc_always,
     }) catch null;
 }
 
@@ -656,15 +652,17 @@ fn drawn(session: *Session, operation: []const u8, asked: anytype, view: bool) !
     std.debug.assert(operation.len > 0);
     std.debug.assert(session.signed_in());
 
-    const input = try std.json.Stringify.valueAlloc(session.arena, asked, .{});
-    const output = try registry.SDK.call_json(&session.ctx, operation, input);
     const Drawn = struct {
         html: []const u8,
     };
-    const parsed = try std.json.parseFromSliceLeaky(Drawn, session.arena, output, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    });
+    // Asked with the struct, answered in one: no JSON, compiled in or installed.
+    const parsed = try registry.SDK.call_named(
+        &session.ctx,
+        operation,
+        @TypeOf(asked),
+        Drawn,
+        asked,
+    );
 
     if (view and !document.whole(parsed.html)) {
         return error.NotAView;

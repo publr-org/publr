@@ -293,6 +293,7 @@ pub const SetSite = struct {
             .roles = if (mode == .roles) in.roles else &.{},
         };
 
+        // JSON at the edge: the site's access as its setting stores it.
         const text = try sdk.stringify(ctx.arena, site);
 
         try store.settings.set(ctx.db, model.access.site_key, text, ctx.now_ms);
@@ -307,6 +308,12 @@ pub const SetSite = struct {
 /// The site's access as kept; open when never set. A setting that does not read refuses:
 /// the door never opens because it could not read what it guards.
 pub fn site_of(ctx: *Ctx) Error!model.access.Site {
+    const memo = @import("../sdk/request_memo.zig");
+
+    return memo.remembered(model.access.Site, ctx, "memo:access.site", site_read, .{});
+}
+
+fn site_read(ctx: *Ctx) Error!model.access.Site {
     std.debug.assert(ctx.now_ms >= 0);
 
     const text = try store.settings.get(ctx.db, ctx.arena, model.access.site_key) orelse {
@@ -319,6 +326,7 @@ pub fn site_of(ctx: *Ctx) Error!model.access.Site {
 
     const json = std.json;
 
+    // JSON at the edge: the site's access as its setting stored it.
     return json.parseFromSliceLeaky(model.access.Site, ctx.arena, text, options) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
     };

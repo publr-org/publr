@@ -48,6 +48,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         }
 
         const body = try operator.post(init.io, arena, session, route, "{}");
+        // JSON at the edge: the running server's answer to this command, over HTTP.
         const answer = try std.json.parseFromSliceLeaky(Answer, arena, body, .{});
 
         return print(init, answer, "the running server");

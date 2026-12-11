@@ -5,7 +5,7 @@ const registry = @import("../../server/registry.zig");
 const record = @import("../record.zig");
 const model_app = @import("../../model/app.zig");
 const design = @import("../../model/design.zig");
-const json = @import("../../lib/json.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -138,12 +138,10 @@ fn keep(
 
         was_kept.* = true;
 
-        if (!std.mem.eql(u8, try document_of(ctx.arena, card.item), document)) {
+        if (!std.mem.eql(u8, (try document_of(ctx.arena, card.item)).bytes, document.bytes)) {
             _ = try registry.SDK.dispatch(ctx, record.Save, .{
                 .id = card.item.id,
-                .document = .{
-                    .text = document,
-                },
+                .document = document,
             });
         }
 
@@ -152,30 +150,31 @@ fn keep(
 
     const created = try registry.SDK.dispatch(ctx, record.Create, .{
         .type = design.moodboard_handle,
-        .document = .{
-            .text = document,
-        },
+        .document = document,
         .app = app,
     });
 
     return created.id;
 }
 
-/// What a card's record holds: its fields, none for what the card leaves out.
-fn document_of(arena: std.mem.Allocator, item: Item) Error![]const u8 {
+/// What a card's record holds: its fields, none for what the card leaves out, built as the
+/// value a record takes.
+fn document_of(arena: std.mem.Allocator, item: Item) Error!Json {
     std.debug.assert(item.kind.len > 0);
 
-    var fields = item;
+    var builder: @import("../../publr/free_builder.zig").Builder = .init(arena);
 
-    fields.id = "";
-
-    const text = std.json.Stringify.valueAlloc(arena, fields, .{}) catch {
-        return error.OutOfMemory;
+    item.laid(&builder) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
     };
 
-    std.debug.assert(std.mem.startsWith(u8, text, "{\"kind\":"));
+    const made = builder.done() catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
 
-    return text;
+    return .{
+        .bytes = made.bytes,
+    };
 }
 
 const Card = struct {
@@ -205,8 +204,9 @@ fn board(ctx: *Ctx, app: []const u8) Error![]const Card {
         const options: std.json.ParseOptions = .{
             .ignore_unknown_fields = true,
         };
-        const read = json.parse(Item, arena, text.text, options) catch continue;
-        var item = read;
+        const tree = try text.tree(arena);
+        // Dropped error: a card that does not read is left off the board, as before.
+        var item = Item.jsonParseFromValue(arena, tree, options) catch continue;
 
         item.id = found.id;
         cards.append(arena, .{
@@ -228,7 +228,7 @@ test "a card's document holds its own fields and never its id" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const text = try document_of(arena, .{
+    const laid = try document_of(arena, .{
         .id = "m_1",
         .kind = "color",
         .across = 1,
@@ -237,6 +237,8 @@ test "a card's document holds its own fields and never its id" {
         .value = "#fff",
         .colors = &.{"#000"},
     });
+
+    const text = try laid.to_text(arena);
 
     try std.testing.expect(std.mem.indexOf(u8, text, "m_1") == null);
     try std.testing.expect(std.mem.indexOf(u8, text, "\"note\"") == null);

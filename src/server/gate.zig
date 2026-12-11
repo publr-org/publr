@@ -244,6 +244,7 @@ pub fn record_update(connection: *db.Db, arena: std.mem.Allocator, moved: Update
     std.debug.assert(connection.transaction_depth >= 1);
     std.debug.assert(moved.to.len > 0);
 
+    // JSON at the edge: the activity line's input, stored as JSON in `activity.input`.
     const input = try std.json.Stringify.valueAlloc(arena, .{
         .from = moved.from,
         .to = moved.to,

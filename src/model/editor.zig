@@ -28,6 +28,7 @@ pub fn config_of(
     options: std.json.ParseOptions,
 ) !Config {
     const given = if (source == .string)
+        // JSON at the edge: a stored definition that kept the config as text holding JSON.
         std.json.parseFromSliceLeaky(std.json.Value, allocator, source.string, options) catch {
             return error.UnexpectedToken;
         }
@@ -64,6 +65,7 @@ pub fn text(config: Config, buffer: *[config_bytes_max * 2]u8) []const u8 {
         .field = config.field,
     };
 
+    // JSON at the edge: the config as its column in `content_types` stores it.
     std.json.Stringify.value(object, .{}, &writer) catch return "{}";
 
     std.debug.assert(writer.end >= 2);

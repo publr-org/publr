@@ -245,7 +245,7 @@ pub fn members_of(ctx: *Ctx, family: Setting) Error![]const Member {
     const Answer = struct {
         dimensions: []const Member = &.{},
     };
-    const answer = try system_read(ctx, Answer, family.list, "{}");
+    const answer = try system_read(ctx, Answer, family.list, struct {}{});
 
     if (answer.dimensions.len > model_dimension.dimensions_max) {
         return error.Invalid;
@@ -276,11 +276,14 @@ pub fn shown_of(
     const Answer = struct {
         shown: []const Shown = &.{},
     };
-    const input = std.json.Stringify.valueAlloc(ctx.arena, .{
+    const Asked = struct {
+        type: []const u8,
+        id: []const u8,
+    };
+    const answer = try system_read(ctx, Answer, family.shown, Asked{
         .type = type_name,
         .id = id,
-    }, .{}) catch return error.OutOfMemory;
-    const answer = try system_read(ctx, Answer, family.shown, input);
+    });
 
     return answer.shown;
 }
@@ -347,10 +350,9 @@ fn system_read(
     ctx: *Ctx,
     comptime Answer: type,
     operation: []const u8,
-    input: []const u8,
+    input: anytype,
 ) Error!Answer {
     std.debug.assert(operation.len > 0);
-    std.debug.assert(input.len > 0);
 
     // On the request's own context: a copy would set aside a scratch of its own on every
     // call.
@@ -359,12 +361,8 @@ fn system_read(
     ctx.caller = .system;
     defer ctx.caller = saved;
 
-    const json = try registry.SDK.call_json(ctx, operation, input);
-
-    return std.json.parseFromSliceLeaky(Answer, ctx.arena, json, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch error.Invalid;
+    // Asked with the struct, answered in one: no JSON, compiled in or installed.
+    return registry.SDK.call_named(ctx, operation, @TypeOf(input), Answer, input);
 }
 
 /// The dimension a read names `name`: by its own name, else by its read option's.
@@ -455,7 +453,7 @@ pub fn values_of(ctx: *Ctx, dimension: Setting) Error![]const Value {
     const Answer = struct {
         values: []const Value = &.{},
     };
-    const answer = try system_read(ctx, Answer, dimension.list, "{}");
+    const answer = try system_read(ctx, Answer, dimension.list, struct {}{});
 
     if (answer.values.len > values_max) {
         return error.Invalid;

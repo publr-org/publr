@@ -4,6 +4,7 @@ const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
 const types = @import("../content_type.zig");
 const records = @import("../record.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -27,9 +28,7 @@ pub fn published(ctx: *Ctx, handle: []const u8, document: []const u8) Error!reco
 
     var created = try registry.SDK.dispatch(ctx, records.Create, .{
         .type = handle,
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(ctx.arena, document),
     });
     const moved = try registry.SDK.dispatch(ctx, records.Publish, .{
         .id = created.id,

@@ -109,9 +109,7 @@ pub const Get = struct {
 
         return .{
             .name = in.name,
-            .values = if (held) |found| found.document else .{
-                .text = "{}",
-            },
+            .values = if (held) |found| found.document else .example_of("{}"),
         };
     }
 };

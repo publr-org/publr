@@ -261,16 +261,16 @@ pub const Window = struct {
     sort: []const u8 = "",
     /// Whose accounts: a type's (`customer`), or staff's when empty.
     user_type: []const u8 = "",
-    /// The roles the types of user give, a JSON list: an account holding a type and none
-    /// but these is not staff.
-    type_roles: []const u8 = "[]",
+    /// The roles the types of user give: an account holding a type and none but these is not
+    /// staff.
+    type_roles: []const []const u8 = &.{},
     /// Only the accounts holding this role, staff or not; every account when empty.
     role: []const u8 = "",
 };
 
 const staff = "(NOT EXISTS (SELECT 1 FROM user_types WHERE user_types.user_id = users.id) " ++
     "OR EXISTS (SELECT 1 FROM user_roles WHERE user_roles.user_id = users.id " ++
-    "AND user_roles.role NOT IN (SELECT value FROM json_each(?6))))";
+    "AND user_roles.role NOT IN carray(?6)))";
 const of_type = "EXISTS (SELECT 1 FROM user_types WHERE user_types.user_id = users.id " ++
     "AND user_types.user_type = ?5)";
 const holding = "EXISTS (SELECT 1 FROM user_roles WHERE user_roles.user_id = users.id " ++
@@ -304,7 +304,7 @@ pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Err
     try select.bind_int(3, window.offset);
     try select.bind_text(4, sort);
     try select.bind_text(5, window.user_type);
-    try select.bind_text(6, window.type_roles);
+    try select.bind_texts(6, window.type_roles);
     try select.bind_text(7, window.role);
 
     var users: std.ArrayList(User) = .empty;
@@ -328,7 +328,7 @@ pub fn count_matching(connection: *db.Db, window: Window) db.Error!u32 {
 
     try select.bind_text(1, window.query);
     try select.bind_text(5, window.user_type);
-    try select.bind_text(6, window.type_roles);
+    try select.bind_texts(6, window.type_roles);
     try select.bind_text(7, window.role);
 
     std.debug.assert(try select.step());

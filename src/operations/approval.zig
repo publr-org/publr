@@ -69,6 +69,7 @@ pub fn divert(ctx: *Ctx, plugin: []const u8, request: Request, choice: Choice) E
         .conversation_id = conversation orelse "",
         .session_id = device.session,
     }, ctx.now_ms);
+    // JSON at the edge: the `plugin.set_grant` input the approval keeps, stored.
     const input = std.json.Stringify.valueAlloc(ctx.arena, .{
         .name = plugin,
         .key = choice.key,
@@ -373,14 +374,15 @@ fn take_back(ctx: *Ctx, id: []const u8) Error!Get.Out {
             continue;
         }
 
-        const input = std.json.Stringify.valueAlloc(ctx.arena, .{
+        const Revoke = grants_public.Revoke;
+        const input: Revoke.In = .{
             .name = item.plugin,
             .key = item.key,
-        }, .{}) catch return error.OutOfMemory;
+        };
 
         ctx.failure = null;
 
-        _ = registry.SDK.call_json(ctx, "plugin.revoke", input) catch |err| {
+        _ = registry.SDK.call_named(ctx, Revoke.name, Revoke.In, Revoke.Out, input) catch |err| {
             const why = if (ctx.failure) |failure| failure.message else @errorName(err);
 
             try approvals.settle(ctx.db, row.id, @intCast(item.position), .failed, why);

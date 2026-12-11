@@ -266,15 +266,11 @@ test "money: amounts per currency, any ISO 4217 one while no plugin names the si
 
     const cheap = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "product",
-        .document = .{
-            .text = "{\"title\":\"Cheap\",\"price\":{\"GBP\":850,\"JPY\":1500}}",
-        },
+        .document = .example_of("{\"title\":\"Cheap\",\"price\":{\"GBP\":850,\"JPY\":1500}}"),
     });
     const dear = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "product",
-        .document = .{
-            .text = "{\"title\":\"Dear\",\"price\":{\"GBP\":2400}}",
-        },
+        .document = .example_of("{\"title\":\"Dear\",\"price\":{\"GBP\":2400}}"),
     });
 
     for ([_][]const u8{ cheap.id, dear.id }) |id| {
@@ -286,7 +282,13 @@ test "money: amounts per currency, any ISO 4217 one while no plugin names the si
     const got = try registry.SDK.dispatch(&system, records.Get, .{
         .id = cheap.id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"JPY\":1500") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "\"JPY\":1500",
+        ) != null,
+    );
 
     const found = try registry.SDK.dispatch(&system, records.List, .{
         .type = "product",
@@ -297,9 +299,7 @@ test "money: amounts per currency, any ISO 4217 one while no plugin names the si
 
     const not_iso = registry.SDK.dispatch(&system, records.Create, .{
         .type = "product",
-        .document = .{
-            .text = "{\"title\":\"Odd\",\"price\":{\"ABC\":1}}",
-        },
+        .document = .example_of("{\"title\":\"Odd\",\"price\":{\"ABC\":1}}"),
     });
     try std.testing.expectError(error.Invalid, not_iso);
 

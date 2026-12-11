@@ -109,9 +109,9 @@ pub const Change = struct {
 /// How many entries are read for each change shown: repeats fold into one.
 const changes_read_factor: u32 = 8;
 
-/// The newest changes to the site among the `names` (a JSON array of operations), up to
+/// The newest changes to the site among the operations `names`, up to
 /// `limit`: the same change made again and again is one. For administrators, as `List` is.
-pub fn recent_changes(ctx: *Ctx, names: []const u8, limit: u32) Error![]const Change {
+pub fn recent_changes(ctx: *Ctx, names: []const []const u8, limit: u32) Error![]const Change {
     std.debug.assert(limit > 0 and limit <= store.activity.list_max / changes_read_factor);
     std.debug.assert(names.len > 0);
 
@@ -436,15 +436,12 @@ pub fn input_of(ctx: *Ctx, logged: []const u8) Error!?sdk.operation.Json {
         return null;
     }
 
+    // A logged input cut short is no JSON: kept as the text it is.
     if (logged[0] == '{' or logged[0] == '[') {
-        return .{
-            .text = logged,
-        };
+        return try sdk.operation.Json.from_form(ctx.arena, logged);
     }
 
-    return .{
-        .text = try sdk.stringify(ctx.arena, logged),
-    };
+    return try sdk.operation.Json.of(ctx.arena, logged);
 }
 
 fn masked_input(ctx: *Ctx, entry: *const Entry) Error![]const u8 {
@@ -496,6 +493,7 @@ fn sealed_record(ctx: *Ctx, entry: *const Entry) Error!bool {
     }
 
     const json = std.json;
+    // JSON at the edge: the call's input as the activity log keeps it.
     const parsed = json.parseFromSliceLeaky(json.Value, ctx.arena, entry.input, .{}) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else true;
     };
@@ -714,12 +712,14 @@ fn listed(names: []const []const u8, name: []const u8) bool {
 pub fn json_of(ctx: *Ctx, names: []const []const u8) Error![]const u8 {
     std.debug.assert(names.len <= sdk.trail.events_max);
 
+    // JSON at the edge: the names as the activity and error logs store them.
     return std.json.Stringify.valueAlloc(ctx.arena, names, .{}) catch error.OutOfMemory;
 }
 
 pub fn names_of(ctx: *Ctx, text: []const u8) Error![]const []const u8 {
     std.debug.assert(text.len > 0);
 
+    // JSON at the edge: the names as a log entry stored them.
     return std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, text, .{}) catch &.{};
 }
 
@@ -799,18 +799,14 @@ test "logs: a write and what it set off, secrets masked, failures apart, never c
     });
     const created = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"One\"}",
-        },
+        .document = .example_of("{\"title\":\"One\"}"),
     });
     _ = try registry.SDK.dispatch(&system, records.Publish, .{
         .id = created.id,
     });
     _ = try registry.SDK.dispatch(&system, records.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Two\"}",
-        },
+        .document = .example_of("{\"title\":\"Two\"}"),
     });
     _ = try registry.SDK.dispatch(&system, records.Publish, .{
         .id = created.id,
@@ -844,16 +840,14 @@ test "logs: a write and what it set off, secrets masked, failures apart, never c
     const made = try registry.SDK.dispatch(&system, List, .{
         .operation = "user.create",
     });
-    const logged_input = made.entries[0].input.?.text;
+    const logged_input = (try made.entries[0].input.?.to_text(std.heap.page_allocator));
 
     try std.testing.expect(std.mem.indexOf(u8, logged_input, "horse") == null);
     try std.testing.expect(std.mem.indexOf(u8, logged_input, model.secret.mark) != null);
 
     const broken = registry.SDK.dispatch(&system, records.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":7}",
-        },
+        .document = .example_of("{\"title\":7}"),
     });
     try std.testing.expectError(error.Invalid, broken);
 

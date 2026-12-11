@@ -21,6 +21,28 @@ pub fn parse(
     std.debug.assert(args.len <= cli.args_max);
 
     var object: std.json.ObjectMap = .empty;
+
+    try fill(arena, found, args, problem, &object);
+
+    return std.json.Stringify.valueAlloc(arena, std.json.Value{
+        .object = object,
+    }, .{}) catch {
+        return error.OutOfMemory;
+    };
+}
+
+/// The flags read into `object` by the manifest's fields, beside what it holds already (a
+/// form's kept files); refused with the words a compiled-in operation's are.
+pub fn fill(
+    arena: std.mem.Allocator,
+    found: sdk.sandboxed_plugins.Operation,
+    args: []const []const u8,
+    problem: *cli.Problem,
+    object: *std.json.ObjectMap,
+) Error!void {
+    std.debug.assert(found.fields.len <= sdk.operation.fields_max);
+    std.debug.assert(args.len <= cli.args_max);
+
     var index: u32 = 0;
 
     while (index < args.len) : (index += 2) {
@@ -59,12 +81,6 @@ pub fn parse(
             return error.Invalid;
         }
     }
-
-    return std.json.Stringify.valueAlloc(arena, std.json.Value{
-        .object = object,
-    }, .{}) catch {
-        return error.OutOfMemory;
-    };
 }
 
 fn field_named(fields: []const Field, name: []const u8) ?Field {

@@ -48,14 +48,10 @@ pub const Query = struct {
     };
     pub const example: In = .{
         .query = "*[_type == \"post\" && slug == $slug][0]{ title }",
-        .params = .{
-            .text = "{\"slug\":\"hello-world\"}",
-        },
+        .params = .example_of("{\"slug\":\"hello-world\"}"),
     };
     pub const example_out: Out = .{
-        .result = .{
-            .text = "{\"title\":\"Hello, world\"}",
-        },
+        .result = .example_of("{\"title\":\"Hello, world\"}"),
     };
     pub const field_docs: operation.Docs(In) = .{
         .query = "The GROQ query",

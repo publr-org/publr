@@ -188,12 +188,12 @@ pub fn Of(comptime Domain: type) type {
             documents: []Value,
         };
 
-        /// One record's document read in `wanted`, its title and slug from it; not found
-        /// where it holds itself back. Read once, written once.
+        /// One record's document read in `wanted`, in place, its title and slug from it;
+        /// not found where it holds itself back.
         pub fn resolve_one(
             ctx: *Ctx,
             record: *Record,
-            text: *[]const u8,
+            document: *Value,
             wanted: []const Pair,
         ) Error!void {
             std.debug.assert(record.type_id.len > 0);
@@ -202,16 +202,22 @@ pub fn Of(comptime Domain: type) type {
             const row = try definitions.find(ctx, record.type_id) orelse return error.NotFound;
             var out: [dimension.dimensions_max]Pair = undefined;
             const read = read_as(ctx, record.*, wanted, &out) orelse return error.NotFound;
-            const json = @import("../../lib/json.zig");
-            const parsed = json.parse(Value, ctx.arena, text.*, .{}) catch |err| {
-                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
-            };
-            const resolved = try dimension.resolve.resolve(ctx.arena, row.def.fields, parsed, read);
+
+            // A type no field of which varies reads the same in every combination: its
+            // document, title and slug stay as they are, never read and written again.
+            if (!dimension.resolve.varies(row.def.fields)) {
+                return;
+            }
+
+            const resolved = try dimension.resolve.resolve(
+                ctx.arena,
+                row.def.fields,
+                document.*,
+                read,
+            );
 
             retitle(row.def, record, resolved);
-            text.* = std.json.Stringify.valueAlloc(ctx.arena, resolved, .{}) catch {
-                return error.OutOfMemory;
-            };
+            document.* = resolved;
         }
 
         /// The record's title and slug as its resolved document has them.

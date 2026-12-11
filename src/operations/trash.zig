@@ -604,9 +604,7 @@ test "a trashed settings record shows in the trash and leaves room for a new one
     });
     const document: records.Create.In = .{
         .type = "website",
-        .document = .{
-            .text = "{\"hero_title\":\"Welcome\"}",
-        },
+        .document = .example_of("{\"hero_title\":\"Welcome\"}"),
     };
     const first = try SDK.dispatch(&admin, records.Create, document);
     try std.testing.expectError(error.Conflict, SDK.dispatch(&admin, records.Create, document));

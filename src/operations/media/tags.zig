@@ -10,6 +10,7 @@ const store = @import("../../store.zig");
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
 const TagRef = @import("edit.zig").TagRef;
+const Json = @import("../../publr/operation.zig").Json;
 
 pub const tags_max: u32 = 64;
 pub const name_len_max: u32 = 64;
@@ -94,15 +95,11 @@ fn create(ctx: *Ctx, wanted: []const u8) Error![]const u8 {
     const Document = struct {
         name: []const u8,
     };
-    const document = std.json.Stringify.valueAlloc(ctx.arena, Document{
-        .name = wanted,
-    }, .{}) catch
-        return error.OutOfMemory;
     const created = try term.published(ctx, .{
         .taxonomy = model.media.tags_handle,
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.document(ctx.arena, Document{
+            .name = wanted,
+        }),
     });
 
     std.debug.assert(created.id.len > 0);

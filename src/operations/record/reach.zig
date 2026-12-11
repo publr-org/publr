@@ -9,6 +9,7 @@ const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const record_operations = @import("../record.zig");
 const access_read = @import("../access/read.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -269,17 +270,13 @@ test "an app reaches its own types, the ones shared with it and Global ones" {
     const document = "{\"title\":\"Item\"}";
     const kept = try SDK.dispatch(&system, record_operations.Create, .{
         .type = "supplier",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, document),
     });
 
     for ([_][]const u8{ "post", "stock" }) |handle| {
         _ = try SDK.dispatch(&system, record_operations.Create, .{
             .type = handle,
-            .document = .{
-                .text = document,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, document),
         });
     }
 
@@ -297,9 +294,7 @@ test "an app reaches its own types, the ones shared with it and Global ones" {
     }));
     try std.testing.expectError(error.NotFound, SDK.dispatch(&site, record_operations.Create, .{
         .type = "supplier",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, document),
     }));
 
     for ((try SDK.dispatch(&site, types.List, .{})).types) |summary| {
@@ -340,15 +335,11 @@ test "an app's plugins: a type another plugin owns is out of reach, the project'
     const document = "{\"title\":\"Mine\"}";
     const bought = try SDK.dispatch(&system, record_operations.Create, .{
         .type = "order",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, document),
     });
     _ = try SDK.dispatch(&system, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, document),
     });
 
     var site = harness.ctx(.{
@@ -421,9 +412,7 @@ test "reach: why a reference stands restricted, and when nothing stands in the w
     for ([_][]const u8{ "stock", "supplier", "assessment", "post" }, 0..) |handle, index| {
         ids[index] = (try SDK.dispatch(&system, record_operations.Create, .{
             .type = handle,
-            .document = .{
-                .text = document,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, document),
         })).id;
         _ = try SDK.dispatch(&system, record_operations.Publish, .{
             .id = ids[index],
@@ -432,9 +421,7 @@ test "reach: why a reference stands restricted, and when nothing stands in the w
 
     ids[4] = (try SDK.dispatch(&system, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, document),
     })).id;
     _ = try SDK.dispatch(&system, record_operations.Delete, .{
         .id = ids[3],

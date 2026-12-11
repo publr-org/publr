@@ -13,7 +13,8 @@ const Ctx = sdk.Ctx;
 const Error = sdk.Error;
 const Declared = sign_in.Declared;
 
-/// Runs `operation`, one of `provider`'s steps, with `input`, and reads its answer as `Out`.
+/// Runs `operation`, one of `provider`'s steps, with `input`, and reads its answer as `Out`:
+/// asked with the struct and answered in one, whether the plugin is compiled in or installed.
 pub fn call(
     ctx: *Ctx,
     provider: Declared,
@@ -25,14 +26,45 @@ pub fn call(
     std.debug.assert(operation.len > provider.plugin.len);
     std.debug.assert(std.mem.startsWith(u8, operation, provider.plugin));
 
-    const arena = ctx.arena;
-    const json = sdk.stringify(arena, input) catch return error.OutOfMemory;
-    const output = try answer_of(ctx, provider.plugin, operation, json);
+    if (ctx.sign_in_stand_in) |stand_in| {
+        return stood_in(ctx, stand_in, provider, operation, In, input, Out);
+    }
 
-    return std.json.parseFromSliceLeaky(Out, arena, output, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch {
+    var system = ctx.*;
+
+    system.caller = .system;
+    system.plugin = provider.plugin;
+    system.plugin_code = false;
+    system.app_plugins = null;
+    system.reads = null;
+
+    const output = try registry.SDK.call_named(&system, operation, In, Out, input);
+
+    ctx.next_operation_id = system.next_operation_id;
+    ctx.failure = system.failure;
+
+    return output;
+}
+
+/// What a test's stand-in answers in place of the plugin: it takes and answers a value.
+fn stood_in(
+    ctx: *Ctx,
+    stand_in: *const sdk.context.SignInStandIn,
+    provider: Declared,
+    operation: []const u8,
+    comptime In: type,
+    input: In,
+    comptime Out: type,
+) Error!Out {
+    std.debug.assert(operation.len > provider.plugin.len);
+
+    const arena = ctx.arena;
+    const given = try sdk.operation.Json.of(arena, input);
+    const output = stand_in.answer(stand_in.context, arena, operation, given) catch |err| {
+        return if (err == error.BadCredentials) error.BadCredentials else error.Unavailable;
+    };
+
+    return output.as(Out, arena) catch {
         std.log.warn("sign-in provider {s}: {s} answered something else", .{
             provider.name,
             operation,
@@ -40,37 +72,6 @@ pub fn call(
 
         return error.Unavailable;
     };
-}
-
-fn answer_of(
-    ctx: *Ctx,
-    plugin: []const u8,
-    operation: []const u8,
-    json: []const u8,
-) Error![]const u8 {
-    std.debug.assert(plugin.len > 0);
-    std.debug.assert(json.len > 0);
-
-    if (ctx.sign_in_stand_in) |stand_in| {
-        return stand_in.answer(stand_in.context, ctx.arena, operation, json) catch |err| {
-            return if (err == error.BadCredentials) error.BadCredentials else error.Unavailable;
-        };
-    }
-
-    var system = ctx.*;
-
-    system.caller = .system;
-    system.plugin = plugin;
-    system.plugin_code = false;
-    system.app_plugins = null;
-    system.reads = null;
-
-    const output = try registry.SDK.call_json(&system, operation, json);
-
-    ctx.next_operation_id = system.next_operation_id;
-    ctx.failure = system.failure;
-
-    return output;
 }
 
 /// The provider's `exchange`: who `callback` stands for, within `limit_ms`, only its own

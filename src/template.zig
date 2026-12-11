@@ -449,6 +449,7 @@ fn is_error_page(rel: []const u8) bool {
 // ---- tests -------------------------------------------------------------------------
 
 const testing = std.testing;
+const tree_writer = @import("publr/json_tree_writer.zig");
 
 test {
     testing.refAllDecls(@This());
@@ -970,37 +971,65 @@ pub const TestContext = struct {
 
         pub fn javascript_value(data: Data, arena: std.mem.Allocator) !std.json.Value {
             std.debug.assert(data.rows.len <= 65536);
-            var rows: std.ArrayList(struct {
-                content: []const u8,
-            }) = .empty;
 
-            for (data.rows) |text| {
-                try rows.append(arena, .{
-                    .content = text,
+            // Built as the tree the host reads, no text between.
+            var related: std.json.Array = .init(arena);
+            var rows: std.json.Array = .init(arena);
+            var price: std.json.ObjectMap = .empty;
+            var document: std.json.ObjectMap = .empty;
+
+            for (data.related) |id| {
+                try related.append(.{
+                    .string = id,
                 });
             }
 
-            const text = try std.json.Stringify.valueAlloc(arena, .{
-                .title = data.title,
-                .slug = data.slug,
-                .content = data.content,
-                .excerpt = "an excerpt",
-                .related = data.related,
-                .rows = rows.items,
-                .price = .{
-                    .GBP = 925,
-                },
-            }, .{
-                .emit_null_optional_fields = false,
+            for (data.rows) |text| {
+                var row: std.json.ObjectMap = .empty;
+
+                try row.put(arena, "content", .{
+                    .string = text,
+                });
+                try rows.append(.{
+                    .object = row,
+                });
+            }
+
+            try price.put(arena, "GBP", .{
+                .integer = 925,
             });
-            return (try std.json.parseFromSlice(
-                std.json.Value,
-                arena,
-                text,
-                .{
-                    .allocate = .alloc_always,
-                },
-            )).value;
+
+            if (data.title) |title| {
+                try document.put(arena, "title", .{
+                    .string = title,
+                });
+            }
+
+            if (data.slug) |slug| {
+                try document.put(arena, "slug", .{
+                    .string = slug,
+                });
+            }
+
+            try document.put(arena, "content", .{
+                .string = data.content,
+            });
+            try document.put(arena, "excerpt", .{
+                .string = "an excerpt",
+            });
+            try document.put(arena, "related", .{
+                .array = related,
+            });
+            try document.put(arena, "rows", .{
+                .array = rows,
+            });
+            try document.put(arena, "price", .{
+                .object = price,
+            });
+
+            return .{
+                .object = document,
+            };
         }
 
         pub fn getCurrencies(data: Data, key: []const u8) []const []const u8 {
@@ -1323,10 +1352,12 @@ pub const TestContext = struct {
         return ctx.address;
     }
 
-    pub fn languages_json(ctx: *const TestContext) ![]const u8 {
-        _ = ctx;
+    pub fn languages(ctx: *const TestContext) !std.json.Value {
+        std.debug.assert(ctx.address.len == 0 or ctx.address[0] != '/');
 
-        return "[]";
+        return .{
+            .array = .init(ctx.arena),
+        };
     }
 
     pub fn now(ctx: *const TestContext) i64 {
@@ -1372,31 +1403,49 @@ pub const TestContext = struct {
     }
 
     /// The posts' titles, newest first: what `*[_type == "post"]{ title }` answers here.
-    pub fn run_query(ctx: *const TestContext, groq: []const u8, params: []const u8) ![]const u8 {
-        _ = ctx;
-
+    pub fn run_query(
+        ctx: *const TestContext,
+        groq: []const u8,
+        params: std.json.Value,
+    ) !std.json.Value {
         std.debug.assert(groq.len > 0);
-        std.debug.assert(params.len > 0);
+        std.debug.assert(params != .number_string);
 
-        return "[{\"title\":\"Second <post>\"},{\"title\":\"First\"}]";
+        const Titled = struct {
+            title: []const u8,
+        };
+
+        return tree_writer.of(ctx.arena, [_]Titled{
+            .{
+                .title = "Second <post>",
+            },
+            .{
+                .title = "First",
+            },
+        });
     }
 
     /// One public file, `m1`: what a media field holding that id shows.
-    pub fn media(ctx: *const TestContext, id: []const u8) !?[]const u8 {
-        _ = ctx;
-
+    pub fn media(ctx: *const TestContext, id: []const u8) !?std.json.Value {
         std.debug.assert(id.len > 0);
 
         if (!std.mem.eql(u8, id, "m1")) {
             return null;
         }
 
-        return "{\"url\":\"/media/2026/10/pancakes.png\",\"alt\":\"Pancakes\"}";
+        return try tree_writer.of(ctx.arena, .{
+            .url = "/media/2026/10/pancakes.png",
+            .alt = "Pancakes",
+        });
     }
 
-    pub fn call_with(ctx: *const TestContext, operation: []const u8, input: []const u8) !Entry {
+    pub fn call_with(
+        ctx: *const TestContext,
+        operation: []const u8,
+        input: std.json.Value,
+    ) !Entry {
         std.debug.assert(operation.len > 0);
-        std.debug.assert(input.len <= 1 << 20);
+        std.debug.assert(input != .number_string);
 
         // A plugin's answer and its words for a failure, as hostile as they come: the page
         // prints them escaped.

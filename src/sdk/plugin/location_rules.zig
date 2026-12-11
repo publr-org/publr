@@ -66,30 +66,23 @@ pub fn installed(id: []const u8, label: []const u8) field_group.PluginRule {
 fn installed_values(ctx: *anyopaque, id: []const u8) []const []const u8 {
     const inner: *sdk.Ctx = @ptrCast(@alignCast(ctx));
     const sandboxed = inner.sandboxed_plugins orelse return &.{};
-    const answered = sandboxed.extra(inner, .rule_values, id, "{}") catch return &.{};
-
     std.debug.assert(id.len > 0);
 
-    return std.json.parseFromSliceLeaky([]const []const u8, inner.arena, answered, .{
-        .allocate = .alloc_always,
-    }) catch &.{};
+    return sandboxed.extra(inner, .rule_values, id, struct {}, []const []const u8, .{}) catch &.{};
 }
 
 fn installed_matches(ctx: *anyopaque, target: Target, rule: conditions.Rule) bool {
     const inner: *sdk.Ctx = @ptrCast(@alignCast(ctx));
     const sandboxed = inner.sandboxed_plugins orelse return false;
-    const input = sdk.stringify(inner.arena, Asked{
+    std.debug.assert(target.id.len > 0);
+
+    return sandboxed.extra(inner, .rule_matches, rule.field, Asked, bool, .{
         .target = target,
         .rule = .{
             .operator = rule.operator,
             .value = rule.value,
         },
-    }) catch return false;
-    const answered = sandboxed.extra(inner, .rule_matches, rule.field, input) catch return false;
-
-    std.debug.assert(target.id.len > 0);
-
-    return std.mem.eql(u8, answered, "true");
+    }) catch false;
 }
 
 /// What an installed rule's `matches` is handed.

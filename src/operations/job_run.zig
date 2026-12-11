@@ -39,10 +39,11 @@ pub const Run = struct {
 
         const named = try named_job(ctx, in.job);
         const answers = try answers_of(ctx, in.fetched);
+        // JSON at the edge: the input as the job queue stores and matches it.
         const input = if (named.declared.schedule.len > 0)
             job_results.scheduled_input
         else
-            in.input.text;
+            try in.input.to_text(ctx.arena);
 
         if (input.len == 0 or input.len > store.job_queue.input_bytes_max) {
             return error.Invalid;

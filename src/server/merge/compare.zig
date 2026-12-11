@@ -208,6 +208,7 @@ fn media_row(arena: std.mem.Allocator, state: []const u8) !?MediaRow {
         return null;
     }
 
+    // JSON at the edge: the record's canonical state, as merge keeps it in `merge_states`.
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, state, .{});
     const found = units.rows_in(parsed, "media");
 
@@ -291,6 +292,7 @@ test "a file's change says what comes, what goes, and nothing when only its word
 }
 
 fn files_changed(arena: std.mem.Allocator, base: []const u8, theirs: []const u8) !u32 {
+    // JSON at the edge: both canonical states, as merge keeps them in `merge_states`.
     const parse = std.json.parseFromSliceLeaky;
     const before = try units.entries_in(arena, if (base.len == 0)
         null

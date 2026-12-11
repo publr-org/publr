@@ -445,6 +445,7 @@ const Answerers = struct {
 
         const Script = []const ai.Response;
 
+        // JSON at the edge: the scripted answers read from a file on disk.
         answerers.scripted.responses = try std.json.parseFromSliceLeaky(Script, arena, text, .{
             .ignore_unknown_fields = true,
             .allocate = .alloc_always,
@@ -752,14 +753,14 @@ const Reporter = struct {
             return;
         }
 
-        const input = if (call.input) |value|
-            try std.json.Stringify.valueAlloc(arena, value, .{})
-        else
-            "";
         var hasher = std.hash.Wyhash.init(0);
 
         hasher.update(call.name orelse "");
-        hasher.update(input);
+
+        if (call.input) |value| {
+            hash_value(&hasher, value);
+        }
+
         hasher.update(answer.output[0..@min(answer.output.len, 512)]);
 
         const hash = hasher.final();
@@ -971,6 +972,7 @@ fn with_fields(
     }
 
     const document = document_of(words) orelse return shown;
+    // JSON at the edge: the document the model wrote as an argument of its command.
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, document, .{}) catch {
         return shown;
     };
@@ -989,6 +991,43 @@ fn with_fields(
         .label = shown.label,
         .href = try std.fmt.allocPrint(arena, "{s}#fields={s}", .{ shown.href, joined }),
     };
+}
+
+/// A tool call's input folded into `hasher` as it lies: kinds, keys and values in order.
+fn hash_value(hasher: *std.hash.Wyhash, value: std.json.Value) void {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    const kind: u8 = @backingInt(std.meta.activeTag(value));
+
+    hasher.update(&.{kind});
+
+    switch (value) {
+        .null => {},
+        .bool => |flag| hasher.update(&.{@intFromBool(flag)}),
+        .integer => |number| hasher.update(std.mem.asBytes(&number)),
+        .float => |number| hasher.update(std.mem.asBytes(&number)),
+        .string, .number_string => |text| {
+            hasher.update(std.mem.asBytes(&text.len));
+            hasher.update(text);
+        },
+        .array => |list| {
+            hasher.update(std.mem.asBytes(&list.items.len));
+
+            for (list.items) |item| {
+                hash_value(hasher, item);
+            }
+        },
+        .object => |map| {
+            var entries = map.iterator();
+
+            hasher.update(std.mem.asBytes(&map.count()));
+
+            while (entries.next()) |entry| {
+                hasher.update(entry.key_ptr.*);
+                hash_value(hasher, entry.value_ptr.*);
+            }
+        },
+    }
 }
 
 /// The `--document` a command's words carry.

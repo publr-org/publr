@@ -30,7 +30,10 @@ pub const Loaded = struct {
     gpa: std.mem.Allocator,
     bytes: []u8,
     manifest: sandboxed_plugin.Manifest,
-    module: wasm.Module,
+    /// Its module, compiled from `bytes` the first time an instance is made: a command
+    /// that never calls the plugin never compiles it.
+    module: ?wasm.Module = null,
+    runtime: *wasm.Runtime,
     instance: ?wasm.Instance = null,
     result_offset: u32 = 0,
     /// Calls running on the instance now: more than one while a call nests (the plugin's
@@ -58,15 +61,53 @@ pub const Loaded = struct {
     /// Given to this server alone (`serve --plugin`): its records live in this memory.
     transient: ?*@import("transient.zig").Transient = null,
 
-    /// Loads a stored row and its module. `bytes` become the plugin's; on error, freed.
+    /// What a plugin loads from: an installed one's stored row, or one given to this server
+    /// alone, what it is granted already values (`Given`).
+    pub const From = union(enum) {
+        stored: store.sandboxed_plugins.Row,
+        given: Given,
+
+        pub fn name(from: From) []const u8 {
+            const named = switch (from) {
+                .stored => |row| row.name,
+                .given => |given| given.name,
+            };
+
+            std.debug.assert(named.len <= sandboxed_plugin.name_len_max);
+
+            return named;
+        }
+
+        /// Its manifest, JSON: as stored, or as its module carries it.
+        pub fn manifest(from: From) []const u8 {
+            const text = switch (from) {
+                .stored => |row| row.manifest,
+                .given => |given| given.manifest,
+            };
+
+            std.debug.assert(text.len > 0);
+
+            return text;
+        }
+    };
+
+    /// A plugin not stored (`transient.zig`): what it is granted as values, which outlive it.
+    pub const Given = struct {
+        name: []const u8,
+        manifest: []const u8,
+        granted: []const []const u8,
+        grants: []const model.permission.Held,
+    };
+
+    /// Loads a plugin and its module. `bytes` become the plugin's; on error, freed.
     pub fn init(
         loaded: *Loaded,
         gpa: std.mem.Allocator,
         runtime: *wasm.Runtime,
-        row: store.sandboxed_plugins.Row,
+        from: From,
         bytes: []u8,
     ) !void {
-        std.debug.assert(row.name.len > 0);
+        std.debug.assert(from.name().len > 0);
         std.debug.assert(bytes.len > 0);
 
         loaded.* = .{
@@ -74,7 +115,7 @@ pub const Loaded = struct {
             .gpa = gpa,
             .bytes = bytes,
             .manifest = undefined,
-            .module = undefined,
+            .runtime = runtime,
             .granted = &.{},
             .held = &.{},
             .own_types = &.{},
@@ -88,36 +129,51 @@ pub const Loaded = struct {
             .allocate = .alloc_always,
             .ignore_unknown_fields = true,
         };
+        const manifest_text = try arena.dupe(u8, from.manifest());
 
-        const manifest_text = try arena.dupe(u8, row.manifest);
-        const granted_text = try arena.dupe(u8, row.granted);
-        const grants_text = try arena.dupe(u8, row.grants);
-        const Held = model.permission.Held;
-
+        // The manifest, stored in the plugin's `sandboxed_plugins` row or in its module file.
+        // JSON at the edge: the manifest as stored or as the module carries it.
         loaded.manifest = try json.parse(sandboxed_plugin.Manifest, arena, manifest_text, options);
         try sandboxed_plugin.resolve_shapes(arena, &loaded.manifest);
 
         if (model.connections.declared_problem(loaded.manifest.secrets)) |wrong| {
-            std.log.err("plugin {s}: {s}", .{ row.name, wrong });
+            std.log.err("plugin {s}: {s}", .{ from.name(), wrong });
 
             return error.InvalidManifest;
         }
 
-        loaded.granted = try json.parse([]const []const u8, arena, granted_text, options);
+        const given = switch (from) {
+            .stored => |row| try granted_of(arena, row),
+            .given => |values| values,
+        };
+
+        loaded.granted = given.granted;
         loaded.held = try sandboxed_plugin.held_now(
             arena,
             loaded.manifest.permissions,
             loaded.granted,
-            try json.parse([]const Held, arena, grants_text, options),
+            given.grants,
         );
         loaded.limits = sandboxed_plugin.effective_limits(loaded.manifest.limits, loaded.granted);
         loaded.own_types = try own_types_of(arena, &loaded.manifest);
+    }
 
-        var problem: wasm.Problem = .{};
+    /// What a stored row says was granted, read in `arena`.
+    fn granted_of(arena: std.mem.Allocator, row: store.sandboxed_plugins.Row) !Given {
+        const options: std.json.ParseOptions = .{
+            .allocate = .alloc_always,
+            .ignore_unknown_fields = true,
+        };
 
-        loaded.module = wasm.Module.load(runtime, bytes, &problem) catch |err| {
-            std.log.err("plugin {s}: {s}", .{ row.name, problem.text() });
-            return err;
+        std.debug.assert(row.name.len > 0);
+
+        return .{
+            .name = row.name,
+            .manifest = row.manifest,
+            // JSON at the edge: what was granted, stored in the plugin's row.
+            .granted = try json.parse([]const []const u8, arena, row.granted, options),
+            // JSON at the edge: the grants held, stored in the plugin's row.
+            .grants = try json.parse([]const model.permission.Held, arena, row.grants, options),
         };
     }
 
@@ -126,7 +182,11 @@ pub const Loaded = struct {
         std.debug.assert(loaded.manifest.name.len > 0);
 
         loaded.drop_instance();
-        loaded.module.unload();
+
+        if (loaded.module) |*module| {
+            module.unload();
+        }
+
         loaded.gpa.free(loaded.bytes);
         loaded.arena_state.deinit();
     }
@@ -155,8 +215,16 @@ pub const Loaded = struct {
         }
 
         var problem: wasm.Problem = .{};
+
+        if (loaded.module == null) {
+            loaded.module = wasm.Module.load(loaded.runtime, loaded.bytes, &problem) catch |err| {
+                std.log.err("plugin {s}: {s}", .{ loaded.name(), problem.text() });
+                return err;
+            };
+        }
+
         var instance = wasm.Instance.init(
-            &loaded.module,
+            &loaded.module.?,
             loaded.limits.memory_mib * 16,
             &problem,
             .{

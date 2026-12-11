@@ -8,6 +8,7 @@ const pages = @import("pages.zig");
 const model = @import("../../../model/sandboxed_plugin.zig");
 const manifest_module = @import("../../../sdk/plugin/manifest.zig");
 const contract = @import("../../../model/contract.zig");
+const Json = @import("../../../publr/operation.zig").Json;
 
 const Session = admin.Session;
 const Error = admin.Error;
@@ -170,12 +171,18 @@ fn spoken_rows(
 fn answered(session: *Session, operation: []const u8) Error!?std.json.Value {
     std.debug.assert(operation.len > 0);
 
-    const read = registry.SDK.call_json(&session.ctx, operation, "{}") catch |err| {
+    const read = registry.SDK.call_named(
+        &session.ctx,
+        operation,
+        struct {},
+        Json,
+        .{},
+    ) catch |err| {
         try admin.fail(session, err, "/admin/settings");
         return null;
     };
 
-    return std.json.parseFromSliceLeaky(std.json.Value, session.arena, read, .{}) catch {
+    return read.tree(session.arena) catch {
         try admin.fail(session, error.Invalid, "/admin/settings");
         return null;
     };

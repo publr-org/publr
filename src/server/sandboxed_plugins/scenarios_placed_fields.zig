@@ -43,6 +43,7 @@ fn create_of(arena: std.mem.Allocator, grams: i64) ![]const u8 {
     const weight = try std.json.Stringify.valueAlloc(arena, .{
         .grams = grams,
     }, .{});
+    // JSON at the edge: the input the scenario sends as an outside caller of `record.create`.
     return std.json.Stringify.valueAlloc(arena, .{
         .type = "greeter.salutation",
         .document = .{

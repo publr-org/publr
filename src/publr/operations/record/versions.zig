@@ -30,9 +30,7 @@ pub const SaveVersion = struct {
     pub const example: In = .{
         .id = record.example_scheduled_id,
         .version = 1,
-        .document = .{
-            .text = "{\"title\":\"Back to normal\"}",
-        },
+        .document = .example_of("{\"title\":\"Back to normal\"}"),
     };
     pub const example_out: Out = .{
         .changed = true,

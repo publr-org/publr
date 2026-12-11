@@ -13,6 +13,7 @@ const library = @import("library.zig");
 const media_base = @import("../../sdk/media_base.zig");
 const vault = @import("../vault.zig");
 const sealed_file = @import("../../model/sealed_file.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -287,6 +288,7 @@ fn sealing_of(
     }
 
     const key = (try vault.key_of(ctx, into, .make)).?;
+    // JSON at the edge: the file's name and type as its sealed copy stores them.
     const meta = try sdk.stringify(ctx.arena, .{
         .name = filename,
         .type = media.kind_of(filename).?.mime_type,
@@ -325,9 +327,7 @@ pub fn reserved(ctx: *Ctx, filename: []const u8, folder: ?[]const u8) Error!libr
     );
     const created = try registry.SDK.dispatch(ctx, record.Create, .{
         .type = media.type_handle,
-        .document = .{
-            .text = try document_of(ctx, filename, folder),
-        },
+        .document = try document_of(ctx, filename, folder),
     });
 
     _ = try registry.SDK.dispatch(ctx, record.Publish, .{
@@ -422,9 +422,7 @@ pub fn added(ctx: *Ctx, kept: Kept) Error!library.Item {
     const hash = hash_of(kept.bytes);
     const created = try registry.SDK.dispatch(ctx, record.Create, .{
         .type = kept.type,
-        .document = .{
-            .text = try document_of(ctx, kept.named orelse kept.filename, kept.folder),
-        },
+        .document = try document_of(ctx, kept.named orelse kept.filename, kept.folder),
     });
 
     _ = try registry.SDK.dispatch(ctx, record.Publish, .{
@@ -614,7 +612,7 @@ fn title_of(filename: []const u8) []const u8 {
     return if (title.len == 0) filename else title;
 }
 
-fn document_of(ctx: *Ctx, filename: []const u8, folder: ?[]const u8) Error![]const u8 {
+fn document_of(ctx: *Ctx, filename: []const u8, folder: ?[]const u8) Error!Json {
     std.debug.assert(filename.len > 0);
     std.debug.assert(folder == null or folder.?.len <= 64);
 
@@ -624,12 +622,10 @@ fn document_of(ctx: *Ctx, filename: []const u8, folder: ?[]const u8) Error![]con
     };
     const filed = if (folder) |chosen| (if (chosen.len > 0) chosen else null) else null;
 
-    return std.json.Stringify.valueAlloc(ctx.arena, Document{
+    return Json.document(ctx.arena, Document{
         .title = title_of(filename),
         .media_folders = filed,
-    }, .{
-        .emit_null_optional_fields = false,
-    }) catch error.OutOfMemory;
+    });
 }
 
 test "valid_token: lowercase letters and digits, 8 to 40" {

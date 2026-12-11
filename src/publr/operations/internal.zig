@@ -40,9 +40,7 @@ pub const Item = struct {
 pub const example_item: Item = .{
     .id = example_id,
     .version = 1,
-    .document = .{
-        .text = example_document,
-    },
+    .document = .example_of(example_document),
     .created_at = 1767225600000,
     .updated_at = 1767225600000,
 };

@@ -12,6 +12,7 @@ const job_queue = @import("../../store/job_queue.zig");
 const background_work = @import("../../sdk/background_work.zig");
 const invoke = @import("invoke.zig");
 const shaped_call = @import("shaped_call.zig");
+const shaped_read = @import("shaped_read.zig");
 
 const Invocation = invoke.Invocation;
 const invocation_of = invoke.invocation_of;
@@ -83,10 +84,13 @@ fn copy_said(env: *wasm.Env, ctx: *sdk.Ctx, ptr: u32, len: u32) ?[]const u8 {
 pub fn publr_emit(env: *wasm.Env, sent_ptr: u32) callconv(.c) void {
     const invocation = invocation_of(env) orelse return;
     const ctx = invocation.ctx;
-    // An event is kept and queued as JSON: written once, here, from where its payload lies.
-    const handed = shaped_call.sent_json(env, ctx.arena, sent_ptr) catch return;
+    // An event's payload is kept whole, as the plugin laid it: its hooks read it where it
+    // lies, and only the queue writes it as JSON.
+    const handed = shaped_read.sent_held(env, ctx.arena, sent_ptr) catch return;
     const name = handed.name;
-    const payload = handed.json;
+    const payload: sdk.sandboxed_plugins.Passed = .{
+        .laid = handed.piece,
+    };
     const plugin = invocation.loaded.name();
 
     std.debug.assert(name.len > 0);
@@ -127,8 +131,8 @@ pub fn publr_emit(env: *wasm.Env, sent_ptr: u32) callconv(.c) void {
     }
 
     // A message names the plugin that sent it.
-    const sent = messaging.signed(ctx.arena, name, payload, plugin) catch {
-        ctx.event_refusal = ctx.event_refusal orelse error.OutOfMemory;
+    const sent = messaging.signed(ctx.arena, name, payload, plugin) catch |err| {
+        ctx.event_refusal = ctx.event_refusal orelse err;
 
         return;
     };
@@ -137,7 +141,7 @@ pub fn publr_emit(env: *wasm.Env, sent_ptr: u32) callconv(.c) void {
         return registry.SDK.emit_alone(ctx, name, sent);
     }
 
-    ctx.emit_json(name, sent, true);
+    ctx.emit_passed(name, sent, null, true);
 }
 
 pub fn publr_log(env: *wasm.Env, line_ptr: u32, line_len: u32) callconv(.c) void {

@@ -273,6 +273,7 @@ pub const Remove = struct {
             return if (err == error.FileNotFound) error.NotFound else error.Unavailable;
         };
         const kept = try file_content.carried(ctx.arena, held);
+        // JSON at the edge: the app file's copy as the trash stores it.
         const copy = std.json.Stringify.valueAlloc(ctx.arena, .{
             .path = in.path,
             .content = kept.content,

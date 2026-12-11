@@ -116,9 +116,9 @@ test "remotes: absent is unavailable, fitting works, an update switches off what
     var system = scenario.ctx(.system);
     const created = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "shelf.item",
-        .document = .{
-            .text = "{\"title\":\"Tea\",\"sku\":\"A-1\",\"note\":\"not for stocktake\"}",
-        },
+        .document = .example_of(
+            "{\"title\":\"Tea\",\"sku\":\"A-1\",\"note\":\"not for stocktake\"}",
+        ),
     });
     _ = try registry.SDK.dispatch(&system, records.Publish, .{
         .id = created.id,

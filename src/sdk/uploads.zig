@@ -34,9 +34,19 @@ pub fn check(ctx: *Ctx, rules: []const Rule, input: []const u8) Error!void {
     std.debug.assert(rules.len > 0);
     std.debug.assert(ctx.uploads.len <= operation.problems_max);
 
+    // JSON at the edge: the caller's input as `call_json` gets it from REST, the CLI or MCP.
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, input, .{}) catch {
         return error.Invalid;
     };
+
+    return check_value(ctx, rules, parsed);
+}
+
+/// `check` on an input already read as a value: each file field names a file this request
+/// kept, or nothing.
+pub fn check_value(ctx: *Ctx, rules: []const Rule, parsed: std.json.Value) Error!void {
+    std.debug.assert(rules.len > 0);
+    std.debug.assert(ctx.uploads.len <= operation.problems_max);
 
     if (parsed != .object) {
         return error.Invalid;

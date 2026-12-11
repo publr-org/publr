@@ -67,7 +67,7 @@ pub const Passed = union(enum) {
 /// it ended with and the words it refused with.
 pub const Outcome = struct {
     passed: Passed = .{
-        .json = "{}",
+        .laid = @import("../server/sandboxed_plugins/held.zig").nothing,
     },
     failed: ?Error = null,
     message: []const u8 = "",
@@ -314,21 +314,21 @@ pub const SandboxedPlugins = struct {
             subject: []const u8,
         ) Error!void,
         /// Runs `part` of what an installed plugin brings, by its name under the plugin
-        /// (`sampler.has_motto`), as the plugin: its answer, JSON.
+        /// (`sampler.has_motto`), as the plugin: its answer as the plugin laid it.
         extra: *const fn (
             context: *anyopaque,
             ctx: *Ctx,
             part: Part,
             name: []const u8,
-            input: []const u8,
-        ) Error![]const u8,
+            input: Passed,
+        ) Error!Passed,
         /// Runs an installed plugin's queued job; `last`: its final attempt.
         job: *const fn (
             context: *anyopaque,
             ctx: *Ctx,
             plugin: []const u8,
             name: []const u8,
-            input: []const u8,
+            input: Passed,
             last: bool,
         ) Error!Passed,
         /// `before`, and `after`, over many inputs at once: each plugin's hook is entered
@@ -710,24 +710,30 @@ pub const SandboxedPlugins = struct {
         ctx: *Ctx,
         plugin: []const u8,
         name: []const u8,
-        input: []const u8,
+        input: Passed,
         last: bool,
     ) Error!Passed {
         std.debug.assert(plugin.len > 0);
-        std.debug.assert(name.len > 0);
+        std.debug.assert(input.bytes().len > 0);
 
         return sandboxed.vtable.job(sandboxed.context, ctx, plugin, name, input, last);
     }
 
+    /// `part` asked with a value of core's own `In` laid out from the struct, its answer
+    /// read into an `Out`: no JSON either way.
     pub fn extra(
         sandboxed: *const SandboxedPlugins,
         ctx: *Ctx,
         part: Part,
         name: []const u8,
-        input: []const u8,
-    ) Error![]const u8 {
+        comptime In: type,
+        comptime Out: type,
+        in: In,
+    ) Error!Out {
         std.debug.assert(name.len > 0);
-        std.debug.assert(input.len > 0);
+
+        const held = @import("../server/sandboxed_plugins/held.zig");
+        const sent = try held.passed_of(In, ctx.arena, &in);
 
         if (ctx.plugin_depth >= depth_max) {
             return error.Unavailable;
@@ -736,7 +742,9 @@ pub const SandboxedPlugins = struct {
         ctx.plugin_depth += 1;
         defer ctx.plugin_depth -= 1;
 
-        return sandboxed.vtable.extra(sandboxed.context, ctx, part, name, input);
+        const answered = try sandboxed.vtable.extra(sandboxed.context, ctx, part, name, sent);
+
+        return held.answer_of(Out, ctx.arena, answered);
     }
 
     /// The job `plugin` declares as `name`; null when no installed plugin does.

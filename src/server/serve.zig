@@ -1536,9 +1536,7 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     try std.testing.expect(std.mem.indexOf(u8, due.body, "\"next_due\":") != null);
     const recovered = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "page",
-        .document = .{
-            .text = "{\"title\":\"Home\"}",
-        },
+        .document = .example_of("{\"title\":\"Home\"}"),
     });
     _ = try registry.SDK.dispatch(&system, records.Transition, .{
         .id = recovered.id,
@@ -1546,9 +1544,7 @@ test "an app whose build fails answers 503 until a publish lets it build" {
     });
     _ = try registry.SDK.dispatch(&system, settings.Save, .{
         .name = "site",
-        .values = .{
-            .text = "{\"hero\":\"Recovered\"}",
-        },
+        .values = .example_of("{\"hero\":\"Recovered\"}"),
     });
     retry_build(&app, &project, system.now_ms + deps.quiet_ms);
     try std.testing.expect(app.build_ready);

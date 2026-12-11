@@ -29,9 +29,7 @@ pub const Values = struct {
         .group = "sampler",
     };
     pub const example_out: Out = .{
-        .values = .{
-            .text = example_values,
-        },
+        .values = .example_of(example_values),
     };
     pub const field_docs: operation.Docs(In) = .{
         .user = "The account's id or email",
@@ -66,14 +64,10 @@ pub const SaveValues = struct {
     pub const example: In = .{
         .user = "admin@example.com",
         .group = "sampler",
-        .values = .{
-            .text = example_values,
-        },
+        .values = .example_of(example_values),
     };
     pub const example_out: Out = .{
-        .values = .{
-            .text = example_values,
-        },
+        .values = .example_of(example_values),
     };
     pub const field_docs: operation.Docs(In) = .{
         .user = "The account's id or email",

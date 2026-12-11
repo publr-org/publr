@@ -33,9 +33,7 @@ pub const Answers = struct {
         .provider = "products",
     };
     pub const example_out: Out = .{
-        .answers = .{
-            .text = "{\"supply\":\"goods\"}",
-        },
+        .answers = .example_of("{\"supply\":\"goods\"}"),
         .version = "1.0.0",
     };
     pub const field_docs: operation.Docs(In) = .{

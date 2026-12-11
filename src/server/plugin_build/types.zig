@@ -6,9 +6,9 @@ const model = @import("../../model.zig");
 
 const operation_types = model.operation_types;
 
-pub fn write(init: std.process.Init, dir: []const u8, manifest: []const u8) !void {
+pub fn write(init: std.process.Init, dir: []const u8, manifest: std.json.Value) !void {
     std.debug.assert(dir.len > 0);
-    std.debug.assert(manifest.len > 0);
+    std.debug.assert(manifest == .object);
 
     const arena = init.arena.allocator();
     const ui_dir = try std.fs.path.join(arena, &.{ dir, "ui" });
@@ -16,7 +16,7 @@ pub fn write(init: std.process.Init, dir: []const u8, manifest: []const u8) !voi
     std.Io.Dir.cwd().access(init.io, ui_dir, .{}) catch return;
 
     const Manifest = model.sandboxed_plugin.Manifest;
-    var parsed = try std.json.parseFromSliceLeaky(Manifest, arena, manifest, .{
+    var parsed = try std.json.parseFromValueLeaky(Manifest, arena, manifest, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
     });

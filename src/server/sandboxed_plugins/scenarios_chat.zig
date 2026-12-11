@@ -167,16 +167,20 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
         .id = message.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Ben") != null);
+    try std.testing.expect(std.mem.indexOf(u8, (try got.document.to_text(arena)), "Ben") != null);
     try std.testing.expectEqualStrings(
         "Ben",
         (try store.records.get(system.db, arena, message.id)).?.title,
     );
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Hi Ann") == null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(arena)), "Hi Ann") == null,
+    );
     try std.testing.expect(try store.sealed_records.of(system.db, arena, message.id) != null);
 
     // The message names its chat in clear; the chat holds its vault and lists the message.
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, conversation) != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(arena)), conversation) != null,
+    );
 
     const chat_record = try registry.SDK.dispatch(&system, record.Get, .{
         .id = conversation,
@@ -184,8 +188,12 @@ test "two people chat in a vault only they hold; a stranger gets nothing of it" 
     });
 
     try std.testing.expectEqualStrings("chat.chat", chat_record.record.type);
-    try std.testing.expect(std.mem.indexOf(u8, chat_record.document.text, message.id) != null);
-    try std.testing.expect(std.mem.indexOf(u8, chat_record.document.text, "Ann and Ben") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try chat_record.document.to_text(arena)), message.id) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try chat_record.document.to_text(arena)), "Ann and Ben") != null,
+    );
     // Live at once: a chat is never left a draft.
     try std.testing.expectEqualStrings("published", chat_record.record.status);
 

@@ -13,27 +13,32 @@ const Form = admin.Form;
 const Def = model.field.Def;
 const Kind = model.kinds.Kind;
 const Value = std.json.Value;
+const Json = @import("../../../publr/operation.zig").Json;
 
 pub const Error = error{ Invalid, OutOfMemory };
 pub const json_bytes_max: u32 = 1 << 20;
 pub const items_max: u32 = model.document.items_max;
 
-/// The form as the JSON text the record operations take; null when it does not parse.
-/// `known` is the kinds the project knows (`admin.kinds_of`); `zone` is the rule of the
-/// site's time zone (`Session.zone`), the clock date and time inputs are typed on.
+/// The form as the document the record operations take; null when it does not read as the
+/// fields. `known` is the kinds the project knows (`admin.kinds_of`); `zone` is the rule of
+/// the site's time zone (`Session.zone`), the clock date and time inputs are typed on.
 pub fn document_of(
     arena: std.mem.Allocator,
     known: []const Kind,
     zone: []const u8,
     fields: []const Def,
     form: *const Form,
-) ?[]const u8 {
+) error{OutOfMemory}!?Json {
     std.debug.assert(fields.len <= model.field.fields_max);
     std.debug.assert(form.len <= admin.form_pairs_max);
 
-    const value = value_of(arena, known, zone, fields, form) catch return null;
+    // Dropped error: a form that does not read as its fields is null, refused by the caller.
+    const value = value_of(arena, known, zone, fields, form) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Invalid => return null,
+    };
 
-    return std.json.Stringify.valueAlloc(arena, value, .{}) catch null;
+    return Json.from_tree(arena, value) catch return error.OutOfMemory;
 }
 
 /// The form as a JSON object.
@@ -562,6 +567,15 @@ const test_fields = [_]Def{
     },
 };
 
+/// A document the form made, as text, for a test to compare: refused when there is none.
+fn written(arena: std.mem.Allocator, made: error{OutOfMemory}!?Json) ![]const u8 {
+    const document = (try made) orelse return error.TestExpectedDocument;
+
+    std.debug.assert(document.bytes.len > 0);
+
+    return document.to_text(arena);
+}
+
 test "items and groups drawn closed past the fold come back whole from their JSON" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -574,7 +588,13 @@ test "items and groups drawn closed past the fold come back whole from their JSO
         "%7B%22question%22%3A%22Who%22%7D%5D&" ++
         "seo=%7B%22description%22%3A%22About%22%7D";
     const form = Form.parse(arena, body).?;
-    const text = document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &form).?;
+    const text = try written(arena, document_of(
+        arena,
+        registry.Kinds.all,
+        "UTC0",
+        &test_fields,
+        &form,
+    ));
 
     try std.testing.expectEqualStrings(
         "{\"live\":true,\"seo\":{\"description\":\"About\"}," ++
@@ -587,11 +607,11 @@ test "items and groups drawn closed past the fold come back whole from their JSO
     const empty = Form.parse(arena, "live=1&seo=").?;
     try std.testing.expectEqualStrings(
         "{\"live\":true,\"seo\":null}",
-        document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &empty).?,
+        try written(arena, document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &empty)),
     );
 
     const broken = Form.parse(arena, "faq%5B0%2B%5D=%5B%5D").?;
-    const refused = document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &broken);
+    const refused = try document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &broken);
     try std.testing.expect(refused == null);
 }
 
@@ -604,7 +624,13 @@ test "the form's paths become the document: lists, groups, repeaters, JSON insid
         "tags%5B2%5D=t3&seo.description=About&seo.keywords=%5B%22a%22%2C%22b%22%5D&" ++
         "faq%5B0%5D.question=Why&faq%5B1%5D.question=";
     const form = Form.parse(arena, body).?;
-    const text = document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &form).?;
+    const text = try written(arena, document_of(
+        arena,
+        registry.Kinds.all,
+        "UTC0",
+        &test_fields,
+        &form,
+    ));
 
     try std.testing.expectEqualStrings(
         "{\"title\":\"Hello\",\"live\":true,\"at\":1788437100000,\"views\":3," ++
@@ -615,18 +641,30 @@ test "the form's paths become the document: lists, groups, repeaters, JSON insid
     );
 
     const blank = Form.parse(arena, "live=1").?;
-    const only_live = document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &blank).?;
+    const only_live = try written(arena, document_of(
+        arena,
+        registry.Kinds.all,
+        "UTC0",
+        &test_fields,
+        &blank,
+    ));
     try std.testing.expectEqualStrings("{\"live\":true}", only_live);
 
     const filed = Form.parse(arena, "live=1&topics=t1&topics=&topics=t2&section=s1&section=s2").?;
-    const with_terms = document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &filed).?;
+    const with_terms = try written(arena, document_of(
+        arena,
+        registry.Kinds.all,
+        "UTC0",
+        &test_fields,
+        &filed,
+    ));
     try std.testing.expectEqualStrings(
         "{\"live\":true,\"topics\":[\"t1\",\"t2\"],\"section\":\"s1\"}",
         with_terms,
     );
 
     const bad = Form.parse(arena, "views=x").?;
-    const refused = document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &bad);
+    const refused = try document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &bad);
     try std.testing.expect(refused == null);
 }
 
@@ -662,11 +700,11 @@ test "a repeater inside a group comes back whole from its JSON" {
 
     try std.testing.expectEqualStrings(
         "{\"footer\":{\"heading\":\"Shop\",\"links\":[{\"url\":\"/a\"}]}}",
-        document_of(arena, registry.Kinds.all, "UTC0", &fields, &form).?,
+        try written(arena, document_of(arena, registry.Kinds.all, "UTC0", &fields, &form)),
     );
 
     const broken = Form.parse(arena, "footer.links=%5B").?;
-    const refused = document_of(arena, registry.Kinds.all, "UTC0", &fields, &broken);
+    const refused = try document_of(arena, registry.Kinds.all, "UTC0", &fields, &broken);
     try std.testing.expect(refused == null);
 }
 
@@ -679,7 +717,7 @@ test "a field the form posted blank is cleared; one it left out is kept" {
 
     try std.testing.expectEqualStrings(
         "{\"title\":null,\"live\":true,\"tags\":null}",
-        document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &cleared).?,
+        try written(arena, document_of(arena, registry.Kinds.all, "UTC0", &test_fields, &cleared)),
     );
 }
 
@@ -714,12 +752,18 @@ test "a group left empty but for an unticked checkbox is left out" {
     const untouched = Form.parse(arena, "link.url=").?;
     const ticked = Form.parse(arena, "link.url=&link.new_window=1").?;
 
-    const empty = document_of(arena, registry.Kinds.all, "UTC0", &link, &untouched).?;
+    const empty = try written(arena, document_of(
+        arena,
+        registry.Kinds.all,
+        "UTC0",
+        &link,
+        &untouched,
+    ));
 
     try std.testing.expectEqualStrings("{}", empty);
     try std.testing.expectEqualStrings(
         "{\"link\":{\"new_window\":true}}",
-        document_of(arena, registry.Kinds.all, "UTC0", &link, &ticked).?,
+        try written(arena, document_of(arena, registry.Kinds.all, "UTC0", &link, &ticked)),
     );
 }
 
@@ -735,10 +779,22 @@ test "a moment is typed on the site's clock and kept in UTC" {
     // 14:10 in Warsaw in November is 13:10 UTC; 14:05 in September is 12:05 UTC.
     try std.testing.expectEqualStrings(
         "{\"at\":1795785000000}",
-        document_of(arena, registry.Kinds.all, warsaw, test_fields[2..3], &winter).?,
+        try written(arena, document_of(
+            arena,
+            registry.Kinds.all,
+            warsaw,
+            test_fields[2..3],
+            &winter,
+        )),
     );
     try std.testing.expectEqualStrings(
         "{\"at\":1788437100000}",
-        document_of(arena, registry.Kinds.all, warsaw, test_fields[2..3], &summer).?,
+        try written(arena, document_of(
+            arena,
+            registry.Kinds.all,
+            warsaw,
+            test_fields[2..3],
+            &summer,
+        )),
     );
 }

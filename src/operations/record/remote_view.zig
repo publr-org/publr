@@ -9,17 +9,18 @@ const Ctx = sdk.Ctx;
 const Error = sdk.Error;
 const Grant = sdk.Grant;
 
-/// `document` as the reading plugin may see it, for a record of the type `handle`.
+/// `document` as the reading plugin may see it, for a record of the type `handle`: in
+/// place, the fields it may not see left out.
 pub fn view(
     ctx: *Ctx,
     granted: *const Grant,
     handle: []const u8,
-    document: []const u8,
-) Error![]const u8 {
+    document: *std.json.Value,
+) Error!void {
     std.debug.assert(handle.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
-    const fields = granted.remote_fields(handle) orelse return document;
+    const fields = granted.remote_fields(handle) orelse return;
 
     if (ctx.sandboxed_plugins) |sandboxed| {
         if (sandboxed.remote_off(granted.remote_user, handle)) {
@@ -27,26 +28,21 @@ pub fn view(
         }
     }
 
-    const json = std.json;
-    const parsed = json.parseFromSliceLeaky(json.Value, ctx.arena, document, .{}) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
-    };
-
-    if (parsed != .object) {
+    if (document.* != .object) {
         return error.Invalid;
     }
 
     var kept: std.json.ObjectMap = .empty;
 
     for (fields) |field| {
-        if (parsed.object.get(field.name)) |value| {
+        if (document.object.get(field.name)) |value| {
             kept.put(ctx.arena, field.name, value) catch return error.OutOfMemory;
         }
     }
 
-    return sdk.stringify(ctx.arena, std.json.Value{
+    document.* = .{
         .object = kept,
-    });
+    };
 }
 
 /// `view` over a list's documents, in place, each as the value it is.
@@ -110,10 +106,10 @@ test "a remote record's read keeps only the listed fields" {
         \\{"sku":"A-1","price":{"PLN":1200},"secret_note":"x"}
     ;
 
-    const seen = try view(&ctx, &granted, "products.variant", document);
+    const seen = try viewed(&ctx, &granted, "products.variant", document);
     try std.testing.expectEqualStrings("{\"sku\":\"A-1\"}", seen);
 
-    const other = try view(&ctx, &granted, "products.product", document);
+    const other = try viewed(&ctx, &granted, "products.product", document);
     try std.testing.expectEqualStrings(document, other);
 }
 
@@ -144,9 +140,22 @@ test "a remote record's read keeps a listed group another plugin registers on th
         \\{"sku":"A-1","restaurant_menu":{"course":"main"},"shipping":{"weight":2}}
     ;
 
-    const seen = try view(&ctx, &granted, "products.variant", document);
+    const seen = try viewed(&ctx, &granted, "products.variant", document);
     try std.testing.expectEqualStrings(
         "{\"sku\":\"A-1\",\"restaurant_menu\":{\"course\":\"main\"}}",
         seen,
     );
+}
+
+/// `view` over a document's text, written back: what the tests compare.
+fn viewed(ctx: *Ctx, granted: *const Grant, handle: []const u8, text: []const u8) ![]const u8 {
+    std.debug.assert(text.len > 0);
+
+    // JSON at the edge: the test hands a document in as text and reads it back as text.
+    var tree = try std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{});
+
+    try view(ctx, granted, handle, &tree);
+
+    // JSON at the edge: the test compares what is left as text.
+    return std.json.Stringify.valueAlloc(ctx.arena, tree, .{});
 }

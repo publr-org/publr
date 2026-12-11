@@ -55,6 +55,7 @@ pub const Fits = struct {
 fn fit_of(ctx: *Ctx, manifest: []const u8) Error!Plugin {
     std.debug.assert(manifest.len > 0);
 
+    // JSON at the edge: an installed plugin's manifest as its row stores it.
     const needs = std.json.parseFromSliceLeaky(fit.Needs, ctx.arena, manifest, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {

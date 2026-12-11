@@ -52,6 +52,38 @@ pub const Scratch = struct {
         scratch.peak = @intCast(scratch.fixed.end_index);
     }
 
+    /// Where a measure of an item begins: `taken` once the item is done.
+    pub const Measure = struct {
+        index: u32,
+        peak: u32,
+    };
+
+    /// The most an item takes, measured from here: `taken` after it, given back or not.
+    pub fn measure(scratch: *Scratch) Measure {
+        std.debug.assert(scratch.fixed.end_index <= scratch.fixed.buffer.len);
+
+        const begun: Measure = .{
+            .index = @intCast(scratch.fixed.end_index),
+            .peak = scratch.peak,
+        };
+
+        scratch.peak = begun.index;
+
+        return begun;
+    }
+
+    /// The most the scratch held past `begun` since it: the item's largest moment. The
+    /// scratch's own peak goes on as if never measured.
+    pub fn taken(scratch: *Scratch, begun: Measure) u32 {
+        const most = scratch.peak_bytes();
+
+        std.debug.assert(most >= begun.index);
+
+        scratch.peak = @max(begun.peak, most);
+
+        return most - begun.index;
+    }
+
     /// Where an item begins: `rewind` to it once the item is done.
     pub fn mark(scratch: *const Scratch) Mark {
         std.debug.assert(scratch.fixed.end_index <= scratch.fixed.buffer.len);

@@ -142,6 +142,7 @@ pub fn record(
         .first = if (kept) |was| was.first else touch,
         .last = touch,
     };
+    // JSON at the edge: the visit as its internal record's document stores it.
     const text = std.json.Stringify.valueAlloc(ctx.arena, visit, .{}) catch {
         return error.OutOfMemory;
     };
@@ -162,6 +163,7 @@ pub fn visit_of(ctx: *sdk.Ctx, visitor: []const u8) sdk.Error!?Visit {
         return null;
     };
 
+    // JSON at the edge: the visit as its internal record's document stores it.
     return std.json.parseFromSliceLeaky(Visit, ctx.arena, row.document, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

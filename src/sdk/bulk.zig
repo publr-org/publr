@@ -91,7 +91,7 @@ pub fn Bulk(comptime SDK: type, comptime registry: sdk.Registry) type {
             ctx: *Ctx,
             comptime stage: sdk.hooks.Stage,
             name: []const u8,
-            payloads: []const ?[]const u8,
+            payloads: []const ?Passed,
             refused: Refusals,
         ) Error!void {
             std.debug.assert(name.len > 0);
@@ -169,10 +169,13 @@ pub fn Bulk(comptime SDK: type, comptime registry: sdk.Registry) type {
                     continue;
                 }
 
-                const text = try sandboxed.json_of(ctx.arena, outcome.passed, .answer);
-                const changed = json.parse(Operation.In, ctx.arena, text, .{
-                    .allocate = .alloc_always,
-                }) catch {
+                const held = @import("../server/sandboxed_plugins/held.zig");
+                const changed = held.answer_of(
+                    Operation.In,
+                    ctx.arena,
+                    outcome.passed,
+                ) catch |err| {
+                    if (err == error.OutOfMemory) return error.OutOfMemory;
                     refused[place] = @errorName(error.Invalid);
                     continue;
                 };
@@ -269,6 +272,13 @@ pub fn Bulk(comptime SDK: type, comptime registry: sdk.Registry) type {
 
 const Passed = sdk.sandboxed_plugins.Passed;
 
+fn piece_of(arena: std.mem.Allocator, value: anytype) Error!Passed {
+    const held = @import("../server/sandboxed_plugins/held.zig");
+    const Shape = @typeInfo(@TypeOf(value)).pointer.child;
+
+    return held.passed_of(Shape, arena, value);
+}
+
 /// The inputs of a bulk write no hook has refused yet, as installed hooks take them.
 const Going = struct {
     /// Where each stands among all the inputs.
@@ -300,16 +310,12 @@ const Going = struct {
                 continue;
             }
 
+            // Each item laid out from its struct: the hooks take the batch with no JSON.
             places[next] = @intCast(place);
-            given[next] = .{
-                .json = try sdk.stringify(arena, inputs[place]),
-            };
-            made[next] = .{
-                .json = if (@TypeOf(outputs) == @TypeOf(null))
-                    "{}"
-                else
-                    try sdk.stringify(arena, outputs[place]),
-            };
+            given[next] = try piece_of(arena, &inputs[place]);
+            made[next] = if (@TypeOf(outputs) == @TypeOf(null)) .{
+                .json = "{}",
+            } else try piece_of(arena, &outputs[place]);
             next += 1;
         }
 
@@ -323,7 +329,7 @@ const Going = struct {
         };
     }
     /// The payloads of an event still going (`blocked` null), as installed hooks take them.
-    fn heard(ctx: *Ctx, payloads: []const ?[]const u8, blocked: []const ?[]const u8) Error!Going {
+    fn heard(ctx: *Ctx, payloads: []const ?Passed, blocked: []const ?[]const u8) Error!Going {
         std.debug.assert(payloads.len == blocked.len);
 
         var count: u32 = 0;
@@ -347,9 +353,7 @@ const Going = struct {
             }
 
             places[next] = @intCast(place);
-            given[next] = .{
-                .json = payload.?,
-            };
+            given[next] = payload.?;
             made[next] = .{
                 .json = "{}",
             };
@@ -398,10 +402,7 @@ pub fn reason_of(ctx: *Ctx, err: Error) Error![]const u8 {
 fn unchanged(ctx: *Ctx, input: anytype, changed: @TypeOf(input)) Error!?[]const u8 {
     std.debug.assert(ctx.now_ms >= 0);
 
-    const before = try sdk.stringify(ctx.arena, input);
-    const after = try sdk.stringify(ctx.arena, changed);
+    const same = @import("../publr/equal.zig").deep(input, changed);
 
-    std.debug.assert(before.len > 0);
-
-    return if (std.mem.eql(u8, before, after)) null else changed_by_hook;
+    return if (same) null else changed_by_hook;
 }

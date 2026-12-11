@@ -22,6 +22,7 @@ pub fn left_out(layout: *Layout, field: described_module.Field, at: u32) Error!v
     }
 
     const said = field.default;
+    // JSON at the edge: a field's default, as the plugin's own description writes it.
     const default = std.json.parseFromSliceLeaky(Value, layout.scratch, said, .{}) catch {
         return error.Invalid;
     };
@@ -237,6 +238,7 @@ pub fn from_json(
 ) Error!Laid {
     std.debug.assert(json.len > 0);
 
+    // JSON at the edge: an input that came as JSON text: an outside caller's, a queued job's.
     const value = std.json.parseFromSliceLeaky(Value, scratch, json, .{}) catch {
         return error.Invalid;
     };

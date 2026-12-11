@@ -72,9 +72,7 @@ pub const List = struct {
             .actor = "u_admin",
             .app = "",
             .operation = "plugin.enable",
-            .input = .{
-                .text = "{\"names\":[\"greeter\"]}",
-            },
+            .input = .example_of("{\"names\":[\"greeter\"]}"),
             .units = &.{"plugin:greeter"},
             .calls = &.{},
         }},

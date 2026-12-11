@@ -42,6 +42,7 @@ pub const loaded_warnings = state.loaded_warnings;
 pub const routes_count: u32 = 1;
 
 const action_stream = @import("apps/action_stream.zig");
+const Json = @import("../publr/operation.zig").Json;
 const Request = http.Request;
 const Response = http.Response;
 const Error = http.Error;
@@ -484,9 +485,7 @@ pub const Harness = struct {
         );
         const created = try registry.SDK.dispatch(&system, record_operations.Create, .{
             .type = "post",
-            .document = .{
-                .text = document,
-            },
+            .document = try Json.from_text(harness.arena_state.allocator(), document),
         });
         _ = try registry.SDK.dispatch(&system, record_operations.Publish, .{
             .id = created.id,
@@ -729,21 +728,15 @@ test "a taxonomy's live terms are a collection, a record's terms its references,
 
     const starters = try terms.published(&system, .{
         .taxonomy = "section",
-        .document = .{
-            .text = "{\"name\":\"Starters\"}",
-        },
+        .document = .example_of("{\"name\":\"Starters\"}"),
     });
     const mains = try registry.SDK.dispatch(&system, terms.Create, .{
         .taxonomy = "section",
-        .document = .{
-            .text = "{\"name\":\"Mains\"}",
-        },
+        .document = .example_of("{\"name\":\"Mains\"}"),
     });
     const cold = try terms.published(&system, .{
         .taxonomy = "desk",
-        .document = .{
-            .text = "{\"name\":\"Cold\"}",
-        },
+        .document = .example_of("{\"name\":\"Cold\"}"),
     });
 
     var read: context.Deps = .{
@@ -809,28 +802,20 @@ test "a term's entry carries its parent, when the reader reads the parent too" {
 
     const drinks = try terms.published(&system, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Drinks\"}",
-        },
+        .document = .example_of("{\"name\":\"Drinks\"}"),
     });
     const juice = try terms.published(&system, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Juice\"}",
-        },
+        .document = .example_of("{\"name\":\"Juice\"}"),
         .parent = drinks.id,
     });
     const hidden = try registry.SDK.dispatch(&system, terms.Create, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Hidden\"}",
-        },
+        .document = .example_of("{\"name\":\"Hidden\"}"),
     });
     const tea = try terms.published(&system, .{
         .taxonomy = "aisle",
-        .document = .{
-            .text = "{\"name\":\"Tea\"}",
-        },
+        .document = .example_of("{\"name\":\"Tea\"}"),
         .parent = hidden.id,
     });
 
@@ -921,18 +906,14 @@ test "a per-request render reads as the visitor, live records only; a shared one
     });
     const live = try registry.SDK.dispatch(&system, record_operations.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Mine, live\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Mine, live\",\"body\":\"x\"}"),
     });
     _ = try registry.SDK.dispatch(&system, record_operations.Publish, .{
         .id = live.id,
     });
     _ = try registry.SDK.dispatch(&system, record_operations.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Mine, draft\",\"body\":\"y\"}",
-        },
+        .document = .example_of("{\"title\":\"Mine, draft\",\"body\":\"y\"}"),
     });
 
     const shared: context.Context = .{

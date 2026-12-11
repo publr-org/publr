@@ -587,6 +587,7 @@ fn schema(arena: std.mem.Allocator, text: []const u8) !std.json.Value {
     std.debug.assert(text.len > 0);
     std.debug.assert(text[0] == '{');
 
+    // JSON at the edge: a tool's JSON Schema, written as JSON for the model's vendor.
     return std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
 }
 

@@ -73,8 +73,8 @@ test "a letter sealed in its sender's browser is kept as it came, for its key al
     });
 
     try std.testing.expectEqualStrings("Ann", letter.title);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Ann") != null);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "job") == null);
+    try std.testing.expect(std.mem.indexOf(u8, (try got.document.to_text(arena)), "Ann") != null);
+    try std.testing.expect(std.mem.indexOf(u8, (try got.document.to_text(arena)), "job") == null);
 
     for (try store.values.read(system.db, arena, letter.id, store.values.live)) |row| {
         if (row.value == .text) {
@@ -124,9 +124,7 @@ test "a letter sealed in its sender's browser is kept as it came, for its key al
     // Written again (its title), the sealed letter stays as it came.
     _ = try registry.SDK.dispatch(&system, record.Save, .{
         .id = letter.id,
-        .document = .{
-            .text = "{\"name\":\"Ann K.\"}",
-        },
+        .document = .example_of("{\"name\":\"Ann K.\"}"),
     });
     _ = try registry.SDK.dispatch(&system, record.Publish, .{
         .id = letter.id,
@@ -140,9 +138,7 @@ test "a letter sealed in its sender's browser is kept as it came, for its key al
     var staff = scenario.ctx(scenarios.admin);
     const edited = registry.SDK.dispatch(&staff, record.Save, .{
         .id = letter.id,
-        .document = .{
-            .text = "{\"name\":\"Someone else\"}",
-        },
+        .document = .example_of("{\"name\":\"Someone else\"}"),
     });
 
     try std.testing.expectError(error.Failed, edited);

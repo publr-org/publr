@@ -50,9 +50,7 @@ const example_query = "{\"clauses\":[" ++
 const example_saved: Saved = .{
     .id = example_id,
     .name = "My drafts",
-    .query = .{
-        .text = example_query,
-    },
+    .query = .example_of(example_query),
     .created_at = 1789650000000,
     .updated_at = 1789653600000,
 };
@@ -120,9 +118,7 @@ pub const Create = struct {
     pub const Out = Saved;
     pub const example: In = .{
         .name = "My drafts",
-        .query = .{
-            .text = example_query,
-        },
+        .query = .example_of(example_query),
     };
     pub const example_out: Out = example_saved;
     pub const field_docs: operation.Docs(In) = .{

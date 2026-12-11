@@ -94,9 +94,7 @@ pub fn run(
 
             const created = registry.SDK.dispatch(&probing, record.Create, .{
                 .type = summary.handle,
-                .document = .{
-                    .text = "{}",
-                },
+                .document = .example_of("{}"),
             });
 
             if (try refused(connection, arena, created, "record of", summary.handle)) |failure| {
@@ -136,9 +134,7 @@ fn taxonomies(connection: *db.Db, arena: std.mem.Allocator, ctx: *sdk.Ctx) !?Fai
 
             const created = registry.SDK.dispatch(&probing, term.Create, .{
                 .taxonomy = summary.handle,
-                .document = .{
-                    .text = "{}",
-                },
+                .document = .example_of("{}"),
             });
 
             if (try refused(connection, arena, created, "term of", summary.handle)) |failure| {

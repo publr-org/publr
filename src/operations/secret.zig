@@ -139,7 +139,7 @@ pub const Remove = struct {
 
         // Its sealed value waits in the trash; `trash restore` puts it back in use.
         if (try kept.get(ctx.db, ctx.arena, in.name) != null) {
-            const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{in.name}) catch {
+            const key = ctx.arena.dupe([]const u8, &.{in.name}) catch {
                 return error.OutOfMemory;
             };
 

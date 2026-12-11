@@ -123,6 +123,7 @@ fn load(arena: std.mem.Allocator, arrival: *const Arrival) !std.json.ObjectMap {
         return .empty;
     };
     const Value = std.json.Value;
+    // JSON at the edge: the move's record as kept in `.publr/arriving.json` on disk.
     const value = std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch return .empty;
 
     return if (value == .object) value.object else .empty;
@@ -171,6 +172,7 @@ fn report(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     const Value = std.json.Value;
+    // JSON at the edge: the record a move on another machine posts to `/api/arriving`.
     const body = std.json.parseFromSliceLeaky(Value, ctx.arena, request.body, .{}) catch {
         return response.json(.bad_request, .{
             .@"error" = "Invalid",
@@ -189,6 +191,7 @@ fn report(request: *Request, response: *Response, ctx: *Context) Error!void {
         .string = kept,
     });
 
+    // JSON at the edge: the move's record written to `.publr/arriving.json` on disk.
     const text = std.json.Stringify.valueAlloc(ctx.arena, std.json.Value{
         .object = record,
     }, .{}) catch return error.OutOfMemory;

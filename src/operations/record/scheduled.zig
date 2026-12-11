@@ -8,6 +8,7 @@ const sealing = @import("../document/sealing.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
+const ObjectMap = std.json.ObjectMap;
 const kept = store.scheduled_changes;
 
 pub const Entry = kept.Entry;
@@ -23,12 +24,17 @@ pub const made = kept.made;
 pub const failed = kept.failed;
 pub const next_due = kept.next_due;
 
-pub fn add(ctx: *Ctx, entry: Entry) Error!i64 {
+/// Keeps a scheduled change: `changes` the fields it publishes and their values, null for
+/// a transition.
+pub fn add(ctx: *Ctx, entry: Entry, changes: ?ObjectMap) Error!i64 {
     std.debug.assert(entry.record_id.len > 0);
+    std.debug.assert(entry.changes.len == 0);
 
     var sealed = entry;
 
-    sealed.changes = try sealed_of(ctx, entry.record_id, entry.changes);
+    if (changes) |fields| {
+        sealed.changes = try sealed_of(ctx, entry.record_id, fields);
+    }
 
     return kept.add(ctx.db, sealed);
 }
@@ -37,7 +43,7 @@ pub fn set_changes(
     ctx: *Ctx,
     record_id: []const u8,
     id: i64,
-    changes: []const u8,
+    changes: ObjectMap,
     held_back: ?[]const u8,
 ) Error!bool {
     std.debug.assert(record_id.len > 0);
@@ -75,31 +81,34 @@ pub fn due(ctx: *Ctx, now_ms: i64, max: u32) Error![]const Entry {
     return opened_all(ctx, try kept.due(ctx.db, ctx.arena, now_ms, max));
 }
 
-/// The change's values sealed as the record's type seals it; as they are for a type in
-/// clear, and for a transition (no values).
-fn sealed_of(ctx: *Ctx, record_id: []const u8, changes: []const u8) Error![]const u8 {
+/// The change's values as kept, sealed as the record's type seals it; as they are for a
+/// type in clear.
+fn sealed_of(ctx: *Ctx, record_id: []const u8, changes: ObjectMap) Error![]const u8 {
     std.debug.assert(record_id.len > 0);
 
-    if (changes.len == 0) {
-        return changes;
-    }
-
-    const row = try store.records.get(ctx.db, ctx.arena, record_id) orelse return changes;
+    const part: std.json.Value = .{
+        .object = changes,
+    };
+    const row = try store.records.get(ctx.db, ctx.arena, record_id) orelse return kept_text(
+        ctx,
+        part,
+    );
     const domain = @import("../record.zig").domain;
-    const found = try domain.definition.find(ctx, row.type_id) orelse return changes;
+    const found = try domain.definition.find(ctx, row.type_id) orelse return kept_text(
+        ctx,
+        part,
+    );
     const def = found.def;
 
     if (!sealing.seals_any(def)) {
-        return changes;
+        return kept_text(ctx, part);
     }
 
     // The record as it will be: what is live, with the change over it.
     var judged = try domain.document.document_of(ctx, record_id, store.values.live, def);
-    const part = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, changes, .{}) catch
-        return error.Invalid;
 
-    if (judged == .object and part == .object) {
-        var each = part.object.iterator();
+    if (judged == .object) {
+        var each = changes.iterator();
 
         while (each.next()) |field| {
             judged.object.put(ctx.arena, field.key_ptr.*, field.value_ptr.*) catch
@@ -107,7 +116,14 @@ fn sealed_of(ctx: *Ctx, record_id: []const u8, changes: []const u8) Error![]cons
         }
     }
 
-    return sealing.sealed_part(ctx, def, record_id, changes, judged);
+    return sealing.sealed_part(ctx, def, record_id, part, judged);
+}
+
+fn kept_text(ctx: *Ctx, part: std.json.Value) Error![]const u8 {
+    std.debug.assert(part == .object);
+
+    // JSON at the edge: the change's values as the scheduled change stores them.
+    return std.json.Stringify.valueAlloc(ctx.arena, part, .{}) catch error.OutOfMemory;
 }
 
 fn opened_one(ctx: *Ctx, entry: Entry) Error!Entry {

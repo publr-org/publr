@@ -22,6 +22,7 @@ fn read(scenario: *Scenario) !Read {
 
     std.debug.assert(answer.len > 0);
 
+    // JSON at the edge: the scenario reads the answer as an outside caller does.
     return std.json.parseFromSliceLeaky(Read, arena, answer, .{
         .ignore_unknown_fields = true,
     });

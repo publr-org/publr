@@ -65,7 +65,7 @@ fn document(
     };
     const found = try documents.document(ctx, arena, unit.kind, unit.key) orelse return unknown;
     const def = try documents.definition(ctx, unit.kind, found.type_id) orelse return unknown;
-    const title = try documents.title_of(arena, found, def.title_field) orelse unit.key;
+    const title = documents.title_of(found, def.title_field) orelse unit.key;
 
     return .{
         .label = try std.fmt.allocPrint(arena, "{s} · {s}", .{ def.handle, title }),
@@ -343,7 +343,7 @@ pub fn card(arena: std.mem.Allocator, ctx: *Ctx, id: []const u8) !?Card {
     const def = try documents.definition(ctx, .record, found.type_id) orelse return null;
 
     return .{
-        .title = try documents.title_of(arena, found, def.title_field) orelse id,
+        .title = documents.title_of(found, def.title_field) orelse id,
         .type_name = def.name,
         .status = found.status,
     };

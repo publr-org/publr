@@ -3,6 +3,9 @@ const db = @import("../lib/db.zig");
 const Caller = @import("caller.zig").Caller;
 const AuthState = @import("../lib/auth.zig").State;
 const Emitted = @import("hooks.zig").Event.Emitted;
+const events_raised = @import("events_raised.zig");
+const Raised = events_raised.Raised;
+const Passed = @import("sandboxed_plugins.zig").Passed;
 const Scratch = @import("scratch.zig").Scratch;
 const DefinitionCache = @import("definition_cache.zig").DefinitionCache;
 
@@ -10,7 +13,7 @@ pub const OperationId = u64;
 
 /// Where an emitted event goes: `after` hooks by name when `after` (a plugin's event, core's
 /// typed ones), then the queue for the `on` hooks.
-pub const Notify = *const fn (ctx: *Ctx, emitted: Emitted, after: bool) void;
+pub const Notify = *const fn (ctx: *Ctx, raised: Raised, after: bool) void;
 
 /// Starts a conversation's turn in a process of its own beside the server (`publr agent`),
 /// which asks the server for its device and reports each step back.
@@ -234,7 +237,7 @@ pub const HeldKeys = struct {
 };
 
 /// What tests give in place of plugins' access keys and rules (none compile into tests): the
-/// rules and keys operations they declare, and what those answer.
+/// rules and keys operations they declare, and what those answer: a value in, a value out.
 pub const AccessStandIn = struct {
     rules: []const @import("../model/access.zig").Rule = &.{},
     keys: []const @import("../model/access.zig").KeysBy = &.{},
@@ -243,12 +246,12 @@ pub const AccessStandIn = struct {
         context: *anyopaque,
         arena: std.mem.Allocator,
         operation: []const u8,
-        input: []const u8,
-    ) anyerror![]const u8,
+        input: @import("operation.zig").Json,
+    ) anyerror!@import("operation.zig").Json,
 };
 
 /// What tests give in place of plugins' sign-in providers: the providers, and what their
-/// steps' operations answer.
+/// steps' operations answer: a value in, a value out.
 pub const SignInStandIn = struct {
     providers: []const @import("../model/sign_in.zig").Declared = &.{},
     context: *anyopaque,
@@ -256,8 +259,8 @@ pub const SignInStandIn = struct {
         context: *anyopaque,
         arena: std.mem.Allocator,
         operation: []const u8,
-        input: []const u8,
-    ) anyerror![]const u8,
+        input: @import("operation.zig").Json,
+    ) anyerror!@import("operation.zig").Json,
 };
 
 pub const Ctx = struct {
@@ -755,19 +758,41 @@ pub const Ctx = struct {
         comptime std.debug.assert(Event.full_name.len > 0);
         std.debug.assert(ctx.parent != null);
 
-        const text = std.json.Stringify.valueAlloc(ctx.arena, payload, .{}) catch {
-            ctx.event_refusal = ctx.event_refusal orelse error.OutOfMemory;
+        ctx.emit_typed(Event, payload, true);
+    }
+
+    /// `emit` for an event whose `after` hooks core already ran by its own rules (a sign-in
+    /// spares an administrator): kept on the trail and queued for the `on` hooks only.
+    pub fn emit_heard(ctx: *Ctx, comptime Event: type, payload: Event.Payload) void {
+        comptime std.debug.assert(Event.full_name.len > 0);
+        std.debug.assert(ctx.parent != null);
+
+        ctx.emit_typed(Event, payload, false);
+    }
+
+    fn emit_typed(ctx: *Ctx, comptime Event: type, payload: Event.Payload, run_after: bool) void {
+        std.debug.assert(ctx.parent != null);
+
+        const passed = events_raised.passed_of(Event.Payload, ctx.arena, &payload) catch |err| {
+            ctx.event_refusal = ctx.event_refusal orelse err;
             return;
         };
 
-        ctx.emit_json(Event.full_name, text, true);
+        ctx.emit_passed(Event.full_name, passed, events_raised.key_of(payload), run_after);
     }
 
-    /// An event by name with its payload as JSON: kept on the trail and queued for the `on`
-    /// hooks, its `after` hooks run first when `run_after` (a plugin's typed `ctx.emit`, an
-    /// installed plugin's). Core runs them itself, by its own rules, for its events whose
-    /// hooks it runs (a sign-in spares an administrator; a move's hooks hear the transition).
-    pub fn emit_json(ctx: *Ctx, name: []const u8, payload: []const u8, run_after: bool) void {
+    /// An event by name with its payload as a value (`events_raised.zig`): kept on the trail
+    /// and queued for the `on` hooks, its `after` hooks run first when `run_after` (a
+    /// plugin's typed `ctx.emit`, an installed plugin's). Core runs them itself, by its own
+    /// rules, for its events whose hooks it runs (a move's hooks hear the transition). `key`
+    /// is what the payload names on the trail; null to read it from the payload.
+    pub fn emit_passed(
+        ctx: *Ctx,
+        name: []const u8,
+        payload: Passed,
+        key: ?[]const u8,
+        run_after: bool,
+    ) void {
         std.debug.assert(name.len > 0);
         std.debug.assert(ctx.parent != null);
 
@@ -775,7 +800,8 @@ pub const Ctx = struct {
         hand(ctx, .{
             .operation_id = ctx.parent.?,
             .name = name,
-            .subject = payload,
+            .payload = payload,
+            .key = key,
         }, run_after);
     }
 
@@ -790,6 +816,8 @@ pub const Ctx = struct {
         // the call began anywhere that lasts it. A call that began inside a scratch flushes
         // what it kept as it ends, before whoever owns the scratch gives it back.
         const memory = ctx.kept_memory() orelse ctx.lasting orelse ctx.arena;
+        // A kept event goes only to the `on` hooks `queue-run` runs.
+        // JSON at the edge: stored in `job_queue` for them.
         const text = std.json.Stringify.valueAlloc(memory, payload, .{}) catch {
             std.log.warn("events: {s} not kept: out of memory", .{Event.full_name});
             return;

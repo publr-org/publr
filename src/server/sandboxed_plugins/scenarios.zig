@@ -92,6 +92,7 @@ pub const Scenario = struct {
             total: i64,
         };
         const arena = scenario.harness.fixed.allocator();
+        // JSON at the edge: the scenario reads the answer as an outside caller does.
         const parsed = try std.json.parseFromSliceLeaky(Total, arena, answer, .{});
 
         std.debug.assert(parsed.total >= 0);

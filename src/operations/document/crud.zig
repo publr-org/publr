@@ -76,7 +76,7 @@ pub fn Of(comptime Domain: type) type {
             ctx: *Ctx,
             granted: *const Grant,
             definition: []const u8,
-            text: []const u8,
+            given: sdk.operation.Json,
             wanted_status: ?[]const u8,
             wanted_app: ?[]const u8,
         ) Error!Created {
@@ -116,13 +116,19 @@ pub fn Of(comptime Domain: type) type {
             try access.check_status(row.def, status);
 
             const drafting = document_module.drafts(row.def, status);
-            var parsed = try document.parse_document(
-                ctx,
-                row.def,
-                try writable_text(ctx, row.def, text),
-                true,
-                drafting,
-            );
+
+            if (given.bytes.len > documents.document_bytes_max) {
+                return error.Invalid;
+            }
+
+            // The document as the value it came as: its tree read where it lies, checked as
+            // it is, never written to be parsed again.
+            var tree = try given.tree(ctx.arena);
+
+            visibility.drop_unwritable(ctx, row.def.owner, row.def.fields, &tree);
+
+            const stored = try @import("sealing.zig").stored_def(ctx, row.def);
+            var parsed = try document.checked_document(ctx, stored, tree, true, drafting);
             const title = try document_module.titled(ctx, row.def, parsed, drafting);
             const def = row.def;
             const slug = try document.unique_slug(ctx, row.id, def, &parsed, title, null, false);
@@ -182,6 +188,16 @@ pub fn Of(comptime Domain: type) type {
             return app;
         }
 
+        /// A read's record and its document as the tree it was assembled into: what a read
+        /// that works on the document further (dimensions, virtual fields) takes, turning it
+        /// into its answer once, at the end.
+        pub const GotTree = struct {
+            record: Record,
+            slot: []const u8,
+            tree: std.json.Value,
+            restricted: []const []const u8 = &.{},
+        };
+
         pub fn get(
             ctx: *Ctx,
             granted: *const Grant,
@@ -189,6 +205,23 @@ pub fn Of(comptime Domain: type) type {
             purpose: Purpose,
             wanted_slot: ?[]const u8,
         ) Error!Got {
+            const found = try get_tree(ctx, granted, id, purpose, wanted_slot);
+
+            return .{
+                .record = found.record,
+                .slot = found.slot,
+                .document = try sdk.operation.Json.from_tree(ctx.arena, found.tree),
+                .restricted = found.restricted,
+            };
+        }
+
+        pub fn get_tree(
+            ctx: *Ctx,
+            granted: *const Grant,
+            id: []const u8,
+            purpose: Purpose,
+            wanted_slot: ?[]const u8,
+        ) Error!GotTree {
             std.debug.assert(granted.allows());
 
             if (id.len > 64 << 10) {
@@ -215,7 +248,6 @@ pub fn Of(comptime Domain: type) type {
                 );
             }
 
-            const text = try std.json.Stringify.valueAlloc(ctx.arena, readable, .{});
             var shown = record;
 
             if (!std.mem.eql(u8, slot, values.live)) {
@@ -226,9 +258,7 @@ pub fn Of(comptime Domain: type) type {
             return .{
                 .record = shown,
                 .slot = slot,
-                .document = .{
-                    .text = text,
-                },
+                .tree = readable,
                 .restricted = restricted,
             };
         }
@@ -283,7 +313,7 @@ pub fn Of(comptime Domain: type) type {
             return values.live;
         }
 
-        pub const save = @import("save.zig").Of(Domain).save;
+        pub const save_tree = @import("save.zig").Of(Domain).save_tree;
         pub const same_as_live = @import("save.zig").Of(Domain).same_as_live;
 
         pub fn list(ctx: *Ctx, granted: *const Grant, in: ListInput) Error![]const Record {
@@ -292,14 +322,15 @@ pub fn Of(comptime Domain: type) type {
             return list_typed(ctx, granted, in, &types);
         }
 
-        /// `list`, the one type it covers kept in `types` for the read's later steps: the
-        /// type is decoded once for the whole read.
-        pub fn list_typed(
+        /// The store's question for a list: its types, statuses, access and conditions, the
+        /// one type it covers kept in `types`; null when the caller sees none of it. Worked
+        /// out once by a read that asks it page after page (`list_rows`).
+        pub fn list_query(
             ctx: *Ctx,
             granted: *const Grant,
             in: ListInput,
             types: *@import("listed.zig").Types,
-        ) Error![]const Record {
+        ) Error!?store.documents.Query {
             if (in.definitions.len > 64 << 10) {
                 return error.Invalid;
             }
@@ -324,23 +355,54 @@ pub fn Of(comptime Domain: type) type {
             );
 
             if (span.briefs.len == 0) {
-                return &.{};
+                return null;
             }
 
             if (span.single) |single| {
                 types.keep(span.briefs[0].id, single);
             }
 
-            var statuses_buffer: [model.status.statuses_max][]const u8 = undefined;
-            var query = try query_of(ctx, in, granted, span, constraints, .{
+            const statuses_buffer = ctx.arena.create([model.status.statuses_max][]const u8) catch {
+                return error.OutOfMemory;
+            };
+            const query = try query_of(ctx, in, granted, span, constraints, .{
                 .known = try statuses.known(ctx),
-                .buffer = &statuses_buffer,
+                .buffer = statuses_buffer,
             });
 
             if (query.statuses != null and query.statuses.?.len == 0) {
-                return &.{};
+                return null;
             }
 
+            return query;
+        }
+
+        /// The records the store's question (`list_query`) finds that the grant's own
+        /// per-record checks keep: a page of a read asking it again and again, its statement
+        /// kept in `kept` from page to page.
+        pub fn list_rows(
+            ctx: *Ctx,
+            granted: *const Grant,
+            query: store.documents.Query,
+            kept: *store.documents.Kept,
+        ) Error![]const Record {
+            std.debug.assert(granted.allows());
+            std.debug.assert(query.limit > 0 and query.limit <= documents.list_max);
+
+            const rows = try documents.list_kept(ctx.db, ctx.arena, query, kept);
+
+            return visible_of(ctx, granted, rows);
+        }
+
+        /// `list`, the one type it covers kept in `types` for the read's later steps: the
+        /// type is decoded once for the whole read.
+        pub fn list_typed(
+            ctx: *Ctx,
+            granted: *const Grant,
+            in: ListInput,
+            types: *@import("listed.zig").Types,
+        ) Error![]const Record {
+            var query = try list_query(ctx, granted, in, types) orelse return &.{};
             var rows = try documents.list(ctx.db, ctx.arena, query);
 
             // A record not translated into the language keeps its main slug there too.
@@ -353,6 +415,18 @@ pub fn Of(comptime Domain: type) type {
                 query.filters = renamed;
                 rows = try documents.list(ctx.db, ctx.arena, query);
             }
+
+            return visible_of(ctx, granted, rows);
+        }
+
+        /// The rows the grant's own per-record checks keep.
+        fn visible_of(
+            ctx: *Ctx,
+            granted: *const Grant,
+            rows: []const Record,
+        ) Error![]const Record {
+            std.debug.assert(granted.allows());
+            std.debug.assert(rows.len <= documents.list_max);
 
             var visible: std.ArrayList(Record) = .empty;
 
@@ -580,7 +654,7 @@ pub fn Of(comptime Domain: type) type {
                     null,
                 .live_type_ids = split.type_ids,
                 .live_statuses = split.statuses,
-                .ids_json = if (in.ids.len == 0) null else try sdk.stringify(ctx.arena, in.ids),
+                .ids = if (in.ids.len == 0) null else in.ids,
                 .changed = constraints.changed,
                 .requested = constraints.requested,
                 .own_access = if (Domain.with_access) constraints.own_access else null,
@@ -610,9 +684,9 @@ pub fn Of(comptime Domain: type) type {
                 // A type the grant reads live only keeps the whole list to live copies.
                 .latest = reads_latest(ctx) and !split.live_only and split.type_ids.len == 0,
                 .order = in.order,
-                .reader_keys = if (reader) |filter| filter.keys_json else null,
-                .access_live = if (reader) |filter| filter.live_json else "[]",
-                .access_opened = if (reader) |filter| filter.opened_json else "[]",
+                .reader_keys = if (reader) |filter| filter.keys else null,
+                .access_live = if (reader) |filter| filter.live else &.{},
+                .access_opened = if (reader) |filter| filter.opened else &.{},
                 .limit = in.limit,
                 .offset = in.offset,
             };
@@ -760,8 +834,6 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(span.briefs.len > 0);
             std.debug.assert(in.limit > 0);
 
-            const arena = ctx.arena;
-
             const def = span.single orelse {
                 if (in.slug != null or in.filter_field != null) {
                     return error.Invalid;
@@ -781,14 +853,10 @@ pub fn Of(comptime Domain: type) type {
                     return error.Invalid;
                 }
 
-                const given = sdk.stringify(arena, in.filter_values) catch {
-                    return error.OutOfMemory;
-                };
-
                 return .{
                     .field = field,
                     .operator = .any_of,
-                    .values_json = given,
+                    .values = in.filter_values,
                 };
             }
 
@@ -965,31 +1033,4 @@ fn plugin_running(ctx: *const Ctx) bool {
     std.debug.assert(ctx.plugin.len <= 64);
 
     return ctx.caller == .plugin or ctx.plugin_called;
-}
-
-/// The document a create was given, less what the caller may not set (a read-only field's
-/// value from anyone but its plugin); the text as it came when nothing is left out.
-fn writable_text(ctx: *Ctx, def: model.content_type.Def, text: []const u8) error{
-    OutOfMemory,
-    Invalid,
-}![]const u8 {
-    std.debug.assert(def.fields.len <= model.field.fields_max);
-
-    var any = false;
-
-    for (def.fields) |field| {
-        any = any or !visibility.writes(ctx, def.owner, field);
-    }
-
-    if (!any) {
-        return text;
-    }
-
-    var given = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch {
-        return error.Invalid;
-    };
-
-    visibility.drop_unwritable(ctx, def.owner, def.fields, &given);
-
-    return std.json.Stringify.valueAlloc(ctx.arena, given, .{}) catch error.OutOfMemory;
 }

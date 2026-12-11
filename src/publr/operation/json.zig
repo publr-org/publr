@@ -1,8 +1,8 @@
 //! `publr.operation.Json`: a value whose shape comes with the data, as an operation's
-//! `In` or `Out` holds it (a record's document, a query's result). Publr itself keeps it as
-//! the JSON text it stores; an installed plugin's module holds it in bytes read where they
-//! lie (`publr.Value`), so it never writes or parses text to talk to Publr. A plugin
-//! works with one the same way wherever it runs:
+//! `In` or `Out` holds it (a record's document, a query's result). Publr and an installed
+//! plugin's module both hold it as its bytes, read where they lie (`publr.Value`): neither
+//! writes or parses text to pass it on. A plugin works with one the same way wherever it
+//! runs:
 //!
 //! ```zig
 //! const facts = try record.document.as(Facts, ctx.arena());
@@ -20,134 +20,19 @@ pub const Error = error{ Invalid, OutOfMemory };
 /// Whether this build is an installed plugin's module.
 pub const sandboxed = builtin.cpu.arch == .wasm32 and builtin.os.tag == .freestanding;
 
-pub const Json = if (sandboxed) Laid else Text;
+/// The same in Publr and in an installed plugin's module: the value's own bytes. Publr
+/// writes JSON from it only where it keeps or sends JSON (`jsonStringify`), and reads JSON
+/// into it only there (`jsonParse`, `from_text`).
+pub const Json = Laid;
+
+/// How often a value was read from JSON text or written as it, counted in tests only: what
+/// a test of the read path holds to zero between the database and the answer.
+pub const counted = struct {
+    pub var texts_read: u32 = 0;
+    pub var texts_written: u32 = 0;
+};
 
 const label = "JSON (any value: `{ \"title\": \"Tea\" }`)";
-
-/// As Publr keeps it: JSON text, written through untouched.
-pub const Text = struct {
-    text: []const u8,
-
-    pub const publr_form = .json;
-    pub const json_object = true;
-    pub const json_label = label;
-    /// An object of no keys: `{}`.
-    pub const object: Text = .{
-        .text = "{}",
-    };
-
-    /// What it is kept as, for telling two values apart: the same for the same value.
-    pub fn written(json: Text) []const u8 {
-        return json.text;
-    }
-
-    /// Each text as a value: documents read as text, answered as values.
-    pub fn list(arena: std.mem.Allocator, texts: []const []const u8) error{OutOfMemory}![]Text {
-        const made = try arena.alloc(Text, texts.len);
-
-        for (texts, made) |text, *one| {
-            std.debug.assert(text.len > 0);
-
-            one.* = .{
-                .text = text,
-            };
-        }
-
-        std.debug.assert(made.len == texts.len);
-
-        return made;
-    }
-
-    /// `value`, any struct, as one.
-    pub fn of(arena: std.mem.Allocator, value: anytype) Error!Text {
-        const text = std.json.Stringify.valueAlloc(arena, value, .{}) catch {
-            return error.OutOfMemory;
-        };
-
-        std.debug.assert(text.len > 0);
-
-        return .{
-            .text = text,
-        };
-    }
-
-    /// `value` as a record's document: a field holding nothing is left out.
-    pub fn document(arena: std.mem.Allocator, value: anytype) Error!Text {
-        const text = std.json.Stringify.valueAlloc(arena, value, .{
-            .emit_null_optional_fields = false,
-        }) catch return error.OutOfMemory;
-
-        std.debug.assert(text.len > 0);
-
-        return .{
-            .text = text,
-        };
-    }
-
-    /// It read as a `Shape`: fields by their names, one it has and the struct lacks left
-    /// behind.
-    pub fn as(json: Text, comptime Shape: type, arena: std.mem.Allocator) Error!Shape {
-        std.debug.assert(json.text.len > 0);
-
-        return std.json.parseFromSliceLeaky(Shape, arena, json.text, .{
-            .ignore_unknown_fields = true,
-            .allocate = .alloc_always,
-        }) catch |err| switch (err) {
-            error.OutOfMemory => error.OutOfMemory,
-            else => error.Invalid,
-        };
-    }
-
-    /// It to read part by part: `read.get("title")`, `read.at(0)`.
-    pub fn read(json: Text, arena: std.mem.Allocator) Error!free_value.Value {
-        std.debug.assert(json.text.len > 0);
-
-        return free_json.from_text(arena, json.text);
-    }
-
-    pub fn from(arena: std.mem.Allocator, made: free_value.Value) Error!Text {
-        return .{
-            .text = try free_json.text_of(arena, made),
-        };
-    }
-
-    pub fn jsonStringify(json: Text, writer: anytype) !void {
-        std.debug.assert(json.text.len > 0);
-
-        try writer.beginWriteRaw();
-        try writer.writer.writeAll(json.text);
-        writer.endWriteRaw();
-    }
-
-    pub fn jsonParse(
-        allocator: std.mem.Allocator,
-        source: anytype,
-        options: std.json.ParseOptions,
-    ) !Text {
-        const parsed = try std.json.Value.jsonParse(allocator, source, options);
-
-        return jsonParseFromValue(allocator, parsed, options);
-    }
-
-    /// From a value already parsed, as a modifier reads what it changes.
-    pub fn jsonParseFromValue(
-        allocator: std.mem.Allocator,
-        source: std.json.Value,
-        options: std.json.ParseOptions,
-    ) !Text {
-        std.debug.assert(options.max_value_len == null or options.max_value_len.? > 0);
-
-        const text = std.json.Stringify.valueAlloc(allocator, source, .{}) catch {
-            return error.OutOfMemory;
-        };
-
-        std.debug.assert(text.len > 0);
-
-        return .{
-            .text = text,
-        };
-    }
-};
 
 /// As an installed plugin's module holds it: the value's own bytes, handed over as they
 /// lie.
@@ -163,6 +48,119 @@ pub const Laid = struct {
 
     pub fn written(json: Laid) []const u8 {
         return json.bytes;
+    }
+
+    /// Stored JSON (a setting, a kept answer) read into a value, once.
+    pub fn from_text(arena: std.mem.Allocator, text: []const u8) Error!Laid {
+        std.debug.assert(text.len > 0);
+
+        if (builtin.is_test) {
+            counted.texts_read += 1;
+        }
+
+        const made = try free_json.from_text(arena, text);
+
+        return .{
+            .bytes = made.bytes,
+        };
+    }
+
+    /// What a form sent as JSON, read into a value: JSON that does not read is kept as the
+    /// text it is, so the operation refuses it in its own words like any wrong value.
+    pub fn from_form(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!Laid {
+        std.debug.assert(text.len <= 1 << 30);
+
+        if (text.len > 0) {
+            if (from_text(arena, text)) |made| {
+                return made;
+            } else |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Invalid => {},
+            }
+        }
+
+        var builder: @import("../free_builder.zig").Builder = .init(arena);
+
+        builder.text(text) catch return error.OutOfMemory;
+
+        const made = builder.done() catch return error.OutOfMemory;
+
+        return .{
+            .bytes = made.bytes,
+        };
+    }
+
+    /// A tree Publr worked on (a record's document, assembled) as a value: no text between.
+    pub fn from_tree(arena: std.mem.Allocator, tree_given: std.json.Value) Error!Laid {
+        std.debug.assert(tree_given != .number_string or tree_given.number_string.len > 0);
+
+        const made = free_json.from_tree(arena, tree_given) catch return error.OutOfMemory;
+
+        return .{
+            .bytes = made.bytes,
+        };
+    }
+
+    /// Each tree as a value.
+    pub fn from_trees(arena: std.mem.Allocator, trees: []const std.json.Value) Error![]Laid {
+        std.debug.assert(trees.len <= 1 << 20);
+
+        const made = arena.alloc(Laid, trees.len) catch return error.OutOfMemory;
+
+        for (trees, made) |one, *slot| {
+            slot.* = try from_tree(arena, one);
+        }
+
+        return made;
+    }
+
+    /// Each stored JSON text as a value.
+    pub fn list(arena: std.mem.Allocator, texts: []const []const u8) Error![]Laid {
+        std.debug.assert(texts.len <= 1 << 20);
+
+        const made = arena.alloc(Laid, texts.len) catch return error.OutOfMemory;
+
+        for (texts, made) |text, *slot| {
+            slot.* = try from_text(arena, text);
+        }
+
+        return made;
+    }
+
+    /// It as a tree to work on; its texts stay where the value lies. Its bytes are well
+    /// made by how every one is made (built, or checked as a plugin handed it over).
+    pub fn tree(json: Laid, arena: std.mem.Allocator) error{OutOfMemory}!std.json.Value {
+        std.debug.assert(json.bytes.len > 0);
+
+        return free_json.tree_of(arena, .{
+            .bytes = json.bytes,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => unreachable,
+        };
+    }
+
+    /// It written as JSON: for what is kept as JSON or sent out as JSON, nothing else.
+    pub fn to_text(json: Laid, arena: std.mem.Allocator) error{OutOfMemory}![]const u8 {
+        std.debug.assert(json.bytes.len > 0);
+
+        if (builtin.is_test) {
+            counted.texts_written += 1;
+        }
+
+        return free_json.text_of(arena, .{
+            .bytes = json.bytes,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => unreachable,
+        };
+    }
+
+    /// Whether it holds nothing: never set, or null.
+    pub fn is_null(json: Laid) bool {
+        std.debug.assert(json.bytes.len <= 1 << 30);
+
+        return json.bytes.len == 0 or json.bytes[0] == @backingInt(free_value.Kind.null);
     }
 
     /// An example written as JSON, read when the plugin is built.
@@ -262,18 +260,18 @@ test "Json reads from text and from a value already parsed alike" {
     defer arena_state.deinit();
     const memory = arena_state.allocator();
     const Line = struct {
-        total: Text,
+        total: Laid,
     };
     const text = "{\"total\":{\"GBP\":1800}}";
     const from_text = try std.json.parseFromSliceLeaky(Line, memory, text, .{});
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, memory, text, .{});
     const from_value = try std.json.parseFromValueLeaky(Line, memory, parsed, .{});
 
-    try std.testing.expectEqualStrings("{\"GBP\":1800}", from_text.total.text);
-    try std.testing.expectEqualStrings(from_text.total.text, from_value.total.text);
+    try std.testing.expectEqualStrings("{\"GBP\":1800}", try from_text.total.to_text(memory));
+    try std.testing.expectEqualSlices(u8, from_text.total.bytes, from_value.total.bytes);
 }
 
-test "a plugin works with one the same way in either form" {
+test "a plugin works with one the same way as a value" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -286,7 +284,7 @@ test "a plugin works with one the same way in either form" {
         .count = 3,
     };
 
-    inline for (.{ Text, Laid }) |Form| {
+    inline for (.{Laid}) |Form| {
         const json = try Form.of(arena, facts);
         const back = try json.as(Facts, arena);
         const held = try json.read(arena);

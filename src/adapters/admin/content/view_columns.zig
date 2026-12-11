@@ -11,6 +11,7 @@ const query = @import("../../../operations/record/query.zig");
 const list = @import("list.zig");
 const time = @import("../../../lib/time.zig");
 const zone = @import("../../../lib/zone.zig");
+const Json = @import("../../../publr/operation.zig").Json;
 
 const Error = admin.Error;
 const Value = std.json.Value;
@@ -181,23 +182,20 @@ fn values_of(
 
     projection.writer.writeAll(" }") catch return error.OutOfMemory;
 
-    const params = std.json.Stringify.valueAlloc(arena, .{
+    // Dropped error: the ids are plain strings, which always lay out; only memory can fail.
+    const params = Json.of(arena, .{
         .ids = ids.items,
-    }, .{}) catch
-        return error.OutOfMemory;
+    }) catch return error.OutOfMemory;
     var reading = session.*;
     const answered = registry.SDK.dispatch(&reading.ctx, query.Query, .{
         .query = projection.written(),
-        .params = .{
-            .text = params,
-        },
+        .params = params,
         .perspective = .all,
     }) catch |err| {
         std.log.warn("list columns: {t}", .{err});
         return cells;
     };
-    const text = answered.result.text;
-    const parsed = std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch return cells;
+    const parsed = try answered.result.tree(arena);
 
     if (parsed != .array) {
         return cells;

@@ -14,6 +14,7 @@ const virtual_edit = @import("record/virtual/edit.zig");
 const remote_view = @import("record/remote_view.zig");
 const changes = @import("project/changes.zig");
 const public = @import("../publr/operations/record.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -281,7 +282,7 @@ fn version_document(
     granted: *const Grant,
     record: Record,
     entry: i64,
-) Error![]const u8 {
+) Error!std.json.Value {
     std.debug.assert(record.id.len > 0);
     std.debug.assert(entry > 0);
 
@@ -296,9 +297,30 @@ fn version_document(
     else
         try versions.projected(ctx, row, def, found.entries, one.base_id);
 
-    return std.json.Stringify.valueAlloc(ctx.arena, shown.document, .{}) catch {
-        return error.OutOfMemory;
-    };
+    return shown.document;
+}
+
+/// The keys at the top of a JSON object, each value stepped over unread.
+fn top_keys(arena: std.mem.Allocator, text: []const u8) ![]const []const u8 {
+    std.debug.assert(text.len > 0);
+
+    var scanner = std.json.Scanner.initCompleteInput(arena, text);
+    defer scanner.deinit();
+    var keys: std.ArrayList([]const u8) = .empty;
+
+    if ((try scanner.next()) != .object_begin) {
+        return &.{};
+    }
+
+    while (true) {
+        switch (try scanner.nextAlloc(arena, .alloc_always)) {
+            .allocated_string => |key| try keys.append(arena, key),
+            .object_end => return keys.items,
+            else => return error.SyntaxError,
+        }
+
+        try scanner.skipValue();
+    }
 }
 
 /// What is scheduled for the record, soonest first: each entry, and the keys a scheduled
@@ -313,15 +335,11 @@ fn scheduled_of(ctx: *Ctx, id: []const u8) Error![]const crud_module.Scheduled {
     for (entries, out) |entry, *one| {
         var keys: []const []const u8 = &.{};
 
+        // Only the keys are wanted: read with a scan that steps over each value.
         if (entry.changes.len > 0) {
-            const json = @import("../lib/json.zig");
-            const parsed = json.parse(std.json.Value, ctx.arena, entry.changes, .{
-                .allocate = .alloc_always,
-            }) catch return error.Invalid;
-
-            if (parsed == .object) {
-                keys = parsed.object.keys();
-            }
+            keys = top_keys(ctx.arena, entry.changes) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
         }
 
         one.* = .{
@@ -375,7 +393,7 @@ pub const Create = struct {
             return error.Invalid;
         }
 
-        return crud.create(ctx, granted, in.type, in.document.text, null, in.app);
+        return crud.create(ctx, granted, in.type, in.document, null, in.app);
     }
 };
 
@@ -404,38 +422,46 @@ pub const Get = struct {
             ctx.depends_on(changes.record_key(&buffer, in.id) catch return error.Invalid);
         }
 
-        var got = try crud.get(ctx, granted, in.id, in.purpose, in.slot);
+        // The document stays one tree from its rows to the answer: each step works on it in
+        // place, and it becomes the answer's value once, at the end.
+        var found = try crud.get_tree(ctx, granted, in.id, in.purpose, in.slot);
 
         if (in.type) |handle| {
-            if (!std.mem.eql(u8, got.record.type, handle)) {
+            if (!std.mem.eql(u8, found.record.type, handle)) {
                 return error.NotFound;
             }
         }
 
         if (try domain.dimensions.wanted_of(ctx, in.dimensions)) |wanted| {
-            try domain.dimensions.resolve_one(ctx, &got.record, &got.document.text, wanted);
+            try domain.dimensions.resolve_one(ctx, &found.record, &found.tree, wanted);
         }
+
+        var scheduled: []const crud_module.Scheduled = &.{};
 
         // What a site or the API reads shows virtual fields worked out; the editor gets
         // what they keep, to save it back.
         if (in.purpose == .delivery) {
-            got.document.text = try virtual.expand_one(ctx, got.record, got.document.text);
+            try virtual.expand_one(ctx, found.record, &found.tree);
         } else {
-            const kept = got.document.text;
+            try virtual_edit.with_members(ctx, granted, found.record, &found.tree);
 
-            got.document.text = try virtual_edit.with_members(ctx, granted, got.record, kept);
-
-            got.scheduled = try scheduled_of(ctx, got.record.id);
+            scheduled = try scheduled_of(ctx, found.record.id);
 
             if (in.version > 0) {
-                got.document.text = try version_document(ctx, granted, got.record, in.version);
-                got.slot = "version";
+                found.tree = try version_document(ctx, granted, found.record, in.version);
+                found.slot = "version";
             }
         }
 
-        got.document.text = try remote_view.view(ctx, granted, got.record.type, got.document.text);
+        try remote_view.view(ctx, granted, found.record.type, &found.tree);
 
-        return got;
+        return .{
+            .record = found.record,
+            .slot = found.slot,
+            .document = try sdk.operation.Json.from_tree(ctx.arena, found.tree),
+            .restricted = found.restricted,
+            .scheduled = scheduled,
+        };
     }
 };
 
@@ -473,10 +499,12 @@ pub const Save = struct {
 
         // A virtual field's list is written into the records it names before the save keeps
         // its order.
-        try virtual_edit.apply(ctx, granted, in.id, in.document.text);
+        // The document as the value it came as, its tree read once and used by both steps.
+        const given = try in.document.tree(ctx.arena);
 
-        const text = in.document.text;
-        return crud.save(ctx, granted, in.id, text, in.expected_version, null);
+        try virtual_edit.apply(ctx, granted, in.id, given);
+
+        return crud.save_tree(ctx, granted, in.id, given, in.expected_version, null);
     }
 };
 
@@ -493,111 +521,22 @@ pub const List = struct {
     pub const field_docs = shape.field_docs;
 
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
-        if (in.types.len > 64 << 10) {
-            return error.Invalid;
-        }
-
         std.debug.assert(granted.allows());
 
-        // Asked by id, the answer is those records and nothing else: a write elsewhere in the
-        // type changes nothing a page built from it, or a value worked out from it, read.
-        if (in.ids.len > 0) {
-            var buffer: [changes.key_len_max]u8 = undefined;
-
-            for (in.ids) |id| {
-                if (id.len == 0) {
-                    continue;
-                }
-
-                ctx.depends_on(changes.record_key(&buffer, id) catch return error.Invalid);
-            }
-        } else {
-            try changes.listed(ctx, .records, in.type, in.types);
-        }
-
-        const wanted = try domain.dimensions.wanted_of(ctx, in.dimensions);
-        const input: crud_module.ListInput = .{
-            .definition = in.type,
-            .definitions = in.types,
-            .filters = in.filters,
-            .search = in.search,
-            .slug = in.slug,
-            .filter_field = in.filter_field,
-            .filter_value = in.filter_value,
-            .filter_values = in.filter_values,
-            .ids = in.ids,
-            .exclude_statuses = in.exclude_statuses,
-            .order = in.order,
-            .sort = in.sort,
-            .limit = in.limit,
-            .offset = in.offset,
-            .address_code = if (wanted) |pairs|
-                domain.dimensions.addressed_code(ctx, pairs)
-            else
-                "",
-        };
-        var found_types: @import("document/listed.zig").Types = .{};
-        const listed = try crud.list_typed(ctx, granted, input, &found_types);
-        const total: ?u32 = if (in.count) try crud.count(ctx, granted, input) else null;
-        const resolving = wanted != null and wanted.?.len > 0;
-
-        if (!in.documents and !resolving) {
-            return .{
-                .records = listed,
-                .total = total,
-            };
-        }
-
-        // Each document is a value from here on, written as JSON once, as the answer; each
-        // listed type is found once and handed to every step.
-        var told: @import("document/listed.zig").Told = .empty;
-        const read = if (crud.reads_latest(ctx))
-            try domain.listed.edit_values_of(ctx, granted, listed, &told, &found_types)
-        else
-            try domain.listed.values_of(ctx, listed, &told, &found_types);
-        var records_shown: []const Record = listed;
-        var documents = read;
-
-        if (wanted) |pairs| {
-            const kept = try domain.dimensions.kept_in(ctx, listed, read, pairs);
-
-            try domain.dimensions.resolve_values(
-                ctx,
-                kept.records,
-                kept.documents,
-                pairs,
-                &found_types,
-            );
-            records_shown = kept.records;
-            documents = kept.documents;
-        }
+        const shown = try list_values(ctx, in, granted, null);
 
         if (!in.documents) {
             return .{
-                .records = records_shown,
-                .total = total,
+                .records = shown.records,
+                .total = shown.total,
             };
         }
 
-        if (in.expand) {
-            const clauses = try virtual.kept_clauses(ctx.arena, in.filters);
-
-            try virtual.expand(ctx, records_shown, documents, .{
-                .clauses = clauses,
-                .types = &found_types,
-                .only = in.expand_fields,
-            });
-        }
-
-        try remote_view.view_all(ctx, granted, records_shown, documents);
-
-        const texts = try domain.listed.texts_of(ctx, documents);
-
         return .{
-            .records = records_shown,
-            .documents = try sdk.operation.Json.list(ctx.arena, texts),
-            .restricted = try restricted_in(ctx, records_shown, &told),
-            .total = total,
+            .records = shown.records,
+            .documents = try sdk.operation.Json.from_trees(ctx.arena, shown.documents),
+            .restricted = try restricted_in(ctx, shown.records, &shown.told),
+            .total = shown.total,
         };
     }
 
@@ -623,6 +562,331 @@ pub const List = struct {
         return if (any) names else &.{};
     }
 };
+
+/// The records a list shows and, asked for, their documents as values: what `run`
+/// answers with before its documents are written as JSON text.
+pub const ListValues = struct {
+    records: []const Record,
+    /// Each record's document, in the records' order; empty when none were asked for.
+    documents: []const std.json.Value = &.{},
+    told: @import("document/listed.zig").Told = .empty,
+    total: ?u32 = null,
+};
+
+const Types = @import("document/listed.zig").Types;
+
+/// The list `run` answers, its documents kept as values. With `only`, each document holds
+/// just the fields it names (none when empty); null holds every one.
+pub fn list_values(
+    ctx: *Ctx,
+    in: List.In,
+    granted: *const Grant,
+    only: ?[]const []const u8,
+) Error!ListValues {
+    if (in.types.len > 64 << 10) {
+        return error.Invalid;
+    }
+
+    std.debug.assert(granted.allows());
+
+    try list_depends(ctx, in);
+
+    const wanted = try domain.dimensions.wanted_of(ctx, in.dimensions);
+    const input = list_input(ctx, in, wanted);
+    var found_types: Types = .{};
+    const listed = try crud.list_typed(ctx, granted, input, &found_types);
+    const total: ?u32 = if (in.count) try crud.count(ctx, granted, input) else null;
+    const resolving = wanted != null and wanted.?.len > 0;
+
+    if (!in.documents and !resolving) {
+        return .{
+            .records = listed,
+            .total = total,
+        };
+    }
+
+    var shown = try shown_of(ctx, granted, .{
+        .in = in,
+        .records = listed,
+        .wanted = wanted,
+        .types = &found_types,
+        .only = only,
+    });
+
+    shown.total = total;
+
+    return shown;
+}
+
+/// What a list's page of records turns into its documents with.
+const Showing = struct {
+    in: List.In,
+    records: []const Record,
+    wanted: ?[]const model.dimension.Pair = null,
+    types: *Types,
+    only: ?[]const []const u8,
+    /// The children reads of a reader going through many pages, kept across them.
+    reads: ?*virtual.Reads = null,
+};
+
+/// The documents of a list's records, as `run` shows them: the latest copy or the live
+/// one, resolved at the dimensions wanted, virtual fields worked out, a remote view's
+/// fields kept.
+fn shown_of(ctx: *Ctx, granted: *const Grant, showing: Showing) Error!ListValues {
+    const in = showing.in;
+    const listed = showing.records;
+
+    std.debug.assert(granted.allows());
+    std.debug.assert(listed.len <= list_max);
+
+    // Each document is a value from here on, written as JSON once, as the answer; each
+    // listed type is found once and handed to every step.
+    var told: @import("document/listed.zig").Told = .empty;
+    const found = showing.types;
+    const only = showing.only;
+    const read = if (crud.reads_latest(ctx))
+        try domain.listed.edit_values_of(ctx, granted, listed, &told, found, only)
+    else
+        try domain.listed.values_of(ctx, listed, &told, found, only);
+    var records_shown: []const Record = listed;
+    var documents = read;
+
+    if (showing.wanted) |pairs| {
+        const kept = try domain.dimensions.kept_in(ctx, listed, read, pairs);
+
+        try domain.dimensions.resolve_values(ctx, kept.records, kept.documents, pairs, found);
+        records_shown = kept.records;
+        documents = kept.documents;
+    }
+
+    if (!in.documents) {
+        return .{
+            .records = records_shown,
+        };
+    }
+
+    if (in.expand) {
+        const clauses = try virtual.kept_clauses(ctx.arena, in.filters);
+
+        try virtual.expand(ctx, records_shown, documents, .{
+            .clauses = clauses,
+            .types = found,
+            .only = in.expand_fields,
+            .reads = showing.reads,
+        });
+    }
+
+    try remote_view.view_all(ctx, granted, records_shown, documents);
+
+    return .{
+        .records = records_shown,
+        .documents = documents,
+        .told = told,
+    };
+}
+
+/// What a page built from a list reads: the records asked for by id, else every record of
+/// its types.
+fn list_depends(ctx: *Ctx, in: List.In) Error!void {
+    std.debug.assert(in.types.len <= 64 << 10);
+
+    // Asked by id, the answer is those records and nothing else: a write elsewhere in the
+    // type changes nothing a page built from it, or a value worked out from it, read.
+    if (in.ids.len > 0) {
+        var buffer: [changes.key_len_max]u8 = undefined;
+
+        for (in.ids) |id| {
+            if (id.len == 0) {
+                continue;
+            }
+
+            ctx.depends_on(changes.record_key(&buffer, id) catch return error.Invalid);
+        }
+    } else {
+        try changes.listed(ctx, .records, in.type, in.types);
+    }
+}
+
+fn list_input(
+    ctx: *Ctx,
+    in: List.In,
+    wanted: ?[]const model.dimension.Pair,
+) crud_module.ListInput {
+    std.debug.assert(in.types.len <= 64 << 10);
+
+    return .{
+        .definition = in.type,
+        .definitions = in.types,
+        .filters = in.filters,
+        .search = in.search,
+        .slug = in.slug,
+        .filter_field = in.filter_field,
+        .filter_value = in.filter_value,
+        .filter_values = in.filter_values,
+        .ids = in.ids,
+        .exclude_statuses = in.exclude_statuses,
+        .order = in.order,
+        .sort = in.sort,
+        .limit = in.limit,
+        .offset = in.offset,
+        .address_code = if (wanted) |pairs|
+            domain.dimensions.addressed_code(ctx, pairs)
+        else
+            "",
+    };
+}
+
+/// A list read page after page by one reader (a query, a field's children) under one
+/// grant (`SDK.admitted`): the store's question and the type, worked out once in the
+/// reader's own memory, each page then only its records and their documents.
+pub const ListRead = struct {
+    in: List.In,
+    /// Null when the caller sees none of the list.
+    query: ?store.documents.Query,
+    types: Types,
+    /// Its pages' children reads, worked out once for them all.
+    children: *virtual.Reads,
+    /// Its list statement, kept from page to page until `release`.
+    statement: *store.documents.Kept,
+
+    /// Every statement the read and its children reads keep, finalized: once the reader is
+    /// done with its pages.
+    pub fn release(read: *const ListRead) void {
+        std.debug.assert(read.children.held.items.len <= 64 << 10);
+
+        read.statement.release();
+        read.children.release();
+    }
+};
+
+/// The read `in` asks for, worked out once in `ctx`'s arena, which must outlive its pages.
+/// A list at dimensions or by slug is read through `list_values`, one call each.
+pub fn list_read(ctx: *Ctx, in: List.In, granted: *const Grant) Error!ListRead {
+    if (in.types.len > 64 << 10 or in.dimensions.pairs.len > 0 or in.slug != null) {
+        return error.Invalid;
+    }
+
+    std.debug.assert(granted.allows());
+
+    try list_depends(ctx, in);
+
+    const children = try ctx.arena.create(virtual.Reads);
+
+    children.* = .{
+        .memory = ctx.arena,
+    };
+
+    const statement = try ctx.arena.create(store.documents.Kept);
+
+    statement.* = .{
+        .memory = ctx.arena,
+    };
+
+    var read: ListRead = .{
+        .in = in,
+        .query = null,
+        .types = .{},
+        .children = children,
+        .statement = statement,
+    };
+
+    read.query = try crud.list_query(ctx, granted, list_input(ctx, in, null), &read.types);
+
+    return read;
+}
+
+/// Where a page of a `ListRead` starts: after a record's id, in id order, or at an
+/// offset in the list's own order.
+pub const ListPage = struct {
+    after: ?[]const u8 = null,
+    /// Of a list by a field's values (`filter_values`), the records holding one of these
+    /// instead: the list read for some values at a time.
+    among: ?[]const []const u8 = null,
+    offset: u32 = 0,
+    limit: u32,
+};
+
+/// One page of a read worked out once (`list_read`), with its documents as `run` shows
+/// them; `only` as for `list_values`. Its records come without their titles and slugs.
+pub fn list_page(
+    ctx: *Ctx,
+    read: *const ListRead,
+    granted: *const Grant,
+    page: ListPage,
+    only: ?[]const []const u8,
+) Error!ListValues {
+    std.debug.assert(granted.allows());
+    std.debug.assert(page.limit > 0 and page.limit <= list_max);
+
+    var query = read.query orelse return .{
+        .records = &.{},
+    };
+
+    query.after_id = page.after;
+    query.offset = if (page.after == null) page.offset else 0;
+    query.limit = page.limit;
+    // A page's records go on as documents only: their titles and slugs are never read.
+    query.named = false;
+
+    if (page.among) |among| {
+        try narrow_among(ctx.arena, read, &query, among);
+    }
+
+    const listed = try crud.list_rows(ctx, granted, query, read.statement);
+
+    if (!read.in.documents) {
+        return .{
+            .records = listed,
+        };
+    }
+
+    // Types the page finds beyond the read's own are found in the page's memory: kept
+    // for this page only.
+    var page_types = read.types;
+
+    return shown_of(ctx, granted, .{
+        .in = read.in,
+        .records = listed,
+        .types = &page_types,
+        .only = only,
+        .reads = read.children,
+    });
+}
+
+/// The read's question kept to records holding one of `among` in place of its own
+/// `filter_values`: the filter those values make, always the first, given these instead.
+fn narrow_among(
+    arena: std.mem.Allocator,
+    read: *const ListRead,
+    query: *store.documents.Query,
+    among: []const []const u8,
+) Error!void {
+    std.debug.assert(among.len > 0 and read.in.filter_values.len > 0);
+    std.debug.assert(query.filters.len > 0);
+    std.debug.assert(query.filters[0].operator == .any_of);
+
+    const filters = arena.dupe(store.documents.Filter, query.filters) catch {
+        return error.OutOfMemory;
+    };
+
+    filters[0].values_json = null;
+    filters[0].values = among;
+    query.filters = filters;
+}
+
+/// How many records a list holds, as the caller may read them: its conditions counted by
+/// the store, none of them read.
+pub fn list_count(ctx: *Ctx, in: List.In, granted: *const Grant) Error!u32 {
+    if (in.types.len > 64 << 10 or in.dimensions.pairs.len > 0 or in.slug != null) {
+        return error.Invalid;
+    }
+
+    std.debug.assert(granted.allows());
+
+    try list_depends(ctx, in);
+
+    return crud.count(ctx, granted, list_input(ctx, in, null));
+}
 
 pub const Referrers = struct {
     pub const shape = public.Referrers;
@@ -672,7 +936,7 @@ pub const Validate = struct {
 
         std.debug.assert(granted.allows());
 
-        return crud.validate(ctx, granted, in.type, in.document.text);
+        return crud.validate(ctx, granted, in.type, (try in.document.to_text(ctx.arena)));
     }
 };
 
@@ -734,9 +998,7 @@ test "create, get, save with expected_version, transition, list; slugs are uniqu
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = example_document,
-            },
+            .document = .example_of(example_document),
         },
     );
     try std.testing.expectEqualStrings("draft", first.status);
@@ -747,9 +1009,7 @@ test "create, get, save with expected_version, transition, list; slugs are uniqu
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = example_document,
-            },
+            .document = .example_of(example_document),
         },
     );
     try std.testing.expectEqualStrings("hello-world-2", second.slug.?);
@@ -763,9 +1023,7 @@ test "create, get, save with expected_version, transition, list; slugs are uniqu
 
     const saved = try SDK.dispatch(&editor, Save, .{
         .id = first.id,
-        .document = .{
-            .text = "{\"title\":\"Hello again\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Hello again\",\"body\":\"x\"}"),
         .expected_version = 1,
     });
     try std.testing.expectEqual(@as(i64, 2), saved.version);
@@ -776,9 +1034,7 @@ test "create, get, save with expected_version, transition, list; slugs are uniqu
         Save,
         .{
             .id = first.id,
-            .document = .{
-                .text = example_document,
-            },
+            .document = .example_of(example_document),
             .expected_version = 1,
         },
     );
@@ -788,9 +1044,7 @@ test "create, get, save with expected_version, transition, list; slugs are uniqu
     // field it was about, as every caller is answered.
     _ = try SDK.dispatch(&editor, Save, .{
         .id = first.id,
-        .document = .{
-            .text = "{\"title\":\"\",\"body\":\"no title\"}",
-        },
+        .document = .example_of("{\"title\":\"\",\"body\":\"no title\"}"),
     });
 
     const incomplete = SDK.dispatch(&editor, Transition, .{
@@ -802,9 +1056,7 @@ test "create, get, save with expected_version, transition, list; slugs are uniqu
     try std.testing.expectEqualStrings("title", editor.problems[0].field);
     _ = try SDK.dispatch(&editor, Save, .{
         .id = first.id,
-        .document = .{
-            .text = "{\"title\":\"Hello again\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Hello again\",\"body\":\"x\"}"),
     });
 
     const published = try SDK.dispatch(&editor, Transition, .{
@@ -876,42 +1128,38 @@ test "a unique field refuses a value another record holds; a new record takes de
     });
     const first = try SDK.dispatch(&editor, Create, .{
         .type = "product",
-        .document = .{
-            .text = "{\"sku\":\"A-1\"}",
-        },
+        .document = .example_of("{\"sku\":\"A-1\"}"),
     });
     const got = try SDK.dispatch(&editor, Get, .{
         .id = first.id,
     });
     try std.testing.expectEqualStrings("Untitled", got.record.title);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"stock\":5") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "\"stock\":5",
+        ) != null,
+    );
 
     const taken = SDK.dispatch(&editor, Create, .{
         .type = "product",
-        .document = .{
-            .text = "{\"title\":\"Other\",\"sku\":\"A-1\"}",
-        },
+        .document = .example_of("{\"title\":\"Other\",\"sku\":\"A-1\"}"),
     });
     try std.testing.expectError(error.Conflict, taken);
 
     const second = try SDK.dispatch(&editor, Create, .{
         .type = "product",
-        .document = .{
-            .text = "{\"title\":\"Other\",\"sku\":\"A-2\"}",
-        },
+        .document = .example_of("{\"title\":\"Other\",\"sku\":\"A-2\"}"),
     });
     const kept = try SDK.dispatch(&editor, Save, .{
         .id = second.id,
-        .document = .{
-            .text = "{\"title\":\"Other\",\"sku\":\"A-2\"}",
-        },
+        .document = .example_of("{\"title\":\"Other\",\"sku\":\"A-2\"}"),
     });
     try std.testing.expectEqual(@as(i64, 2), kept.version);
     const collides = SDK.dispatch(&editor, Save, .{
         .id = second.id,
-        .document = .{
-            .text = "{\"title\":\"Other\",\"sku\":\"A-1\"}",
-        },
+        .document = .example_of("{\"title\":\"Other\",\"sku\":\"A-1\"}"),
     });
     try std.testing.expectError(error.Conflict, collides);
 }
@@ -947,16 +1195,12 @@ test "a grant for the caller's own records pages over those alone" {
 
     const mine = try SDK.dispatch(&ada, Create, .{
         .type = "post",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     });
     // Bob's is the newest: a filter applied after the limit would leave Ada with nothing.
     _ = try SDK.dispatch(&bob, Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Bob's\",\"body\":\"b\"}",
-        },
+        .document = .example_of("{\"title\":\"Bob's\",\"body\":\"b\"}"),
     });
 
     const first = try List.run(&ada, .{
@@ -1020,21 +1264,15 @@ test "a slug field that refuses taken slugs: a given one conflicts, a derived on
 
     const first = try SDK.dispatch(&admin, Create, .{
         .type = "address",
-        .document = .{
-            .text = "{\"title\":\"Home\",\"slug\":\"home\"}",
-        },
+        .document = .example_of("{\"title\":\"Home\",\"slug\":\"home\"}"),
     });
     const typed = SDK.dispatch(&admin, Create, .{
         .type = "address",
-        .document = .{
-            .text = "{\"title\":\"Other\",\"slug\":\"home\"}",
-        },
+        .document = .example_of("{\"title\":\"Other\",\"slug\":\"home\"}"),
     });
     const derived = try SDK.dispatch(&admin, Create, .{
         .type = "address",
-        .document = .{
-            .text = "{\"title\":\"Home\"}",
-        },
+        .document = .example_of("{\"title\":\"Home\"}"),
     });
 
     try std.testing.expectEqualStrings("home", first.slug.?);
@@ -1043,15 +1281,11 @@ test "a slug field that refuses taken slugs: a given one conflicts, a derived on
 
     const kept = try SDK.dispatch(&admin, Create, .{
         .type = "address",
-        .document = .{
-            .text = "{\"title\":\"Admin\"}",
-        },
+        .document = .example_of("{\"title\":\"Admin\"}"),
     });
     const typed_kept = SDK.dispatch(&admin, Create, .{
         .type = "address",
-        .document = .{
-            .text = "{\"title\":\"X\",\"slug\":\"admin\"}",
-        },
+        .document = .example_of("{\"title\":\"X\",\"slug\":\"admin\"}"),
     });
 
     try std.testing.expectEqualStrings("admin-2", kept.slug.?);
@@ -1085,9 +1319,7 @@ test "anonymous callers see live records access opens to them; a private type's 
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = example_document,
-            },
+            .document = .example_of(example_document),
         },
     );
     const live = try fixture.published(&admin, "post", "{\"title\":\"Live one\",\"body\":\"y\"}");
@@ -1117,9 +1349,7 @@ test "anonymous callers see live records access opens to them; a private type's 
         error.Denied,
         SDK.dispatch(&anon, Create, .{
             .type = "post",
-            .document = .{
-                .text = example_document,
-            },
+            .document = .example_of(example_document),
         }),
     );
 
@@ -1185,17 +1415,13 @@ test "list across types: every readable type, the ones named, exclusions, one-ty
     });
     _ = try SDK.dispatch(&admin, Create, .{
         .type = "post",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     });
     _ = try fixture.published(&admin, "post", "{\"title\":\"Live one\",\"body\":\"y\"}");
     _ = try fixture.published(&admin, "note", "{\"title\":\"Secret\",\"body\":\"z\"}");
     _ = try SDK.dispatch(&editor, Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Mine\",\"body\":\"m\",\"views\":7}",
-        },
+        .document = .example_of("{\"title\":\"Mine\",\"body\":\"m\",\"views\":7}"),
     });
 
     const everything = try SDK.dispatch(&editor, List, .{
@@ -1311,9 +1537,7 @@ test "list by a type's own fields: clauses on fields, an order by one; one type 
     for (documents_given) |given| {
         _ = try SDK.dispatch(&admin, Create, .{
             .type = "post",
-            .document = .{
-                .text = given,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, given),
         });
     }
 
@@ -1381,9 +1605,7 @@ test "validate reports problems; filters and search go through the projection" {
         Validate,
         .{
             .type = "post",
-            .document = .{
-                .text = "{\"body\":1,\"extra\":true}",
-            },
+            .document = .example_of("{\"body\":1,\"extra\":true}"),
         },
     );
     try std.testing.expect(!report.valid);
@@ -1394,9 +1616,7 @@ test "validate reports problems; filters and search go through the projection" {
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = "{\"title\":\"Ten\",\"body\":\"about apples\",\"views\":10}",
-            },
+            .document = .example_of("{\"title\":\"Ten\",\"body\":\"about apples\",\"views\":10}"),
         },
     );
     _ = try SDK.dispatch(
@@ -1404,9 +1624,7 @@ test "validate reports problems; filters and search go through the projection" {
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = "{\"title\":\"Twenty\",\"body\":\"about pears\",\"views\":20}",
-            },
+            .document = .example_of("{\"title\":\"Twenty\",\"body\":\"about pears\",\"views\":20}"),
         },
     );
 
@@ -1465,17 +1683,13 @@ test "slug comes from the slug field's source; type update re-indexes existing r
     const ada_document = "{\"name\":\"Ada L.\",\"age\":36}";
     const ada = try SDK.dispatch(&admin, Create, .{
         .type = "person",
-        .document = .{
-            .text = ada_document,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, ada_document),
     });
     try std.testing.expectEqualStrings("ada-l", ada.slug.?);
 
     const explicit = try SDK.dispatch(&admin, Create, .{
         .type = "person",
-        .document = .{
-            .text = "{\"name\":\"Grace\",\"handle\":\"amazing-grace\",\"age\":45}",
-        },
+        .document = .example_of("{\"name\":\"Grace\",\"handle\":\"amazing-grace\",\"age\":45}"),
     });
     try std.testing.expectEqualStrings("amazing-grace", explicit.slug.?);
 
@@ -1572,9 +1786,7 @@ test "slug comes from the slug field's source; type update re-indexes existing r
     });
     _ = try SDK.dispatch(&admin, Create, .{
         .type = "person",
-        .document = .{
-            .text = "{\"name\":\"Zed\",\"nick\":\"Z\"}",
-        },
+        .document = .example_of("{\"name\":\"Zed\",\"nick\":\"Z\"}"),
     });
 
     const kind_refused = SDK.dispatch(&admin, types.Update, .{
@@ -1616,9 +1828,7 @@ test "referrers: reverse index of reference values, filtered by what the caller 
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = example_document,
-            },
+            .document = .example_of(example_document),
         },
     );
     const pointing_document = try std.fmt.allocPrint(
@@ -1631,9 +1841,7 @@ test "referrers: reverse index of reference values, filtered by what the caller 
         Create,
         .{
             .type = "post",
-            .document = .{
-                .text = pointing_document,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, pointing_document),
         },
     );
 
@@ -1671,9 +1879,7 @@ test "adding a slug field to a type backfills existing records, duplicates get s
     });
     const abc: Create.In = .{
         .type = "hotel",
-        .document = .{
-            .text = "{\"name\":\"ABC\"}",
-        },
+        .document = .example_of("{\"name\":\"ABC\"}"),
     };
     const first = try SDK.dispatch(&admin, Create, abc);
     const second = try SDK.dispatch(&admin, Create, abc);
@@ -1742,22 +1948,16 @@ test "terms fields: a type opts into a taxonomy, records file under terms, ances
     });
     const tech = try term_operations.published(&admin, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"Technology\"}",
-        },
+        .document = .example_of("{\"name\":\"Technology\"}"),
     });
     const engineering = try term_operations.published(&admin, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"Engineering\"}",
-        },
+        .document = .example_of("{\"name\":\"Engineering\"}"),
         .parent = tech.id,
     });
     const art = try term_operations.published(&admin, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"Art\"}",
-        },
+        .document = .example_of("{\"name\":\"Art\"}"),
     });
 
     const filed = try std.fmt.allocPrint(
@@ -1790,14 +1990,20 @@ test "terms fields: a type opts into a taxonomy, records file under terms, ances
     const got = try SDK.dispatch(&admin, Get, .{
         .id = record.id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, engineering.id) != null);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, tech.id) == null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            engineering.id,
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(std.heap.page_allocator)), tech.id) == null,
+    );
 
     const missing = SDK.dispatch(&admin, Create, .{
         .type = "article",
-        .document = .{
-            .text = "{\"title\":\"Lost\",\"topics\":[\"nope\"]}",
-        },
+        .document = .example_of("{\"title\":\"Lost\",\"topics\":[\"nope\"]}"),
     });
     try std.testing.expectError(error.Invalid, missing);
     try std.testing.expectError(
@@ -1809,9 +2015,7 @@ test "terms fields: a type opts into a taxonomy, records file under terms, ances
 
     const moved = try SDK.dispatch(&admin, term_operations.Save, .{
         .id = engineering.id,
-        .document = .{
-            .text = "{\"name\":\"Engineering\"}",
-        },
+        .document = .example_of("{\"name\":\"Engineering\"}"),
         .parent = art.id,
     });
     try std.testing.expectEqualStrings(art.id, moved.parent.?);
@@ -1898,9 +2102,7 @@ test "a type filed under a taxonomy gets its implicit terms field; taking it off
 
     const tech = try term_operations.published(&admin, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"name\":\"Technology\"}",
-        },
+        .document = .example_of("{\"name\":\"Technology\"}"),
     });
     const filed = try std.fmt.allocPrint(
         arena,
@@ -1909,14 +2111,12 @@ test "a type filed under a taxonomy gets its implicit terms field; taking it off
     );
     const record = try SDK.dispatch(&admin, Create, .{
         .type = "post",
-        .document = .{
-            .text = filed,
-        },
+        .document = try Json.from_text(arena, filed),
     });
     const got = try SDK.dispatch(&admin, Get, .{
         .id = record.id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, tech.id) != null);
+    try std.testing.expect(std.mem.indexOf(u8, (try got.document.to_text(arena)), tech.id) != null);
 
     // The definition sent back whole, implicit field and all, changes nothing.
     const sent_back = try model.content_type.encode(arena, post.definition);
@@ -1942,7 +2142,9 @@ test "a type filed under a taxonomy gets its implicit terms field; taking it off
     const after = try SDK.dispatch(&admin, Get, .{
         .id = record.id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, after.document.text, tech.id) == null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try after.document.to_text(arena)), tech.id) == null,
+    );
 
     _ = try SDK.dispatch(&admin, types.Update, .{
         .type = "post",
@@ -1951,5 +2153,7 @@ test "a type filed under a taxonomy gets its implicit terms field; taking it off
     const back = try SDK.dispatch(&admin, Get, .{
         .id = record.id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, back.document.text, tech.id) != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try back.document.to_text(arena)), tech.id) != null,
+    );
 }

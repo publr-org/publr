@@ -337,6 +337,7 @@ pub fn answer_of(arena: std.mem.Allocator, status: u16, body: []const u8) Answer
     std.debug.assert(status >= 100 and status < 600);
     std.debug.assert(message_len_max > 0);
 
+    // JSON at the edge: the outside provider's answer to a token request.
     const read = std.json.parseFromSliceLeaky(Read, arena, body, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

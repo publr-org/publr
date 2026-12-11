@@ -15,6 +15,7 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 const Transition = record_operations.Transition;
 const Refusals = @import("../../sdk/bulk.zig").Refusals;
+const Json = @import("../../publr/operation.zig").Json;
 const part_max = many_module.part_max;
 
 pub const TransitionMany = struct {
@@ -363,9 +364,7 @@ test "transition_many: named, every match in one call, refusals" {
         const mark = harness.fixed.end_index;
         const created = try SDK.dispatch(&editor, record_operations.Create, .{
             .type = "post",
-            .document = .{
-                .text = document,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, document),
         });
 
         @memcpy(buffer, created.id[0..store.records.id_len]);

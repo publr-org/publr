@@ -8,6 +8,7 @@ const registry = @import("../../server/registry.zig");
 const records = @import("../../operations/record.zig");
 
 const shown_titles = @import("../../operations/record/shown.zig");
+const Json = @import("../../publr/operation.zig").Json;
 const Error = admin.Error;
 
 /// One title per record, in order: `record.shown` asked only when a modifier takes a type
@@ -79,9 +80,7 @@ test "an installed modifier: its reads come for the batch, text back, no writes 
     const fields = try std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, note, .{});
     const stored = try registry.SDK.dispatch(&ctx, @import("../../operations/record.zig").Create, .{
         .type = "greeter.salutation",
-        .document = .{
-            .text = note,
-        },
+        .document = try Json.from_text(ctx.arena, note),
     });
     const blank = try std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, empty, .{});
     var items = [_]std.json.Value{

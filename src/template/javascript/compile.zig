@@ -283,6 +283,7 @@ const Emitter = struct {
     }
 
     fn quoted(emitter: *Emitter, text: []const u8) !void {
+        // JSON at the edge: a string literal written into the compiled script's source code.
         try std.json.Stringify.value(text, .{}, emitter.out);
     }
 
@@ -337,6 +338,7 @@ const Emitter = struct {
         compiler.template.reads.any = true;
         const prefix = emitter.source[value.start..value.source.?.start];
         const suffix = emitter.source[value.source.?.end..value.end];
+        // JSON at the edge: a string literal written into the compiled script's source code.
         const path_literal = try std.json.Stringify.valueAlloc(compiler.arena, resolved, .{});
         const statement = try std.fmt.allocPrint(
             compiler.arena,

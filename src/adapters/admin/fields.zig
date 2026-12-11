@@ -390,6 +390,7 @@ fn row_shell(context: Context, def: Def) Error!Row {
     const kind = kind_of(context, def);
     return .{
         .name = def.name,
+        // JSON at the edge: the rules in the field's `data-conditions`, read by the browser.
         .conditions = try std.json.Stringify.valueAlloc(context.arena, def.conditions, .{}),
         .value_kind = def.kind,
         .label = try worded(context, def.label),
@@ -1120,6 +1121,7 @@ fn nested_of(
             .label = try worded(context, def.label),
             .required = def.validation.required,
             .help = try worded(context, def.help),
+            // JSON at the edge: the rules in the field's `data-conditions`, read by the browser.
             .conditions = try std.json.Stringify.valueAlloc(context.arena, def.conditions, .{}),
             .value_kind = def.kind,
             .control = "json",
@@ -1177,6 +1179,7 @@ fn instance_of(
 
     var instance: Instance = .{
         .name = name,
+        // JSON at the edge: the rules in the field's `data-conditions`, read by the browser.
         .conditions = try std.json.Stringify.valueAlloc(context.arena, def.conditions, .{}),
         .value_kind = def.kind,
         .label = try worded(context, def.label),
@@ -2233,6 +2236,7 @@ fn json_text(arena: std.mem.Allocator, value: Value) Error![]const u8 {
     std.debug.assert(json_bytes_max > 0);
     std.debug.assert(value != .null);
 
+    // JSON at the edge: the value in the editor's form control, posted back by the browser.
     return std.json.Stringify.valueAlloc(arena, value, .{}) catch error.OutOfMemory;
 }
 

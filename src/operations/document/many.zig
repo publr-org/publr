@@ -332,7 +332,7 @@ pub fn Of(comptime Domain: type) type {
             // Every transition of the type first, then the transition's own hook point.
             inline for (.{ false, true }) |own| {
                 const done = ctx.arena.alloc(bool, heard.len) catch return error.OutOfMemory;
-                const payloads = ctx.arena.alloc(?[]const u8, heard.len) catch {
+                const payloads = ctx.arena.alloc(?sdk.sandboxed_plugins.Passed, heard.len) catch {
                     return error.OutOfMemory;
                 };
 
@@ -442,8 +442,8 @@ pub fn Of(comptime Domain: type) type {
 
             const moved = try documents.set_status_many(
                 ctx.db,
-                try sdk.stringify(ctx.arena, moving.items),
-                try sdk.stringify(ctx.arena, applied.items),
+                moving.items,
+                applied.items,
                 to,
                 ctx.now_ms,
                 ctx.author(),
@@ -461,10 +461,10 @@ pub fn Of(comptime Domain: type) type {
                 const one = found orelse continue;
 
                 if (reason == null) {
-                    ctx.emit_json(one.name, one.payload, false);
+                    ctx.emit_passed(one.name, one.payload, one.key, false);
 
                     if (one.named.len > 0) {
-                        ctx.emit_json(one.named, one.payload, false);
+                        ctx.emit_passed(one.named, one.payload, one.key, false);
                     }
                 }
             }

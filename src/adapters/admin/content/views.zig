@@ -8,6 +8,7 @@ const model = @import("../../../model.zig");
 const saved_views = @import("../../../operations/view.zig");
 const view_default = @import("../../../operations/view_default.zig");
 const filters = @import("filters.zig");
+const Json = @import("../../../publr/operation.zig").Json;
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -28,9 +29,7 @@ pub fn create(request: *Request, response: *Response, ctx: *Context) Error!void 
     const query = try query_json(session, post.form.get("filters") orelse "");
     const created = registry.SDK.dispatch(&session.ctx, saved_views.Create, .{
         .name = name,
-        .query = .{
-            .text = query,
-        },
+        .query = try Json.from_form(ctx.arena, query),
         .for_everyone = for_everyone(&post.form),
     }) catch |err| return admin.fail(session, err, back);
 
@@ -49,9 +48,7 @@ pub fn save(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     _ = registry.SDK.dispatch(&session.ctx, saved_views.Update, .{
         .id = id,
-        .query = .{
-            .text = query,
-        },
+        .query = try Json.from_form(ctx.arena, query),
     }) catch |err| return admin.fail(session, err, back);
 
     try session.response.redirect(.see_other, try view_href(session, id));
@@ -103,9 +100,7 @@ pub fn save_default(request: *Request, response: *Response, ctx: *Context) Error
 
     _ = registry.SDK.dispatch(&session.ctx, view_default.SaveDefault, .{
         .type = handle,
-        .query = .{
-            .text = query,
-        },
+        .query = try Json.from_form(ctx.arena, query),
         .for_everyone = for_everyone(&post.form),
     }) catch |err| return admin.fail(session, err, back);
 

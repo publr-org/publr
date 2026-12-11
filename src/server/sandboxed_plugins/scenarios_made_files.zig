@@ -95,9 +95,19 @@ test "an installed plugin makes a file in pieces, kept private, opened by its li
     // It attaches to an email the plugin sends without reading the site's media; another
     // plugin attaching it needs `media.read`.
     const messaging = @import("../../sdk/messaging.zig");
-    const payload = try std.fmt.allocPrint(arena, "{{\"attachments\":[{{\"media\":\"{s}\"}}]}}", .{
-        issued.file,
-    });
+    const Attached = struct {
+        attachments: []const struct {
+            media: []const u8,
+        },
+    };
+    const attached: Attached = .{
+        .attachments = &.{
+            .{
+                .media = issued.file,
+            },
+        },
+    };
+    const payload = try sdk.events_raised.passed_of(Attached, arena, &attached);
 
     try std.testing.expect(messaging.carries_own_files_only(&system, "invoicer", payload));
     try std.testing.expect(!messaging.carries_own_files_only(&system, "greeter", payload));

@@ -9,6 +9,7 @@ const registry = @import("../../server/registry.zig");
 const contract = @import("../../sdk/contract.zig");
 const operation_define = @import("../../publr/plugin/operation_define.zig");
 const public = @import("../../publr/operations/provider/answers.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -20,7 +21,7 @@ pub const operations = [_]type{ Answers, Answer };
 /// An answer as kept: the provider's version and what it said.
 const Kept = struct {
     version: []const u8,
-    answers: std.json.Value,
+    answers: Json,
 };
 
 pub const Answers = struct {
@@ -46,28 +47,35 @@ pub const Answers = struct {
             return error.Invalid;
         }
 
+        const memo = @import("../../sdk/request_memo.zig");
+        var key_buffer: [200]u8 = undefined;
+        const key_shape = "memo:answers:{s}:{s}";
+        const names = .{ in.contract, in.provider };
+        // Dropped error: a name too long for the key is answered without the memo.
+        const key = std.fmt.bufPrint(&key_buffer, key_shape, names) catch return answered(ctx, in);
+
+        // Asked several times a calculation (each provider of a cart, each step): read and
+        // decoded once a request.
+        return memo.remembered(Out, ctx, key, answered, .{in});
+    }
+
+    fn answered(ctx: *Ctx, in: In) Error!Out {
+        std.debug.assert(in.contract.len > 0);
+
         const provider = try find(ctx, in.contract, in.provider) orelse return error.NotFound;
         const version = version_of(ctx, provider.plugin) orelse return error.NotFound;
 
         if (try kept_of(ctx, provider)) |kept| {
             if (std.mem.eql(u8, kept.version, version)) {
-                const text = std.json.Stringify.valueAlloc(ctx.arena, kept.answers, .{}) catch {
-                    return error.OutOfMemory;
-                };
-
                 return .{
-                    .answers = .{
-                        .text = text,
-                    },
+                    .answers = kept.answers,
                     .version = version,
                 };
             }
         }
 
         return .{
-            .answers = .{
-                .text = try asked(ctx, provider),
-            },
+            .answers = try asked(ctx, provider),
             .version = version,
         };
     }
@@ -101,12 +109,12 @@ pub const Answer = struct {
                 continue;
             }
 
-            const text = asked(ctx, provider) catch |err| {
+            const said = asked(ctx, provider) catch |err| {
                 std.log.warn("provider {s}: no answer at install: {t}", .{ provider.name, err });
                 continue;
             };
 
-            try keep(ctx, provider, version, text);
+            try keep(ctx, provider, version, said);
             try answered.append(ctx.arena, try std.fmt.allocPrint(ctx.arena, "{s}/{s}", .{
                 provider.contract,
                 provider.name,
@@ -197,28 +205,27 @@ fn kept_of(ctx: *Ctx, provider: Registered) Error!?Kept {
         return null;
     };
 
+    // JSON at the edge: the provider's answers as the setting stores them.
     return std.json.parseFromSliceLeaky(Kept, ctx.arena, text, .{
         .ignore_unknown_fields = true,
     }) catch null;
 }
 
-fn keep(ctx: *Ctx, provider: Registered, version: []const u8, answers: []const u8) Error!void {
+fn keep(ctx: *Ctx, provider: Registered, version: []const u8, answers: Json) Error!void {
     std.debug.assert(version.len > 0);
-    std.debug.assert(answers.len > 0);
+    std.debug.assert(answers.bytes.len > 0);
 
-    const value = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, answers, .{}) catch {
-        return error.Invalid;
-    };
+    // JSON at the edge: the provider's answers as the setting stores them.
     const text = std.json.Stringify.valueAlloc(ctx.arena, Kept{
         .version = version,
-        .answers = value,
+        .answers = answers,
     }, .{}) catch return error.OutOfMemory;
 
     try store.settings.set(ctx.db, try key_of(ctx, provider), text, ctx.now_ms);
 }
 
 /// The provider's part asked now, with nothing sent: an answer of its code alone.
-fn asked(ctx: *Ctx, provider: Registered) Error![]const u8 {
+fn asked(ctx: *Ctx, provider: Registered) Error!Json {
     std.debug.assert(provider.at_install.len > 0);
 
     const operation = provider.operation_of(provider.at_install) orelse return error.NotFound;
@@ -231,7 +238,8 @@ fn asked(ctx: *Ctx, provider: Registered) Error![]const u8 {
     system.plugin_code = false;
     system.app_plugins = null;
 
-    const answer = try registry.SDK.call_json(&system, operation, "{}");
+    // Asked with an empty value and answered with one: no JSON either way.
+    const answer = try registry.SDK.call_named(&system, operation, Json, Json, Json.object);
 
     ctx.next_operation_id = system.next_operation_id;
 

@@ -266,16 +266,22 @@ pub fn read(
         };
     }
 
-    const json = if (body == .form) try form_json(arena, bytes) else bytes;
+    if (comptime body == .form) {
+        return std.json.parseFromValueLeaky(Event, arena, try form_tree(arena, bytes), .{
+            .ignore_unknown_fields = true,
+            .allocate = .alloc_always,
+        });
+    }
 
-    return std.json.parseFromSliceLeaky(Event, arena, json, .{
+    // JSON at the edge: the body an outside service posted to the webhook.
+    return std.json.parseFromSliceLeaky(Event, arena, bytes, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
     });
 }
 
-/// A form's fields as a JSON object of strings, the last of a repeated name kept.
-fn form_json(arena: std.mem.Allocator, bytes: []const u8) ![]const u8 {
+/// A form's fields as an object of strings, the last of a repeated name kept.
+fn form_tree(arena: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!std.json.Value {
     std.debug.assert(bytes.len <= body_bytes_max);
 
     var object: std.json.ObjectMap = .empty;
@@ -290,9 +296,9 @@ fn form_json(arena: std.mem.Allocator, bytes: []const u8) ![]const u8 {
         });
     }
 
-    return std.json.Stringify.valueAlloc(arena, std.json.Value{
+    return .{
         .object = object,
-    }, .{});
+    };
 }
 
 fn decoded(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
@@ -467,13 +473,14 @@ pub fn delivery_id_of(
 pub fn readable(body: Body, arena: std.mem.Allocator, bytes: []const u8) bool {
     std.debug.assert(bytes.len <= body_bytes_max);
 
-    const json = switch (body) {
-        .raw => return true,
-        .form => form_json(arena, bytes) catch return false,
-        .json => bytes,
-    };
+    switch (body) {
+        // Any form reads: its fields are text.
+        .raw, .form => return true,
+        .json => {},
+    }
 
-    _ = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{}) catch return false;
+    // JSON at the edge: the body an outside service posted to the webhook.
+    _ = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch return false;
 
     return true;
 }
@@ -488,12 +495,14 @@ fn field_of(
 ) error{OutOfMemory}![]const u8 {
     std.debug.assert(name.len > 0);
 
-    const json = if (body == .form) form_json(arena, bytes) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else "";
-    } else bytes;
-    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{}) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else "";
-    };
+    const value = if (body == .form)
+        try form_tree(arena, bytes)
+    else
+        // Dropped error: a body that is not JSON has no such field.
+        // JSON at the edge: the body an outside service posted to the webhook.
+        std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else "";
+        };
 
     if (value != .object) {
         return "";

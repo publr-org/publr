@@ -453,6 +453,7 @@ fn selection(
 ) Error![]const u8 {
     std.debug.assert(request.len > 0);
 
+    // JSON at the edge: the request sent to the plugins server.
     const body = std.json.Stringify.valueAlloc(ctx.arena, .{
         .request = request,
         .installed = installed,
@@ -461,6 +462,7 @@ fn selection(
         id: []const u8,
     };
     const answered = try posted(ctx, source, select_path, body);
+    // JSON at the edge: the plugins server's answer.
     const kept = std.json.parseFromSliceLeaky(Kept, ctx.arena, answered, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -493,6 +495,7 @@ pub fn wait_job(ctx: *Ctx, in: Waiting) Error!void {
     std.debug.assert(ctx.job.len > 0);
     std.debug.assert(in.selection.len > 0);
 
+    // JSON at the edge: the request sent to the plugins server.
     const body = std.json.Stringify.valueAlloc(ctx.arena, .{
         .id = in.selection,
     }, .{}) catch return error.OutOfMemory;
@@ -503,6 +506,7 @@ pub fn wait_job(ctx: *Ctx, in: Waiting) Error!void {
 
         return answer_listed(ctx, in.asked);
     };
+    // JSON at the edge: the plugins server's answer.
     const found = std.json.parseFromSliceLeaky(Selected, ctx.arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

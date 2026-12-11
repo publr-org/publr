@@ -149,9 +149,10 @@ fn make_scheduled(ctx: *sdk.Ctx, due_one: store.scheduled_changes.Entry) anyerro
 
     _ = try registry.SDK.dispatch(ctx, record.Publish, .{
         .id = one.record_id,
-        .changes = if (one.changes.len > 0) .{
-            .text = one.changes,
-        } else null,
+        .changes = if (one.changes.len > 0)
+            try sdk.operation.Json.from_text(ctx.arena, one.changes)
+        else
+            null,
         .held_back = one.held_back,
     });
 }
@@ -232,9 +233,7 @@ test "scheduled moves and changes are shown on the record, then made as their pe
     });
     const created = try registry.SDK.dispatch(&person, record.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Later\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Later\",\"body\":\"x\"}"),
     });
     const at = person.now_ms + 60_000;
 
@@ -277,9 +276,7 @@ test "scheduled moves and changes are shown on the record, then made as their pe
     // Live, its changes scheduled: the title kept in the entry, the pending copy cleared.
     _ = try registry.SDK.dispatch(&person, record.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Deal\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Deal\",\"body\":\"x\"}"),
     });
 
     const later = at + 60_000;
@@ -300,9 +297,7 @@ test "scheduled moves and changes are shown on the record, then made as their pe
     // Meanwhile the body is fixed and published: the deal leaves it.
     _ = try registry.SDK.dispatch(&person, record.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Later\",\"body\":\"fixed\"}",
-        },
+        .document = .example_of("{\"title\":\"Later\",\"body\":\"fixed\"}"),
     });
     _ = try registry.SDK.dispatch(&person, record.Publish, .{
         .id = created.id,
@@ -314,16 +309,18 @@ test "scheduled moves and changes are shown on the record, then made as their pe
         .id = created.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, after.document.text, "\"title\":\"Deal\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, after.document.text, "\"body\":\"fixed\"") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try after.document.to_text(arena)), "\"title\":\"Deal\"") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try after.document.to_text(arena)), "\"body\":\"fixed\"") != null,
+    );
 
     // Stacked: A sets the title on what is live; B, on top of A, puts it back. Another
     // title on what is live clashes with A. B published now takes A with it.
     _ = try registry.SDK.dispatch(&person, record.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Deal 2\",\"body\":\"fixed\"}",
-        },
+        .document = .example_of("{\"title\":\"Deal 2\",\"body\":\"fixed\"}"),
     });
 
     const first = try registry.SDK.dispatch(&person, record.TransitionAt, .{
@@ -335,9 +332,7 @@ test "scheduled moves and changes are shown on the record, then made as their pe
     _ = try registry.SDK.dispatch(&person, record.SaveVersion, .{
         .id = created.id,
         .version = first.entry,
-        .document = .{
-            .text = "{\"title\":\"Back\",\"body\":\"fixed\"}",
-        },
+        .document = .example_of("{\"title\":\"Back\",\"body\":\"fixed\"}"),
     });
 
     const second = try registry.SDK.dispatch(&person, record.TransitionAt, .{
@@ -357,16 +352,16 @@ test "scheduled moves and changes are shown on the record, then made as their pe
         .version = second.entry,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, as_first.document.text, "Deal 2") != null);
-    const second_text = as_second.document.text;
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try as_first.document.to_text(arena)), "Deal 2") != null,
+    );
+    const second_text = (try as_second.document.to_text(arena));
 
     try std.testing.expect(std.mem.indexOf(u8, second_text, "\"title\":\"Back\"") != null);
 
     _ = try registry.SDK.dispatch(&person, record.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Clash\",\"body\":\"fixed\"}",
-        },
+        .document = .example_of("{\"title\":\"Clash\",\"body\":\"fixed\"}"),
     });
     const clashing = registry.SDK.dispatch(&person, record.TransitionAt, .{
         .id = created.id,
@@ -389,7 +384,7 @@ test "scheduled moves and changes are shown on the record, then made as their pe
         .purpose = .edit,
     });
 
-    const squashed_text = squashed.document.text;
+    const squashed_text = (try squashed.document.to_text(arena));
 
     try std.testing.expect(std.mem.indexOf(u8, squashed_text, "\"title\":\"Back\"") != null);
     try std.testing.expectEqual(0, squashed.scheduled.len);

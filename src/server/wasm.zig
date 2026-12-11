@@ -165,7 +165,9 @@ fn initialize(instance: *State, gpa: std.mem.Allocator) InitError!void {
     errdefer instance.io_backend.deinit();
     const argon_bytes = auth.password.scratch_bytes(auth.password.params_default);
     instance.auth_memory = .init(grown(argon_bytes) catch return error.Auth);
-    instance.auth.init(instance.auth_memory.allocator(), instance.io_backend.io(), .{}) catch {
+    instance.auth.init(instance.auth_memory.allocator(), instance.io_backend.io(), .{
+        .dummy_on_first_use = true,
+    }) catch {
         return error.Auth;
     };
     errdefer instance.auth.deinit();
@@ -328,6 +330,7 @@ export fn publr_request(ptr: [*]const u8, len: u32, body_ptr: [*]const u8, body_
     const arena = arena_state.allocator();
 
     const json_in = ptr[0..len];
+    // JSON at the edge: the request head the browser's JavaScript hands this wasm build.
     const parsed = core.lib.json.parse(RequestJson, arena, json_in, .{}) catch return 3;
     var head = build_request(parsed) catch return 4;
 
@@ -361,6 +364,7 @@ export fn publr_request(ptr: [*]const u8, len: u32, body_ptr: [*]const u8, body_
         envelope.effects = &.{};
     }
 
+    // JSON at the edge: the response head handed back to the browser's JavaScript.
     const json = std.json.Stringify.valueAlloc(instance.gpa, envelope, .{}) catch return 6;
 
     if (instance.response.len > 0) {

@@ -85,13 +85,32 @@ pub fn setting_text(arena: std.mem.Allocator, value: std.json.Value) !?[]const u
         .bool => |on| if (on) "yes" else null,
         .string => |text| if (text.len == 0) null else text,
         .array => |list| if (list.items.len == 0) null else try list_text(arena, list.items),
-        .object => |map| if (map.count() == 0) null else try std.json.Stringify.valueAlloc(
-            arena,
-            value,
-            .{},
-        ),
-        else => try std.json.Stringify.valueAlloc(arena, value, .{}),
+        .object => |map| if (map.count() == 0) null else try notation(arena, value),
+        else => try scalar_text(arena, value),
     };
+}
+
+/// A value as a person reads it written: a number or a word as it is, anything holding more
+/// in its notation.
+pub fn scalar_text(arena: std.mem.Allocator, value: std.json.Value) ![]const u8 {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    return switch (value) {
+        .null => "null",
+        .bool => |on| if (on) "true" else "false",
+        .integer => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+        .float => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+        .string, .number_string => |text| text,
+        .array, .object => try notation(arena, value),
+    };
+}
+
+/// A setting that holds settings, as the person reading the merge sees it: written out.
+fn notation(arena: std.mem.Allocator, value: std.json.Value) ![]const u8 {
+    std.debug.assert(value == .object or value == .array);
+
+    // JSON at the edge: a nested setting shown to the person as its notation, never read back.
+    return std.json.Stringify.valueAlloc(arena, value, .{});
 }
 
 /// A list of words joined: `post, page`.
@@ -105,13 +124,7 @@ fn list_text(arena: std.mem.Allocator, items: []const std.json.Value) ![]const u
             try text.appendSlice(arena, ", ");
         }
 
-        switch (item) {
-            .string => |string| try text.appendSlice(arena, string),
-            else => try text.appendSlice(
-                arena,
-                try std.json.Stringify.valueAlloc(arena, item, .{}),
-            ),
-        }
+        try text.appendSlice(arena, try scalar_text(arena, item));
     }
 
     return text.items;

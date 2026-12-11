@@ -12,6 +12,10 @@ const Grant = @import("grant.zig").Grant;
 const contract = @import("../model/contract.zig");
 const plugin_names = @import("../model/plugin_contracts.zig");
 const Value = std.json.Value;
+const free_value = @import("../publr/free_value.zig");
+const free_json = @import("free_json.zig");
+const Builder = @import("../publr/free_builder.zig").Builder;
+const held = @import("../server/sandboxed_plugins/held.zig");
 const api_date = @import("api_date.zig");
 
 const Error = operation.Error;
@@ -35,15 +39,16 @@ pub fn call(comptime SDK: type, ctx: *Ctx, asked: []const u8, input: []const u8)
     inline for (SDK.operations) |Operation| {
         if (std.mem.eql(u8, Operation.name, name)) {
             // A key per dimension beside the operation's own (`"language": "pl"`).
-            const lift = @import("dimension_input.zig").lift;
-            const given = lift(Operation.In, ctx.arena, input) catch return error.OutOfMemory;
             // A plugin's code calling (a contract's owner calling its providers) may send a
             // field added since the operation was written: it is left out, as an installed
             // provider leaves it. Whoever else calls is told of a field it got wrong.
-            const in = json.parse(Operation.In, ctx.arena, given, .{
+            const read = @import("dimension_input.zig").parse;
+            const in = read(Operation.In, ctx.arena, input, .{
                 .allocate = .alloc_always,
                 .ignore_unknown_fields = ctx.plugin_code,
-            }) catch return error.Invalid;
+            }) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
             const out = try SDK.dispatch(ctx, Operation, in);
 
             return @import("../sdk.zig").stringify(ctx.arena, out);
@@ -57,6 +62,129 @@ pub fn call(comptime SDK: type, ctx: *Ctx, asked: []const u8, input: []const u8)
 
     // The outer edge: an answer a plugin handed over is written as JSON once, here.
     return sandboxed.json_of(ctx.arena, answer, .answer);
+}
+
+/// `call` with the input already read as a value and the answer handed back as one: the same
+/// checks (files kept, fields refused or left out, dimension keys gathered), no text between.
+/// What a template's `call` and other in-process callers holding a value use.
+pub fn call_tree(comptime SDK: type, ctx: *Ctx, asked: []const u8, input: Value) Error!Value {
+    @setEvalBranchQuota(200_000);
+
+    std.debug.assert(asked.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const name = routed(SDK, ctx, asked);
+    const files = @import("uploads.zig");
+    const rules = files.rules_of(SDK, ctx, name);
+
+    if (rules.len > 0) {
+        try files.check_value(ctx, rules, input);
+    }
+
+    inline for (SDK.operations) |Operation| {
+        if (std.mem.eql(u8, Operation.name, name)) {
+            const in = try tree_input(Operation.In, ctx, input);
+            const out = try SDK.dispatch(ctx, Operation, in);
+            const writer = @import("../publr/json_tree_writer.zig");
+
+            // Dropped error: an answer with no JSON shape (a number not finite) is refused,
+            // as its JSON was.
+            return writer.of(ctx.arena, out) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
+        }
+    }
+
+    if (ctx.sandboxed_plugins == null) {
+        return error.NotFound;
+    }
+
+    const given: operation.Json = try operation.Json.from_tree(ctx.arena, input);
+    const passed = try held.passed_of(operation.Json, ctx.arena, &given);
+    const answer = try call_passed(SDK, ctx, name, passed);
+
+    return switch (answer) {
+        .laid => |piece| held.tree_of(ctx.arena, piece),
+        // JSON at the edge: an answer of a type that reads and writes its own JSON.
+        .json => |text| json.parse(Value, ctx.arena, text, .{}) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+        },
+    };
+}
+
+/// `In` read from a value as `call` reads it from text: a plugin's code may send a field added
+/// since the operation was written; anyone else is told of a field it got wrong.
+fn tree_input(comptime In: type, ctx: *Ctx, input: Value) Error!In {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const options: std.json.ParseOptions = .{
+        .allocate = .alloc_always,
+        .ignore_unknown_fields = ctx.plugin_code,
+    };
+    const dimensions = @import("dimension_input.zig");
+
+    if (comptime from_value(In, &.{})) {
+        // Dropped error: an input that does not read as the operation's is refused as invalid.
+        return dimensions.parse_tree(In, ctx.arena, input, options) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+        };
+    }
+
+    // JSON at the edge: an input holding a type that reads only its own JSON (`jsonParse`).
+    const text = try std.json.Stringify.valueAlloc(ctx.arena, input, .{});
+
+    // Dropped error: an input that does not read as the operation's is refused as invalid.
+    return dimensions.parse(In, ctx.arena, text, options) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
+}
+
+/// Whether std.json reads `Shape` from a tree as it reads it from text.
+pub fn from_value(comptime Shape: type, comptime seen: []const type) bool {
+    comptime {
+        std.debug.assert(seen.len <= 256);
+
+        for (seen) |known| {
+            if (known == Shape) {
+                return true;
+            }
+        }
+
+        const next = seen ++ [_]type{Shape};
+
+        switch (@typeInfo(Shape)) {
+            .@"struct", .@"union", .@"enum" => {
+                if (std.meta.hasFn(Shape, "jsonParseFromValue")) {
+                    return true;
+                }
+
+                if (std.meta.hasFn(Shape, "jsonParse")) {
+                    return false;
+                }
+
+                if (@typeInfo(Shape) == .@"enum") {
+                    return true;
+                }
+
+                const types = if (@typeInfo(Shape) == .@"struct")
+                    @typeInfo(Shape).@"struct".field_types
+                else
+                    @typeInfo(Shape).@"union".field_types;
+
+                for (types) |Field| {
+                    if (!from_value(Field, next)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+            .optional => |info| return from_value(info.child, next),
+            .pointer => |info| return from_value(info.child, next),
+            .array => |info| return from_value(info.child, next),
+            else => return true,
+        }
+    }
 }
 
 /// The operation a caller asking for `asked` gets: by the caller's API day, a legacy one
@@ -528,6 +656,8 @@ fn Installed(comptime SDK: type) type {
             switch (self.input) {
                 .laid => return self.sandboxed.text_field(ctx.arena, self.input, "type"),
                 .json => |text| {
+                    // `call_json` reads behind REST, the CLI and MCP.
+                    // JSON at the edge: the caller's input as one of them sent it.
                     const fields = json.parse(ResourceFields, ctx.arena, text, .{
                         .ignore_unknown_fields = true,
                         .allocate = .alloc_always,
@@ -568,8 +698,8 @@ fn Installed(comptime SDK: type) type {
             return output;
         }
 
-        /// The input with its references read: only an operation that takes references
-        /// has its input written as JSON for it.
+        /// The input with its references read, built as a value and laid as one: no JSON
+        /// written for it.
         fn with_references(self: Self, ctx: *Ctx, changed: Passed) Error!Passed {
             const shape = self.found.input;
 
@@ -579,11 +709,12 @@ fn Installed(comptime SDK: type) type {
                 return changed;
             }
 
-            const written = try self.sandboxed.json_of(ctx.arena, changed, .request);
-
-            return .{
-                .json = try resolve_references(SDK, ctx, shape, written),
+            const tree = try input_tree(ctx.arena, changed);
+            const resolved: operation.Json = .{
+                .bytes = (try resolve_references(SDK, ctx, shape, tree)).bytes,
             };
+
+            return held.passed_of(operation.Json, ctx.arena, &resolved);
         }
 
         pub fn queue(self: Self, ctx: *Ctx, out: Passed) Error!void {
@@ -632,29 +763,71 @@ test "an unknown name without plugins is not found" {
     try std.testing.expectEqualStrings("{\"rows\":2}", answered);
 }
 
+/// An input as a tree: read where a plugin laid it, a field it left out left out; JSON text
+/// from the outer edge parsed once.
+fn input_tree(arena: std.mem.Allocator, input: Passed) Error!Value {
+    std.debug.assert(input.bytes().len > 0);
+
+    switch (input) {
+        .laid => |piece| return held.tree_absent(arena, piece, .left_out) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+        },
+        .json => |text| {
+            // JSON at the edge: the input as an outside caller (REST, the CLI, a job) sent it.
+            return std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
+        },
+    }
+}
+
 /// An installed operation's references read now, as a compiled-in one's are: each field its
 /// shape marks a reference (or a list of them), at the top of the input, becomes
-/// `{ id, value }`, the record read with the caller's access.
+/// `{ id, value }`, the record read with the caller's access. The input is built as a value
+/// (`free_value`), each record's document put in as the bytes `record.get` answered: no JSON
+/// written or read between.
 fn resolve_references(
     comptime SDK: type,
     ctx: *Ctx,
     shape: []const contract.Node,
-    input: []const u8,
-) Error![]const u8 {
-    std.debug.assert(input.len > 0);
+    input: Value,
+) Error!free_value.Value {
     std.debug.assert(shape.len <= contract.nodes_max);
+    std.debug.assert(has_reference(shape));
 
-    if (!has_reference(shape)) {
-        return input;
-    }
-
-    var parsed = std.json.parseFromSliceLeaky(Value, ctx.arena, input, .{}) catch {
-        return error.Invalid;
-    };
-
-    if (parsed != .object) {
+    if (input != .object) {
         return error.Invalid;
     }
+
+    var builder: Builder = .init(ctx.arena);
+
+    try builder.begin_map();
+
+    for (input.object.keys(), input.object.values()) |key, value| {
+        try builder.key(key);
+
+        const referred = referred_at(shape, key) orelse {
+            try free_json.put_tree(&builder, value);
+
+            continue;
+        };
+
+        try put_referred(SDK, ctx, &builder, referred, value);
+    }
+
+    try builder.end();
+
+    return builder.done();
+}
+
+/// What a field at the top of an input refers to: one record, or a list of them.
+const Referred = struct {
+    to: []const u8,
+    listed: bool,
+};
+
+fn referred_at(shape: []const contract.Node, name: []const u8) ?Referred {
+    std.debug.assert(shape.len <= contract.nodes_max);
 
     for (shape) |node| {
         if (node.kind != .reference or node.parent < 0) {
@@ -663,51 +836,76 @@ fn resolve_references(
 
         const holder = shape[@intCast(node.parent)];
 
-        if (node.parent == 0) {
-            const value = parsed.object.getPtr(node.name) orelse continue;
+        if (node.parent == 0 and std.mem.eql(u8, node.name, name)) {
+            return .{
+                .to = node.to,
+                .listed = false,
+            };
+        }
 
-            // An optional reference left out as null names no record: it stays null.
-            if (value.* == .null) {
-                continue;
-            }
-
-            value.* = try reference_read(SDK, ctx, node.to, value.*);
-        } else if (holder.kind == .list and holder.parent == 0) {
-            const list = parsed.object.getPtr(holder.name) orelse continue;
-
-            if (list.* != .array) {
-                return error.Invalid;
-            }
-
-            for (list.array.items) |*item| {
-                item.* = try reference_read(SDK, ctx, node.to, item.*);
-            }
+        if (holder.kind == .list and holder.parent == 0 and std.mem.eql(u8, holder.name, name)) {
+            return .{
+                .to = node.to,
+                .listed = true,
+            };
         }
     }
 
-    return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
+    return null;
+}
+
+fn put_referred(
+    comptime SDK: type,
+    ctx: *Ctx,
+    builder: *Builder,
+    referred: Referred,
+    value: Value,
+) Error!void {
+    std.debug.assert(referred.to.len <= 128);
+
+    // An optional reference left out as null names no record: it stays null.
+    if (!referred.listed) {
+        if (value == .null) {
+            return builder.nothing();
+        }
+
+        return builder.put(try reference_read(SDK, ctx, referred.to, value));
+    }
+
+    if (value != .array) {
+        return error.Invalid;
+    }
+
+    try builder.begin_list();
+
+    for (value.array.items) |item| {
+        try builder.put(try reference_read(SDK, ctx, referred.to, item));
+    }
+
+    try builder.end();
 }
 
 /// One reference read (`record_for`), and in the call's working memory only what it read
-/// kept: the reading itself (a whole `record.get`, its answer as text and as a tree) is
-/// given back, so a list of references takes one record's reading at a time, never every
-/// one's. What is kept is the JSON it stands for, written into the input as it is.
-fn reference_read(comptime SDK: type, ctx: *Ctx, handle: []const u8, id: Value) Error!Value {
+/// kept: the reading itself (a whole `record.get`) is given back, so a list of references
+/// takes one record's reading at a time, never every one's. What is kept is the pair's
+/// value bytes, put into the input as they are.
+fn reference_read(
+    comptime SDK: type,
+    ctx: *Ctx,
+    handle: []const u8,
+    id: Value,
+) Error!free_value.Value {
     std.debug.assert(handle.len <= 128);
 
     const begun = host_call_begun(ctx);
     const read = try record_for(SDK, ctx, handle, id);
     const at = begun orelse return read;
-    const text = std.json.Stringify.valueAlloc(ctx.arena, read, .{}) catch {
-        return error.OutOfMemory;
-    };
-    const kept = ctx.calls_set_aside.?.keep_from(at, text) orelse return read;
+    const kept = ctx.calls_set_aside.?.keep_from(at, read.bytes) orelse return read;
 
-    std.debug.assert(kept.len == text.len);
+    std.debug.assert(kept.len == read.bytes.len);
 
-    // Text the writer copies as it stands: std's own name for it is a number kept as text.
     return .{
-        .number_string = kept,
+        .bytes = kept,
     };
 }
 
@@ -726,7 +924,12 @@ fn has_reference(shape: []const contract.Node) bool {
 /// `{ id, value }` for an id: the record of content type `handle`, as `record.get` answers
 /// the caller; not found when it is another type's. With no `handle` (any type), `{ id,
 /// type, value, missing }`: the value only when the caller may read it.
-fn record_for(comptime SDK: type, ctx: *Ctx, handle: []const u8, id: Value) Error!Value {
+fn record_for(
+    comptime SDK: type,
+    ctx: *Ctx,
+    handle: []const u8,
+    id: Value,
+) Error!free_value.Value {
     std.debug.assert(handle.len <= 128);
 
     if (id != .string or id.string.len == 0 or id.string.len > 128) {
@@ -734,123 +937,122 @@ fn record_for(comptime SDK: type, ctx: *Ctx, handle: []const u8, id: Value) Erro
     }
 
     if (handle.len == 0) {
-        return any_for(SDK, ctx, id);
+        return any_for(SDK, ctx, id.string);
     }
 
     // An internal collection (`internal:test`): the plugin's own.
     const prefix = @import("../operations/record/typed.zig").internal_prefix;
 
     if (std.mem.startsWith(u8, handle, prefix)) {
-        return internal_for(SDK, ctx, handle[prefix.len..], id);
+        return internal_for(SDK, ctx, handle[prefix.len..], id.string);
     }
 
-    const asked = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .id = id.string,
-    }, .{}) catch {
-        return error.OutOfMemory;
+    // Read as the record's own answer, its document a value where it lies.
+    const Asked = struct {
+        id: []const u8,
     };
-    const answer = try call(SDK, ctx, "record.get", asked);
     const Got = struct {
         record: struct {
             type: []const u8,
         },
-        document: Value,
+        document: operation.Json,
     };
-    const got = std.json.parseFromSliceLeaky(Got, ctx.arena, answer, .{
-        .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
+    const got = try SDK.call_named(ctx, "record.get", Asked, Got, .{
+        .id = id.string,
+    });
 
     if (!std.mem.eql(u8, got.record.type, handle)) {
         return error.NotFound;
     }
 
-    const document = got.document;
-    var pair: std.json.ObjectMap = .empty;
+    return pair_of(ctx, id.string, got.document);
+}
 
-    pair.put(ctx.arena, "id", id) catch return error.OutOfMemory;
-    pair.put(ctx.arena, "value", document) catch return error.OutOfMemory;
+/// `{ id, value }`: the document put in as its bytes.
+fn pair_of(ctx: *Ctx, id: []const u8, document: operation.Json) Error!free_value.Value {
+    var builder: Builder = .init(ctx.arena);
 
-    return .{
-        .object = pair,
-    };
+    std.debug.assert(id.len > 0);
+
+    try builder.begin_map();
+    try builder.key("id");
+    try builder.text(id);
+    try builder.key("value");
+    try builder.put(.{
+        .bytes = document.bytes,
+    });
+    try builder.end();
+
+    return builder.done();
 }
 
 /// `{ id, value }` for an id of the running plugin's internal collection `kind`, as
 /// `internal.get` answers it; not found when it is none of that collection's.
-fn internal_for(comptime SDK: type, ctx: *Ctx, kind: []const u8, id: Value) Error!Value {
+fn internal_for(
+    comptime SDK: type,
+    ctx: *Ctx,
+    kind: []const u8,
+    id: []const u8,
+) Error!free_value.Value {
     std.debug.assert(kind.len > 0);
-    std.debug.assert(id == .string);
+    std.debug.assert(id.len > 0);
 
-    const asked = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .kind = kind,
-        .id = id.string,
-    }, .{}) catch {
-        return error.OutOfMemory;
+    const Asked = struct {
+        kind: []const u8,
+        id: []const u8,
     };
-    const answer = try call(SDK, ctx, "internal.get", asked);
     const Got = struct {
-        document: Value,
+        document: operation.Json,
     };
-    const got = std.json.parseFromSliceLeaky(Got, ctx.arena, answer, .{
-        .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
-    const document = got.document;
-    var pair: std.json.ObjectMap = .empty;
+    const got = try SDK.call_named(ctx, "internal.get", Asked, Got, .{
+        .kind = kind,
+        .id = id,
+    });
 
-    pair.put(ctx.arena, "id", id) catch return error.OutOfMemory;
-    pair.put(ctx.arena, "value", document) catch return error.OutOfMemory;
-
-    return .{
-        .object = pair,
-    };
+    return pair_of(ctx, id, got.document);
 }
 
-fn any_for(comptime SDK: type, ctx: *Ctx, id: Value) Error!Value {
-    std.debug.assert(id == .string);
+fn any_for(comptime SDK: type, ctx: *Ctx, id: []const u8) Error!free_value.Value {
+    std.debug.assert(id.len > 0);
 
-    const asked = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .id = id.string,
-    }, .{}) catch {
-        return error.OutOfMemory;
+    // Asked and answered as values: `record.reach`, then `record.get`.
+    const Asked = struct {
+        id: []const u8,
     };
     const Reached = struct {
         reason: ?[]const u8 = null,
         type: []const u8,
     };
-    const reached = std.json.parseFromSliceLeaky(
-        Reached,
-        ctx.arena,
-        try call(SDK, ctx, "record.reach", asked),
-        .{
-            .ignore_unknown_fields = true,
-        },
-    ) catch return error.Invalid;
-    var any: std.json.ObjectMap = .empty;
+    const Got = struct {
+        document: operation.Json,
+    };
+    const asked: Asked = .{
+        .id = id,
+    };
+    const reached = try SDK.call_named(ctx, "record.reach", Asked, Reached, asked);
+    var builder: Builder = .init(ctx.arena);
 
-    any.put(ctx.arena, "id", id) catch return error.OutOfMemory;
-    any.put(ctx.arena, "type", .{
-        .string = reached.type,
-    }) catch return error.OutOfMemory;
+    try builder.begin_map();
+    try builder.key("id");
+    try builder.text(id);
+    try builder.key("type");
+    try builder.text(reached.type);
 
     if (reached.reason) |reason| {
-        any.put(ctx.arena, "missing", .{
-            .bool = std.mem.eql(u8, reason, "deleted"),
-        }) catch return error.OutOfMemory;
-    } else if (call(SDK, ctx, "record.get", asked)) |answer| {
-        const Got = struct {
-            document: Value,
-        };
-        const got = std.json.parseFromSliceLeaky(Got, ctx.arena, answer, .{
-            .ignore_unknown_fields = true,
-        }) catch return error.Invalid;
-        any.put(ctx.arena, "value", got.document) catch return error.OutOfMemory;
+        try builder.key("missing");
+        try builder.boolean(std.mem.eql(u8, reason, "deleted"));
+    } else if (SDK.call_named(ctx, "record.get", Asked, Got, asked)) |got| {
+        try builder.key("value");
+        try builder.put(.{
+            .bytes = got.document.bytes,
+        });
     } else |err| if (err != error.NotFound) {
         return err;
     }
 
-    return .{
-        .object = any,
-    };
+    try builder.end();
+
+    return builder.done();
 }
 
 test "an optional reference left null stays null; one given must name a record" {
@@ -875,13 +1077,24 @@ test "an optional reference left null stays null; one given must name a record" 
             .required = false,
         },
     };
-    const left_out = try resolve_references(TestSDK, &ctx, &shape, "{\"party\":null}");
+    var party: std.json.ObjectMap = .empty;
 
-    try std.testing.expectEqualStrings("{\"party\":null}", left_out);
-    try std.testing.expectError(
-        error.Invalid,
-        resolve_references(TestSDK, &ctx, &shape, "{\"party\":\"\"}"),
+    try party.put(ctx.arena, "party", .null);
+
+    const left_out = try resolve_references(TestSDK, &ctx, &shape, .{
+        .object = party,
+    });
+
+    try std.testing.expectEqualStrings(
+        "{\"party\":null}",
+        try free_json.text_of(ctx.arena, left_out),
     );
+    try party.put(ctx.arena, "party", .{
+        .string = "",
+    });
+    try std.testing.expectError(error.Invalid, resolve_references(TestSDK, &ctx, &shape, .{
+        .object = party,
+    }));
 }
 
 test "a refusal's words waiting while the write goes on outlive the memory given back" {

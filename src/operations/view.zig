@@ -4,6 +4,7 @@ const public = @import("../publr/operations/view.zig");
 const registry = @import("../server/registry.zig");
 const model = @import("../model.zig");
 const store = @import("../store.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -45,11 +46,11 @@ pub const List = struct {
         };
 
         for (rows, out[0..rows.len]) |row, *saved| {
-            saved.* = saved_of(row);
+            saved.* = try saved_of(ctx, row);
         }
 
         for (shared, out[rows.len..]) |row, *saved| {
-            saved.* = shared_of(row);
+            saved.* = try shared_of(ctx, row);
         }
 
         return .{
@@ -79,8 +80,8 @@ pub const Get = struct {
 
         return .{
             .view = switch (try find(ctx, in.id)) {
-                .own => |row| saved_of(row),
-                .shared => |row| shared_of(row),
+                .own => |row| try saved_of(ctx, row),
+                .shared => |row| try shared_of(ctx, row),
             },
         };
     }
@@ -107,7 +108,7 @@ pub const Create = struct {
 
         const owner = ctx.caller.user_id() orelse return error.Denied;
         const clean_name = try check_name(in.name);
-        const query = try check_query(ctx, in.query.text);
+        const query = try check_query(ctx, (try in.query.to_text(ctx.arena)));
 
         if (in.for_everyone) {
             return create_shared(ctx, owner, clean_name, query);
@@ -121,7 +122,7 @@ pub const Create = struct {
         const id = try views.insert(ctx.db, ctx.io, ctx.arena, owner, clean_name, query, now_ms);
         const row = try views.get(ctx.db, ctx.arena, id) orelse return error.NotFound;
 
-        return saved_of(row);
+        return try saved_of(ctx, row);
     }
 };
 
@@ -149,21 +150,27 @@ pub const Update = struct {
         switch (found) {
             .own => |row| {
                 const clean_name = if (in.name) |text| try check_name(text) else row.name;
-                const query = if (in.query) |text| try check_query(ctx, text.text) else row.query;
+                const query = if (in.query) |text| try check_query(
+                    ctx,
+                    try text.to_text(ctx.arena),
+                ) else row.query;
 
                 try views.update(ctx.db, row.id, clean_name, query, ctx.now_ms);
             },
             .shared => |row| {
                 const clean_name = if (in.name) |text| try check_name(text) else row.name;
-                const query = if (in.query) |text| try check_query(ctx, text.text) else row.query;
+                const query = if (in.query) |text| try check_query(
+                    ctx,
+                    try text.to_text(ctx.arena),
+                ) else row.query;
 
                 try shared_views.update(ctx.db, row.id, clean_name, query, ctx.now_ms);
             },
         }
 
         return switch (try find(ctx, in.id)) {
-            .own => |row| saved_of(row),
-            .shared => |row| shared_of(row),
+            .own => |row| try saved_of(ctx, row),
+            .shared => |row| try shared_of(ctx, row),
         };
     }
 };
@@ -275,7 +282,7 @@ fn create_shared(
     );
     const row = try shared_views.get(ctx.db, ctx.arena, id) orelse return error.NotFound;
 
-    return shared_of(row);
+    return try shared_of(ctx, row);
 }
 
 fn check_name(text: []const u8) Error![]const u8 {
@@ -326,32 +333,28 @@ pub fn check_query(ctx: *Ctx, text: []const u8) Error![]const u8 {
     };
 }
 
-fn shared_of(row: shared_views.View) Saved {
+fn shared_of(ctx: *Ctx, row: shared_views.View) Error!Saved {
     std.debug.assert(row.id.len > 0);
     std.debug.assert(row.name.len > 0);
 
     return .{
         .id = row.id,
         .name = row.name,
-        .query = .{
-            .text = row.query,
-        },
+        .query = try Json.from_text(ctx.arena, row.query),
         .created_at = row.created_at,
         .updated_at = row.updated_at,
         .shared = true,
     };
 }
 
-fn saved_of(row: views.View) Saved {
+fn saved_of(ctx: *Ctx, row: views.View) Error!Saved {
     std.debug.assert(row.id.len > 0);
     std.debug.assert(row.name.len > 0);
 
     return .{
         .id = row.id,
         .name = row.name,
-        .query = .{
-            .text = row.query,
-        },
+        .query = try Json.from_text(ctx.arena, row.query),
         .created_at = row.created_at,
         .updated_at = row.updated_at,
     };
@@ -402,25 +405,25 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
         "{\"key\":\"status\",\"operator\":\"is\",\"value\":\"draft\"}]}";
     const created = try SDK.dispatch(&ada, Create, .{
         .name = "  Drafts ",
-        .query = .{
-            .text = drafts_query,
-        },
+        .query = try Json.from_text(std.heap.page_allocator, drafts_query),
     });
     try std.testing.expectEqualStrings("Drafts", created.name);
-    try std.testing.expect(std.mem.indexOf(u8, created.query.text, "\"value\":\"draft\"") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try created.query.to_text(std.heap.page_allocator)),
+            "\"value\":\"draft\"",
+        ) != null,
+    );
     _ = try SDK.dispatch(&ada, Create, .{
         .name = "All",
-        .query = .{
-            .text = "{}",
-        },
+        .query = .example_of("{}"),
     });
     const mine_query = "{\"clauses\":[" ++
         "{\"key\":\"created\",\"operator\":\"by\",\"value\":\"me\"}]}";
     _ = try SDK.dispatch(&bob, Create, .{
         .name = "Bob's",
-        .query = .{
-            .text = mine_query,
-        },
+        .query = try Json.from_text(std.heap.page_allocator, mine_query),
     });
 
     const mine = try SDK.dispatch(&ada, List, .{});
@@ -446,15 +449,22 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
         .name = "My drafts",
     });
     try std.testing.expectEqualStrings("My drafts", renamed.name);
-    try std.testing.expectEqualStrings(created.query.text, renamed.query.text);
+    try std.testing.expectEqualStrings(
+        (try created.query.to_text(std.heap.page_allocator)),
+        (try renamed.query.to_text(std.heap.page_allocator)),
+    );
     const refiltered = try SDK.dispatch(&ada, Update, .{
         .id = created.id,
-        .query = .{
-            .text = "{\"order\":\"title\"}",
-        },
+        .query = .example_of("{\"order\":\"title\"}"),
     });
     try std.testing.expectEqualStrings("My drafts", refiltered.name);
-    try std.testing.expect(std.mem.indexOf(u8, refiltered.query.text, "\"title\"") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try refiltered.query.to_text(std.heap.page_allocator)),
+            "\"title\"",
+        ) != null,
+    );
     try std.testing.expectError(
         error.NotFound,
         SDK.dispatch(&bob, Update, .{
@@ -466,9 +476,7 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
         error.Invalid,
         SDK.dispatch(&ada, Update, .{
             .id = created.id,
-            .query = .{
-                .text = "{\"order\":\"no pe\"}",
-            },
+            .query = .example_of("{\"order\":\"no pe\"}"),
         }),
     );
     try std.testing.expectError(error.Invalid, SDK.dispatch(&ada, Create, .{
@@ -478,9 +486,7 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
         error.Invalid,
         SDK.dispatch(&ada, Create, .{
             .name = "Bad",
-            .query = .{
-                .text = "not json",
-            },
+            .query = try Json.from_form(std.heap.page_allocator, "not json"),
         }),
     );
     const unknown = "{\"clauses\":[{\"key\":\"nope\",\"operator\":\"is\"}]}";
@@ -488,9 +494,7 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
         error.Invalid,
         SDK.dispatch(&ada, Create, .{
             .name = "Bad",
-            .query = .{
-                .text = unknown,
-            },
+            .query = try Json.from_text(std.heap.page_allocator, unknown),
         }),
     );
     const wrong_operator = "{\"clauses\":[{\"key\":\"status\",\"operator\":\"within\"}]}";
@@ -498,9 +502,7 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
         error.Invalid,
         SDK.dispatch(&ada, Create, .{
             .name = "Bad",
-            .query = .{
-                .text = wrong_operator,
-            },
+            .query = try Json.from_text(std.heap.page_allocator, wrong_operator),
         }),
     );
 
@@ -517,9 +519,7 @@ test "views are private: create, list, get, update, delete, all owner-bound" {
 
     const everyone_in: Create.In = .{
         .name = "Unpaid",
-        .query = .{
-            .text = "{\"order\":\"-total\"}",
-        },
+        .query = .example_of("{\"order\":\"-total\"}"),
         .for_everyone = true,
     };
     try std.testing.expectError(error.Denied, SDK.dispatch(&ada, Create, everyone_in));

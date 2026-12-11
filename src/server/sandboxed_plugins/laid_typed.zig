@@ -5,6 +5,7 @@
 //! (`operation.Json`, read once) and a type that says how it writes itself
 //! (`jsonStringify`), laid out by `laid_json.zig`.
 const std = @import("std");
+const held = @import("held.zig");
 const operation = @import("../../sdk/operation.zig");
 const laid_module = @import("laid.zig");
 const given_typed = @import("given_typed.zig");
@@ -25,15 +26,81 @@ pub fn lay(
 
     std.debug.assert(node < layout.described.nodes.len);
 
-    // Kept or written as JSON by core, or taken by the plugin as a value whose shape comes
-    // with the data: read once, here.
-    const own = comptime Shape == operation.Json or given_typed.through_json(Shape);
+    // Core holds a value whose shape comes with the data in the same bytes a plugin takes
+    // one in: copied as it lies.
+    if (comptime Shape == operation.Json) {
+        if (said.kind == .free) {
+            return layout.free(at, value.bytes);
+        }
 
-    if (own or said.kind == .free or said.kind == .choice) {
-        const text = try written(Shape, layout, value);
-        const tree = std.json.parseFromSliceLeaky(std.json.Value, layout.scratch, text, .{}) catch {
-            return error.Invalid;
+        const tree = value.tree(layout.scratch) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
         };
+
+        return layout.write(node, tree, at);
+    }
+
+    // A list of pairs keyed by the pair's first field (money): the plugin's keyed list
+    // takes the pairs as they are, no JSON between.
+    if (comptime keyed(Shape)) {
+        if (said.kind == .list and said.keyed) {
+            const field = comptime @typeInfo(Shape).@"struct".field_names[0];
+            const Pairs = @FieldType(Shape, field);
+
+            return lay_list(std.meta.Elem(Pairs), layout, node, @field(value.*, field), at);
+        }
+    }
+
+    // A decimal lies as its units, where the plugin takes one as a decimal's int.
+    if (comptime form_is(Shape, "decimal")) {
+        if (said.kind == .int and said.decimal) {
+            return layout.int(node, at, value.units);
+        }
+    }
+
+    // A reference lies as its one field (the id), whole where the plugin keeps it whole.
+    if (comptime lone_one(Shape)) {
+        const field = comptime @import("../../sdk/plugin/shape_wire.zig").only_field(Shape);
+        const Field = @FieldType(Shape, field);
+
+        if (said.kind == .object and said.lone) {
+            const fields = layout.described.fields_of(node);
+
+            try lay(Field, layout, fields[0].node, &@field(value.*, field), at + fields[0].offset);
+
+            for (fields[1..]) |rest| {
+                try layout.left_out(rest, at + rest.offset);
+            }
+
+            return;
+        }
+
+        if (said.kind == .text) {
+            return lay(Field, layout, node, &@field(value.*, field), at);
+        }
+    }
+
+    // Written as JSON by a type of core's own: read once, here. Taken by the plugin as a
+    // value whose shape comes with the data: built as one, no text between.
+    if (comptime given_typed.through_json(Shape)) {
+        const text = try written(Shape, layout, value);
+        const tree = try tree_of(layout, text);
+
+        return layout.write(node, tree, at);
+    } else if (said.kind == .free or said.kind == .choice) {
+        if (comptime held.describable(Shape)) {
+            const made = operation.Json.of(layout.scratch, value.*) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
+
+            return layout.write(node, try made.tree(layout.scratch), at);
+        }
+
+        // JSON at the edge: a value holding a type of core's own that writes itself as JSON.
+        const text = std.json.Stringify.valueAlloc(layout.scratch, value.*, .{}) catch {
+            return error.OutOfMemory;
+        };
+        const tree = try tree_of(layout, text);
 
         return layout.write(node, tree, at);
     }
@@ -88,14 +155,23 @@ pub fn lay(
     }
 }
 
-/// `value` as JSON text: core's own text for what it keeps as JSON.
+/// The JSON a type of core's own wrote, read once into the shape the data carries.
+fn tree_of(layout: *Layout, text: []const u8) Error!std.json.Value {
+    std.debug.assert(text.len > 0);
+
+    const options: std.json.ParseOptions = .{};
+
+    // JSON at the edge: a type of core's own that writes itself as JSON (`jsonStringify`).
+    return std.json.parseFromSliceLeaky(std.json.Value, layout.scratch, text, options) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
+}
+
+/// `value` as JSON text: core's own text for a type that writes itself as JSON.
 fn written(comptime Shape: type, layout: *Layout, value: *const Shape) Error![]const u8 {
-    if (Shape == operation.Json) {
-        std.debug.assert(value.text.len > 0);
+    comptime std.debug.assert(given_typed.through_json(Shape));
 
-        return value.text;
-    }
-
+    // JSON at the edge: a type of core's own that writes itself as JSON (`jsonStringify`).
     return std.json.Stringify.valueAlloc(layout.scratch, value.*, .{}) catch error.OutOfMemory;
 }
 
@@ -144,13 +220,60 @@ fn lay_text(layout: *Layout, node: u32, at: u32, value: []const u8) Error!void {
             try layout.text(at, value);
         },
         .enumeration => try layout.tag(node, at, value),
+        // Dropped error: digits that do not read as a number are refused as invalid.
         .int => try layout.int(node, at, std.fmt.parseInt(i64, value, 10) catch {
             return error.Invalid;
         }),
+        // Dropped error: digits that do not read as a number are refused as invalid.
         .float => layout.float(node, at, std.fmt.parseFloat(f64, value) catch {
             return error.Invalid;
         }),
         else => return error.Invalid,
+    }
+}
+
+/// Whether `Shape` lies as its one field (`publr_form = .lone` with a single field).
+fn lone_one(comptime Shape: type) bool {
+    comptime {
+        std.debug.assert(@sizeOf(Shape) < 1 << 24);
+
+        if (!form_is(Shape, "lone")) {
+            return false;
+        }
+
+        return @typeInfo(Shape).@"struct".field_names.len == 1;
+    }
+}
+
+/// Whether `Shape` says it lies as `form` (`publr_form`).
+fn form_is(comptime Shape: type, comptime form: []const u8) bool {
+    comptime {
+        std.debug.assert(form.len > 0);
+
+        if (@typeInfo(Shape) != .@"struct" or !@hasDecl(Shape, "publr_form")) {
+            return false;
+        }
+
+        return std.mem.eql(u8, @tagName(Shape.publr_form), form);
+    }
+}
+
+/// Whether `Shape` lies as a keyed list (`publr_form = .keyed`): one field, a list of pairs.
+fn keyed(comptime Shape: type) bool {
+    comptime {
+        std.debug.assert(@sizeOf(Shape) < 1 << 24);
+
+        if (@typeInfo(Shape) != .@"struct" or !@hasDecl(Shape, "publr_form")) {
+            return false;
+        }
+
+        if (!std.mem.eql(u8, @tagName(Shape.publr_form), "keyed")) {
+            return false;
+        }
+
+        const fields = @typeInfo(Shape).@"struct".field_names;
+
+        return fields.len == 1 and @typeInfo(@FieldType(Shape, fields[0])) == .pointer;
     }
 }
 

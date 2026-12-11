@@ -155,7 +155,7 @@ fn count_of(counts: []const listing.TermCount, id: []const u8) u32 {
 }
 
 /// The terms' ids as a JSON array, for a query of their counts.
-fn ids_json(ctx: *Ctx, nodes: []const term.Node) Error![]const u8 {
+fn ids_of(ctx: *Ctx, nodes: []const term.Node) Error![]const []const u8 {
     std.debug.assert(nodes.len <= sdk.operation.page_limit_max);
 
     const ids = try ctx.arena.alloc([]const u8, nodes.len);
@@ -164,7 +164,7 @@ fn ids_json(ctx: *Ctx, nodes: []const term.Node) Error![]const u8 {
         id.* = node.id;
     }
 
-    return std.json.Stringify.valueAlloc(ctx.arena, ids, .{}) catch error.OutOfMemory;
+    return ids;
 }
 
 fn folders_of(ctx: *Ctx, filter: listing.Filter) Error![]const Folder {
@@ -174,7 +174,7 @@ fn folders_of(ctx: *Ctx, filter: listing.Filter) Error![]const Folder {
         .taxonomy = model.media.folders_handle,
         .limit = sdk.operation.page_limit_max,
     });
-    const counts = try listing.term_counts(ctx.db, ctx.arena, filter, .folders, try ids_json(
+    const counts = try listing.term_counts(ctx.db, ctx.arena, filter, .folders, try ids_of(
         ctx,
         tree.terms,
     ));
@@ -202,7 +202,7 @@ fn tags_of(ctx: *Ctx, filter: listing.Filter) Error![]const Tag {
         .taxonomy = model.media.tags_handle,
         .limit = sdk.operation.page_limit_max,
     });
-    const counts = try listing.term_counts(ctx.db, ctx.arena, filter, .tags, try ids_json(
+    const counts = try listing.term_counts(ctx.db, ctx.arena, filter, .tags, try ids_of(
         ctx,
         tree.terms,
     ));

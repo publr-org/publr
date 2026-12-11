@@ -9,6 +9,7 @@ const sdk = @import("../../sdk.zig");
 const ai = @import("../../lib/ai.zig");
 const sdk_ai = @import("../../publr/ai.zig");
 const http_stream = @import("../../operations/http_stream.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 /// What a turn runs as: core's queued work (`ai.ask` starts it, answering at once), in the
 /// agent's own process.
@@ -45,22 +46,24 @@ pub const PluginProvider = struct {
         var ctx = plugin_provider.context_of(arena);
         const operation = try plugin_provider.part(&ctx, "read_page") orelse
             return "This provider does not read pages.";
-        const input = try std.json.Stringify.valueAlloc(arena, .{
-            .url = url,
-        }, .{});
-        const output = registry.SDK.call_json(&ctx, operation, input) catch |err| {
-            const failure = if (ctx.failure) |found| found.message else @errorName(err);
-
-            return std.fmt.allocPrint(arena, "Could not read it: {s}", .{failure});
+        const In = struct {
+            url: []const u8,
         };
         const Out = struct {
             status: u16,
             text: []const u8,
         };
-        const out = std.json.parseFromSliceLeaky(Out, arena, output, .{
-            .ignore_unknown_fields = true,
-            .allocate = .alloc_always,
-        }) catch return error.InvalidResponse;
+        const out = registry.SDK.call_named(&ctx, operation, In, Out, .{
+            .url = url,
+        }) catch |err| {
+            if (err == error.OutOfMemory) {
+                return error.OutOfMemory;
+            }
+
+            const failure = if (ctx.failure) |found| found.message else @errorName(err);
+
+            return std.fmt.allocPrint(arena, "Could not read it: {s}", .{failure});
+        };
 
         if (out.status != 200) {
             const said = .{ out.status, out.text };
@@ -79,13 +82,12 @@ pub const PluginProvider = struct {
         var ctx = plugin_provider.context_of(arena);
         const operation = (plugin_provider.part(&ctx, "describe") catch return false) orelse
             return false;
-        const output = registry.SDK.call_json(&ctx, operation, "{}") catch return false;
+        const Asked = struct {};
         const Said = struct {
             pictures: bool = false,
         };
-        const said = std.json.parseFromSliceLeaky(Said, arena, output, .{
-            .ignore_unknown_fields = true,
-        }) catch return false;
+        const said = registry.SDK.call_named(&ctx, operation, Asked, Said, .{}) catch
+            return false;
 
         return said.pictures;
     }
@@ -140,23 +142,28 @@ pub const PluginProvider = struct {
 
         const request_text = ai.request_json(arena, request) catch return error.OutOfMemory;
         const in: sdk_ai.Completion.In = .{
-            .request = .{
-                .text = request_text,
+            .request = Json.from_text(arena, request_text) catch {
+                return error.OutOfMemory;
             },
         };
-        const input = std.json.Stringify.valueAlloc(arena, in, .{}) catch return error.OutOfMemory;
         const operation = (plugin_provider.part(&ctx, "complete") catch |err| {
             return failure_of(&ctx, err);
         }) orelse return error.Unavailable;
-        const output = registry.SDK.call_json(&ctx, operation, input) catch |err| {
+        // The conversation reaches the provider as the value it is, once: never JSON nested
+        // in JSON, and the answer comes back the same way.
+        const Completion = sdk_ai.Completion;
+        const out = registry.SDK.call_named(
+            &ctx,
+            operation,
+            Completion.In,
+            Completion.Out,
+            in,
+        ) catch |err| {
             return failure_of(&ctx, err);
         };
-        const out = std.json.parseFromSliceLeaky(sdk_ai.Completion.Out, arena, output, .{
-            .ignore_unknown_fields = true,
-            .allocate = .alloc_always,
-        }) catch return error.InvalidResponse;
+        const response_text = out.response.to_text(arena) catch return error.OutOfMemory;
 
-        return ai.response_of(arena, out.response.text) catch error.InvalidResponse;
+        return ai.response_of(arena, response_text) catch error.InvalidResponse;
     }
 };
 

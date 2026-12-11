@@ -221,12 +221,17 @@ pub fn after(
             return hook_failed(loaded, ctx, name, err);
         };
         const rows = extended orelse continue;
-        const answered = try invoke_module.json_of(ctx.arena, handed, .answer);
-
-        // What the hook added to the rows, kept only under its own plugin's name.
+        // What the hook added to the rows, kept only under its own plugin's name: read as
+        // a tree where the hook laid it, no JSON between.
         const plugin = loaded.name();
-        const value = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, answered, .{}) catch {
-            return error.Invalid;
+        // An entry's answer is always laid (`held.nothing` when it answered nothing): one
+        // that is not added nothing.
+        const piece = switch (handed) {
+            .laid => |laid| laid,
+            .json => continue,
+        };
+        const value = @import("held.zig").tree_of(ctx.arena, piece) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
         };
 
         const open = rows.open orelse continue;

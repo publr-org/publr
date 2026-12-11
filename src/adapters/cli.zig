@@ -277,37 +277,15 @@ pub fn CLI(comptime SDK: type) type {
                 asked,
             );
 
-            var ctx = sdk.Ctx.init(
+            var ctx = try context_of(
                 invocation.db,
                 invocation.io,
                 invocation.arena,
                 invocation.auth,
                 caller,
-                .{
-                    .now_ms = invocation.options.now_ms,
-                },
+                invocation.options,
             );
 
-            if (caller == .system) {
-                const holder = @import("../store/user_roles.zig").first_holder;
-                const admin = model_role.admin;
-
-                ctx.operator = try holder(invocation.db, invocation.arena, admin) orelse "";
-            }
-
-            ctx.sandboxed_plugins = invocation.options.sandboxed_plugins;
-            ctx.scratch_set_aside = invocation.options.scratch;
-            ctx.calls_set_aside = invocation.options.call_scratch;
-            ctx.plugins_set_aside = invocation.options.plugin_memory;
-            ctx.plugin_states = invocation.options.plugin_states;
-            ctx.files = invocation.options.files;
-            ctx.apps = invocation.options.apps;
-            ctx.agents = invocation.options.agents;
-            ctx.live = invocation.options.live;
-            ctx.updater = invocation.options.updater;
-            ctx.opened_key = invocation.options.opened_key;
-            ctx.translations = invocation.options.translations;
-            ctx.test_clock = invocation.options.test_clock;
             ctx.api = invocation.api;
             ctx.language.locale = language.speaks(&ctx) catch "";
 
@@ -821,6 +799,46 @@ pub const Problem = struct {
         return problem.buffer[0..problem.len];
     }
 };
+
+/// The context a command's operation runs in, as `caller`, with what `options` carries:
+/// what code that runs an operation as a device, without a command's words, starts from
+/// (`server/remote.zig`).
+pub fn context_of(
+    database: *db.Db,
+    io: std.Io,
+    arena: std.mem.Allocator,
+    auth: *AuthState,
+    caller: sdk.Caller,
+    options: Options,
+) Error!sdk.Ctx {
+    std.debug.assert(database.transaction_depth == 0);
+
+    var ctx = sdk.Ctx.init(database, io, arena, auth, caller, .{
+        .now_ms = options.now_ms,
+    });
+
+    if (caller == .system) {
+        const holder = @import("../store/user_roles.zig").first_holder;
+
+        ctx.operator = try holder(database, arena, model_role.admin) orelse "";
+    }
+
+    ctx.sandboxed_plugins = options.sandboxed_plugins;
+    ctx.scratch_set_aside = options.scratch;
+    ctx.calls_set_aside = options.call_scratch;
+    ctx.plugins_set_aside = options.plugin_memory;
+    ctx.plugin_states = options.plugin_states;
+    ctx.files = options.files;
+    ctx.apps = options.apps;
+    ctx.agents = options.agents;
+    ctx.live = options.live;
+    ctx.updater = options.updater;
+    ctx.opened_key = options.opened_key;
+    ctx.translations = options.translations;
+    ctx.test_clock = options.test_clock;
+
+    return ctx;
+}
 
 fn fail(invocation: Invocation, message: []const u8) u8 {
     return fail_to(invocation.options.err, message);
@@ -1512,9 +1530,7 @@ test "a JSON flag nested past what JSON is read at is refused, never written" {
     const arena = arena_state.allocator();
     var problem: Problem = .{};
     const In = struct {
-        document: sdk.operation.Json = .{
-            .text = "{}",
-        },
+        document: sdk.operation.Json = .example_of("{}"),
         tags: []const []const u8 = &.{},
     };
     const depth = json_module.depth_max + 1;
@@ -1529,7 +1545,7 @@ test "a JSON flag nested past what JSON is read at is refused, never written" {
 
     const kept = try parse_in(In, arena, &.{ "--document", shallow }, &problem, .{});
 
-    try std.testing.expectEqualStrings(shallow, kept.document.text);
+    try std.testing.expectEqualStrings(shallow, (try kept.document.to_text(arena)));
 }
 
 test "run: --help lists operations, unknown operation, --as sets the caller, output is JSON" {

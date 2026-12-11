@@ -32,9 +32,7 @@ const example_item: Item = .{
     .kind = "revision",
     .at = 1789650000000,
     .by = "3f9c1e0a5b7d2c4e6f8a9b0c",
-    .document = .{
-        .text = "{\"title\":\"Hello, world\",\"body\":\"<p>First post.</p>\"}",
-    },
+    .document = .example_of("{\"title\":\"Hello, world\",\"body\":\"<p>First post.</p>\"}"),
 };
 
 pub const List = struct {

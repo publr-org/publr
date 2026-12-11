@@ -11,6 +11,7 @@ const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const provider_values = @import("provider_values.zig");
 const visibility = @import("visibility.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -31,23 +32,24 @@ pub fn Of(comptime Domain: type) type {
         const load = Domain.access.load;
         const title_of = model.document.title_of;
 
-        pub fn save(
+        /// Saves the given fields over the record's copy: a document already a tree (an
+        /// operation's value), never written as text to be parsed again.
+        pub fn save_tree(
             ctx: *Ctx,
             granted: *const Grant,
             id: []const u8,
-            text: []const u8,
+            given: Value,
             expected: ?i64,
             status: ?[]const u8,
         ) Error!Saved {
             std.debug.assert(ctx.db.transaction_depth >= 1);
 
-            if (id.len > 64 << 10) {
+            if (id.len > 64 << 10 or given != .object) {
                 return error.Invalid;
             }
 
             const row = try load(ctx, id, granted) orelse return error.NotFound;
             const type_row = try definitions.find(ctx, row.type_id) orelse return error.NotFound;
-            const given = try fields_of(ctx, text);
 
             if (status) |to| {
                 return save_live(ctx, granted, row, type_row.def, given, expected, to);
@@ -187,25 +189,6 @@ pub fn Of(comptime Domain: type) type {
             try sealing.write(values, ctx, def, row.id, slot, row.type_id, def.fields, parsed);
         }
 
-        /// The given document, which must be a JSON object: the fields to write.
-        fn fields_of(ctx: *Ctx, text: []const u8) Error!Value {
-            std.debug.assert(ctx.now_ms >= 0);
-
-            if (text.len == 0 or text.len > documents.document_bytes_max) {
-                return error.Invalid;
-            }
-
-            const given = std.json.parseFromSliceLeaky(Value, ctx.arena, text, .{}) catch {
-                return error.Invalid;
-            };
-
-            if (given != .object) {
-                return error.Invalid;
-            }
-
-            return given;
-        }
-
         /// The copy in `slot`, with the given fields over it, parsed and validated as a whole
         /// document: a field left out keeps its value. A draft may leave required ones out.
         fn merged(
@@ -248,11 +231,10 @@ pub fn Of(comptime Domain: type) type {
                 try base.object.put(ctx.arena, field.key_ptr.*, field.value_ptr.*);
             }
 
-            const text = std.json.Stringify.valueAlloc(ctx.arena, base, .{}) catch {
-                return error.OutOfMemory;
-            };
+            // The merge checked as the tree it is: never written as text to be parsed again.
+            const stored = try @import("sealing.zig").stored_def(ctx, def);
 
-            return document.parse_document(ctx, def, text, false, drafting);
+            return document.checked_document(ctx, stored, base, false, drafting);
         }
 
         /// What every write checks before it lands: the title, a unique slug, taken values,
@@ -298,9 +280,7 @@ fn published_post(ctx: *Ctx, document_text: []const u8) Error![]const u8 {
 
     const created = try SDK.dispatch(ctx, records.Create, .{
         .type = "post",
-        .document = .{
-            .text = document_text,
-        },
+        .document = try Json.from_text(ctx.arena, document_text),
     });
 
     _ = try SDK.dispatch(ctx, records.Publish, .{
@@ -321,15 +301,11 @@ test "a save writes only the fields it is given" {
 
     const created = try SDK.dispatch(&system, records.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"One\",\"body\":\"first\",\"views\":5}",
-        },
+        .document = .example_of("{\"title\":\"One\",\"body\":\"first\",\"views\":5}"),
     });
     _ = try SDK.dispatch(&system, records.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Two\"}",
-        },
+        .document = .example_of("{\"title\":\"Two\"}"),
     });
 
     const got = try SDK.dispatch(&system, records.Get, .{
@@ -337,14 +313,24 @@ test "a save writes only the fields it is given" {
         .purpose = .edit,
     });
     try std.testing.expectEqualStrings("Two", got.record.title);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"first\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "\"views\":5") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "\"first\"",
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try got.document.to_text(std.heap.page_allocator)),
+            "\"views\":5",
+        ) != null,
+    );
 
     const not_an_object = SDK.dispatch(&system, records.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "[]",
-        },
+        .document = .example_of("[]"),
     });
     try std.testing.expectError(error.Invalid, not_an_object);
 }
@@ -362,17 +348,13 @@ test "an edit taken back leaves the record unchanged" {
 
     const edited = try SDK.dispatch(&system, records.Save, .{
         .id = id,
-        .document = .{
-            .text = "{\"title\":\"Test111\"}",
-        },
+        .document = .example_of("{\"title\":\"Test111\"}"),
     });
     try std.testing.expect(edited.changed);
 
     const back = try SDK.dispatch(&system, records.Save, .{
         .id = id,
-        .document = .{
-            .text = "{\"title\":\"Test\"}",
-        },
+        .document = .example_of("{\"title\":\"Test\"}"),
     });
     try std.testing.expect(!back.changed);
 
@@ -385,9 +367,7 @@ test "an edit taken back leaves the record unchanged" {
 
     const again = try SDK.dispatch(&system, records.Save, .{
         .id = id,
-        .document = .{
-            .text = "{\"title\":\"Test\"}",
-        },
+        .document = .example_of("{\"title\":\"Test\"}"),
     });
     try std.testing.expect(!again.changed);
 }

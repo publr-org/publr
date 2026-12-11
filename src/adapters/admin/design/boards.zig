@@ -57,6 +57,7 @@ pub fn moodboard(request: *Request, response: *Response, ctx: *Context) Error!vo
     const read = registry.SDK.dispatch(&session.ctx, design_operations.Moodboard, .{
         .app = app.spec.name,
     }) catch |err| return admin.fail(&session, err, "/admin/design/templates");
+    // JSON at the edge: the moodboard's items in the page's `data-items`, read by the browser.
     const items = try std.json.Stringify.valueAlloc(session.arena, read.items, .{});
 
     try admin.screen(&session, .ok, views.DesignMoodboard, .{

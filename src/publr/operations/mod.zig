@@ -45,14 +45,10 @@ pub const Apply = struct {
     };
     pub const example: In = .{
         .name = "checkout.methods",
-        .values = .{
-            .text = "[[{\"name\":\"Courier\"}]]",
-        },
+        .values = .example_of("[[{\"name\":\"Courier\"}]]"),
     };
     pub const example_out: Out = .{
-        .values = .{
-            .text = "[[{\"name\":\"Courier\"}]]",
-        },
+        .values = .example_of("[[{\"name\":\"Courier\"}]]"),
     };
     pub const field_docs: operation.Docs(In) = .{
         .name = "The name the values are applied under: dotted parts of a-z, 0-9 and _",

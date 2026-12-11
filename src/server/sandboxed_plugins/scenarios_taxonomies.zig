@@ -160,9 +160,7 @@ test "a plugin taxonomy's terms come back under its name, and GROQ filters on th
     const term = @import("../../operations/term.zig");
     const top = try term.published(&writing, .{
         .taxonomy = "sampler.shelf",
-        .document = .{
-            .text = "{\"name\":\"Top shelf\"}",
-        },
+        .document = .example_of("{\"name\":\"Top shelf\"}"),
     });
     const note = try std.fmt.allocPrint(
         arena,

@@ -64,9 +64,7 @@ pub const List = struct {
             .actor = "u_admin",
             .app = "",
             .operation = "plugin.disable",
-            .input = .{
-                .text = "{\"names\":[\"inventory\"]}",
-            },
+            .input = .example_of("{\"names\":[\"inventory\"]}"),
             .calls = &.{},
             .@"error" = "Failed",
             .message = "cart depends on inventory. To disable them together: " ++

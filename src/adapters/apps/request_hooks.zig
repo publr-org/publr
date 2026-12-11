@@ -162,17 +162,22 @@ fn redirect_by(
     ctx.plugin = found.plugin;
     ctx.visitor = visitor_id;
 
-    const input = try std.json.Stringify.valueAlloc(ctx.arena, .{
+    const Asked = struct {
+        path: []const u8,
+        rest: []const u8,
+    };
+    // Asked with the struct, answered in one: no JSON, compiled in or installed.
+    const answer = registry.SDK.call_named(ctx, found.operation, Asked, Answer, .{
         .path = path,
         .rest = found.rest,
-    }, .{});
-    const output = registry.SDK.call_json(ctx, found.operation, input) catch |err| {
+    }) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
         std.log.warn("{s} did not answer {s}: {t}", .{ found.operation, path, err });
         return false;
     };
-    const answer = std.json.parseFromSliceLeaky(Answer, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return false;
     const local = answer.to.len > 0 and answer.to[0] == '/' and
         (answer.to.len == 1 or (answer.to[1] != '/' and answer.to[1] != '\\'));
     const status: u16 = switch (answer.status) {
@@ -216,20 +221,26 @@ fn gate_by(
 
     ctx.plugin = found.plugin;
 
-    const input = try std.json.Stringify.valueAlloc(ctx.arena, .{
+    const Asked = struct {
+        path: []const u8,
+        rest: []const u8,
+        user: []const u8,
+        roles: []const []const u8,
+    };
+    const answer = registry.SDK.call_named(ctx, found.operation, Asked, Answer, .{
         .path = path,
         .rest = found.rest,
         .user = asker.user_id() orelse "",
         .roles = asker.roles() orelse &.{},
-    }, .{});
-    const output = registry.SDK.call_json(ctx, found.operation, input) catch |err| {
+    }) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
         std.log.warn("{s} did not decide {s}: {t}", .{ found.operation, path, err });
 
         return refuse(response, 403, "");
     };
-    const answer = std.json.parseFromSliceLeaky(Answer, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return refuse(response, 403, "");
 
     if (std.mem.eql(u8, answer.verdict, "open")) {
         return false;

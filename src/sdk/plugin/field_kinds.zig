@@ -12,6 +12,7 @@ const Error = @import("../../publr/operation.zig").Error;
 const plugin_context = @import("context.zig");
 const views = @import("../../publr/plugin/views.zig");
 const operation_define = @import("../../publr/plugin/operation_define.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 /// The kind as the core keeps it, named under the plugin (`places.location`).
 pub fn described(
@@ -174,9 +175,28 @@ pub fn manifested(comptime Definition: type, comptime Docs: type) sandboxed_plug
 }
 
 /// `Stored` as core hands it over.
+/// What the kind is handed, as a value laid out for the plugin.
+const Laid = Json;
+
 const Handed = struct {
     value: std.json.Value,
     parsed: ?std.json.Value = null,
+
+    /// As it is laid out for an installed plugin: each part a value whose shape comes with
+    /// the data, built from the tree, no JSON written.
+    const Laid_ = struct {
+        value: Laid,
+        parsed: ?Laid = null,
+    };
+
+    fn laid(arena: std.mem.Allocator, value: std.json.Value) error{ OutOfMemory, Invalid }!Laid_ {
+        const handed = of(arena, value);
+
+        return .{
+            .value = try Laid.from_tree(arena, handed.value),
+            .parsed = if (handed.parsed) |parsed| try Laid.from_tree(arena, parsed) else null,
+        };
+    }
 
     fn of(arena: std.mem.Allocator, value: std.json.Value) Handed {
         std.debug.assert(value != .number_string);
@@ -234,15 +254,19 @@ fn installed_check(
     const reader = problems.reader orelse return problems.add(path, "can't be checked here");
     const ctx: *sdk.Ctx = @ptrCast(@alignCast(reader));
     const sandboxed = ctx.sandboxed_plugins orelse return problems.add(path, "can't be checked");
-    const input = sdk.stringify(ctx.arena, Handed.of(ctx.arena, value)) catch {
+    const input = Handed.laid(ctx.arena, value) catch {
         return problems.add(path, "can't be checked");
     };
-    const answered = sandboxed.extra(ctx, .kind_validate, def.kind, input) catch {
+    const messages = sandboxed.extra(
+        ctx,
+        .kind_validate,
+        def.kind,
+        Handed.Laid_,
+        []const []const u8,
+        input,
+    ) catch {
         return problems.add(path, "can't be checked: its plugin did not answer");
     };
-    const messages = std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, answered, .{
-        .allocate = .alloc_always,
-    }) catch return problems.add(path, "can't be checked: its plugin did not answer");
 
     for (messages) |message| {
         if (message.len > 0) {
@@ -254,14 +278,11 @@ fn installed_check(
 fn installed_text(ctx: *anyopaque, id: []const u8, value: std.json.Value) ?[]const u8 {
     const inner: *sdk.Ctx = @ptrCast(@alignCast(ctx));
     const sandboxed = inner.sandboxed_plugins orelse return null;
-    const input = sdk.stringify(inner.arena, Handed.of(inner.arena, value)) catch return null;
-    const answered = sandboxed.extra(inner, .kind_text, id, input) catch return null;
+    const input = Handed.laid(inner.arena, value) catch return null;
 
     std.debug.assert(id.len > 0);
 
-    return std.json.parseFromSliceLeaky([]const u8, inner.arena, answered, .{
-        .allocate = .alloc_always,
-    }) catch null;
+    return sandboxed.extra(inner, .kind_text, id, Handed.Laid_, []const u8, input) catch null;
 }
 
 /// An installed kind's `.editor` drawn in the sandbox with the caller's view: its document,
@@ -269,16 +290,11 @@ fn installed_text(ctx: *anyopaque, id: []const u8, value: std.json.Value) ?[]con
 fn installed_editor(ctx: *anyopaque, id: []const u8, base: []const u8) ?[]const u8 {
     const inner: *sdk.Ctx = @ptrCast(@alignCast(ctx));
     const sandboxed = inner.sandboxed_plugins orelse return null;
-    const input = sdk.stringify(inner.arena, definer.Drawn{
-        .base = base,
-    }) catch return null;
-    const answered = sandboxed.extra(inner, .kind_editor, id, input) catch return null;
-
     std.debug.assert(id.len > 0);
     std.debug.assert(inner.view.editor != null);
 
-    return std.json.parseFromSliceLeaky([]const u8, inner.arena, answered, .{
-        .allocate = .alloc_always,
+    return sandboxed.extra(inner, .kind_editor, id, definer.Drawn, []const u8, .{
+        .base = base,
     }) catch null;
 }
 

@@ -129,6 +129,21 @@ pub const Time = struct {
             .ms = ms,
         };
     }
+
+    /// The same moment read from a value already parsed: no text between.
+    pub fn jsonParseFromValue(
+        allocator: std.mem.Allocator,
+        source: std.json.Value,
+        options: std.json.ParseOptions,
+    ) !Time {
+        const ms = try std.json.innerParseFromValue(i64, allocator, source, options);
+
+        std.debug.assert(ms > std.math.minInt(i64));
+
+        return .{
+            .ms = ms,
+        };
+    }
 };
 
 /// `text` with each `{name}` the value of `values`' field of that name.

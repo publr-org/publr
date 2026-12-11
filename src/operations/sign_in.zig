@@ -56,12 +56,15 @@ pub const SignIn = struct {
             return error.Throttled;
         }
 
+        // Asked for before the account is looked up: the first sign-in makes it, known
+        // account or not, so the answer takes the same time either way.
+        const dummy_hash = ctx.auth.dummy_hash();
         const found = try store.users.find_by_email(ctx.db, ctx.arena, email);
         const active_hash: ?[]const u8 = if (found) |credentials|
             credentials.password_hash
         else
             null;
-        const stored_hash = active_hash orelse ctx.auth.dummy_hash();
+        const stored_hash = active_hash orelse dummy_hash;
         const verified = ctx.auth.verify_password(stored_hash, in.password, ctx.io);
 
         if (active_hash == null or !verified) {

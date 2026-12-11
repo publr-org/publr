@@ -332,21 +332,15 @@ test "the switcher narrows the admin to what the app reaches, and places new typ
     const Create = record_operations.Create;
     _ = try registry.SDK.dispatch(&system, Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Global news\"}",
-        },
+        .document = .example_of("{\"title\":\"Global news\"}"),
     });
     _ = try registry.SDK.dispatch(&system, Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Docs only\"}",
-        },
+        .document = .example_of("{\"title\":\"Docs only\"}"),
     });
     try std.testing.expectError(error.Invalid, registry.SDK.dispatch(&system, Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Told an app\"}",
-        },
+        .document = .example_of("{\"title\":\"Told an app\"}"),
         .app = "www",
     }));
 

@@ -5,7 +5,6 @@ const std = @import("std");
 const http = @import("../../lib/http.zig");
 const deps = @import("../../lib/deps.zig");
 const sdk = @import("../../sdk.zig");
-const registry = @import("../../server/registry.zig");
 const store = @import("../../store.zig");
 const rest_auth = @import("../rest/auth.zig");
 const api = @import("api.zig");
@@ -79,9 +78,5 @@ fn run(sdk_ctx: *sdk.Ctx, name: []const u8, sent: *const Sent) sdk.Error![]const
         return sdk_ctx.refuse(sent.refused);
     }
 
-    const input = api.input_of(sdk_ctx, name, &sent.form) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
-    } orelse return error.Invalid;
-
-    return registry.SDK.call_json(sdk_ctx, name, input);
+    return api.call_form(sdk_ctx, name, &sent.form, sent.files, .written);
 }

@@ -11,6 +11,7 @@ const custom_fields = @import("../custom_fields.zig");
 const document_module = @import("../document/document.zig");
 const user_operations = @import("../user.zig");
 const members = @import("members.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -132,6 +133,18 @@ pub fn check(ctx: *Ctx, defs: []const Def, text: []const u8) Error!Checked {
         };
     };
 
+    return check_value(ctx, defs, parsed);
+}
+
+/// The document already a tree (a group merged into the account's), validated against the
+/// fields; the problems when it is refused.
+pub fn check_value(ctx: *Ctx, defs: []const Def, parsed: Value) Error!Checked {
+    std.debug.assert(defs.len <= model.field.fields_max);
+
+    var problems: model.field.Problems = .{
+        .reader = ctx,
+    };
+
     model.validate.validate_document(registry.kinds(ctx), defs, parsed, ctx.now_ms, &problems);
 
     const copied = try document_module.copy_problems(ctx, &problems);
@@ -147,7 +160,27 @@ pub fn write(ctx: *Ctx, user_id: []const u8, defs: []const Def, text: []const u8
     std.debug.assert(user_id.len > 0);
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
-    const checked = try check(ctx, defs, text);
+    return keep(ctx, user_id, defs, try check(ctx, defs, text));
+}
+
+/// Replace the account's document with one already a tree: held to `document_bytes_max` as
+/// the value it is, never written as text to be parsed again.
+pub fn write_value(ctx: *Ctx, user_id: []const u8, defs: []const Def, given: Value) Error!void {
+    std.debug.assert(user_id.len > 0);
+    std.debug.assert(ctx.db.transaction_depth >= 1);
+
+    const held = try Json.from_tree(ctx.arena, given);
+
+    if (held.bytes.len > document_bytes_max) {
+        return error.Invalid;
+    }
+
+    return keep(ctx, user_id, defs, try check_value(ctx, defs, given));
+}
+
+fn keep(ctx: *Ctx, user_id: []const u8, defs: []const Def, checked: Checked) Error!void {
+    std.debug.assert(user_id.len > 0);
+
     const document = checked.document orelse return error.Invalid;
     const live = store.user_values.live;
 
@@ -193,16 +226,11 @@ pub const Get = struct {
             else => return err,
         };
         const document = try read(ctx, found.user.id, defs);
-        const text = std.json.Stringify.valueAlloc(ctx.arena, document, .{}) catch {
-            return error.OutOfMemory;
-        };
 
         return .{
             .user = user_operations.summary_of(found.user),
             .fields = defs,
-            .document = .{
-                .text = text,
-            },
+            .document = try Json.from_tree(ctx.arena, document),
         };
     }
 };
@@ -223,11 +251,11 @@ pub const Validate = struct {
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
         std.debug.assert(ctx.caller != .anonymous);
         // A document past `document_bytes_max` is refused by `check`, named as too large.
-        std.debug.assert(in.document.text.len > 0);
+        std.debug.assert((try in.document.to_text(ctx.arena)).len > 0);
 
         const found = try user_operations.find_user(ctx, in.user) orelse return error.NotFound;
         const defs = try definition(ctx, found.user.id, found.user.roles);
-        const checked = try check(ctx, defs, in.document.text);
+        const checked = try check(ctx, defs, (try in.document.to_text(ctx.arena)));
 
         return .{
             .valid = checked.document != null,
@@ -290,7 +318,10 @@ test "get: one namespaced group per applicable custom field group; update writes
     try std.testing.expectEqual(@as(usize, 2), editor.fields.len);
     try std.testing.expectEqualStrings("basic", editor.fields[0].name);
     try std.testing.expectEqualStrings("Group staff", editor.fields[1].label);
-    try std.testing.expectEqualStrings("{}", editor.document.text);
+    try std.testing.expectEqualStrings(
+        "{}",
+        (try editor.document.to_text(std.heap.page_allocator)),
+    );
     const own = try TestSDK.dispatch(&admin, Get, .{
         .user = admin_id,
     });
@@ -298,16 +329,12 @@ test "get: one namespaced group per applicable custom field group; update writes
 
     const empty: Validate.In = .{
         .user = created.user_id,
-        .document = .{
-            .text = "{}",
-        },
+        .document = .example_of("{}"),
     };
     try std.testing.expect((try TestSDK.dispatch(&admin, Validate, empty)).valid);
     const blank: Validate.In = .{
         .user = created.user_id,
-        .document = .{
-            .text = "{\"basic\":{}}",
-        },
+        .document = .example_of("{\"basic\":{}}"),
     };
     const missing = try TestSDK.dispatch(&admin, Validate, blank);
     try std.testing.expect(!missing.valid);
@@ -318,37 +345,52 @@ test "get: one namespaced group per applicable custom field group; update writes
         .user = created.user_id,
         .display_name = "Writer",
         .roles = &.{"editor"},
-        .document = .{
-            .text = filled,
-        },
+        .document = try Json.from_text(std.heap.page_allocator, filled),
     };
     _ = try TestSDK.dispatch(&admin, user_operations.Update, update);
     const after = try TestSDK.dispatch(&admin, Get, .{
         .user = created.user_id,
     });
-    try std.testing.expect(std.mem.indexOf(u8, after.document.text, "\"bio\":\"Writes\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, after.document.text, "\"bio\":\"Edits\"") != null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try after.document.to_text(std.heap.page_allocator)),
+            "\"bio\":\"Writes\"",
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try after.document.to_text(std.heap.page_allocator)),
+            "\"bio\":\"Edits\"",
+        ) != null,
+    );
 
     var refused = update;
-    refused.document = .{
-        .text = "{\"basic\":{}}",
-    };
+    refused.document = .example_of("{\"basic\":{}}");
     const refusal = TestSDK.dispatch(&admin, user_operations.Update, refused);
     try std.testing.expectError(error.Invalid, refusal);
     const kept = try TestSDK.dispatch(&admin, Get, .{
         .user = created.user_id,
     });
-    try std.testing.expectEqualStrings(after.document.text, kept.document.text);
+    try std.testing.expectEqualStrings(
+        try after.document.to_text(std.heap.page_allocator),
+        try kept.document.to_text(std.heap.page_allocator),
+    );
 
     var promoted = update;
     promoted.roles = &.{"admin"};
-    promoted.document = .{
-        .text = "{\"basic\":{\"bio\":\"Leads\"}}",
-    };
+    promoted.document = .example_of("{\"basic\":{\"bio\":\"Leads\"}}");
     _ = try TestSDK.dispatch(&admin, user_operations.Update, promoted);
     const as_admin = try TestSDK.dispatch(&admin, Get, .{
         .user = created.user_id,
     });
     try std.testing.expectEqual(@as(usize, 1), as_admin.fields.len);
-    try std.testing.expect(std.mem.indexOf(u8, as_admin.document.text, "staff") == null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try as_admin.document.to_text(std.heap.page_allocator)),
+            "staff",
+        ) == null,
+    );
 }

@@ -5,6 +5,8 @@
 const std = @import("std");
 const json_module = @import("../lib/json.zig");
 const merged_tree = @import("../server/sandboxed_plugins/merged_tree.zig");
+const held = @import("../server/sandboxed_plugins/held.zig");
+const Laid = @import("../publr/operation/json.zig").Laid;
 
 pub const Error = error{ OutOfMemory, Invalid };
 
@@ -12,19 +14,20 @@ pub const Error = error{ OutOfMemory, Invalid };
 pub fn own(comptime Own: type, arena: std.mem.Allocator, value: anytype) Error!Own {
     comptime std.debug.assert(@typeInfo(Own) == .@"struct");
 
-    const text = std.json.Stringify.valueAlloc(arena, value, .{}) catch {
-        return error.OutOfMemory;
-    };
+    // Built as a value and read by the hook's fields where both types are described; else
+    // handed across as a tree. No text between either way.
+    if (comptime held.describable(Own) and held.describable(@TypeOf(value))) {
+        const made = try laid_of(arena, value);
 
-    std.debug.assert(text.len > 0);
+        return made.as(Own, arena) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.Invalid,
+        };
+    }
 
-    return json_module.parse(Own, arena, text, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        else => error.Invalid,
-    };
+    const trees = @import("trees.zig");
+
+    return trees.read(Own, arena, try trees.of(arena, value), true);
 }
 
 /// `original` with what the hook wrote in its own words laid over it.
@@ -53,18 +56,27 @@ pub fn laid_over(
 }
 
 fn value_of(arena: std.mem.Allocator, value: anytype) Error!std.json.Value {
-    const text = std.json.Stringify.valueAlloc(arena, value, .{}) catch {
-        return error.OutOfMemory;
+    if (comptime held.describable(@TypeOf(value))) {
+        const made = try laid_of(arena, value);
+
+        std.debug.assert(made.bytes.len > 0);
+
+        return made.tree(arena);
+    }
+
+    return @import("trees.zig").of(arena, value);
+}
+
+/// `value` as a value whose shape comes with it.
+fn laid_of(arena: std.mem.Allocator, value: anytype) Error!Laid {
+    const made = Laid.of(arena, value) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Invalid,
     };
 
-    std.debug.assert(text.len > 0);
+    std.debug.assert(made.bytes.len > 0);
 
-    return std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{
-        .allocate = .alloc_always,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        else => error.Invalid,
-    };
+    return made;
 }
 
 const Order = struct {

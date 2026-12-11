@@ -109,7 +109,7 @@ pub const TransitionAt = struct {
         if (!std.mem.eql(u8, in.transition, "publish")) {
             return .{
                 .scheduled = true,
-                .entry = try scheduled.add(ctx, entry),
+                .entry = try scheduled.add(ctx, entry, null),
             };
         }
 
@@ -120,11 +120,11 @@ pub const TransitionAt = struct {
             };
         }
 
-        try take_changes(ctx, granted, in.id, &entry);
+        const changes = try take_changes(ctx, granted, in.id, &entry);
 
         return .{
             .scheduled = true,
-            .entry = try scheduled.add(ctx, entry),
+            .entry = try scheduled.add(ctx, entry, changes),
         };
     }
 
@@ -189,16 +189,16 @@ pub const TransitionAt = struct {
         return draft.id;
     }
 
-    /// A live record's pending changes, into `entry`: the fields they change and what it
-    /// holds back then, checked as publishing them would be and against the changes
-    /// scheduled on what is live; its pending copy cleared. A record not live is published
-    /// whole, as a transition.
+    /// A live record's pending changes: the fields they change, and what it holds back then
+    /// into `entry`, checked as publishing them would be and against the changes scheduled
+    /// on what is live; its pending copy cleared. A record not live is published whole, as
+    /// a transition: none.
     fn take_changes(
         ctx: *Ctx,
         granted: *const Grant,
         id: []const u8,
         entry: *store.scheduled_changes.Entry,
-    ) Error!void {
+    ) Error!?std.json.ObjectMap {
         std.debug.assert(id.len > 0);
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
@@ -209,7 +209,7 @@ pub const TransitionAt = struct {
         }).def;
 
         if (!flow_model.is_live(def.flow, row.status)) {
-            return;
+            return null;
         }
 
         if (!row.changed) {
@@ -235,14 +235,13 @@ pub const TransitionAt = struct {
 
         try domain.lifecycle.check_references(ctx, row, values.pending);
 
-        entry.changes = std.json.Stringify.valueAlloc(ctx.arena, std.json.Value{
-            .object = changes,
-        }, .{}) catch return error.OutOfMemory;
         entry.held_back = row.pending_held_back;
 
         try values.clear(ctx.db, row.id, values.pending);
         try store.records.hold_back(ctx.db, row.id, null, .pending);
         _ = try store.records.save(ctx.db, row.id, ctx.author(), null, ctx.now_ms, false);
+
+        return changes;
     }
 };
 
@@ -295,9 +294,8 @@ fn publish_set(
     std.debug.assert(in.id.len > 0);
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
-    const text = if (in.changes) |changes| changes.text else "{}";
-    const parsed = @import("../../lib/json.zig").parse(std.json.Value, ctx.arena, text, .{}) catch {
-        return error.Invalid;
+    const parsed = if (in.changes) |changes| try changes.tree(ctx.arena) else std.json.Value{
+        .object = .empty,
     };
 
     if (parsed != .object) {
@@ -356,9 +354,10 @@ pub const RunScheduled = struct {
         const out = if (next.changes.len > 0 or next.held_back != null)
             try registry.SDK.call(ctx, Publish, .{
                 .id = in.id,
-                .changes = if (next.changes.len > 0) .{
-                    .text = next.changes,
-                } else null,
+                .changes = if (next.changes.len > 0)
+                    try sdk.operation.Json.from_text(ctx.arena, next.changes)
+                else
+                    null,
                 .held_back = next.held_back,
             })
         else
@@ -553,9 +552,7 @@ test "pending edits: save on a live record parks, publish applies, discard drops
     var anon = harness.ctx(.anonymous);
     const created = try SDK.dispatch(&editor, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"One\",\"body\":\"first\"}",
-        },
+        .document = .example_of("{\"title\":\"One\",\"body\":\"first\"}"),
     });
     _ = try SDK.dispatch(&editor, Publish, .{
         .id = created.id,
@@ -563,9 +560,7 @@ test "pending edits: save on a live record parks, publish applies, discard drops
 
     const parked = try SDK.dispatch(&editor, record_operations.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Two\",\"body\":\"second\"}",
-        },
+        .document = .example_of("{\"title\":\"Two\",\"body\":\"second\"}"),
     });
     try std.testing.expect(parked.changed);
     const public_view = try SDK.dispatch(&anon, record_operations.Get, .{
@@ -598,9 +593,7 @@ test "pending edits: save on a live record parks, publish applies, discard drops
     try std.testing.expect(unpublished.changed);
     const still_parked = try SDK.dispatch(&editor, record_operations.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Three\",\"body\":\"third\"}",
-        },
+        .document = .example_of("{\"title\":\"Three\",\"body\":\"third\"}"),
     });
     try std.testing.expect(still_parked.changed);
     // Signed in, a read is the latest copy, pending changes and all.
@@ -625,9 +618,7 @@ test "pending edits: save on a live record parks, publish applies, discard drops
 
     _ = try SDK.dispatch(&editor, record_operations.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Four\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Four\",\"body\":\"x\"}"),
     });
     _ = try SDK.dispatch(&editor, DiscardChanges, .{
         .id = created.id,
@@ -725,11 +716,11 @@ test "SDK rejects oversized ids and invalid statuses without leaving a transacti
 }
 
 /// Events kept on the call's trail, as the activity log would see them.
-fn hear(ctx: *Ctx, emitted: sdk.Event.Emitted, _: bool) void {
-    std.debug.assert(emitted.name.len > 0);
+fn hear(ctx: *Ctx, raised: sdk.Raised, _: bool) void {
+    std.debug.assert(raised.name.len > 0);
     std.debug.assert(ctx.trail != null);
 
-    ctx.trail.?.emitted(emitted.name, emitted.subject);
+    ctx.trail.?.emitted(raised.name, sdk.events_raised.key_or_read(ctx.arena, raised));
 }
 
 fn heard(trail: *const sdk.trail.Trail, name: []const u8) bool {
@@ -746,13 +737,13 @@ fn heard(trail: *const sdk.trail.Trail, name: []const u8) bool {
 }
 
 /// The record's live copy made `document` straight in the store, as a merge writes it.
-fn replace_live(ctx: *Ctx, id: []const u8, document: []const u8) !void {
+fn replace_live(ctx: *Ctx, id: []const u8, document: sdk.operation.Json) !void {
     std.debug.assert(id.len > 0);
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
     const row = (try store.records.get(ctx.db, ctx.arena, id)).?;
     const type_row = (try record_operations.domain.definition.find(ctx, row.type_id)).?;
-    const value = try std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, document, .{});
+    const value = try document.tree(ctx.arena);
 
     const fields = type_row.def.fields;
 
@@ -770,18 +761,14 @@ test "a document whose rows were replaced from outside lands as a person's move 
 
     const created = try registry.SDK.dispatch(&system, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Hello\",\"slug\":\"hello\"}",
-        },
+        .document = .example_of("{\"title\":\"Hello\",\"slug\":\"hello\"}"),
     });
     _ = try registry.SDK.dispatch(&system, Publish, .{
         .id = created.id,
     });
     const other = try registry.SDK.dispatch(&system, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Taken\",\"slug\":\"taken\"}",
-        },
+        .document = .example_of("{\"title\":\"Taken\",\"slug\":\"taken\"}"),
     });
     _ = try registry.SDK.dispatch(&system, Publish, .{
         .id = other.id,
@@ -806,7 +793,7 @@ test "a document whose rows were replaced from outside lands as a person's move 
 
         const before = try lifecycle.landing(&system, created.id);
 
-        try replace_live(&system, created.id, "{\"title\":\"Hi\",\"slug\":\"hello\"}");
+        try replace_live(&system, created.id, .example_of("{\"title\":\"Hi\",\"slug\":\"hello\"}"));
         try lifecycle.landed(&system, created.id, before);
 
         const revisions = try store.snapshots.list(
@@ -846,7 +833,9 @@ test "a document whose rows were replaced from outside lands as a person's move 
 
         const before = try lifecycle.landing(&system, created.id);
 
-        try replace_live(&system, created.id, "{\"title\":\"Hello\",\"slug\":\"taken\"}");
+        const taken: sdk.operation.Json = .example_of("{\"title\":\"Hello\",\"slug\":\"taken\"}");
+
+        try replace_live(&system, created.id, taken);
         try std.testing.expectError(error.Conflict, lifecycle.landed(&system, created.id, before));
     }
 }
@@ -868,24 +857,18 @@ test "signed-in reads match the latest copy; a preview reads it too and writes n
     });
     const live = try SDK.dispatch(&editor, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"One\",\"body\":\"first\"}",
-        },
+        .document = .example_of("{\"title\":\"One\",\"body\":\"first\"}"),
     });
     _ = try SDK.dispatch(&editor, Publish, .{
         .id = live.id,
     });
     _ = try SDK.dispatch(&editor, record_operations.Save, .{
         .id = live.id,
-        .document = .{
-            .text = "{\"title\":\"Two\",\"body\":\"pendingword\"}",
-        },
+        .document = .example_of("{\"title\":\"Two\",\"body\":\"pendingword\"}"),
     });
     _ = try SDK.dispatch(&editor, record_operations.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Draft\"}",
-        },
+        .document = .example_of("{\"title\":\"Draft\"}"),
     });
 
     // Signed in, search and field filters match the latest copy; a visitor's, the live one.
@@ -934,9 +917,7 @@ test "signed-in reads match the latest copy; a preview reads it too and writes n
 
     const refused = SDK.dispatch(&preview, record_operations.Save, .{
         .id = live.id,
-        .document = .{
-            .text = "{\"title\":\"Three\"}",
-        },
+        .document = .example_of("{\"title\":\"Three\"}"),
     });
     try std.testing.expect(std.meta.isError(refused));
 }

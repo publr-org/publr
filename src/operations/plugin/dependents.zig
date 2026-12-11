@@ -454,6 +454,7 @@ fn depends_of(ctx: *Ctx, row: store.sandboxed_plugins.Needs) Error![]const []con
     std.debug.assert(row.name.len > 0);
     std.debug.assert(row.depends_on.len > 0);
 
+    // JSON at the edge: an installed plugin's `depends_on` as its row stores it.
     return std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, row.depends_on, .{}) catch
         error.Invalid;
 }

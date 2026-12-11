@@ -7,16 +7,18 @@ const wasm = @import("publr_wasm");
 const plugin_manifest = @import("../../sdk/plugin/manifest.zig");
 
 /// The manifest `manifest` (JSON, an object) with `minimum_publr` and `tested_up_to` set to
-/// `publr_version` and `uses` to what the plugin uses, sorted, each once.
+/// `publr_version` and `uses` to what the plugin uses, sorted, each once: the object, for its
+/// section and for every check the build makes after.
 pub fn stamped(
     arena: std.mem.Allocator,
     module: []const u8,
     manifest: []const u8,
     publr_version: []const u8,
-) ![]const u8 {
+) !std.json.Value {
     std.debug.assert(manifest.len > 0);
     std.debug.assert(publr_version.len > 0);
 
+    // JSON at the edge: the manifest the built module exports, as its section keeps it.
     var parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, manifest, .{});
 
     if (parsed != .object) {
@@ -45,7 +47,7 @@ pub fn stamped(
         .array = names,
     });
 
-    return std.json.Stringify.valueAlloc(arena, parsed, .{});
+    return parsed;
 }
 
 /// What `module` uses: the host functions it imports (`host:publr_call`) and what its calls
@@ -152,14 +154,14 @@ test "a module's imports, marks and hooks become its uses, with the Publr it was
         \\{"stage":"modify","target":"media.base","reason":"r"},
         \\{"stage":"modify","target":"*.title","reason":"r"}]}
     ;
-    const text = try stamped(arena, module, manifest, "0.8.2");
+    const made = try stamped(arena, module, manifest, "0.8.2");
     const Read = struct {
         name: []const u8,
         minimum_publr: []const u8,
         tested_up_to: []const u8,
         uses: []const []const u8,
     };
-    const read = try std.json.parseFromSliceLeaky(Read, arena, text, .{
+    const read = try std.json.parseFromValueLeaky(Read, arena, made, .{
         .ignore_unknown_fields = true,
     });
 

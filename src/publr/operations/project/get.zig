@@ -71,10 +71,8 @@ pub const Get = struct {
     pub const example_out: Out = .{
         .units = &.{.{
             .id = example_draft_id,
-            .rows = .{
-                .text = "{\"records\":[{\"id\":\"c3d4e5f60718293a4b5c6d7e\",\"status\":" ++
-                    "\"published\"}],\"record_values\":[],\"record_terms\":[]}",
-            },
+            .rows = .example_of("{\"records\":[{\"id\":\"c3d4e5f60718293a4b5c6d7e\",\"status\":" ++
+                "\"published\"}],\"record_values\":[],\"record_terms\":[]}"),
         }},
     };
     pub const field_docs: operation.Docs(In) = .{

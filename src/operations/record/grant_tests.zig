@@ -6,6 +6,7 @@ const record = @import("../record.zig");
 const term = @import("../term.zig");
 const taxonomy = @import("../taxonomy.zig");
 const types = @import("../content_type.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const SDK = registry.SDK;
 const Held = model.permission.Held;
@@ -36,9 +37,7 @@ pub fn seed_posts_and_notes(system: *sdk.Ctx) !void {
 
             const created = try SDK.dispatch(system, record.Create, .{
                 .type = handle,
-                .document = .{
-                    .text = document,
-                },
+                .document = try Json.from_text(std.heap.page_allocator, document),
             });
 
             if (std.mem.eql(u8, status, "published")) {
@@ -204,9 +203,7 @@ test "records.read without .drafts reads the live copy, never a record's pending
 
     _ = try SDK.dispatch(&system, record.Save, .{
         .id = id,
-        .document = .{
-            .text = "{\"title\":\"Post unpublished edit\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Post unpublished edit\",\"body\":\"x\"}"),
     });
 
     const held = [_]Held{.{
@@ -234,7 +231,13 @@ test "records.read without .drafts reads the live copy, never a record's pending
     });
 
     try std.testing.expectEqualStrings("Post published", listed.records[0].title);
-    try std.testing.expect(std.mem.indexOf(u8, listed.documents[0].text, "unpublished") == null);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            (try listed.documents[0].to_text(std.heap.page_allocator)),
+            "unpublished",
+        ) == null,
+    );
 }
 
 /// Topics (public) and Desk notes (private), each with a draft and a live term.
@@ -265,9 +268,7 @@ pub fn seed_taxonomies(system: *sdk.Ctx) !void {
 
             const in: term.Create.In = .{
                 .taxonomy = handle,
-                .document = .{
-                    .text = document,
-                },
+                .document = try Json.from_text(std.heap.page_allocator, document),
             };
 
             _ = if (std.mem.eql(u8, status, "draft"))

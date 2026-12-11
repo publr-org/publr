@@ -69,11 +69,11 @@ pub fn find(ctx: *const Context, name: []const u8) ?Found {
     };
 }
 
-/// What the job answered this visitor for `input`, queued on the first draw: `pending`
+/// What the job answered this visitor for `given`, queued on the first draw: `pending`
 /// until it comes, then `answered` (its answer as `data`) or `failed`.
-pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
+pub fn wait(ctx: *const Context, found: Found, given: std.json.Value) !Entry {
     std.debug.assert(found.plugin.len > 0);
-    std.debug.assert(input.len > 0);
+    std.debug.assert(given != .number_string);
 
     var entry = try ctx.reference(&.{});
     const watched = ctx.watched orelse return failed(entry, only_dynamic_islands);
@@ -83,6 +83,9 @@ pub fn wait(ctx: *const Context, found: Found, input: []const u8) !Entry {
     }
 
     const full = try std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{ found.plugin, found.name });
+    // The ticket is named by the input's text.
+    // JSON at the edge: the job's input as the queue stores it (`job_queue.input`).
+    const input = try std.json.Stringify.valueAlloc(ctx.arena, given, .{});
     var buffer: [job_answer.ticket_len]u8 = undefined;
     const ticket = job_answer.ticket_of(
         &buffer,
@@ -145,6 +148,7 @@ fn read(
             return failed(entry, if (answer.@"error".len > 0) answer.@"error" else timed_out);
         },
         .answered => {
+            // JSON at the edge: the job's answer as `job_answers` stores it.
             const document = json.parse(std.json.Value, ctx.arena, answer.answer, .{}) catch {
                 return failed(entry, "Its answer no longer reads");
             };

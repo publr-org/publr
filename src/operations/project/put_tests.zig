@@ -13,6 +13,7 @@ const user = @import("../user.zig");
 const snapshot = @import("../snapshot.zig");
 const Put = @import("put.zig").Put;
 const deps = @import("../../lib/deps.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const SDK = registry.SDK;
 const stored_rows = store.stored_rows;
@@ -30,9 +31,7 @@ fn put_one(ctx: *sdk.Ctx, kind: stored_rows.Kind, id: []const u8, rows: []const 
         .units = &.{.{
             .kind = @tagName(kind),
             .id = id,
-            .rows = .{
-                .text = rows,
-            },
+            .rows = try Json.from_text(std.heap.page_allocator, rows),
         }},
     });
 
@@ -125,9 +124,7 @@ test "project.put puts a record as kept elsewhere: a person's change, plugins an
     });
     const created = try SDK.dispatch(&admin, record.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Hello\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Hello\",\"body\":\"x\"}"),
     });
     _ = try SDK.dispatch(&admin, record.Publish, .{
         .id = created.id,
@@ -136,9 +133,7 @@ test "project.put puts a record as kept elsewhere: a person's change, plugins an
 
     _ = try SDK.dispatch(&admin, record.Save, .{
         .id = created.id,
-        .document = .{
-            .text = "{\"title\":\"Hi\",\"body\":\"x\"}",
-        },
+        .document = .example_of("{\"title\":\"Hi\",\"body\":\"x\"}"),
     });
     _ = try SDK.dispatch(&admin, record.Publish, .{
         .id = created.id,
@@ -164,9 +159,7 @@ test "project.put puts a record as kept elsewhere: a person's change, plugins an
         .units = &.{.{
             .kind = "media",
             .id = created.id,
-            .rows = .{
-                .text = "{}",
-            },
+            .rows = .example_of("{}"),
         }},
     }));
 
@@ -210,9 +203,7 @@ test "project.put puts every kind with its id: removed, back, and unchanged when
     });
     const filed = try SDK.dispatch(&admin, term.Create, .{
         .taxonomy = "topic",
-        .document = .{
-            .text = "{\"name\":\"Zig\"}",
-        },
+        .document = .example_of("{\"name\":\"Zig\"}"),
     });
 
     _ = try SDK.dispatch(&admin, custom_fields.Update, .{
@@ -397,7 +388,6 @@ test "project.put lands many records in one call within one request's memory" {
     var made: u32 = 0;
     defer for (units[0..made]) |unit| {
         std.testing.allocator.free(unit.id);
-        std.testing.allocator.free(unit.rows.text);
     };
 
     // Each record made live, its rows kept as another copy keeps them, then changed and made
@@ -419,9 +409,7 @@ test "project.put lands many records in one call within one request's memory" {
         unit.* = .{
             .kind = "record",
             .id = try std.testing.allocator.dupe(u8, created.id),
-            .rows = .{
-                .text = try std.testing.allocator.dupe(u8, rows),
-            },
+            .rows = try Json.from_text(std.heap.page_allocator, rows),
         };
         made += 1;
 
@@ -430,9 +418,7 @@ test "project.put lands many records in one call within one request's memory" {
 
         _ = try SDK.dispatch(&admin, record.Save, .{
             .id = created.id,
-            .document = .{
-                .text = second,
-            },
+            .document = try Json.from_text(std.heap.page_allocator, second),
         });
         _ = try SDK.dispatch(&admin, record.Publish, .{
             .id = created.id,

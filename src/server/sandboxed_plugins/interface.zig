@@ -289,8 +289,8 @@ fn extra(
     ctx: *sdk.Ctx,
     part: sdk.sandboxed_plugins.Part,
     name: []const u8,
-    input: []const u8,
-) sdk.Error![]const u8 {
+    input: Passed,
+) sdk.Error!Passed {
     const host = host_of(context);
     const dot = std.mem.indexOfScalar(u8, name, '.') orelse return error.NotFound;
     const loaded = host.find_loaded(name[0..dot]) orelse return error.NotFound;
@@ -298,7 +298,7 @@ fn extra(
     const own = name[dot + 1 ..];
     const first = manifest.operations.len + manifest.hooks.len + manifest.jobs.len;
 
-    std.debug.assert(input.len > 0);
+    std.debug.assert(input.bytes().len > 0);
 
     const rule = part == .rule_values or part == .rule_matches;
     const second = part == .rule_matches or part == .kind_text;
@@ -337,13 +337,15 @@ fn extra(
     return error.NotFound;
 }
 
-fn run_entry(loaded: *Loaded, ctx: *sdk.Ctx, entry: u32, input: []const u8) sdk.Error![]const u8 {
+fn run_entry(loaded: *Loaded, ctx: *sdk.Ctx, entry: u32, input: Passed) sdk.Error!Passed {
     std.debug.assert(entry < 1 << 16);
-    std.debug.assert(input.len > 0);
+    std.debug.assert(input.bytes().len > 0);
 
     var access = try access_of(loaded, ctx);
 
-    return invoke_module.invoke(loaded, ctx, &access, entry, input);
+    return invoke_module.invoke_passed(loaded, ctx, &access, entry, .{
+        .in = input,
+    });
 }
 
 /// What the plugin may reach this call: its grants with their flags, and its own types.

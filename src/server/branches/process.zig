@@ -611,6 +611,7 @@ pub fn sign_out(
     }
 
     const session = try operator.find_running(io, arena, db_path) orelse return;
+    // JSON at the edge: the sign-out request posted to the copy's server, another process.
     const payload = try std.json.Stringify.valueAlloc(arena, .{
         .email = email,
     }, .{});
@@ -634,6 +635,7 @@ pub fn handoff_token(
     }
 
     const session = try operator.find_running(io, arena, db_path) orelse return error.NotRunning;
+    // JSON at the edge: the handoff request posted to the copy's server, another process.
     const payload = try std.json.Stringify.valueAlloc(arena, .{
         .email = email,
     }, .{});
@@ -641,6 +643,7 @@ pub fn handoff_token(
     const Answer = struct {
         token: []const u8,
     };
+    // JSON at the edge: the copy's server answers the handoff over HTTP.
     const answer = try std.json.parseFromSliceLeaky(Answer, arena, body, .{});
 
     if (answer.token.len == 0) {

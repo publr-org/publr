@@ -7,6 +7,7 @@ const plugin_operations = @import("../../operations/plugin.zig");
 const plugin_log = @import("../../operations/plugin/log.zig");
 const job_run = @import("../../operations/job_run.zig");
 const scenarios = @import("scenarios.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Scenario = scenarios.Scenario;
 const courier_bytes = @embedFile("sandboxed_plugin_courier");
@@ -52,9 +53,9 @@ fn run_stubbed(scenario: *Scenario, url: []const u8, fetched: []const u8, test_s
     system.test_clock = test_site;
     _ = try registry.SDK.dispatch(&system, job_run.Run, .{
         .job = "courier.deliver",
-        .input = .{
-            .text = try std.fmt.allocPrint(arena, "{{\"url\":\"{s}\"}}", .{url}),
-        },
+        .input = try Json.of(arena, .{
+            .url = url,
+        }),
         .fetched = fetched,
     });
 }

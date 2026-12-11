@@ -105,7 +105,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     const view_id = admin.query_param(&session, "view");
     const saved = try saved_of(&session, view_id) orelse if (view_id != null) return else null;
     const base: Filters = if (saved) |found|
-        model.view.decode(arena, found.query.text) catch Filters{}
+        model.view.decode(arena, (try found.query.to_text(arena))) catch Filters{}
     else
         address;
     const typed = try view_offer.of(&session, base);

@@ -8,6 +8,7 @@ const publr = @import("../../publr/root.zig");
 const units = @import("units.zig");
 const labels = @import("labels.zig");
 const merge = @import("three_way.zig");
+const readable = @import("readable.zig");
 const interface = @import("../../publr/operations/merge.zig");
 
 const Unit = units.Unit;
@@ -69,7 +70,7 @@ fn shown_of(
         text.* = switch (value) {
             .string => |string| if (refers) try title_of(arena, copies, string) else string,
             .null => "",
-            else => try std.json.Stringify.valueAlloc(arena, value, .{}),
+            else => try readable.scalar_text(arena, value),
         };
     }
 
@@ -122,12 +123,11 @@ fn contains(
 ) error{OutOfMemory}!bool {
     std.debug.assert(values.len <= 1 << 24);
 
-    const wanted_text = try std.json.Stringify.valueAlloc(arena, wanted, .{});
+    _ = arena;
 
+    // Compared as they lie: no text written for any of them.
     for (values) |value| {
-        const text = try std.json.Stringify.valueAlloc(arena, value, .{});
-
-        if (std.mem.eql(u8, text, wanted_text)) {
+        if (@import("../../publr/equal.zig").values(value, wanted)) {
             return true;
         }
     }

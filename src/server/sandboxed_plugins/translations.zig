@@ -39,6 +39,7 @@ pub fn of(
     const name = plugin_manifest.translations_section_name;
     const section = wasm.section.find(bytes, name) catch return &.{};
     const text = section orelse return &.{};
+    // JSON at the edge: the translations section stored in the plugin's module file.
     const brought = std.json.parseFromSliceLeaky([]const Translation, arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,

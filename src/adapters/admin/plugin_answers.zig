@@ -69,17 +69,13 @@ fn add(
         else
             provider.name,
         .version = kept.version,
-        .lines = try lines_of(session.arena, kept.answers.text),
+        .lines = try lines_of(session.arena, try kept.answers.tree(session.arena)),
     });
 }
 
 /// The answer's top-level names, each with its value as text.
-fn lines_of(arena: std.mem.Allocator, text: []const u8) Error![]const Line {
-    std.debug.assert(text.len <= 1 << 20);
-
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
-        return &.{};
-    };
+fn lines_of(arena: std.mem.Allocator, parsed: std.json.Value) Error![]const Line {
+    std.debug.assert(parsed != .number_string or parsed.number_string.len > 0);
 
     if (parsed != .object) {
         return &.{};
@@ -97,6 +93,7 @@ fn lines_of(arena: std.mem.Allocator, text: []const u8) Error![]const Line {
         const shown = if (value == .string)
             value.string
         else
+            // JSON at the edge: an answer that is no text, written out for the person to read.
             try std.json.Stringify.valueAlloc(arena, value, .{});
 
         try lines.append(arena, .{
@@ -111,10 +108,18 @@ fn lines_of(arena: std.mem.Allocator, text: []const u8) Error![]const Line {
 test "an answer's names and values, as text" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
-    const lines = try lines_of(arena_state.allocator(), "{\"supply\":\"goods\",\"rate\":23}");
+    const arena = arena_state.allocator();
+    const answer = try std.json.parseFromSliceLeaky(
+        std.json.Value,
+        arena,
+        "{\"supply\":\"goods\",\"rate\":23}",
+        .{},
+    );
+    const list = try std.json.parseFromSliceLeaky(std.json.Value, arena, "[1]", .{});
+    const lines = try lines_of(arena, answer);
 
     try std.testing.expectEqual(@as(usize, 2), lines.len);
     try std.testing.expectEqualStrings("goods", lines[0].value);
     try std.testing.expectEqualStrings("23", lines[1].value);
-    try std.testing.expectEqual(@as(usize, 0), (try lines_of(arena_state.allocator(), "[1]")).len);
+    try std.testing.expectEqual(@as(usize, 0), (try lines_of(arena, list)).len);
 }

@@ -27,6 +27,7 @@ pub const PluginCtx = plugin_context.PluginCtx;
 const field_group_model = @import("../model/field_group.zig");
 const location_rule_define = @import("plugin/location_rules.zig");
 const column_define = @import("plugin/column_define.zig");
+const Json = @import("../publr/operation.zig").Json;
 pub const types = plugin_types;
 /// One registration: `pub const plugin = publr.plugin.define(manifest, options)`.
 pub const define = plugin_define.define;
@@ -1296,19 +1297,13 @@ pub const testing = struct {
                 std.debug.assert(ctx.now().ms >= 0);
 
                 const record = @import("../operations/record.zig");
-                const document = try std.json.Stringify.valueAlloc(
-                    ctx.arena(),
-                    .{
-                        .note = in.note,
-                    },
-                    .{},
-                );
+                const document = try Json.document(ctx.arena(), .{
+                    .note = in.note,
+                });
 
                 _ = try ctx.call(record.Create, .{
                     .type = "hello.greeting",
-                    .document = .{
-                        .text = document,
-                    },
+                    .document = document,
                 });
 
                 const all = try ctx.call(record.List, .{

@@ -12,13 +12,11 @@ fn move(scenario: *Scenario, document: []const u8) ![]const u8 {
 
     std.debug.assert(document.len > 0);
 
-    return std.json.Stringify.valueAlloc(arena, .{
-        .plugin = "till",
-        .kind = "move",
-        .document = Json{
-            .text = document,
-        },
-    }, .{});
+    const shape = "{{\"plugin\":\"till\",\"kind\":\"move\",\"document\":{s}}}";
+
+    return std.fmt.allocPrint(arena, shape, .{
+        document,
+    });
 }
 
 /// `internal.save`'s input for till's move `id`.
@@ -26,14 +24,12 @@ fn save(arena: std.mem.Allocator, id: []const u8, document: []const u8) ![]const
     std.debug.assert(id.len > 0);
     std.debug.assert(document.len > 0);
 
-    return std.json.Stringify.valueAlloc(arena, .{
-        .plugin = "till",
-        .kind = "move",
-        .id = id,
-        .document = Json{
-            .text = document,
-        },
-    }, .{});
+    const shape = "{{\"plugin\":\"till\",\"kind\":\"move\",\"id\":\"{s}\",\"document\":{s}}}";
+
+    return std.fmt.allocPrint(arena, shape, .{
+        id,
+        document,
+    });
 }
 
 fn installed(scenario: *Scenario) !void {

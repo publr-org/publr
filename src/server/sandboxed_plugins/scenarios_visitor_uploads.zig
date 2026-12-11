@@ -29,6 +29,7 @@ const Sending = struct {
 
 const sealed_file = @import("../../model/sealed_file.zig");
 const vaulted = @import("../../operations/media/vaulted.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Environment = struct {
     extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
@@ -222,9 +223,7 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
     var staff = scenario.ctx(scenarios.admin);
     const emptied = registry.SDK.dispatch(&staff, record.Save, .{
         .id = submission,
-        .document = .{
-            .text = "{\"document\":\"\"}",
-        },
+        .document = .example_of("{\"document\":\"\"}"),
     });
 
     try std.testing.expectError(error.Invalid, emptied);
@@ -241,9 +240,7 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
     var swapping = scenario.ctx(scenarios.admin);
     const swapped = registry.SDK.dispatch(&swapping, record.Save, .{
         .id = submission,
-        .document = .{
-            .text = swap,
-        },
+        .document = try Json.from_text(arena, swap),
     });
 
     try std.testing.expectError(error.Invalid, swapped);
@@ -295,16 +292,14 @@ test "an interview goes into the vault its plugin's rule chooses, record by reco
     var system = scenario.ctx(.system);
     const secret = try registry.SDK.dispatch(&system, record_operations.Create, .{
         .type = "jobs.interview",
-        .document = .{
-            .text = "{\"candidate\":\"Ann\",\"notes\":\"Asked about salary\"," ++
-                "\"confidential\":true}",
-        },
+        .document = .example_of("{\"candidate\":\"Ann\",\"notes\":\"Asked about salary\"," ++
+            "\"confidential\":true}"),
     });
     const open = try registry.SDK.dispatch(&system, record_operations.Create, .{
         .type = "jobs.interview",
-        .document = .{
-            .text = "{\"candidate\":\"Ben\",\"notes\":\"Friendly chat\",\"confidential\":false}",
-        },
+        .document = .example_of(
+            "{\"candidate\":\"Ben\",\"notes\":\"Friendly chat\",\"confidential\":false}",
+        ),
     });
 
     // The confidential one is sealed, its candidate in clear; the other stays as it is.
@@ -316,7 +311,9 @@ test "an interview goes into the vault its plugin's rule chooses, record by reco
         .id = secret.id,
     });
 
-    try std.testing.expect(std.mem.indexOf(u8, got.document.text, "Asked about salary") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, (try got.document.to_text(arena)), "Asked about salary") != null,
+    );
 }
 
 /// What the database keeps for an interview's notes, as text.

@@ -123,7 +123,7 @@ fn add_branches(session: *Session, items: *std.ArrayList(Item)) Error!void {
     var api: HostApi = .{
         .inner = &session.ctx,
     };
-    const merges = activity.recent_changes(&session.ctx, "[\"merge.accept\"]", merged_max) catch
+    const merges = activity.recent_changes(&session.ctx, &.{"merge.accept"}, merged_max) catch
         &.{};
 
     for (listed.copies) |entry| {

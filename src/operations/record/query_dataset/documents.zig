@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const groq = @import("../../../lib/groq.zig");
+const Json = @import("../../../publr/operation.zig").Json;
 
 const Value = groq.Value;
 
@@ -32,12 +33,30 @@ pub const Placed = struct {
     parent: ?[]const u8,
 };
 
-/// A record as a query sees it: its columns as `_` attributes, its `status`, then its fields
-/// as stored.
+/// A record as a query sees it from its document as it crossed (`document_of_value`).
 pub fn document_of(
     arena: std.mem.Allocator,
     record: Columns,
-    text: []const u8,
+    document: Json,
+) groq.DatasetError!Value {
+    std.debug.assert(record.id.len > 0);
+
+    // Read straight into the query's values: the document crosses in one walk.
+    const fields = @import("free_values.zig").read(arena, .{
+        .bytes = document.bytes,
+    }) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.DatasetFailed;
+    };
+
+    return document_of_value(arena, record, fields);
+}
+
+/// A record as a query sees it: its columns as `_` attributes, its `status`, then its fields
+/// as stored (`fields`, an object).
+pub fn document_of_value(
+    arena: std.mem.Allocator,
+    record: Columns,
+    fields: Value,
 ) groq.DatasetError!Value {
     var builder: groq.values.ObjectBuilder = .{};
     var buffer: [40]u8 = undefined;
@@ -76,18 +95,53 @@ pub fn document_of(
         try builder.put(arena, "parent", parent);
     }
 
-    // Read straight into the query's values: the document crosses in one step.
-    const converted = @import("json_values.zig").read(arena, text) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else error.DatasetFailed;
-    };
-
-    if (converted == .object) {
-        for (converted.object.keys, converted.object.values) |key, held| {
+    if (fields == .object) {
+        for (fields.object.keys, fields.object.values) |key, held| {
             try builder.put(arena, key, held);
         }
     }
 
     return .{
         .object = builder.object(),
+    };
+}
+
+/// A document read as JSON values, as query values made in `arena` with every string
+/// copied in: what `groq.values.from_json` and then `groq.values.copy` make, in one pass.
+pub fn value_copied(arena: std.mem.Allocator, json: std.json.Value) error{OutOfMemory}!Value {
+    std.debug.assert(json != .number_string or json.number_string.len > 0);
+
+    return switch (json) {
+        .null, .bool, .integer, .float, .number_string => groq.values.from_json(arena, json),
+        .string => |text| .{
+            .string = try arena.dupe(u8, text),
+        },
+        .array => |array| {
+            const items = try arena.alloc(Value, array.items.len);
+
+            for (array.items, items) |item, *value| {
+                value.* = try value_copied(arena, item);
+            }
+
+            return .{
+                .array = items,
+            };
+        },
+        .object => |object| {
+            const keys = try arena.alloc([]const u8, object.count());
+            const held = try arena.alloc(Value, object.count());
+
+            for (object.keys(), object.values(), keys, held) |key, item, *kept, *value| {
+                kept.* = try arena.dupe(u8, key);
+                value.* = try value_copied(arena, item);
+            }
+
+            return .{
+                .object = .{
+                    .keys = keys,
+                    .values = held,
+                },
+            };
+        },
     };
 }

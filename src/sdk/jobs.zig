@@ -26,6 +26,7 @@ const plugin_memory = @import("plugin_memory.zig");
 const Ctx = sdk.Ctx;
 const HostApi = plugin_context.HostApi;
 const QueueCtx = @import("plugin/queue.zig").QueueCtx;
+const Json = @import("../publr/operation.zig").Json;
 
 /// How long a run holds its job: longer than any job should take, short enough that one
 /// lost to a crash runs again soon.
@@ -263,6 +264,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             const key = try schedule_key(ctx.arena, declared.plugin, declared.name);
             const text = try store_settings.get(ctx.db, ctx.arena, key) orelse return declared;
+            // JSON at the edge: the schedule an administrator set, stored as a settings value.
             const set = std.json.parseFromSliceLeaky(Schedule, ctx.arena, text, .{
                 .ignore_unknown_fields = true,
             }) catch return declared;
@@ -501,6 +503,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return;
             }
 
+            // JSON at the edge: the job's input as `job_queue` stores it.
             const queued = std.json.parseFromSliceLeaky(
                 webhook_define.Queued,
                 ctx.arena,
@@ -582,7 +585,11 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             const last = job.attempts + 1 >= job_define.attempts_max;
             const delivery = webhook_delivery(ctx, job) catch |err| return @errorName(err);
-            const input = if (delivery) |kept| kept.input else job.input;
+            // JSON at the edge: the job's input as `job_queue` stores it, for any other job.
+            const stored: sdk.sandboxed_plugins.Passed = .{
+                .json = job.input,
+            };
+            const input = if (delivery) |kept| kept.input else stored;
 
             ctx.failure = null;
 
@@ -613,7 +620,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
         const Delivery = struct {
             id: i64,
-            input: []const u8,
+            input: sdk.sandboxed_plugins.Passed,
         };
 
         /// An installed plugin's webhook run (`webhook_<name>`): its delivery handed over
@@ -626,6 +633,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return null;
             }
 
+            // JSON at the edge: the job's input as `job_queue` stores it.
             const queued = try std.json.parseFromSliceLeaky(
                 webhook_define.Queued,
                 ctx.arena,
@@ -639,13 +647,16 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return error.NotFound;
             };
 
+            const holding = @import("../server/sandboxed_plugins/held.zig");
+            const delivered: webhook_define.Queued = .{
+                .delivery = queued.delivery,
+                .body = kept.body,
+                .headers = kept.headers,
+            };
+
             return .{
                 .id = queued.delivery,
-                .input = try std.json.Stringify.valueAlloc(ctx.arena, webhook_define.Queued{
-                    .delivery = queued.delivery,
-                    .body = kept.body,
-                    .headers = kept.headers,
-                }, .{}),
+                .input = try holding.passed_of(webhook_define.Queued, ctx.arena, &delivered),
             };
         }
 
@@ -662,6 +673,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 return run_input(ctx, Job, owner, job.attempts, {}, past_time(ctx, job));
             }
 
+            // JSON at the edge: the job's input as `job_queue` stores it.
             const input = std.json.parseFromSliceLeaky(Job.Input, ctx.arena, job.input, .{
                 .ignore_unknown_fields = true,
                 .allocate = .alloc_always,
@@ -767,6 +779,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             // What it answers is copied out of the run's memory before that goes.
             if (comptime job_define.OutOf(Job) != void) {
+                // JSON at the edge: the job's answer, stored for whoever waits on its ticket.
                 ctx.job_answer = std.json.Stringify.valueAlloc(ctx.arena, answer, .{}) catch
                     return "its answer did not fit in memory";
             }
@@ -976,7 +989,18 @@ test "a job's run is one write: kept with its events when it ends well, undone w
             store_settings.set(inner.db, in.key, "written", inner.now_ms) catch |err| {
                 return sdk.operation.public_of(err);
             };
-            inner.emit_json("probe.written", "{}", false);
+            const Written = struct {
+                key: []const u8,
+            };
+            const written: Written = .{
+                .key = in.key,
+            };
+            const raised = sdk.events_raised;
+            const payload = raised.passed_of(Written, inner.arena, &written) catch |err| {
+                return sdk.operation.public_of(err);
+            };
+
+            inner.emit_passed("probe.written", payload, in.key, false);
 
             if (in.fail) {
                 return error.Conflict;

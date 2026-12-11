@@ -170,6 +170,7 @@ fn join(
     std.debug.assert(components.items.len == renders.items.len);
 
     const listed = bundle.components;
+    // JSON at the edge: the components list as the plugin's module section stores it.
     const described = try std.json.parseFromSliceLeaky([]const Described, arena, listed, .{
         .ignore_unknown_fields = true,
     });

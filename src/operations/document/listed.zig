@@ -58,29 +58,6 @@ pub fn Of(comptime Domain: type) type {
         const values = Domain.values;
         const definitions = Domain.definition;
 
-        /// Each record's live document as JSON text, in the records' order.
-        pub fn documents_of(
-            ctx: *Ctx,
-            records: []const Record,
-            told: ?*Told,
-        ) Error![]const []const u8 {
-            var types: Types = .{};
-
-            return texts_of(ctx, try values_in(ctx, records, values.live, told, &types));
-        }
-
-        /// What an editor sees, as JSON text (`edit_values_of`).
-        pub fn edit_documents_of(
-            ctx: *Ctx,
-            granted: *const sdk.Grant,
-            records: []const Record,
-            told: ?*Told,
-        ) Error![]const []const u8 {
-            var types: Types = .{};
-
-            return texts_of(ctx, try edit_values_of(ctx, granted, records, told, &types));
-        }
-
         /// Each record's live document, in the records' order; the types found kept in
         /// `types` for the read's later steps.
         pub fn values_of(
@@ -88,8 +65,9 @@ pub fn Of(comptime Domain: type) type {
             records: []const Record,
             told: ?*Told,
             types: *Types,
+            only: ?[]const []const u8,
         ) Error![]std.json.Value {
-            return values_in(ctx, records, values.live, told, types);
+            return values_in(ctx, records, values.live, told, types, only);
         }
 
         /// What an editor sees: the pending copy of a record with unpublished changes, the
@@ -100,10 +78,11 @@ pub fn Of(comptime Domain: type) type {
             records: []const Record,
             told: ?*Told,
             types: *Types,
+            only: ?[]const []const u8,
         ) Error![]std.json.Value {
             std.debug.assert(records.len <= 1024);
 
-            const live = try values_in(ctx, records, values.live, told, types);
+            const live = try values_in(ctx, records, values.live, told, types, only);
             var changed: std.ArrayList(Record) = .empty;
             const pending_of = try ctx.arena.alloc(bool, records.len);
 
@@ -119,7 +98,7 @@ pub fn Of(comptime Domain: type) type {
                 return live;
             }
 
-            const pending = try values_in(ctx, changed.items, values.pending, told, types);
+            const pending = try values_in(ctx, changed.items, values.pending, told, types, only);
             var next: u32 = 0;
 
             for (pending_of, live) |is_pending, *document| {
@@ -130,23 +109,6 @@ pub fn Of(comptime Domain: type) type {
             }
 
             return live;
-        }
-
-        /// Each value written as JSON text, once, where the read hands its documents on.
-        pub fn texts_of(ctx: *Ctx, documents: []const std.json.Value) Error![]const []const u8 {
-            std.debug.assert(documents.len <= 1024);
-
-            const texts = ctx.arena.alloc([]const u8, documents.len) catch {
-                return error.OutOfMemory;
-            };
-
-            for (documents, texts) |document, *text| {
-                text.* = std.json.Stringify.valueAlloc(ctx.arena, document, .{}) catch {
-                    return error.OutOfMemory;
-                };
-            }
-
-            return texts;
         }
 
         fn live_only(ctx: *Ctx, granted: *const sdk.Grant, record: Record) Error!bool {
@@ -167,6 +129,7 @@ pub fn Of(comptime Domain: type) type {
             slot: []const u8,
             told: ?*Told,
             types: *Types,
+            only: ?[]const []const u8,
         ) Error![]std.json.Value {
             std.debug.assert(records.len <= 1024);
             std.debug.assert(ctx.now_ms >= 0);
@@ -177,11 +140,12 @@ pub fn Of(comptime Domain: type) type {
                 id.* = record.id;
             }
 
-            const owned = try values.read_many(ctx.db, ctx.arena, ids, slot);
+            const owned = try values.read_many(ctx.db, ctx.arena, ids, slot, only);
             const grouped = try group(ctx, owned);
             const documents = ctx.arena.alloc(std.json.Value, records.len) catch {
                 return error.OutOfMemory;
             };
+            var narrowed: Types = .{};
 
             for (records, documents) |record, *document| {
                 const cached_def = types.known(record.type_id) orelse blk: {
@@ -193,19 +157,27 @@ pub fn Of(comptime Domain: type) type {
 
                     break :blk found.def;
                 };
+                // Only the fields a reader names are assembled, sealed ones opened.
+                const def = if (only) |wanted| narrowed.known(record.type_id) orelse blk: {
+                    const made = try narrowed_to(ctx.arena, cached_def, wanted);
+
+                    narrowed.keep(record.type_id, made);
+
+                    break :blk made;
+                } else cached_def;
 
                 const stored = grouped.get(record.id) orelse &.{};
-                const rows = try @import("sealing.zig").opened(ctx, cached_def, record.id, stored);
+                const rows = try @import("sealing.zig").opened(ctx, def, record.id, stored);
                 var parsed = try model.document.assemble(
                     registry.kinds(ctx),
                     ctx.arena,
-                    cached_def.fields,
+                    def.fields,
                     rows,
                 );
 
                 const names = try @import("visibility.zig").strip_record(
                     ctx,
-                    cached_def.fields,
+                    def.fields,
                     record.id,
                     &parsed,
                 );
@@ -218,6 +190,34 @@ pub fn Of(comptime Domain: type) type {
             }
 
             return documents;
+        }
+
+        /// The type with only the fields `names` names: what a reader that reads no others
+        /// (a query naming its fields) has assembled.
+        fn narrowed_to(
+            arena: std.mem.Allocator,
+            def: model.content_type.Def,
+            names: []const []const u8,
+        ) Error!model.content_type.Def {
+            std.debug.assert(def.fields.len <= model.field.fields_max);
+            std.debug.assert(names.len < 1 << 16);
+
+            var fields: std.ArrayList(model.field.Def) = .empty;
+
+            for (def.fields) |field| {
+                for (names) |name| {
+                    if (std.mem.eql(u8, name, field.name)) {
+                        fields.append(arena, field) catch return error.OutOfMemory;
+                        break;
+                    }
+                }
+            }
+
+            var made = def;
+
+            made.fields = fields.items;
+
+            return made;
         }
 
         /// The page's rows by record: they come grouped, so each record's are one slice of
@@ -281,21 +281,15 @@ test "listed documents: read with their page, the same as one read each, in list
 
     const first = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"First\",\"tags\":[\"a\",\"b\"]}",
-        },
+        .document = .example_of("{\"title\":\"First\",\"tags\":[\"a\",\"b\"]}"),
     });
     _ = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "memo",
-        .document = .{
-            .text = "{\"title\":\"Second\"}",
-        },
+        .document = .example_of("{\"title\":\"Second\"}"),
     });
     _ = try registry.SDK.dispatch(&system, records.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Empty\"}",
-        },
+        .document = .example_of("{\"title\":\"Empty\"}"),
     });
 
     const listed = try registry.SDK.dispatch(&system, records.List, .{
@@ -312,7 +306,10 @@ test "listed documents: read with their page, the same as one read each, in list
             .id = record.id,
         });
 
-        try std.testing.expectEqualStrings(one.document.text, text.text);
+        try std.testing.expectEqualStrings(
+            try one.document.to_text(std.heap.page_allocator),
+            try text.to_text(std.heap.page_allocator),
+        );
     }
 
     const plain = try registry.SDK.dispatch(&system, records.List, .{

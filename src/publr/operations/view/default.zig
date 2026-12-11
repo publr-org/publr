@@ -56,9 +56,7 @@ pub const Default = struct {
         .type = "post",
     };
     pub const example_out: Out = .{
-        .query = .{
-            .text = example_query,
-        },
+        .query = .example_of(example_query),
         .layer = "core",
         .everyone = false,
         .title_field = "title",
@@ -229,9 +227,7 @@ pub const SaveDefault = struct {
     };
     pub const example: In = .{
         .type = "post",
-        .query = .{
-            .text = "{\"order\":\"title\",\"per_page\":50}",
-        },
+        .query = .example_of("{\"order\":\"title\",\"per_page\":50}"),
     };
     pub const example_out: Out = .{
         .saved = true,

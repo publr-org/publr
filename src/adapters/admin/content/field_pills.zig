@@ -352,6 +352,7 @@ fn listed(arena: std.mem.Allocator, value: []const u8) Error![]const []const u8 
         return &.{};
     }
 
+    // JSON at the edge: a list clause's value as the view's address and saved view carry it.
     return std.json.parseFromSliceLeaky([]const []const u8, arena, value, .{}) catch &.{};
 }
 

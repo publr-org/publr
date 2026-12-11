@@ -29,7 +29,8 @@ pub const Operator = enum {
 };
 
 /// One field's condition. The value is the one of `text`, `int`, `real` or `ref` the field's
-/// kind stores; `any_of`, `none_of` and `all_of` take `values_json` (a JSON array) instead.
+/// kind stores; `any_of`, `none_of` and `all_of` take `values` (texts, bound as a list) or,
+/// for a filter a person wrote, `values_json` (the JSON array they gave) instead.
 pub const Filter = struct {
     field: []const u8,
     operator: Operator = .is,
@@ -44,6 +45,7 @@ pub const Filter = struct {
     /// A terms field: matched through the membership index, ancestors included.
     membership: bool = false,
     values_json: ?[]const u8 = null,
+    values: ?[]const []const u8 = null,
 };
 
 pub const Error = error{OutOfMemory};
@@ -52,7 +54,11 @@ pub const Error = error{OutOfMemory};
 pub fn valid(filter: Filter) bool {
     std.debug.assert(filter.field.len > 0);
 
-    const listed = filter.values_json != null;
+    if (filter.values_json != null and filter.values != null) {
+        return false;
+    }
+
+    const listed = filter.values_json != null or filter.values != null;
     const ranged = filter.int_high != null or filter.real_high != null or
         filter.text_high != null;
     const textual = switch (filter.operator) {
@@ -102,7 +108,11 @@ fn positive_of(operator: Operator) Operator {
     return positive;
 }
 
-pub fn Writer(comptime values: []const u8, comptime assignments: ?[]const u8) type {
+pub fn Writer(
+    comptime documents: []const u8,
+    comptime values: []const u8,
+    comptime assignments: ?[]const u8,
+) type {
     return struct {
         /// One filter on the copy in `slot`, as ` AND ...`; the field is `?{field}`, its
         /// value (and a range's upper end) the placeholders after it. A record without the
@@ -121,8 +131,10 @@ pub fn Writer(comptime values: []const u8, comptime assignments: ?[]const u8) ty
             const not = if (negative) "NOT " else "";
             const column = if (filter.membership) "m.term" else "v.value";
 
+            const list = list_function(filter);
+
             if (filter.operator == .all_of) {
-                return write_all_of(writer, filter.membership, slot, field);
+                return write_all_of(writer, filter.membership, slot, field, list);
             }
 
             if (filter.membership) {
@@ -131,6 +143,19 @@ pub fn Writer(comptime values: []const u8, comptime assignments: ?[]const u8) ty
                 try print(writer, " AND {s}EXISTS (SELECT 1 FROM {s} m WHERE m.record = r.id " ++
                     "AND m.field = ?{d} AND m.slot = {s} AND ", .{ not, from, field, slot });
             } else if (one_type) {
+                // Pending copies are few, and the values index holds live ones only: they are
+                // found from the records with changes waiting, never by reading every row.
+                if (std.mem.eql(u8, slot, "'pending'")) {
+                    try print(writer, " AND r.id {s}IN (SELECT c.id FROM {s} c WHERE " ++
+                        "c.type_id = ?1 AND c.changed = 1 AND EXISTS (SELECT 1 FROM {s} v " ++
+                        "WHERE v.record = c.id AND v.slot = {s} AND v.field = ?{d} " ++
+                        "AND v.kind <> 'long' AND ", .{ not, documents, values, slot, field });
+                    try write_test(writer, positive_of(filter.operator), column, field + 1, list);
+                    try print(writer, "))", .{});
+
+                    return;
+                }
+
                 try print(writer, " AND r.id {s}IN (SELECT v.record FROM {s} v WHERE " ++
                     "v.type_id = ?1 AND v.field = ?{d} AND v.slot = {s} " ++
                     "AND v.kind <> 'long' AND ", .{ not, values, field, slot });
@@ -140,7 +165,7 @@ pub fn Writer(comptime values: []const u8, comptime assignments: ?[]const u8) ty
                     "AND v.kind <> 'long' AND ", .{ not, values, field, slot });
             }
 
-            try write_test(writer, positive_of(filter.operator), column, field + 1);
+            try write_test(writer, positive_of(filter.operator), column, field + 1, list);
             try print(writer, ")", .{});
         }
 
@@ -150,6 +175,7 @@ pub fn Writer(comptime values: []const u8, comptime assignments: ?[]const u8) ty
             membership: bool,
             slot: []const u8,
             field: u32,
+            list: []const u8,
         ) Error!void {
             std.debug.assert(field > 1);
             std.debug.assert(slot.len > 0);
@@ -161,15 +187,23 @@ pub fn Writer(comptime values: []const u8, comptime assignments: ?[]const u8) ty
 
                 return print(writer, " AND (SELECT COUNT(DISTINCT m.term) FROM {s} m " ++
                     "WHERE m.record = r.id AND m.field = ?{d} AND m.slot = {s} AND m.term IN " ++
-                    "(SELECT value FROM json_each(?{d}))) = json_array_length(?{d})", .{
-                    from, field, slot, listed, listed,
+                    "(SELECT value FROM {s}(?{d}))) = (SELECT count(*) FROM {s}(?{d}))", .{
+                    from, field, slot, list, listed, list, listed,
                 });
             }
 
             try print(writer, " AND (SELECT COUNT(DISTINCT v.value) FROM {s} v " ++
                 "WHERE v.record = r.id AND v.field = ?{d} AND v.slot = {s} " ++
-                "AND v.kind <> 'long' AND v.value IN (SELECT value FROM json_each(?{d}))) = " ++
-                "json_array_length(?{d})", .{ values, field, slot, listed, listed });
+                "AND v.kind <> 'long' AND v.value IN (SELECT value FROM {s}(?{d}))) = " ++
+                "(SELECT count(*) FROM {s}(?{d}))", .{
+                values,
+                field,
+                slot,
+                list,
+                listed,
+                list,
+                listed,
+            });
         }
     };
 }
@@ -180,6 +214,7 @@ fn write_test(
     operator: Operator,
     column: []const u8,
     value: u32,
+    list: []const u8,
 ) Error!void {
     std.debug.assert(value > 2);
     std.debug.assert(positive_of(operator) == operator);
@@ -202,9 +237,21 @@ fn write_test(
         .within => try print(writer, "{s} >= ?{d} AND {s} < ?{d}", .{
             column, value, column, value + 1,
         }),
-        .any_of => try print(writer, "{s} IN (SELECT value FROM json_each(?{d}))", args),
+        .any_of => try print(writer, "{s} IN (SELECT value FROM {s}(?{d}))", .{
+            column,
+            list,
+            value,
+        }),
         .is_not, .not_contains, .outside, .none_of, .all_of => unreachable,
     }
+}
+
+/// The table function a filter's list is read through: `carray` for texts bound as a list,
+/// `json_each` for the JSON array a person wrote.
+fn list_function(filter: Filter) []const u8 {
+    std.debug.assert(valid(filter));
+
+    return if (filter.values != null) "carray" else "json_each";
 }
 
 fn print(writer: *std.Io.Writer, comptime format: []const u8, args: anytype) Error!void {
@@ -220,7 +267,9 @@ pub fn bind(select: *db.Statement, filter: Filter, bind_index: u31) db.Error!u31
 
     try select.bind_text(bind_index, filter.field);
 
-    if (filter.values_json) |given| {
+    if (filter.values) |given| {
+        try select.bind_texts(value, given);
+    } else if (filter.values_json) |given| {
         try select.bind_text(value, given);
     } else if (filter.text) |text| {
         try select.bind_text(value, text);

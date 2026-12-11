@@ -14,7 +14,7 @@ const sql_len_max: u32 = 16 << 10;
 pub const Root = struct {
     table: []const u8,
     column: []const u8,
-    keys: []const u8,
+    keys: []const []const u8,
 };
 
 const Cascade = struct {
@@ -76,7 +76,7 @@ pub fn capture(
 
             const keys = try keys_of(connection, arena, part, cascade.to);
 
-            if (!std.mem.eql(u8, keys, "[]")) {
+            if (keys.len > 0) {
                 try queue.append(arena, .{
                     .table = cascade.child,
                     .column = cascade.column,
@@ -183,7 +183,11 @@ fn columns_of(connection: *db.Db, arena: std.mem.Allocator, table: []const u8) !
 
 /// The part's rows as a JSON array; blobs as hex.
 fn rows_of(connection: *db.Db, arena: std.mem.Allocator, part: Root) ![]const u8 {
-    std.debug.assert(part.keys.len > 0);
+    std.debug.assert(part.table.len > 0);
+
+    if (part.keys.len == 0) {
+        return "[]";
+    }
 
     const columns = try columns_of(connection, arena, part.table);
     var sql: std.ArrayList(u8) = .empty;
@@ -204,30 +208,51 @@ fn rows_of(connection: *db.Db, arena: std.mem.Allocator, part: Root) ![]const u8
         }
     }
 
-    try sql.print(arena, ")), '[]') AS rows FROM \"{s}\" WHERE \"{s}\" IN " ++
-        "(SELECT value FROM json_each(?1))", .{ part.table, part.column });
+    try sql.print(arena, ")), '[]') AS rows FROM \"{s}\" WHERE \"{s}\" IN carray(?1)", .{
+        part.table,
+        part.column,
+    });
 
     return one_text(connection, arena, sql.items, part.keys);
 }
 
-/// The values of `column` among the part's rows, as a JSON array.
-/// The values of `column` among the rows `part` names, as a JSON array.
+/// The values of `column` among the rows `part` names, each as text, none for a row without.
 pub fn keys_of(
     connection: *db.Db,
     arena: std.mem.Allocator,
     part: Root,
     column: []const u8,
-) ![]const u8 {
+) ![]const []const u8 {
     std.debug.assert(column.len > 0);
 
-    const sql = try std.fmt.allocPrint(arena, "SELECT coalesce(json_group_array(\"{s}\"), '[]') " ++
-        "AS rows FROM \"{s}\" WHERE \"{s}\" IN (SELECT value FROM json_each(?1))", .{
+    const sql = try std.fmt.allocPrint(arena, "SELECT CAST(\"{s}\" AS TEXT) FROM \"{s}\" " ++
+        "WHERE \"{s}\" IN carray(?1) AND \"{s}\" IS NOT NULL", .{
         column,
         part.table,
         part.column,
+        column,
     });
 
-    return one_text(connection, arena, sql, part.keys);
+    if (sql.len > sql_len_max) {
+        return error.TooLarge;
+    }
+
+    var select = try connection.prepare_dynamic(sql);
+    defer select.finalize();
+
+    try select.bind_texts(1, part.keys);
+
+    var keys: std.ArrayList([]const u8) = .empty;
+
+    while (try select.step()) {
+        const Row = struct {
+            key: []const u8,
+        };
+
+        try keys.append(arena, (try select.read(Row, arena)).key);
+    }
+
+    return keys.items;
 }
 
 fn insert_sql(
@@ -277,7 +302,7 @@ fn one_text(
     connection: *db.Db,
     arena: std.mem.Allocator,
     sql: []const u8,
-    keys: []const u8,
+    keys: []const []const u8,
 ) ![]const u8 {
     std.debug.assert(sql.len > 0);
 
@@ -288,7 +313,7 @@ fn one_text(
     var select = try connection.prepare_dynamic(sql);
     defer select.finalize();
 
-    try select.bind_text(1, keys);
+    try select.bind_texts(1, keys);
 
     if (!try select.step()) {
         return "[]";
@@ -322,7 +347,7 @@ test "a copy takes what a delete would take, and comes back whole" {
     const root: Root = .{
         .table = "kinds",
         .column = "id",
-        .keys = "[\"k1\"]",
+        .keys = &.{"k1"},
     };
     const copy = try capture(connection, arena, &.{root}, &.{});
 

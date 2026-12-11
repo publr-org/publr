@@ -228,6 +228,7 @@ test {
     _ = @import("merged_tree.zig");
     _ = @import("merged_shape.zig");
     _ = @import("given_tree.zig");
+    _ = @import("given_free.zig");
     _ = described_text;
     _ = applied_over;
     _ = applied_typed;

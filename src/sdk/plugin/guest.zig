@@ -964,6 +964,7 @@ pub fn Exports(comptime Plugin: type) type {
                 "translations",
             );
 
+            // JSON at the edge: written into the module file's `publr.translations` section.
             std.json.Stringify.value(brought, .{}, &output.writer) catch {
                 return wire.code_of(error.OutOfMemory);
             };

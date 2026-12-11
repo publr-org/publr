@@ -30,7 +30,7 @@ pub fn after(ctx: *Ctx, user: User, method: []const u8) Error!void {
     const payload = signed(ctx, user, method);
 
     try registry.SDK.event_hooks(ctx, .after, events.SignedIn, payload, spared(user));
-    raise(ctx, events.SignedIn, payload);
+    ctx.emit_heard(events.SignedIn, payload);
 }
 
 /// A person created their own account: `before` and `after` hooks may refuse it, then the
@@ -43,7 +43,7 @@ pub fn signed_up(ctx: *Ctx, user: User, method: []const u8) Error!void {
 
     try registry.SDK.event_hooks(ctx, .before, events.SignedUp, payload, spared(user));
     try registry.SDK.event_hooks(ctx, .after, events.SignedUp, payload, spared(user));
-    raise(ctx, events.SignedUp, payload);
+    ctx.emit_heard(events.SignedUp, payload);
 }
 
 /// Someone signed out: `after` hooks, which never stop it, then the event.
@@ -57,7 +57,7 @@ pub fn signed_out(ctx: *Ctx, user_id: []const u8) Error!void {
     };
 
     try registry.SDK.event_hooks(ctx, .after, events.SignedOut, payload, true);
-    raise(ctx, events.SignedOut, payload);
+    ctx.emit_heard(events.SignedOut, payload);
 }
 
 fn signed(ctx: *const Ctx, user: User, method: []const u8) events.SignedIn.Payload {
@@ -80,18 +80,6 @@ fn spared(user: User) bool {
     }
 
     return false;
-}
-
-fn raise(ctx: *Ctx, comptime Event: type, payload: Event.Payload) void {
-    std.debug.assert(Event.full_name.len > 0);
-    std.debug.assert(ctx.parent != null);
-
-    const text = std.json.Stringify.valueAlloc(ctx.arena, payload, .{}) catch {
-        ctx.event_refusal = ctx.event_refusal orelse error.OutOfMemory;
-        return;
-    };
-
-    ctx.emit_json(Event.full_name, text, false);
 }
 
 test "sign-in hooks: before refuses, after writes in the same write, administrators go on" {
@@ -138,7 +126,7 @@ test "sign-in hooks: before refuses, after writes in the same write, administrat
     var names: [8][]const u8 = undefined;
 
     for (kept.records, 0..) |record, index| {
-        names[index] = record.document.text;
+        names[index] = (try record.document.to_text(std.heap.page_allocator));
     }
 
     const all = try std.mem.join(system.arena, "|", names[0..kept.records.len]);
@@ -209,7 +197,7 @@ test "sign-in hooks fail closed, only read in before, carry the visitor, spare a
     var names: [8][]const u8 = undefined;
 
     for (kept.records, 0..) |record, index| {
-        names[index] = record.document.text;
+        names[index] = (try record.document.to_text(std.heap.page_allocator));
     }
 
     const all = try std.mem.join(system.arena, "|", names[0..kept.records.len]);

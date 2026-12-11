@@ -75,6 +75,55 @@ pub fn copy(
     return copied;
 }
 
+/// A value a plugin handed over under a name with no answer (`shape_wire.Sent`), copied whole
+/// out of its memory as one piece (`held.keep`): an event's payload, which its hooks read
+/// where it lies.
+pub const SentHeld = struct {
+    name: []const u8,
+    piece: []const u8,
+};
+
+/// The value at `sent_ptr` kept whole, in `arena`: no JSON written.
+pub fn sent_held(
+    env: *wasm.Env,
+    arena: std.mem.Allocator,
+    sent_ptr: u32,
+) given_module.Error!SentHeld {
+    const held_module = @import("held.zig");
+    var parts: shape_wire.Sent = undefined;
+    var working = std.heap.ArenaAllocator.init(gpa);
+    defer working.deinit();
+
+    const memory = working.allocator();
+
+    if (!env.read(sent_ptr, std.mem.asBytes(&parts))) {
+        return error.Invalid;
+    }
+
+    if (parts.name_len == 0 or parts.name_len > name_bytes_max) {
+        return error.Invalid;
+    }
+
+    const name = try copy(env, arena, parts.name, parts.name_len);
+    const described = try description(env, memory, parts.asked, parts.asked_len);
+    var given: Given = .{
+        .described = &described,
+        .memory = .{
+            .guest = env,
+        },
+        .arena = memory,
+        .table = try table_of(env, memory, parts.table, parts.table_len),
+    };
+    const piece = try held_module.keep(arena, memory, &given, parts.root);
+
+    std.debug.assert(piece.len > 0);
+
+    return .{
+        .name = name,
+        .piece = piece,
+    };
+}
+
 /// A value a plugin handed over under a name with no answer (`shape_wire.Sent`), as the JSON
 /// core keeps it as: an event's payload.
 pub const SentJson = struct {

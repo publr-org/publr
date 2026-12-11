@@ -11,6 +11,22 @@ pub const text_kept_max: u32 = 4096;
 pub const depth_max: u32 = 32;
 pub const nodes_max: u32 = 1 << 16;
 
+/// Whether any word a secret's name holds appears anywhere in `input`: a quick look that
+/// lets an input naming none go unread.
+fn mentions_secret(input: []const u8) bool {
+    std.debug.assert(input.len <= 1 << 30);
+
+    const words = [_][]const u8{ "password", "token", "secret", "credential", "_key", "apikey" };
+
+    for (words) |word| {
+        if (std.ascii.findIgnoreCase(input, word) != null) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /// Whether a field's name says it holds a secret: `password`, `new_password`, `token`,
 /// `client_secret`, `api_key`.
 pub fn caught(name: []const u8) bool {
@@ -40,6 +56,15 @@ pub fn masked(
         return "";
     }
 
+    // Short, naming nothing secret, and no field declared: kept as it is, never read and
+    // written again. A text no longer than the input is no longer than `text_kept_max`.
+    const object = input[0] == '{' and input[input.len - 1] == '}';
+
+    if (object and declared.len == 0 and input.len <= text_kept_max and !mentions_secret(input)) {
+        return input;
+    }
+
+    // JSON at the edge: the input as `activity.input` stores it, masked on its way in.
     var value = std.json.parseFromSliceLeaky(std.json.Value, arena, input, .{}) catch {
         return mark;
     };
@@ -56,6 +81,7 @@ pub fn masked(
 
     try mask_caught(arena, &value);
 
+    // JSON at the edge: the input as `activity.input` stores it, masked on its way in.
     return std.json.Stringify.valueAlloc(arena, value, .{}) catch error.OutOfMemory;
 }
 

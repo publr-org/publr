@@ -222,13 +222,16 @@ fn asked(ctx: *Ctx, visibility: model.field.Visibility, record_id: []const u8) b
     }
 
     const user = if (ctx.view_as) |reader| reader.user_id else ctx.caller.user_id() orelse "";
-    const input = std.json.Stringify.valueAlloc(ctx.arena, .{
-        .record = record_id,
-        .reader = .{
-            .user = user,
-            .roles = held_roles(ctx) orelse &.{},
+    const Asked = struct {
+        record: []const u8,
+        reader: struct {
+            user: []const u8,
+            roles: []const []const u8,
         },
-    }, .{}) catch return false;
+    };
+    const Answer = struct {
+        visible: bool = false,
+    };
     const operation = std.fmt.allocPrint(ctx.arena, "{s}.{s}", .{
         visibility.plugin,
         visibility.rule,
@@ -242,19 +245,19 @@ fn asked(ctx: *Ctx, visibility: model.field.Visibility, record_id: []const u8) b
     plugin.reads = null;
     plugin.view_as = null;
 
-    const output = registry.SDK.call_json(&plugin, operation, input) catch |err| {
+    // Asked with the struct, answered in one: no JSON, compiled in or installed.
+    const answer = registry.SDK.call_named(&plugin, operation, Asked, Answer, .{
+        .record = record_id,
+        .reader = .{
+            .user = user,
+            .roles = held_roles(ctx) orelse &.{},
+        },
+    }) catch |err| {
         std.log.warn("visibility rule {s} did not answer: {t}", .{ operation, err });
         return false;
     };
 
     ctx.next_operation_id = plugin.next_operation_id;
-
-    const Answer = struct {
-        visible: bool = false,
-    };
-    const answer = std.json.parseFromSliceLeaky(Answer, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return false;
 
     return answer.visible;
 }

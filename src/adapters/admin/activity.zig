@@ -41,7 +41,7 @@ pub fn show_activity(
             .who = try who_of(session.arena, item.actor, known),
             .operation = item.operation,
             .what = try changed_text(session.arena, item.units, item.calls),
-            .input = if (item.input) |input| input.text else "",
+            .input = if (item.input) |input| try input.to_text(session.arena) else "",
             .lines = try lines_of(session.arena, item.lines),
             .json = try json_of(session.arena, item),
         };
@@ -87,7 +87,7 @@ pub fn show_errors(
                 from,
                 said,
             }),
-            .input = if (item.input) |input| input.text else "",
+            .input = if (item.input) |input| try input.to_text(session.arena) else "",
             .lines = try lines_of(session.arena, item.lines),
             .json = try json_of(session.arena, item),
         };
@@ -196,35 +196,35 @@ fn changed_text(
 fn json_of(arena: std.mem.Allocator, item: anytype) admin.Error![]const u8 {
     std.debug.assert(item.operation.len > 0);
 
-    var shown: std.json.ObjectMap = .empty;
+    var out: std.Io.Writer.Allocating = .init(arena);
+    // JSON at the edge: the entry shown on the Activity page for the person to read.
+    var json: std.json.Stringify = .{
+        .writer = &out.writer,
+        .options = .{
+            .whitespace = .indent_2,
+        },
+    };
     const fields = @typeInfo(@TypeOf(item)).@"struct".field_names;
+
+    json.beginObject() catch return error.OutOfMemory;
 
     inline for (fields) |field_name| {
         const value = @field(item, field_name);
-        const as_json: std.json.Value = if (comptime std.mem.eql(u8, field_name, "input"))
-            if (value) |input|
-                std.json.parseFromSliceLeaky(std.json.Value, arena, input.text, .{}) catch .null
-            else
-                .null
-        else
-            try value_of(arena, value);
 
-        try shown.put(arena, field_name, as_json);
+        json.objectField(field_name) catch return error.OutOfMemory;
+
+        if (comptime std.mem.eql(u8, field_name, "input")) {
+            const tree: std.json.Value = if (value) |input| try input.tree(arena) else .null;
+
+            json.write(tree) catch return error.OutOfMemory;
+        } else {
+            json.write(value) catch return error.OutOfMemory;
+        }
     }
 
-    return std.json.Stringify.valueAlloc(arena, std.json.Value{
-        .object = shown,
-    }, .{
-        .whitespace = .indent_2,
-    });
-}
+    json.endObject() catch return error.OutOfMemory;
 
-fn value_of(arena: std.mem.Allocator, value: anytype) admin.Error!std.json.Value {
-    const text = try std.json.Stringify.valueAlloc(arena, value, .{});
-
-    std.debug.assert(text.len > 0);
-
-    return std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch .null;
+    return out.written();
 }
 
 pub const When = struct {

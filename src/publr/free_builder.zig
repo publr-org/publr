@@ -102,7 +102,9 @@ pub const Builder = struct {
     }
 
     pub fn text(builder: *Builder, value: []const u8) Error!void {
-        if (value.len > std.math.maxInt(u32)) {
+        // A value holds what JSON can: text that is not UTF-8 is refused here, as a JSON
+        // reader refuses it, never kept to fail when the value is written.
+        if (value.len > std.math.maxInt(u32) or !std.unicode.utf8ValidateSlice(value)) {
             return error.Invalid;
         }
 
@@ -155,6 +157,10 @@ pub const Builder = struct {
     /// The name the next value of the map being written goes under.
     pub fn key(builder: *Builder, name: []const u8) Error!void {
         if (builder.depth == 0 or name.len > std.math.maxInt(u32)) {
+            return error.Invalid;
+        }
+
+        if (!std.unicode.utf8ValidateSlice(name)) {
             return error.Invalid;
         }
 

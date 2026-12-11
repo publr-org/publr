@@ -98,10 +98,17 @@ fn run_entry(loaded: *Loaded, ctx: *sdk.Ctx, page: *PageRequest, entry: u32) sdk
             .laid = piece,
         },
     }, true);
-    const said = switch (answer) {
-        .laid => |held| try read_said(ctx.arena, held),
+    const answered = switch (answer) {
+        .laid => |held| held,
         .json => return error.Invalid,
     };
+
+    // A hook that answered nothing said nothing it may.
+    if (held_module.is_nothing(answered)) {
+        return error.Invalid;
+    }
+
+    const said = try read_said(ctx.arena, answered);
 
     try page_request.take_said(page, said);
 }

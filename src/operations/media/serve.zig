@@ -180,9 +180,7 @@ fn move_up(ctx: *Ctx, folder: []const u8, parent: []const u8) Error!u32 {
         for (children) |child| {
             _ = try registry.SDK.dispatch(ctx, term.Save, .{
                 .id = child,
-                .document = .{
-                    .text = "{}",
-                },
+                .document = .example_of("{}"),
                 .parent = parent,
             });
         }

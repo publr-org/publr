@@ -192,6 +192,7 @@ pub fn continued(
 
     const limit: std.Io.Limit = .limited(kept_bytes_max);
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, limit) catch return null;
+    // JSON at the edge: the last turn's messages as kept in a file on disk.
     const kept = std.json.parseFromSliceLeaky(Kept, arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
@@ -229,6 +230,7 @@ pub fn keep(
     std.debug.assert(path.len > 0);
     std.debug.assert(asks > 0);
 
+    // JSON at the edge: the turn's messages written to a file on disk for the next turn.
     const text = std.json.Stringify.valueAlloc(arena, Kept{
         .asks = asks,
         .messages = messages,

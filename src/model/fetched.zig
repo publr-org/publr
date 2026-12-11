@@ -39,6 +39,7 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) Error![]const Stub {
         return error.Invalid;
     }
 
+    // JSON at the edge: the answers file the person gives `job run --fetched`.
     const stubs = std.json.parseFromSliceLeaky([]const Stub, arena, text, .{
         .allocate = .alloc_always,
     }) catch |err| switch (err) {

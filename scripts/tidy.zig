@@ -8,6 +8,7 @@ const literals = @import("tidy/literals.zig");
 const options = @import("tidy/options.zig");
 const public_errors = @import("tidy/public_errors.zig");
 const dropped_errors = @import("tidy/dropped_errors.zig");
+const json_calls = @import("tidy/json_calls.zig");
 
 const limits = @import("tidy/limits.zig");
 
@@ -150,6 +151,7 @@ fn check_file(
     violations += try check_literals(init.gpa, text, path, hint);
     violations += try check_options(init.gpa, text, path, hint);
     violations += try check_dropped(init.gpa, text, path, hint);
+    violations += try check_json(init.gpa, text, path, hint);
 
     return violations;
 }
@@ -237,6 +239,38 @@ fn check_dropped(
     return count - allowed;
 }
 
+/// JSON written or read inside Publr: at most the file's count in `json_calls.txt`.
+fn check_json(gpa: std.mem.Allocator, text: []const u8, path: []const u8, hint: []const u8) !u32 {
+    std.debug.assert(path.len > 0);
+
+    if (!json_calls.covers(path)) {
+        return 0;
+    }
+
+    const found = try json_calls.find(gpa, text);
+    defer gpa.free(found);
+
+    const allowed = json_calls.allowed(path);
+    const count: u32 = @intCast(found.len);
+
+    if (count < allowed) {
+        std.debug.print("{s}: {d} JSON call(s) left of {d}: lower its count in " ++
+            "scripts/tidy/json_calls.txt to {d}{s}\n", .{ path, count, allowed, count, hint });
+
+        return 1;
+    }
+
+    if (count == allowed) {
+        return 0;
+    }
+
+    for (found) |line| {
+        std.debug.print("{s}:{d}: {s}{s}\n", .{ path, line, json_calls.message, hint });
+    }
+
+    return count - allowed;
+}
+
 /// Prints each covered file's dropped errors as a line of `dropped_errors.txt`.
 fn list_dropped(gpa: std.mem.Allocator, text: []const u8, path: []const u8) !u32 {
     std.debug.assert(path.len > 0);
@@ -288,6 +322,7 @@ fn rules_of(first: ?[]const u8) Rules {
 test {
     std.testing.refAllDecls(@This());
     _ = control_flow;
+    _ = json_calls;
     _ = functions;
     _ = prose;
     _ = lines_module;

@@ -44,6 +44,7 @@ fn act(scenario: *Scenario, input: []const u8) !Acted {
 
     std.debug.assert(input.len > 0);
 
+    // JSON at the edge: the scenario reads the answer as an outside caller does.
     return std.json.parseFromSliceLeaky(Acted, arena, answer, .{});
 }
 

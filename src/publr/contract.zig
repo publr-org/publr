@@ -381,15 +381,12 @@ fn call_part(
         return ctx.call_named(Shape.Out, operation, in);
     }
 
-    const memory = ctx.arena;
-
-    const input = wire_json.stringify(memory, in) catch return error.OutOfMemory;
+    // Core calls with the struct and reads the answer as one: no JSON either way.
     const registry = @import("../server/registry.zig");
-    const output = registry.SDK.call_json(ctx, operation, input) catch |err| {
+
+    return registry.SDK.call_named(ctx, operation, Shape.In, Shape.Out, in) catch |err| {
         return public_of(err);
     };
-
-    return wire_json.parse(Shape.Out, memory, output, .{}) catch error.Invalid;
 }
 
 test "a contract names its parts, required and optional" {

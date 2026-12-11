@@ -20,6 +20,7 @@ pub const tables = [_][]const u8{
     "content_types",
     "records",
     "access",
+    "type_access",
     "access_answers",
     "record_values",
     "record_search",
@@ -77,6 +78,8 @@ pub const tables = [_][]const u8{
     "merge_states",
     "merge_resolutions",
     "merge_reviews",
+    "schema_generation",
+    "activity_units",
 };
 
 pub fn apply(connection: *db.Db) db.Error!void {

@@ -5,12 +5,11 @@
 //! input: the plain `record.get`s together in one `record.list`, the rest once per distinct
 //! input.
 //!
-//! A read is noted and its answer kept in the form the build talks to Publr in: an installed
-//! plugin's module keeps its own structs, asked and answered laid out, and never writes or
-//! parses text or a free-form value (`mod_reads_laid.zig`); a plugin compiled in keeps
-//! core's own JSON.
+//! A read is noted and its answer kept as the structs they are, in a plugin compiled in and
+//! in an installed plugin's module alike: told apart by the input's bytes, asked of Publr
+//! with the struct, never written or parsed as text or a free-form value
+//! (`mod_reads_laid.zig`).
 const std = @import("std");
-const json_form = @import("../operation/json.zig");
 const id_map = @import("../../publr/plugin/id_map.zig");
 const sdk = @import("../../sdk.zig");
 const record = @import("../../operations/record.zig");
@@ -21,110 +20,9 @@ const Error = @import("../../publr/operation.zig").Error;
 pub const rounds_max: u32 = 4;
 pub const entries_max: u32 = 512;
 
-/// How a noted read and its answer are kept, and how one is asked of Publr: an installed
-/// plugin's as its own structs (`mod_reads_laid.zig`), a compiled-in one's as core's JSON.
-const kept = if (json_form.sandboxed) @import("mod_reads_laid.zig") else struct {
-    const wire_json = @import("wire_json.zig");
-
-    pub const Held = struct {};
-
-    pub fn key(arena: std.mem.Allocator, value: anytype) error{OutOfMemory}![]const u8 {
-        return wire_json.stringify(arena, value);
-    }
-
-    pub fn note(
-        arena: std.mem.Allocator,
-        comptime Out: type,
-        in: anytype,
-    ) error{OutOfMemory}!Held {
-        _ = arena;
-        _ = Out;
-        _ = in;
-
-        return .{};
-    }
-
-    pub fn same(entry: *const Entry, comptime Out: type) bool {
-        _ = entry;
-        _ = Out;
-
-        return true;
-    }
-
-    pub fn answered(entry: *const Entry) bool {
-        return entry.answer != null;
-    }
-
-    pub fn read(comptime Out: type, arena: std.mem.Allocator, entry: *const Entry) Error!Out {
-        const text = entry.answer orelse return error.NotYet;
-
-        return decode(Out, arena, text) catch error.Invalid;
-    }
-
-    fn decode(comptime Shape: type, arena: std.mem.Allocator, bytes: []const u8) !Shape {
-        return wire_json.parse(Shape, arena, bytes, .{});
-    }
-
-    pub fn ask(api: anytype, arena: std.mem.Allocator, entry: *Entry) Error!void {
-        _ = arena;
-
-        entry.answer = api.call_json(entry.name, entry.input) catch |err| {
-            return @import("../operation.zig").public_of(err);
-        };
-    }
-
-    /// The plain `record.get`s noted, read together in one `record.list`; a list that
-    /// fails leaves each get to be read on its own.
-    pub fn gets(reads: *Reads, api: anytype) Error!void {
-        var ids: std.ArrayList([]const u8) = .empty;
-        var found: std.ArrayList(*Entry) = .empty;
-
-        for (reads.entries.items) |*entry| {
-            const id = plain_get(reads.arena, entry) orelse continue;
-
-            ids.append(reads.arena, id) catch return error.OutOfMemory;
-            found.append(reads.arena, entry) catch return error.OutOfMemory;
-        }
-
-        if (ids.items.len == 0) {
-            return;
-        }
-
-        std.debug.assert(ids.items.len <= record.list_max);
-
-        const input = try key(reads.arena, record.List.In{
-            .ids = ids.items,
-            .limit = @intCast(ids.items.len),
-            .documents = true,
-            .expand = false,
-            .purpose = .edit,
-        });
-        const text = api.call_json(record.List.name, input) catch return;
-        const listed = decode(record.List.Out, reads.arena, text) catch {
-            return error.Invalid;
-        };
-
-        for (found.items, ids.items) |entry, id| {
-            const got = got_of(listed, id) orelse continue;
-
-            entry.answer = try key(reads.arena, got);
-        }
-    }
-
-    /// The id of a noted `record.get` that asks for the record as stored, as a typed
-    /// handle reads it and a list of ids can too.
-    fn plain_get(arena: std.mem.Allocator, entry: *const Entry) ?[]const u8 {
-        std.debug.assert(entry.name.len > 0);
-
-        if (entry.settled() or !std.mem.eql(u8, entry.name, record.Get.name)) {
-            return null;
-        }
-
-        const in = decode(record.Get.In, arena, entry.input) catch return null;
-
-        return if (plain(in)) in.id else null;
-    }
-};
+/// How a noted read and its answer are kept, and how one is asked of Publr: as the structs
+/// they are, in either build (`mod_reads_laid.zig`).
+const kept = @import("mod_reads_laid.zig");
 
 /// Whether a `record.get` asks for the record as stored: what a list of ids reads too.
 pub fn plain(in: record.Get.In) bool {
@@ -153,9 +51,8 @@ pub fn got_of(listed: record.List.Out, id: []const u8) ?record.Get.Out {
 
 pub const Entry = struct {
     name: []const u8,
-    /// What was asked, as bytes that are the same for the same input.
+    /// What was asked, as bytes that are the same for the same input (`laid_key.zig`).
     input: []const u8,
-    answer: ?[]const u8 = null,
     failed: ?Error = null,
     held: kept.Held = .{},
 
@@ -355,38 +252,60 @@ pub const Reads = struct {
     }
 };
 
-const Fake = struct {
+/// A stand-in for Publr behind a plugin's context, for a test: `record.list` reads `p1`,
+/// any other call is refused with `refused`. It counts the calls.
+pub const StandIn = struct {
+    reads: ?*Reads = null,
+    memory: std.mem.Allocator,
     calls: u32 = 0,
-    arena: std.mem.Allocator,
+    refused: Error = error.Denied,
 
-    pub fn call_json(self: *Fake, name: []const u8, input: []const u8) Error![]const u8 {
+    pub fn arena(self: *const StandIn) std.mem.Allocator {
+        std.debug.assert(self.calls <= entries_max + 1);
+
+        return self.memory;
+    }
+
+    pub fn call_named(self: *StandIn, comptime Out: type, name: []const u8, in: anytype) Error!Out {
+        _ = in;
+
         std.debug.assert(name.len > 0);
-        std.debug.assert(input.len > 0);
 
         self.calls += 1;
 
-        if (std.mem.eql(u8, name, record.List.name)) {
-            return
-            \\{"records":[{"id":"p1","type_id":"t1","type":"product","status":"published",
-            \\"changed":false,"version":1,"title":"Earl Grey","slug":null,"created_by":null,
-            \\"updated_by":null,"created_at":0,"updated_at":0}],
-            \\"documents":["{\"title\":\"Earl Grey\"}"]}
-            ;
+        if (comptime Out == record.List.Out) {
+            if (std.mem.eql(u8, name, record.List.name)) {
+                var row = @import("../../publr/operations/record.zig").example_record;
+
+                row.id = "p1";
+
+                const rows = self.memory.dupe(@TypeOf(row), &.{row}) catch {
+                    return error.OutOfMemory;
+                };
+
+                return .{
+                    .records = rows,
+                    .documents = &.{@import("../operation.zig").Json.object},
+                };
+            }
         }
 
-        return error.Denied;
+        return self.refused;
     }
 };
 
 test "gets wait for the batch, then come from one list; one it misses is read on its own" {
+    const Query = struct {
+        text: []const u8,
+    };
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var reads: Reads = .{
         .arena = arena,
     };
-    var fake: Fake = .{
-        .arena = arena,
+    var fake: StandIn = .{
+        .memory = arena,
     };
 
     const first = reads.answer(record.Get.Out, record.Get.name, record.Get.In{
@@ -397,8 +316,8 @@ test "gets wait for the batch, then come from one list; one it misses is read on
         .id = "p2",
         .purpose = .edit,
     });
-    const other = reads.answer(record.List.Out, "record.query", .{
-        .q = "x",
+    const other = reads.answer(record.List.Out, "record.query", Query{
+        .text = "x",
     });
 
     try std.testing.expectError(error.NotYet, first);
@@ -424,8 +343,8 @@ test "gets wait for the batch, then come from one list; one it misses is read on
             .purpose = .edit,
         },
     ));
-    try std.testing.expectError(error.Denied, reads.answer(record.List.Out, "record.query", .{
-        .q = "x",
+    try std.testing.expectError(error.Denied, reads.answer(record.List.Out, "record.query", Query{
+        .text = "x",
     }));
 }
 
@@ -466,8 +385,8 @@ test "ids of one type are noted once, read together, and answered by where they 
     try std.testing.expectEqual(@as(usize, 2), typed.ids.items.len);
     try std.testing.expect(reads.waiting());
 
-    var fake: Fake = .{
-        .arena = arena,
+    var fake: StandIn = .{
+        .memory = arena,
     };
 
     try reads.settle(&fake);

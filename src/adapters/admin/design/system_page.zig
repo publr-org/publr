@@ -30,10 +30,13 @@ pub fn screen(session: *Session, app: *const App) Error!void {
         else => "",
     };
 
+    // JSON at the edge: the design system in the page's `data-system`, read by the browser.
+    const system = try std.json.Stringify.valueAlloc(arena, read, .{});
+
     try admin.screen(session, .ok, admin.views.DesignSystem, .{
         .app = app.spec.name,
         .app_label = app.spec.label,
-        .system = try std.json.Stringify.valueAlloc(arena, read, .{}),
+        .system = system,
         .editor_site = try editor_site.json(session, app.spec.name),
         .library = library,
         .moodboard_count = @floatFromInt(board.items.len),

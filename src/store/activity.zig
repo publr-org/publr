@@ -51,7 +51,7 @@ pub const changes_window: u32 = 2000;
 pub fn changes(
     connection: *db.Db,
     arena: std.mem.Allocator,
-    operations: []const u8,
+    operations: []const []const u8,
     limit: u32,
 ) db.Error![]const Change {
     std.debug.assert(limit > 0 and limit <= list_max);
@@ -67,11 +67,11 @@ pub fn changes(
         "ELSE '' END " ++
         "FROM activity WHERE id > (SELECT id FROM newest) AND id > coalesce((SELECT max(id) " ++
         "FROM activity WHERE operation = 'project.init' AND id > (SELECT id FROM newest)), 0) " ++
-        "AND operation IN (SELECT value FROM json_each(?1)) AND actor != 'anonymous' " ++
+        "AND operation IN carray(?1) AND actor != 'anonymous' " ++
         "AND actor NOT LIKE 'visitor:%' ORDER BY id DESC LIMIT ?2");
     defer select.finalize();
 
-    try select.bind_text(1, operations);
+    try select.bind_texts(1, operations);
     try select.bind_int(2, limit);
     try select.bind_int(3, changes_window);
 
@@ -161,8 +161,8 @@ pub fn list(
 
     var select = try connection.prepare("SELECT id, at, actor, app, operation, input, units, " ++
         "calls FROM activity WHERE (?1 IS NULL OR actor = ?1) AND (?2 IS NULL OR " ++
-        "operation = ?2) AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(units) " ++
-        "WHERE value = ?3)) AND (?4 IS NULL OR at >= ?4) AND (?5 IS NULL OR at < ?5) " ++
+        "operation = ?2) AND (?3 IS NULL OR id IN (SELECT activity FROM activity_units " ++
+        "WHERE unit = ?3)) AND (?4 IS NULL OR at >= ?4) AND (?5 IS NULL OR at < ?5) " ++
         "AND (?6 IS NULL OR id < ?6) ORDER BY id DESC LIMIT ?7");
     defer select.finalize();
 

@@ -244,8 +244,60 @@ fn emptied(arena: std.mem.Allocator, html: []const u8, range: regions.Range) ![]
     return out.written();
 }
 
+/// A part the app's files place, by name, and its source.
+pub const Part = struct {
+    name: []const u8,
+    source: Source,
+};
+
 /// Every part the app's files place: its override's editing HTML, else what the file
 /// renders inside it on the record's page.
+pub fn parts_of(session: *Session, app: *const App, page: ?[]const u8) ![]const Part {
+    std.debug.assert(app.spec.name.len > 0);
+    std.debug.assert(session.signed_in());
+
+    const names = try files.part_names(session.arena, app);
+    const saved = try records.list(session, design.part_handle, app.spec.name, null);
+    const found = try session.arena.alloc(Part, names.len);
+
+    for (names, found) |name, *part| {
+        part.* = .{
+            .name = name,
+            .source = source_of(name, saved, page),
+        };
+    }
+
+    return found;
+}
+
+fn source_of(name: []const u8, saved: []const records.Override, page: ?[]const u8) Source {
+    std.debug.assert(name.len > 0);
+
+    for (saved) |part| {
+        if (std.mem.eql(u8, part.document.name, name)) {
+            return .{
+                .label = if (part.document.label.len > 0) part.document.label else name,
+                .html = part.document.html,
+                .overridden = true,
+            };
+        }
+    }
+
+    const html = page orelse return .{
+        .label = name,
+        .html = "",
+        .overridden = false,
+    };
+    const found = regions.find(html, whole(html), regions.part_attribute, name);
+
+    return .{
+        .label = name,
+        .html = if (found) |region| region.inner.of(html) else "",
+        .overridden = false,
+    };
+}
+
+/// The parts as one object by name, for the editor's page.
 pub fn write_parts(
     session: *Session,
     json: *std.json.Stringify,
@@ -253,43 +305,14 @@ pub fn write_parts(
     page: ?[]const u8,
 ) !void {
     std.debug.assert(app.spec.name.len > 0);
-    std.debug.assert(session.signed_in());
 
-    const names = try files.part_names(session.arena, app);
-    const saved = try records.list(session, design.part_handle, app.spec.name, null);
+    const parts = try parts_of(session, app, page);
 
     try json.beginObject();
 
-    for (names) |name| {
-        var source: Source = .{
-            .label = name,
-            .html = "",
-            .overridden = false,
-        };
-
-        for (saved) |part| {
-            if (std.mem.eql(u8, part.document.name, name)) {
-                source.html = part.document.html;
-                source.overridden = true;
-
-                if (part.document.label.len > 0) {
-                    source.label = part.document.label;
-                }
-
-                break;
-            }
-        }
-
-        if (!source.overridden) {
-            if (page) |html| {
-                const found = regions.find(html, whole(html), regions.part_attribute, name);
-
-                source.html = if (found) |region| region.inner.of(html) else "";
-            }
-        }
-
-        try json.objectField(name);
-        try json.write(source);
+    for (parts) |part| {
+        try json.objectField(part.name);
+        try json.write(part.source);
     }
 
     try json.endObject();

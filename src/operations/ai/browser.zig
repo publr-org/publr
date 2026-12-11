@@ -34,9 +34,10 @@ pub fn pending_of(ctx: *Ctx, id: []const u8) Error!Pending {
 
     return .{
         .number = @intCast(row.number),
-        .call = if (row.call.len > 0) .{
-            .text = row.call,
-        } else null,
+        .call = if (row.call.len > 0) try sdk.operation.Json.from_text(
+            ctx.arena,
+            row.call,
+        ) else null,
     };
 }
 
@@ -98,7 +99,10 @@ pub const Browse = struct {
             return error.Denied;
         }
 
-        if (!an_id(in.id) or !an_action(ctx.arena, in.call.text)) {
+        // JSON at the edge: the call as the browsers table keeps it for the workspace page.
+        const call_text = try in.call.to_text(ctx.arena);
+
+        if (!an_id(in.id) or !(try an_action(ctx.arena, in.call, call_text.len))) {
             return error.Invalid;
         }
 
@@ -109,7 +113,7 @@ pub const Browse = struct {
             return error.Conflict;
         }
 
-        const number = try browsers.call(ctx.db, row.id, in.call.text);
+        const number = try browsers.call(ctx.db, row.id, call_text);
 
         conversation.live.changed(ctx, row.id);
 
@@ -125,17 +129,20 @@ fn an_id(id: []const u8) bool {
     return id.len > 0 and id.len <= 128;
 }
 
-/// Whether `text` is a call: a JSON object, small, naming its action.
-fn an_action(arena: std.mem.Allocator, text: []const u8) bool {
+/// Whether `call` is a call: an object, small (`written_len` bytes as kept), naming its
+/// action.
+fn an_action(
+    arena: std.mem.Allocator,
+    call: sdk.operation.Json,
+    written_len: u64,
+) error{OutOfMemory}!bool {
     std.debug.assert(ai.browser_call_len_max > 2);
 
-    if (text.len < 2 or text.len > ai.browser_call_len_max) {
+    if (written_len < 2 or written_len > ai.browser_call_len_max) {
         return false;
     }
 
-    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
-        return false;
-    };
+    const value = try call.tree(arena);
     const object = switch (value) {
         .object => |object| object,
         else => return false,
@@ -293,22 +300,16 @@ test "a browser call: asked by the agent, read and answered by the person, taken
     // Only the agent asks, and only for a call that names its action.
     try std.testing.expectError(error.Denied, SDK.dispatch(&ada, Browse, .{
         .id = id,
-        .call = .{
-            .text = example_call,
-        },
+        .call = .example_of(example_call),
     }));
     try std.testing.expectError(error.Invalid, SDK.dispatch(&system, Browse, .{
         .id = id,
-        .call = .{
-            .text = "{\"tab\":1}",
-        },
+        .call = .example_of("{\"tab\":1}"),
     }));
 
     const asked = try SDK.dispatch(&system, Browse, .{
         .id = id,
-        .call = .{
-            .text = example_call,
-        },
+        .call = .example_of(example_call),
     });
     try std.testing.expectEqual(@as(u32, 1), asked.number);
 
@@ -316,7 +317,10 @@ test "a browser call: asked by the agent, read and answered by the person, taken
         .id = id,
     });
     try std.testing.expectEqual(@as(u32, 1), read.browser_call.number);
-    try std.testing.expectEqualStrings(example_call, read.browser_call.call.?.text);
+    try std.testing.expectEqualStrings(
+        example_call,
+        (try read.browser_call.call.?.to_text(std.heap.page_allocator)),
+    );
 
     const waiting = try SDK.dispatch(&system, Browsed, .{
         .id = id,
@@ -354,9 +358,7 @@ test "a browser call: asked by the agent, read and answered by the person, taken
     // A call nobody answers is given up on, and the browser with it.
     _ = try SDK.dispatch(&system, Browse, .{
         .id = id,
-        .call = .{
-            .text = example_call,
-        },
+        .call = .example_of(example_call),
     });
     const dropped = try SDK.dispatch(&system, Browsed, .{
         .id = id,

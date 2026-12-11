@@ -76,6 +76,8 @@ pub const Error = operation.Error;
 pub const Grant = grant.Grant;
 pub const Policy = authorize.Policy;
 pub const Event = hooks.Event;
+pub const events_raised = @import("sdk/events_raised.zig");
+pub const Raised = events_raised.Raised;
 /// An app loaded from the folder, as the server started or the folder changed: core's own
 /// event, emitted outside any operation.
 pub const AppsLoaded = @import("publr/apps_loaded.zig").AppsLoaded;
@@ -274,6 +276,44 @@ pub fn SDK(comptime registry: Registry) type {
 
                 return if (takes and Operation.shape == Given) Operation else null;
             }
+        }
+
+        /// The grant `dispatch` would run `Given` with for `in`, as the caller is now: asked
+        /// once by a read that then runs the operation's body itself, page after page (a
+        /// query through `record.list`). Its hooks and events stay out: only an operation
+        /// whose hooks add nothing that read uses is run this way.
+        pub fn admitted(ctx: *Ctx, comptime Given: type, in: Given.In) Error!Grant {
+            const Operation = comptime bound(Given);
+
+            std.debug.assert(ctx.parent != null);
+            std.debug.assert(@sizeOf(Operation.In) <= in_bytes_max);
+
+            try lists_fit(ctx, Operation.In, &in, .input);
+
+            return admit(ctx, Operation, in);
+        }
+
+        /// Whether a hook, compiled in or installed, hears `Given` called about the type
+        /// `type_handle` (or about any type): a read that would run the operation's body
+        /// itself (`admitted`) dispatches each call instead, so every hook runs as before.
+        pub fn hooked(ctx: *const Ctx, comptime Given: type, type_handle: []const u8) bool {
+            const Operation = comptime bound(Given);
+
+            std.debug.assert(type_handle.len > 0);
+
+            inline for (comptime tables.hooks_on(Operation.name)) |index| {
+                const Middleware = registry.hooks[index];
+                const about = comptime @hasDecl(Middleware, "about") and Middleware.about.len > 0;
+
+                if (!about or std.mem.eql(u8, Middleware.about, type_handle)) {
+                    return true;
+                }
+            }
+
+            const sandboxed = ctx.sandboxed_plugins orelse return false;
+
+            return sandboxed.hooked_for(.before, Operation.name, type_handle) or
+                sandboxed.hooked_for(.after, Operation.name, type_handle);
         }
 
         pub fn dispatch(ctx: *Ctx, comptime Given: type, in: Given.In) Error!Given.Out {
@@ -662,7 +702,26 @@ pub fn SDK(comptime registry: Registry) type {
                 return "";
             }
 
-            return std.json.Stringify.valueAlloc(ctx.arena, in, .{}) catch "";
+            // Written up to twice what a log entry keeps, never more: a bulk call's input of
+            // megabytes is not written whole to keep its first 64 KiB. One cut short is not
+            // JSON, and the log keeps the mark in its place.
+            var small: [4096]u8 = undefined;
+            var first: std.Io.Writer = .fixed(&small);
+
+            // Most inputs are small: written on the stack, kept at their size.
+            // JSON at the edge: the input as `activity.input` stores it.
+            if (std.json.Stringify.value(in, .{}, &first)) |_| {
+                return ctx.arena.dupe(u8, first.buffered()) catch "";
+            } else |_| {}
+
+            const kept_max = 2 * @import("operations/activity.zig").input_kept_max;
+            const buffer = ctx.arena.alloc(u8, kept_max) catch return "";
+            var writer: std.Io.Writer = .fixed(buffer);
+
+            // JSON at the edge: the input as `activity.input` stores it.
+            std.json.Stringify.value(in, .{}, &writer) catch return writer.buffered();
+
+            return writer.buffered();
         }
 
         /// A top-level write about to commit: its activity entry, in its transaction.
@@ -794,7 +853,14 @@ pub fn SDK(comptime registry: Registry) type {
 
             for (list.items) |emitted| {
                 if (events.heard_outside(ctx, emitted.name)) {
-                    events.queue(ctx, emitted);
+                    events.queue(ctx, .{
+                        .operation_id = emitted.operation_id,
+                        .name = emitted.name,
+                        // Kept as JSON by `ctx.keep`, for the queue alone.
+                        .payload = .{
+                            .json = emitted.subject,
+                        },
+                    });
                 }
             }
         }
@@ -919,6 +985,8 @@ pub fn SDK(comptime registry: Registry) type {
                     const put_on_list = registry.removal orelse {
                         return ctx.fail(operation.needs_person);
                     };
+                    // Kept for the person to review.
+                    // JSON at the edge: the input as the removal list stores it.
                     const input = std.json.Stringify.valueAlloc(ctx.arena, in, .{}) catch {
                         return error.OutOfMemory;
                     };
@@ -1187,6 +1255,12 @@ pub fn SDK(comptime registry: Registry) type {
             return @import("sdk/call_json.zig").call(@This(), ctx, name, input);
         }
 
+        /// `call_json` with the input already read as a value, answered as one: no text
+        /// between (a template's `call`).
+        pub fn call_tree(ctx: *Ctx, name: []const u8, input: std.json.Value) Error!std.json.Value {
+            return @import("sdk/call_json.zig").call_tree(@This(), ctx, name, input);
+        }
+
         /// Calls an operation an installed plugin brings with a value another plugin handed
         /// over: it reaches the operation's plugin with no JSON in between.
         pub fn call_passed(
@@ -1213,13 +1287,63 @@ pub fn SDK(comptime registry: Registry) type {
                 return convert(Call.Out, ctx.arena, out);
             }
 
-            const input = try stringify(ctx.arena, in);
-            const output = try @import("sdk/call_json.zig").call(@This(), ctx, Call.name, input);
+            return call_installed(ctx, Call.name, Call.In, Call.Out, in);
+        }
 
-            return json_module.parse(Call.Out, ctx.arena, output, .{
-                .allocate = .alloc_always,
-                .ignore_unknown_fields = true,
-            }) catch error.Invalid;
+        /// Calls the operation `name` with a value of the caller's own `In`, answered in its
+        /// own `Out`: dispatched with the struct when compiled in (copied across where the
+        /// types differ), its fields moved into the plugin's layout by name when installed.
+        /// What core uses to call what it knows only by name (a contract's provider, an
+        /// access rule): no JSON written or read either way.
+        pub fn call_named(
+            ctx: *Ctx,
+            name: []const u8,
+            comptime In: type,
+            comptime Out: type,
+            in: In,
+        ) Error!Out {
+            std.debug.assert(name.len > 0);
+
+            // Unrolled once over every operation, each pair of types weighed at build time.
+            @setEvalBranchQuota(200_000);
+
+            const asked = @import("sdk/call_json.zig").routed(@This(), ctx, name);
+
+            inline for (registry.operations) |Operation| {
+                if (std.mem.eql(u8, Operation.name, asked)) {
+                    // Copied field by field where the caller's types fit the operation's; else
+                    // handed across as a value read by the other side's fields.
+                    const copied = comptime fits(Operation.In, In) and fits(Out, Operation.Out);
+
+                    if (comptime !copied) {
+                        const trees = @import("sdk/trees.zig");
+                        const input = try trees.of(ctx.arena, in);
+                        const answer = try @This().call_tree(ctx, asked, input);
+
+                        return trees.read(Out, ctx.arena, answer, true);
+                    }
+
+                    const given = try convert(Operation.In, ctx.arena, in);
+                    const out = try dispatch(ctx, Operation, given);
+
+                    return convert(Out, ctx.arena, out);
+                }
+            }
+
+            return call_installed(ctx, asked, In, Out, in);
+        }
+
+        fn call_installed(
+            ctx: *Ctx,
+            name: []const u8,
+            comptime In: type,
+            comptime Out: type,
+            in: In,
+        ) Error!Out {
+            const held = @import("server/sandboxed_plugins/held.zig");
+            const answer = try call_passed(ctx, name, try held.passed_of(In, ctx.arena, &in));
+
+            return held.answer_of(Out, ctx.arena, answer);
         }
 
         /// Whether the caller may call `Operation` at all, whatever the input: what a page
@@ -1664,10 +1788,9 @@ pub fn SDK(comptime registry: Registry) type {
                     .plugin = plugin,
                 });
 
-                return json_module.parse(Reference.Document, ctx.arena, got.document.text, .{
-                    .ignore_unknown_fields = true,
-                    .allocate = .alloc_always,
-                }) catch error.Invalid;
+                return got.document.as(Reference.Document, ctx.arena) catch |err| {
+                    return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+                };
             }
 
             const got = try dispatch(ctx, Get, .{
@@ -1678,10 +1801,9 @@ pub fn SDK(comptime registry: Registry) type {
                 return error.NotFound;
             }
 
-            return json_module.parse(Reference.Document, ctx.arena, got.document.text, .{
-                .ignore_unknown_fields = true,
-                .allocate = .alloc_always,
-            }) catch error.Invalid;
+            return got.document.as(Reference.Document, ctx.arena) catch |err| {
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+            };
         }
 
         fn invoke_run(
@@ -1982,20 +2104,70 @@ pub fn SDK(comptime registry: Registry) type {
                 ctx.failure = failure;
             };
 
-            const json = try stringify(ctx.arena, payload);
+            const refusable = Emitted.refusable and !spared;
+            const name = Emitted.full_name;
 
-            return hooks_on(ctx, stage, Emitted.full_name, json, Emitted.refusable and !spared);
+            // A compiled-in hook that hears this event takes the payload copied into its own
+            // type field by field; only one whose type does not fit reads it through JSON.
+            if (comptime compiled_hears(stage, Emitted.full_name)) {
+                const listening = comptime if (stage == .before) hears_before else hears_after;
+
+                inline for (comptime tables.hooks_where(listening)) |index| {
+                    const Middleware = registry.hooks[index];
+
+                    if (comptime std.mem.eql(u8, Middleware.event, Emitted.full_name)) {
+                        const owner = comptime tables.hook_owner(index);
+                        const ran = typed_payload_hook(ctx, stage, index, Emitted.Payload, payload);
+
+                        try settle_refusal(ctx, owner, ran, refusable, name);
+                    }
+                }
+            }
+
+            const sandboxed = ctx.sandboxed_plugins orelse return;
+            const hook_stage: sandboxed_plugins.Stage = if (stage == .before) .before else .after;
+
+            if (!sandboxed.hooked(hook_stage, name)) {
+                return;
+            }
+
+            const held = @import("server/sandboxed_plugins/held.zig");
+            const sent = try held.passed_of(Emitted.Payload, ctx.arena, &payload);
+            const ran: Error!void = if (stage == .before)
+                discard(sandboxed.before(ctx, name, sent))
+            else
+                sandboxed.after(ctx, name, sent, .{
+                    .json = "{}",
+                }, null);
+
+            try settle_refusal(ctx, "", ran, refusable, name);
+        }
+
+        /// Whether a compiled-in hook of `stage` hears the event `name`.
+        fn compiled_hears(comptime stage: hooks.Stage, comptime name: []const u8) bool {
+            std.debug.assert(name.len > 0);
+
+            const listening = if (stage == .before) hears_before else hears_after;
+
+            for (tables.hooks_where(listening)) |index| {
+                if (std.mem.eql(u8, registry.hooks[index].event, name)) {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// The `before` or `after` hooks on an event by name (a sign-in, a transition, a
         /// plugin's own), compiled in then installed, inside the write that emits it: each
-        /// gets the payload read into its own type. A hook's error, trap or spent budget
-        /// refuses the event when it is `refusable`; otherwise it is logged and the rest go on.
+        /// gets the payload, a value, read into its own type where it lies. A hook's error,
+        /// trap or spent budget refuses the event when it is `refusable`; otherwise it is
+        /// logged and the rest go on.
         pub fn hooks_on(
             ctx: *Ctx,
             comptime stage: hooks.Stage,
             name: []const u8,
-            payload: []const u8,
+            payload: sandboxed_plugins.Passed,
             refusable: bool,
         ) Error!void {
             comptime std.debug.assert(stage == .before or stage == .after);
@@ -2011,13 +2183,10 @@ pub fn SDK(comptime registry: Registry) type {
             }
 
             // A `before` hook may hand back the payload changed; an event's stays as emitted.
-            const sent: sandboxed_plugins.Passed = .{
-                .json = payload,
-            };
             const ran: Error!void = if (stage == .before)
-                discard(sandboxed.before(ctx, name, sent))
+                discard(sandboxed.before(ctx, name, payload))
             else
-                sandboxed.after(ctx, name, sent, .{
+                sandboxed.after(ctx, name, payload, .{
                     .json = "{}",
                 }, null);
 
@@ -2029,7 +2198,7 @@ pub fn SDK(comptime registry: Registry) type {
             ctx: *Ctx,
             comptime stage: hooks.Stage,
             name: []const u8,
-            payload: []const u8,
+            payload: sandboxed_plugins.Passed,
             refusable: bool,
         ) Error!void {
             comptime std.debug.assert(stage == .before or stage == .after);
@@ -2049,18 +2218,50 @@ pub fn SDK(comptime registry: Registry) type {
             }
         }
 
+        /// A compiled-in hook on an event, the payload read into its own type where it lies.
         fn typed_hook(
             ctx: *Ctx,
             comptime stage: hooks.Stage,
             comptime index: u32,
-            payload: []const u8,
+            payload: sandboxed_plugins.Passed,
         ) Error!void {
             const Middleware = registry.hooks[index];
 
-            var value = json_module.parse(Middleware.Payload, ctx.arena, payload, .{
-                .ignore_unknown_fields = true,
-                .allocate = .alloc_always,
-            }) catch return error.Invalid;
+            std.debug.assert(payload.bytes().len > 0);
+
+            var value = try events_raised.read(Middleware.Payload, ctx.arena, payload);
+
+            if (stage == .before) {
+                return invoke_hook(ctx, index, .{&value});
+            }
+
+            return invoke_hook(ctx, index, .{ &value, &nothing_of(Middleware) });
+        }
+
+        fn typed_payload_hook(
+            ctx: *Ctx,
+            comptime stage: hooks.Stage,
+            comptime index: u32,
+            comptime Payload: type,
+            payload: Payload,
+        ) Error!void {
+            std.debug.assert(ctx.parent != null);
+
+            const Middleware = registry.hooks[index];
+
+            const copied = comptime fits(Middleware.Payload, Payload);
+            const laid = comptime !copied and laid_fits(Middleware.Payload) and laid_fits(Payload);
+
+            if (comptime !copied and !laid) {
+                const passed = try events_raised.passed_of(Payload, ctx.arena, &payload);
+
+                return typed_hook(ctx, stage, index, passed);
+            }
+
+            var value = if (comptime copied)
+                try convert(Middleware.Payload, ctx.arena, payload)
+            else
+                try relaid(Middleware.Payload, ctx.arena, payload);
 
             if (stage == .before) {
                 return invoke_hook(ctx, index, .{&value});
@@ -2131,15 +2332,13 @@ pub fn SDK(comptime registry: Registry) type {
                 }
             }
 
-            const input = try stringify(ctx.arena, in);
-            const answered = try sandboxed.before(ctx, Operation.name, .{
-                .json = input,
-            });
-            const changed = try sandboxed.json_of(ctx.arena, answered, .answer);
+            // Laid out from the struct and read back into one: the hook's plugin gets the
+            // call's input moved into its own layout by name, no JSON either way.
+            const held = @import("server/sandboxed_plugins/held.zig");
+            const sent = try held.passed_of(Operation.In, ctx.arena, &in);
+            const answered = try sandboxed.before(ctx, Operation.name, sent);
 
-            return json_module.parse(Operation.In, ctx.arena, changed, .{
-                .allocate = .alloc_always,
-            }) catch error.Invalid;
+            return held.answer_of(Operation.In, ctx.arena, answered);
         }
 
         /// The type a call's input names in its `type` field, when it names one.
@@ -2178,18 +2377,17 @@ pub fn SDK(comptime registry: Registry) type {
                 }
             }
 
-            const input = try stringify(ctx.arena, in);
-            const output = try stringify(ctx.arena, out);
+            const held = @import("server/sandboxed_plugins/held.zig");
+            const piece_in = try held.passed_of(Operation.In, ctx.arena, &in);
+            const piece_out = try held.passed_of(Operation.Out, ctx.arena, &out);
             const extended = if (comptime @hasField(Operation.Out, "extended"))
                 out.extended
             else
                 null;
 
-            try sandboxed.after(ctx, Operation.name, .{
-                .json = input,
-            }, .{
-                .json = output,
-            }, extended);
+            // The call's input and answer laid out from their structs: a list's page reaches
+            // the hook as values, never written as JSON.
+            try sandboxed.after(ctx, Operation.name, piece_in, piece_out, extended);
         }
 
         /// Whether any modifier, compiled in or installed, takes values applied as `name`.
@@ -2503,22 +2701,25 @@ pub fn SDK(comptime registry: Registry) type {
             comptime std.debug.assert(Emitted.full_name.len > 0);
             std.debug.assert(ctx.parent == null);
 
-            const subject = stringify(ctx.arena, payload) catch |err| {
+            const Payload = Emitted.Payload;
+            const passed = events_raised.passed_of(Payload, ctx.arena, &payload) catch |err| {
                 std.log.warn("events: {s} not announced: {t}", .{ Emitted.full_name, err });
                 return;
             };
 
-            hooks_on(ctx, .after, Emitted.full_name, subject, false) catch |err| {
+            hooks_on(ctx, .after, Emitted.full_name, passed, false) catch |err| {
                 std.log.warn("events: hooks on {s} failed: {t}", .{ Emitted.full_name, err });
             };
             emit_event(ctx, .{
                 .operation_id = ctx.allocate_operation_id(),
                 .name = Emitted.full_name,
-                .subject = subject,
+                .payload = passed,
+                .key = events_raised.key_of(payload),
             }, false);
         }
 
-        /// An inner call's end or an event, kept on the top-level call's trail.
+        /// An inner call's end, kept on the top-level call's trail. An event goes on it in
+        /// `emit_event`, by what its payload names.
         fn follow(ctx: *Ctx, open: *trail.Trail, event: Event) void {
             std.debug.assert(open.root != 0);
 
@@ -2529,42 +2730,40 @@ pub fn SDK(comptime registry: Registry) type {
                 .failed => |failed| if (failed.operation_id != open.root) {
                     open.called(ctx, failed.operation_name, true);
                 },
-                .emitted => |emitted| open.emitted(emitted.name, emitted.subject),
+                .emitted => {},
             }
         }
 
         /// An event emitted inside a call: kept on the trail, its `after` hooks run now when
         /// `after` (a refusal fails the write before it commits), then queued for the `on`
-        /// hooks (`events.zig`).
-        pub fn emit_event(ctx: *Ctx, emitted: Event.Emitted, after: bool) void {
-            std.debug.assert(emitted.name.len > 0);
-            std.debug.assert(emitted.operation_id != 0);
+        /// hooks (`events.zig`). Its payload stays a value until the queue keeps it.
+        pub fn emit_event(ctx: *Ctx, raised: Raised, after: bool) void {
+            std.debug.assert(raised.name.len > 0);
+            std.debug.assert(raised.operation_id != 0);
 
             if (ctx.elsewhere) {
                 return;
             }
 
             if (ctx.trail) |open| {
-                follow(ctx, open, .{
-                    .emitted = emitted,
-                });
+                open.emitted(raised.name, events_raised.key_or_read(ctx.arena, raised));
             }
 
             if (after) {
-                hooks_on(ctx, .after, emitted.name, emitted.subject, true) catch |err| {
+                hooks_on(ctx, .after, raised.name, raised.payload, true) catch |err| {
                     ctx.event_refusal = ctx.event_refusal orelse err;
                 };
             }
 
-            if (events.heard_outside(ctx, emitted.name)) {
-                events.queue(ctx, emitted);
+            if (events.heard_outside(ctx, raised.name)) {
+                events.queue(ctx, raised);
             }
         }
 
         /// An event a plugin's code emits outside any write (an `on` hook's run, which hears
         /// what committed): emitted in a write of its own, its `after` hooks run and its
         /// `on` hooks queued there. Refused or failed, nothing is kept and the log says why.
-        pub fn emit_alone(ctx: *Ctx, name: []const u8, payload: []const u8) void {
+        pub fn emit_alone(ctx: *Ctx, name: []const u8, payload: sandboxed_plugins.Passed) void {
             std.debug.assert(name.len > 0);
             std.debug.assert(ctx.parent == null);
 
@@ -2581,7 +2780,7 @@ pub fn SDK(comptime registry: Registry) type {
             emit_event(ctx, .{
                 .operation_id = ctx.allocate_operation_id(),
                 .name = name,
-                .subject = payload,
+                .payload = payload,
             }, true);
 
             if (ctx.event_refusal) |refused| {
@@ -2672,7 +2871,10 @@ pub fn SDK(comptime registry: Registry) type {
             events.queue(ctx, .{
                 .operation_id = ctx.parent.?,
                 .name = name,
-                .subject = out,
+                // The answer written as JSON for the queue alone (`queue_answer`).
+                .payload = .{
+                    .json = out,
+                },
             });
         }
 
@@ -2766,6 +2968,8 @@ pub fn SDK(comptime registry: Registry) type {
                 std.debug.assert(event == .emitted);
 
                 const text = event.emitted.subject;
+                // Heard in `queue-run`, from the queue.
+                // JSON at the edge: the payload as `job_queue` stores it.
                 const payload = json_module.parse(Middleware.Payload, ctx.arena, text, .{
                     .ignore_unknown_fields = true,
                     .allocate = .alloc_always,
@@ -2899,10 +3103,7 @@ fn convert(comptime To: type, arena: std.mem.Allocator, from: anytype) Error!To 
             // An object whose keys come with the data (money as `publr.Money` on one side,
             // `operation.Json` on the other): copied through its JSON.
             if (comptime free_object(To) or free_object(From)) {
-                return json_module.parse(To, arena, try stringify(arena, from), .{
-                    .allocate = .alloc_always,
-                    .ignore_unknown_fields = true,
-                }) catch error.Invalid;
+                return free_converted(To, arena, from);
             }
 
             var to: To = undefined;
@@ -2942,6 +3143,145 @@ fn convert(comptime To: type, arena: std.mem.Allocator, from: anytype) Error!To 
     }
 }
 
+/// `from` as `To` where one side's keys come with the data (money, a value of the shape
+/// it holds): built or read as it lies where the other side lies by its fields, else
+/// through JSON.
+fn free_converted(comptime To: type, arena: std.mem.Allocator, from: anytype) Error!To {
+    const From = @TypeOf(from);
+    const Json = operation.Json;
+    const held = @import("server/sandboxed_plugins/held.zig");
+
+    comptime std.debug.assert(free_object(To) or free_object(From));
+
+    if (comptime To == Json and held.describable(From)) {
+        return Json.of(arena, from) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+        };
+    }
+
+    if (comptime From == Json and held.describable(To)) {
+        return from.as(To, arena) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+        };
+    }
+
+    if (comptime laid_fits(To) and laid_fits(From)) {
+        return relaid(To, arena, from);
+    }
+
+    const trees = @import("sdk/trees.zig");
+
+    return trees.read(To, arena, try trees.of(arena, from), true);
+}
+
+/// Whether a `Type` crosses as a value (`relaid`): every part of it described, none reading
+/// its own JSON.
+fn laid_fits(comptime Type: type) bool {
+    comptime {
+        std.debug.assert(@typeName(Type).len > 0);
+
+        const held = @import("server/sandboxed_plugins/held.zig");
+
+        return Type == std.json.Value or held.describable(Type);
+    }
+}
+
+/// `from` as `To` through the value form: built from `from`'s fields and read by `To`'s,
+/// with no text between.
+fn relaid(comptime To: type, arena: std.mem.Allocator, from: anytype) Error!To {
+    const made = operation.Json.of(arena, from) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
+
+    std.debug.assert(made.bytes.len > 0);
+
+    return made.as(To, arena) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
+}
+
+/// Whether `convert` copies a `From` into a `To`: the same type, or one whose parts it
+/// copies part by part.
+fn fits(comptime To: type, comptime From: type) bool {
+    comptime {
+        @setEvalBranchQuota(100_000);
+
+        std.debug.assert(@typeInfo(To) != .void);
+
+        if (To == From) {
+            return true;
+        }
+
+        const from = unwrapped(From);
+
+        return switch (@typeInfo(To)) {
+            .optional => |optional| fits(optional.child, from),
+            .pointer => |pointer| slice_fits(pointer, from),
+            .@"struct" => struct_fits(To, from),
+            .@"enum" => @typeInfo(From) == .@"enum",
+            .@"union" => @typeInfo(From) == .@"union",
+            .int => @typeInfo(From) == .int,
+            else => false,
+        };
+    }
+}
+
+/// `Type`, or what it holds when it is optional.
+fn unwrapped(comptime Type: type) type {
+    comptime {
+        std.debug.assert(@typeInfo(Type) != .void);
+
+        return if (@typeInfo(Type) == .optional) @typeInfo(Type).optional.child else Type;
+    }
+}
+
+fn slice_fits(comptime pointer: std.builtin.Type.Pointer, comptime From: type) bool {
+    comptime {
+        std.debug.assert(@typeInfo(From) != .void);
+
+        const slice = @typeInfo(From) == .pointer and @typeInfo(From).pointer.size == .slice;
+
+        if (pointer.size != .slice or !slice) {
+            return false;
+        }
+
+        return fits(pointer.child, @typeInfo(From).pointer.child);
+    }
+}
+
+fn struct_fits(comptime To: type, comptime From: type) bool {
+    comptime {
+        std.debug.assert(@typeInfo(To) == .@"struct");
+
+        if (@typeInfo(From) != .@"struct") {
+            return false;
+        }
+
+        const free = To == operation.Json or From == operation.Json or
+            free_object(To) or free_object(From);
+
+        if (free) {
+            return true;
+        }
+
+        const shape = @typeInfo(To).@"struct";
+
+        for (shape.field_names, shape.field_types, shape.field_attrs) |name, Field, attrs| {
+            const given = @hasField(From, name);
+
+            if (given and !fits(Field, @FieldType(From, name))) {
+                return false;
+            }
+
+            if (!given and attrs.defaultValue(Field) == null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
 /// Written as an object whose keys come with the data: `publr.Money`, `operation.Json`.
 fn free_object(comptime Type: type) bool {
     comptime std.debug.assert(@typeInfo(Type) != .void);
@@ -2953,6 +3293,7 @@ fn free_object(comptime Type: type) bool {
 }
 
 pub fn stringify(arena: std.mem.Allocator, value: anytype) Error![]const u8 {
+    // JSON at the edge: the shared writer; each caller of `stringify` is counted and says why.
     const text = std.json.Stringify.valueAlloc(arena, value, .{}) catch return error.OutOfMemory;
 
     std.debug.assert(text.len > 0);

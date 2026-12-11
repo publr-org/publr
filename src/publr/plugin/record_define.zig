@@ -1865,14 +1865,9 @@ fn cleared_names(
 
 /// Whether two values of a field are the same, as they are stored.
 fn same(ctx: anytype, left: anytype, right: anytype) Error!bool {
-    const arena = ctx.arena();
-    const Json = public_operation.Json;
-    const left_written = (Json.of(arena, left) catch return error.OutOfMemory).written();
-    const right_written = (Json.of(arena, right) catch return error.OutOfMemory).written();
+    _ = ctx;
 
-    std.debug.assert(left_written.len > 0);
-
-    return std.mem.eql(u8, left_written, right_written);
+    return @import("../equal.zig").deep(left, right);
 }
 
 /// What a transition answers: made, or waiting for a person.

@@ -180,7 +180,7 @@ fn entry_at(visit: Visit, handle: []const u8, slug: []const u8) !?PageContext.En
         .id = listed.records[0].id,
         .purpose = .edit,
     }) catch return null;
-    const document = try parsed(visit.arena, got.document.text);
+    const document = try got.document.tree(visit.arena);
 
     return try entry_of(visit.arena, handle, got.record.id, slug, got.record.title, document);
 }
@@ -220,7 +220,7 @@ fn own_entry(
             return null;
         }
 
-        base = try parsed(visit.arena, got.document.text);
+        base = try got.document.tree(visit.arena);
         title = got.record.title;
         saved_slug = got.record.slug;
     }
@@ -335,13 +335,6 @@ fn definition_of(ctx: *sdk.Ctx, handle: []const u8) ?Def {
     return got.definition;
 }
 
-fn parsed(arena: std.mem.Allocator, text: []const u8) !Value {
-    std.debug.assert(text.len > 0);
-    std.debug.assert(text.len <= fields.json_bytes_max * 64);
-
-    return std.json.parseFromSliceLeaky(Value, arena, text, .{});
-}
-
 /// The form read as the editor saves it, written over `base`: a field posted blank clears.
 fn overlaid(
     arena: std.mem.Allocator,
@@ -354,10 +347,7 @@ fn overlaid(
     std.debug.assert(def.handle.len > 0);
     std.debug.assert(base == .object);
 
-    const text = fields.decode.document_of(arena, known, zone, def.fields, form) orelse {
-        return error.Invalid;
-    };
-    const posted = try parsed(arena, text);
+    const posted = try fields.decode.value_of(arena, known, zone, def.fields, form);
     var document = try base.object.clone(arena);
 
     std.debug.assert(posted == .object);

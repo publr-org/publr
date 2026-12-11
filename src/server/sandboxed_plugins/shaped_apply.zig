@@ -73,9 +73,7 @@ pub fn answered(
 
     _ = try registry.SDK.dispatch(ctx, operations.Apply, .{
         .name = try ctx.arena.dupe(u8, applied_as),
-        .values = .{
-            .text = "[]",
-        },
+        .values = .example_of("[]"),
     });
 
     std.debug.assert(held.len > 0);

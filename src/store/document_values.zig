@@ -15,6 +15,9 @@ const Value = std.json.Value;
 const Row = document.Row;
 const Stored = document.Stored;
 const rows_max = document.rows_max;
+/// Rows most documents fit in: what a read of many records lays out for each before it
+/// reads them.
+const rows_expected: u32 = 16;
 
 pub const Error = db.Error || error{Invalid};
 
@@ -41,6 +44,12 @@ pub const Link = struct {
     target_status: []const u8,
 };
 pub const links_max: u32 = 10_000;
+
+/// Health's cases: open, and kept as they are.
+pub const HealthCounts = struct {
+    open: u32,
+    kept: u32,
+};
 /// Where a reading of the suspect links stands: after this target, holder and field. The
 /// empty key is before every link.
 pub const LinkKey = struct {
@@ -494,32 +503,53 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return rows.items;
         }
 
-        /// How many rows `read_many` reads for these records (`ids`, a JSON list) in `slot`.
-        fn count_many(connection: *db.Db, ids: []const u8, slot: []const u8) Error!u32 {
-            std.debug.assert(ids.len > 2);
-            std.debug.assert(slot.len > 0);
+        /// The names, without any another one starts with: its rows are in
+        /// that one's range already, and read once.
+        fn covering(
+            arena: std.mem.Allocator,
+            names: []const []const u8,
+        ) Error![]const []const u8 {
+            std.debug.assert(names.len < 1 << 16);
 
-            var select = try connection.prepare(
-                "SELECT count(*) FROM " ++ table ++ " WHERE record IN " ++
-                    "(SELECT value FROM json_each(?1)) AND slot = ?2",
-            );
-            defer select.finalize();
+            var kept: std.ArrayList([]const u8) = .empty;
 
-            try select.bind_text(1, ids);
-            try select.bind_text(2, slot);
+            for (names, 0..) |name, index| {
+                var covered = name.len == 0;
 
-            std.debug.assert(try select.step());
+                for (names, 0..) |other, at| {
+                    const shorter = other.len < name.len or (other.len == name.len and at < index);
 
-            return @intCast(select.read_int());
+                    if (shorter and std.mem.startsWith(u8, name, other)) {
+                        covered = true;
+                        break;
+                    }
+                }
+
+                if (!covered) {
+                    kept.append(arena, name) catch return error.OutOfMemory;
+                }
+            }
+
+            return kept.items;
         }
+
+        /// The rows of the fields `?3` names, each a range of the key: the
+        /// field's own rows and its parts' (`name.part`, `name@combination`, `name~lookup`),
+        /// sought record by record, never read past.
+        const fields_from = "FROM carray(?1) r CROSS JOIN carray(?3) n CROSS JOIN " ++
+            table ++ " v WHERE v.record = r.value AND v.slot = ?2 AND v.field >= n.value " ++
+            "AND v.field < n.value || x'ff'";
 
         /// The rows of many records' copies in `slot`, one query for a page of them:
         /// grouped by record, each record's in `field, ordinal` order.
+        /// With `fields`, only the rows of the fields it names (and of others whose names
+        /// start with one of them): what a reader of those fields alone needs.
         pub fn read_many(
             connection: *db.Db,
             arena: std.mem.Allocator,
             record_ids: []const []const u8,
             slot: []const u8,
+            fields: ?[]const []const u8,
         ) Error!Many {
             std.debug.assert(slot.len > 0);
             std.debug.assert(record_ids.len <= 1024);
@@ -531,20 +561,22 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 };
             }
 
-            const ids = std.json.Stringify.valueAlloc(arena, record_ids, .{}) catch {
-                return error.OutOfMemory;
-            };
-            // Counted first and laid once: a list grown in an arena keeps every outgrown copy.
-            const count = try count_many(connection, ids, slot);
-            var select = try connection.prepare(
+            const ids = record_ids;
+            const names = if (fields) |wanted| try covering(arena, wanted) else null;
+            var select = if (names == null) try connection.prepare(
                 "SELECT record, field, ordinal, value FROM " ++ table ++ " WHERE record IN " ++
-                    "(SELECT value FROM json_each(?1)) AND slot = ?2 " ++
+                    "(SELECT value FROM carray(?1)) AND slot = ?2 " ++
                     "ORDER BY record, field, ordinal",
-            );
+            ) else try connection.prepare("SELECT v.record, v.field, v.ordinal, v.value " ++
+                fields_from ++ " ORDER BY v.record, v.field, v.ordinal");
             defer select.finalize();
 
-            try select.bind_text(1, ids);
+            try select.bind_texts(1, ids);
             try select.bind_text(2, slot);
+
+            if (names) |kept| {
+                try select.bind_texts(3, kept);
+            }
 
             const Cell = struct {
                 record: []const u8,
@@ -552,17 +584,14 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 ordinal: i64,
                 value: db.Any,
             };
-            const records = try arena.alloc([]const u8, count);
-            const rows = try arena.alloc(Row, count);
-            var taken: u32 = 0;
+            // Room for as many rows a record as most documents have, laid once: a list grown
+            // in an arena keeps every outgrown copy, so it grows only past that.
+            const room = record_ids.len * @as(usize, rows_expected);
+            var records: std.ArrayList([]const u8) = try .initCapacity(arena, room);
+            var rows: std.ArrayList(Row) = try .initCapacity(arena, room);
 
             while (try select.step()) {
-                std.debug.assert(taken < rows_max * record_ids.len);
-
-                // A row written since the count is left out: what was counted is the page.
-                if (taken == count) {
-                    break;
-                }
+                std.debug.assert(rows.items.len < rows_max * record_ids.len);
 
                 const cell = try select.read(Cell, arena);
                 const stored: Stored = switch (cell.value) {
@@ -578,18 +607,17 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                     .blob, .null => unreachable,
                 };
 
-                records[taken] = cell.record;
-                rows[taken] = .{
+                records.append(arena, cell.record) catch return error.OutOfMemory;
+                rows.append(arena, .{
                     .field = cell.field,
                     .ordinal = cell.ordinal,
                     .value = stored,
-                };
-                taken += 1;
+                }) catch return error.OutOfMemory;
             }
 
             return .{
-                .records = records[0..taken],
-                .rows = rows[0..taken],
+                .records = records.items,
+                .rows = rows.items,
             };
         }
 
@@ -761,14 +789,17 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return (try select.read(Found, arena)).value;
         }
 
-        /// The pointers that may be broken (at a record in the trash, gone for good, or of
-        /// another type than the field's; holders in the trash and pointers at users left
-        /// out), in the order of their target, holder and field: the next `limit` after
-        /// `after`, for a reading that goes through them in pages.
+        /// The broken pointers, in the order of their target, holder and field: the next
+        /// `limit` after `after`, for a reading that goes through them in pages. A pointer is
+        /// broken when its target is in the trash or gone for good, or when a record of its
+        /// holder's type may not reach its target's: `unshared` lists those pairs, as
+        /// `"<holder type id> <target type id>"`. Holders in the trash and pointers at users
+        /// are left out.
         pub fn suspect_links(
             connection: *db.Db,
             arena: std.mem.Allocator,
             after: LinkKey,
+            unshared: []const []const u8,
             limit: u32,
         ) db.Error![]Link {
             std.debug.assert(limit > 0 and limit <= links_max);
@@ -789,7 +820,8 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                     "AND (m.id IS NULL OR m.status = 'trashed') " ++
                     "AND h.status <> 'trashed' AND v.value NOT IN (SELECT id FROM users) " ++
                     "AND (t.id IS NULL OR t.status = 'trashed' " ++
-                    "OR t.type_id <> v.type_id) AND (v.value, v.record, v.field) > (?1, ?2, ?3) " ++
+                    "OR v.type_id || ' ' || t.type_id IN carray(?5)) " ++
+                    "AND (v.value, v.record, v.field) > (?1, ?2, ?3) " ++
                     "ORDER BY v.value, v.record, v.field LIMIT ?4",
             );
             defer select.finalize();
@@ -798,6 +830,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             try select.bind_text(2, after.holder);
             try select.bind_text(3, after.field);
             try select.bind_int(4, limit);
+            try select.bind_texts(5, unshared);
 
             var found: std.ArrayList(Link) = .empty;
 
@@ -810,6 +843,68 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             }
 
             return found.items;
+        }
+
+        /// What Health counts: its cases (the broken pointers at one target, by the app of
+        /// their holders when that decides it), those kept as they are and the rest; one
+        /// statement. `unshared` as for `suspect_links`; `apps` each type in an app, as
+        /// `"<type id> <app>"`. A kept case counts as kept while its reason and its number of
+        /// holders are the ones it was kept with.
+        pub fn health_counts(
+            connection: *db.Db,
+            arena: std.mem.Allocator,
+            unshared: []const []const u8,
+            apps: []const []const u8,
+        ) db.Error!HealthCounts {
+            std.debug.assert(connection.transaction_depth <= 8);
+            std.debug.assert(apps.len <= unshared.len + apps.len);
+
+            const documents = tables.documents;
+            const terms = tables_module.terms.documents;
+            var select = try connection.prepare(
+                "WITH links AS (SELECT DISTINCT v.value AS target, v.record AS holder, " ++
+                    "CASE WHEN t.id IS NULL AND m.id IS NULL THEN 'gone' " ++
+                    "WHEN coalesce(t.status, m.status) = 'trashed' THEN 'deleted' " ++
+                    "ELSE 'not_shared' END AS reason, " ++
+                    "CASE WHEN t.status <> 'trashed' THEN coalesce((SELECT " ++
+                    "substr(a.value, length(v.type_id) + 2) FROM carray(?2) a " ++
+                    "WHERE substr(a.value, 1, length(v.type_id) + 1) = v.type_id || ' '), " ++
+                    "'') ELSE '' END AS app " ++
+                    "FROM " ++ table ++ " v " ++
+                    "JOIN " ++ documents ++ " h ON h.id = v.record " ++
+                    "LEFT JOIN " ++ documents ++ " t ON t.id = v.value " ++
+                    "LEFT JOIN " ++ terms ++ " m ON m.id = v.value " ++
+                    "WHERE v.slot IN ('live', 'pending') AND v.kind = 'ref' " ++
+                    "AND (m.id IS NULL OR m.status = 'trashed') " ++
+                    "AND h.status <> 'trashed' AND v.value NOT IN (SELECT id FROM users) " ++
+                    "AND h.type_id IN (SELECT id FROM content_types) " ++
+                    "AND (t.id IS NULL OR t.status = 'trashed' " ++
+                    "OR v.type_id || ' ' || t.type_id IN carray(?1))) " ++
+                    "SELECT count(*) FILTER (WHERE k.target IS NULL), count(k.target) " ++
+                    "FROM (SELECT target, app, min(reason) AS reason, " ++
+                    "count(DISTINCT holder) AS holders FROM links GROUP BY target, app) c " ++
+                    "LEFT JOIN health_kept k ON k.target = c.target AND k.app = c.app " ++
+                    "AND k.reason = c.reason AND k.holders = c.holders",
+            );
+            defer select.finalize();
+
+            try select.bind_texts(1, unshared);
+            try select.bind_texts(2, apps);
+
+            const stepped = try select.step();
+
+            std.debug.assert(stepped);
+
+            const Counted = struct {
+                open: i64,
+                kept: i64,
+            };
+            const row = try select.read(Counted, arena);
+
+            return .{
+                .open = @intCast(row.open),
+                .kept = @intCast(row.kept),
+            };
         }
 
         /// One document's pointers at a target removed, in every slot: how many.

@@ -546,7 +546,6 @@ back and drops the entry.
 
 Index: `(removed_at)`.
 
-
 ## `health_kept`
 
 Health's "Keep as is": a broken reference someone chose to leave. Everything else
@@ -1002,6 +1001,17 @@ clock. Deleting the record removes its rows.
 Unique `(target, who)`: one row per record and who, its status changed in place. Index
 `access_who (who, status)`: one person's or role's rows.
 
+## `type_access`
+
+Who each content type is open to by default: its definition's `access` list as rows, kept by
+triggers on `content_types` whenever a definition is written. A read finds a type's default
+here, by index, instead of reading the definition for each record.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `type_id` | text, references `content_types` | The type; cascades on delete |
+| `who` | text | One entry of its `access` list (`role:member`, `field:owner`, `rule:<name>`) |
+
 ## `access_answers`
 
 What a plugin's static rule answered about a record: whether it opens it to every visitor.
@@ -1436,3 +1446,24 @@ as JSON. Document values stay with their owning entity.
 Schema writes update the owner and its field group in one transaction. A one-time transaction
 on database open moves existing inline fields and legacy custom-field settings into this table;
 record values and owner IDs are preserved. The API still returns a complete definition with fields.
+
+## `schema_generation`
+
+One row, raised by triggers on every write to `content_types`, `field_groups`,
+`taxonomies`, `settings` and `sandboxed_plugins`, whichever process makes it. A process that
+keeps decoded definitions from request to request reads them again only when it changed.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | integer | Always 1 |
+| `n` | integer | The generation |
+
+## `activity_units`
+
+Each activity entry's units as rows, filled by a trigger as the entry is written: a filter
+by unit reads this index, never every entry's `units` list.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `unit` | text | One unit the entry names |
+| `activity` | integer, references `activity` | The entry |

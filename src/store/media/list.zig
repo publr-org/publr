@@ -56,6 +56,7 @@ const Leave = enum { nothing, folder, date };
 const Bind = union(enum) {
     text: []const u8,
     int: i64,
+    texts: []const []const u8,
 };
 
 const Where = struct {
@@ -89,6 +90,7 @@ const Where = struct {
             switch (bind) {
                 .text => |text| try statement.bind_text(@intCast(index), text),
                 .int => |number| try statement.bind_int(@intCast(index), number),
+                .texts => |texts| try statement.bind_texts(@intCast(index), texts),
             }
         }
     }
@@ -415,7 +417,7 @@ pub fn term_counts(
     arena: std.mem.Allocator,
     filter: Filter,
     classification: Classification,
-    terms: []const u8,
+    terms: []const []const u8,
 ) ![]const TermCount {
     std.debug.assert(filter.tags.len <= tags_max);
     std.debug.assert(filter.search.len <= search_len_max);
@@ -424,8 +426,8 @@ pub fn term_counts(
     const field = if (classification == .folders) "media_folders" else "media_tags";
     var where = try where_of(arena, filter, leave);
 
-    try where.add(arena, "c.term IN (SELECT value FROM json_each(?N))", .{
-        .text = terms,
+    try where.add(arena, "c.term IN carray(?N)", .{
+        .texts = terms,
     });
     const sql = try std.fmt.allocPrint(
         arena,

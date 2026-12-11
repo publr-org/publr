@@ -77,12 +77,9 @@ const Kept = struct {
             return error.Denied;
         }
 
-        const text = try std.json.Stringify.valueAlloc(open.arena, value, .{});
-        const parsed = std.json.parseFromSliceLeaky(Value, open.arena, text, .{}) catch {
-            return error.Invalid;
-        };
+        const made = try @import("operation/json.zig").Laid.of(open.arena, value);
 
-        return extended.set(id, name, parsed);
+        return extended.set(id, name, try made.tree(open.arena));
     }
 
     /// `name` on the row `id`, whoever's: core's own, a field a plugin stores on the type.

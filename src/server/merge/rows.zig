@@ -127,6 +127,22 @@ pub fn read(
     return found[0];
 }
 
+/// A record's or a term's rows as core answered them (`{"<table>":[...],...}`), read where
+/// the answer lies: for what reads a row or two, with no text between.
+pub fn read_tree(ctx: *Ctx, arena: std.mem.Allocator, kind: Kind, id: []const u8) !std.json.Value {
+    std.debug.assert(kind == .record or kind == .term);
+    std.debug.assert(id.len > 0);
+
+    const got = try (try reader(ctx)).call(Get, .{
+        .kind = @tagName(kind),
+        .ids = &.{id},
+    });
+
+    std.debug.assert(got.units.len == 1);
+
+    return got.units[0].rows.tree(arena);
+}
+
 /// Each key's rows, as `read` answers one: one `project.get` for them all.
 pub fn read_many(
     ctx: *Ctx,
@@ -173,7 +189,7 @@ pub fn read_many(
             continue;
         }
 
-        slot.* = try split(arena, tables, got.units[next].rows.text);
+        slot.* = try split(arena, tables, (try got.units[next].rows.to_text(arena)));
         next += 1;
     }
 

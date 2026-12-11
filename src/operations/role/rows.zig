@@ -110,10 +110,7 @@ pub fn roots_of(ctx: *Ctx, name: []const u8) Error![]const Root {
     std.debug.assert(role.valid_name(name));
     std.debug.assert(ctx.now_ms >= 0);
 
-    const one = [_][]const u8{name};
-    const keys = std.json.Stringify.valueAlloc(ctx.arena, &one, .{}) catch {
-        return error.OutOfMemory;
-    };
+    const keys = ctx.arena.dupe([]const u8, &.{name}) catch return error.OutOfMemory;
     const roots = ctx.arena.alloc(Root, 2) catch return error.OutOfMemory;
 
     roots[0] = .{

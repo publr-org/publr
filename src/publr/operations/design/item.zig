@@ -77,6 +77,36 @@ pub const Item = struct {
         try json.endObject();
     }
 
+    /// The card as `jsonStringify` writes it, its id left out, built straight into a value
+    /// (`builder`: a `free_builder.Builder`): a record's document, no text between.
+    pub fn laid(item: Item, builder: anytype) !void {
+        std.debug.assert(item.kind.len > 0);
+
+        try builder.begin_map();
+        try builder.key("kind");
+        try builder.text(item.kind);
+        try builder.key("x");
+        try builder.float(item.across);
+        try builder.key("y");
+        try builder.float(item.down);
+        try builder.key("w");
+        try builder.float(item.width);
+
+        if (item.height) |height| {
+            try builder.key("h");
+            try builder.float(height);
+        }
+
+        inline for (texts ++ lists ++ numbers ++ flags) |name| {
+            if (@field(item, name)) |held| {
+                try builder.key(name);
+                try laid_value(builder, held);
+            }
+        }
+
+        try builder.end();
+    }
+
     pub fn jsonParse(
         allocator: std.mem.Allocator,
         source: anytype,
@@ -286,4 +316,26 @@ test "a font card keeps its weight, a variable font's range and its italic" {
         "{\"kind\":\"font\",\"italic\":\"yes\"}",
         .{},
     ));
+}
+
+fn laid_value(builder: anytype, held: anytype) !void {
+    const Held = @TypeOf(held);
+
+    comptime std.debug.assert(@typeInfo(Held) != .optional);
+
+    switch (Held) {
+        []const u8 => try builder.text(held),
+        f64 => try builder.float(held),
+        bool => try builder.boolean(held),
+        []const []const u8 => {
+            try builder.begin_list();
+
+            for (held) |each| {
+                try builder.text(each);
+            }
+
+            try builder.end();
+        },
+        else => @compileError("a card field of an unknown kind"),
+    }
 }

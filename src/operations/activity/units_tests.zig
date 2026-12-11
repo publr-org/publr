@@ -11,6 +11,7 @@ const model_content_type = @import("../../model/content_type.zig");
 const custom_fields = @import("../custom_fields.zig");
 const record = @import("../record.zig");
 const Put = @import("../project/put.zig").Put;
+const Json = @import("../../publr/operation.zig").Json;
 
 const SDK = registry.SDK;
 const stored_rows = store.stored_rows;
@@ -83,9 +84,7 @@ test "activity: project.put lists what it put in its order, before what landing 
     });
     const created = try SDK.dispatch(&system, record.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"One\"}",
-        },
+        .document = .example_of("{\"title\":\"One\"}"),
     });
     _ = try SDK.dispatch(&system, record.Publish, .{
         .id = created.id,
@@ -115,16 +114,12 @@ test "activity: project.put lists what it put in its order, before what landing 
             .{
                 .kind = "record",
                 .id = created.id,
-                .rows = .{
-                    .text = "{}",
-                },
+                .rows = .example_of("{}"),
             },
             .{
                 .kind = "content_type",
                 .id = note.id,
-                .rows = .{
-                    .text = "{}",
-                },
+                .rows = .example_of("{}"),
             },
         },
     });
@@ -134,16 +129,12 @@ test "activity: project.put lists what it put in its order, before what landing 
             .{
                 .kind = "content_type",
                 .id = note.id,
-                .rows = .{
-                    .text = type_rows,
-                },
+                .rows = try Json.from_text(std.heap.page_allocator, type_rows),
             },
             .{
                 .kind = "record",
                 .id = created.id,
-                .rows = .{
-                    .text = record_rows,
-                },
+                .rows = try Json.from_text(std.heap.page_allocator, record_rows),
             },
         },
     });
@@ -168,18 +159,14 @@ test "activity: a record's own writes and a move over many, each record by its i
 
     const one = try SDK.dispatch(&system, record.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"One\"}",
-        },
+        .document = .example_of("{\"title\":\"One\"}"),
     });
     _ = try SDK.dispatch(&system, record.Publish, .{
         .id = one.id,
     });
     const two = try SDK.dispatch(&system, record.Create, .{
         .type = "note",
-        .document = .{
-            .text = "{\"title\":\"Two\"}",
-        },
+        .document = .example_of("{\"title\":\"Two\"}"),
     });
     const one_unit = try std.fmt.allocPrint(system.arena, "record:{s}", .{one.id});
     const two_unit = try std.fmt.allocPrint(system.arena, "record:{s}", .{two.id});
@@ -189,9 +176,7 @@ test "activity: a record's own writes and a move over many, each record by its i
     // A save that changes nothing names nothing; one that parks an edit names the record.
     const same = try SDK.dispatch(&system, record.Save, .{
         .id = one.id,
-        .document = .{
-            .text = "{\"title\":\"One\"}",
-        },
+        .document = .example_of("{\"title\":\"One\"}"),
     });
 
     try std.testing.expectEqualStrings("unchanged", same.outcome);
@@ -199,9 +184,7 @@ test "activity: a record's own writes and a move over many, each record by its i
 
     const parked = try SDK.dispatch(&system, record.Save, .{
         .id = one.id,
-        .document = .{
-            .text = "{\"title\":\"One, edited\"}",
-        },
+        .document = .example_of("{\"title\":\"One, edited\"}"),
     });
 
     try std.testing.expectEqualStrings("changes_saved", parked.outcome);

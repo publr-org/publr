@@ -127,6 +127,7 @@ pub fn state(io: std.Io, arena: std.mem.Allocator, out: []const u8) !State {
 
     if (try read_side(io, arena, out, made_suffix)) |text| {
         return .{
+            // JSON at the edge: the pack process's `<out>.made` file, read from disk.
             .made = try std.json.parseFromSliceLeaky(Made, arena, text, .{
                 .ignore_unknown_fields = true,
                 .allocate = .alloc_always,
@@ -277,6 +278,7 @@ pub fn run(
         try write_side(init.io, arena, asked.out, failed_suffix, @errorName(err));
         return 1;
     };
+    // JSON at the edge: what the pack made, in its `<out>.made` file and on stdout.
     const text = try std.json.Stringify.valueAlloc(arena, made, .{});
 
     try write_side(init.io, arena, asked.out, made_suffix, text);

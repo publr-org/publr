@@ -7,11 +7,13 @@ const std = @import("std");
 const registry = @import("../../server/registry.zig");
 const record_operations = @import("../../operations/record.zig");
 const identity_module = @import("../rest/identity.zig");
-const json = @import("../../lib/json.zig");
 const context_module = @import("context.zig");
 const changes = @import("../../operations/project/changes.zig");
 const media_view = @import("../../operations/media/view.zig");
 const job_calls = @import("job_calls.zig");
+const Json = @import("../../publr/operation.zig").Json;
+const tree_writer = @import("../../publr/json_tree_writer.zig");
+const Ctx = @import("../../sdk/context.zig").Ctx;
 
 const Context = context_module.Context;
 const Entry = Context.Entry;
@@ -69,18 +71,19 @@ pub fn find_records(
     const entries = try ctx.arena.alloc(Entry, listed.records.len);
 
     for (listed.records, listed.documents, entries) |row, text, *out| {
-        out.* = try ctx.adopt(row, text.text);
+        out.* = try ctx.adopt(row, text);
     }
 
     return entries;
 }
 
-/// `query(groq, params)`: a GROQ query as the page's reader, its answer as JSON. A static
-/// page depends on every record (and every term, when it may read some) then: any change
-/// rebuilds it. A query the engine refuses fails the render, saying why.
-pub fn run_query(ctx: *const Context, groq: []const u8, params: []const u8) ![]const u8 {
+/// `query(groq, params)`: a GROQ query as the page's reader, its answer as a tree, the
+/// parameters as the page's script handed them over. A static page depends on every record
+/// (and every term, when it may read some) then: any change rebuilds it. A query the engine
+/// refuses fails the render, saying why.
+pub fn run_query(ctx: *const Context, groq: []const u8, params: std.json.Value) !std.json.Value {
     std.debug.assert(groq.len > 0);
-    std.debug.assert(params.len > 0);
+    std.debug.assert(params != .number_string);
 
     if (ctx.deps) |deps| {
         deps.record_key(changes.all_records_key);
@@ -89,9 +92,7 @@ pub fn run_query(ctx: *const Context, groq: []const u8, params: []const u8) ![]c
     var sdk_ctx = ctx.sdk_context();
     const answered = registry.SDK.dispatch(&sdk_ctx, record_operations.Query, .{
         .query = groq,
-        .params = .{
-            .text = params,
-        },
+        .params = try Json.from_tree(ctx.arena, params),
     }) catch |err| {
         const message = if (sdk_ctx.failure) |failure| failure.message else @errorName(err);
 
@@ -100,12 +101,12 @@ pub fn run_query(ctx: *const Context, groq: []const u8, params: []const u8) ![]c
         return error.QueryRefused;
     };
 
-    return answered.result.text;
+    return answered.result.tree(ctx.arena);
 }
 
-/// `media(id)`: the file a media field names, as JSON (its address, alt text, size), or
+/// `media(id)`: the file a media field names, as a tree (its address, alt text, size), or
 /// null when there is none the visitor may see.
-pub fn media(ctx: *const Context, id: []const u8) !?[]const u8 {
+pub fn media(ctx: *const Context, id: []const u8) !?std.json.Value {
     std.debug.assert(id.len <= std.math.maxInt(u32));
     std.debug.assert(ctx.app.spec.name.len > 0);
 
@@ -128,15 +129,16 @@ pub fn media(ctx: *const Context, id: []const u8) !?[]const u8 {
         else => return err,
     };
 
-    return try std.json.Stringify.valueAlloc(sdk_ctx.arena, viewed, .{});
+    return try tree_writer.of(sdk_ctx.arena, viewed);
 }
 
 /// `call(name, input)`: a plugin's read made with `publr.operation.define`, installed or built
 /// in, as the visitor for the app; a built-in operation that allows frontmatter calls; or a
 /// plugin's job that answers (`job_calls.zig`). Its output is the entry's `data`, `state`
 /// `answered`; a refusal reads `failed` with its words; a job not answered yet `pending`.
-pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) !Entry {
+pub fn call_with(ctx: *const Context, operation: []const u8, input: std.json.Value) !Entry {
     std.debug.assert(operation.len > 0);
+    std.debug.assert(input != .number_string);
     std.debug.assert(ctx.project.connection.transaction_depth == 0);
 
     var blank = try ctx.reference(&.{});
@@ -152,11 +154,9 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
         return blank;
     }
 
-    const given = if (input.len > 0) input else "{}";
-
     // A job that answers: queued for this visitor, its answer followed until it comes.
     if (job_calls.find(ctx, name)) |found| {
-        return job_calls.wait(ctx, found, given);
+        return job_calls.wait(ctx, found, input);
     }
 
     if (!try callable(ctx, name)) {
@@ -184,13 +184,16 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
     var result = blank;
 
     // A refusal reads as `failed`, its words as `error`.
-    const output = registry.SDK.call_json(&sdk_ctx, name, given) catch |err| {
+    const document = call_tree(&sdk_ctx, name, input) catch |err| {
+        if (err == error.OutOfMemory) {
+            return err;
+        }
+
         result.state = "failed";
         result.failure = if (sdk_ctx.failure) |failure| failure.message else @errorName(err);
 
         return result;
     };
-    const document = json.parse(std.json.Value, ctx.arena, output, .{}) catch return blank;
 
     if (document != .object) {
         return blank;
@@ -203,6 +206,16 @@ pub fn call_with(ctx: *const Context, operation: []const u8, input: []const u8) 
     result.state = "answered";
 
     return result;
+}
+
+/// What the operation `name` answers to `input`, as a tree. A read compiled in is
+/// dispatched with its input read from the tree, an input field it does not know refused,
+/// and its answer built as the tree its JSON would read back to: no JSON either way.
+fn call_tree(sdk_ctx: *Ctx, name: []const u8, input: std.json.Value) !std.json.Value {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(sdk_ctx.app.len > 0);
+
+    return registry.SDK.call_tree(sdk_ctx, name, input);
 }
 
 /// `app.cart.view` names `cart.view`, its address and its name the same operation.

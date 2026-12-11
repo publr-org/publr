@@ -10,6 +10,7 @@ const sdk = @import("../../../sdk.zig");
 const registry = @import("../../../server/registry.zig");
 const model = @import("../../../model.zig");
 const records = @import("../../record.zig");
+const Json = @import("../../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -24,22 +25,21 @@ pub fn with_members(
     ctx: *Ctx,
     granted: *const Grant,
     record: records.Record,
-    text: []const u8,
-) Error![]const u8 {
+    document: *Value,
+) Error!void {
     std.debug.assert(record.id.len > 0);
     std.debug.assert(granted.allows());
 
-    const row = try records.domain.definition.find(ctx, record.type) orelse return text;
+    const row = try records.domain.definition.find(ctx, record.type) orelse return;
 
     if (!has_virtual(row.def.fields)) {
-        return text;
+        return;
     }
 
     const arena = ctx.arena;
-    var document = try parse(arena, text);
 
-    if (document != .object) {
-        return text;
+    if (document.* != .object) {
+        return;
     }
 
     for (row.def.fields) |def| {
@@ -53,27 +53,23 @@ pub fn with_members(
             return error.OutOfMemory;
         };
     }
-
-    return std.json.Stringify.valueAlloc(arena, document, .{}) catch error.OutOfMemory;
 }
 
 /// Before a save: each virtual field the document gives, its difference written into the
 /// records it lists or no longer lists.
-pub fn apply(ctx: *Ctx, granted: *const Grant, id: []const u8, text: []const u8) Error!void {
+pub fn apply(ctx: *Ctx, granted: *const Grant, id: []const u8, given: Value) Error!void {
     std.debug.assert(id.len > 0);
     std.debug.assert(granted.allows());
 
     const arena = ctx.arena;
-    // A document that does not read is refused: a save never goes on with its virtual
-    // fields left unwritten.
-    const given = try parse(arena, text);
 
     if (given != .object) {
         return;
     }
 
-    const got = try records.domain.crud.get(ctx, granted, id, .edit, null);
-    const row = try records.domain.definition.find(ctx, got.record.type) orelse return;
+    // Only the record's type is wanted here: read from its row, never its whole document.
+    const loaded = try records.domain.access.load(ctx, id, granted) orelse return error.NotFound;
+    const row = try records.domain.definition.find(ctx, loaded.type_id) orelse return;
 
     for (row.def.fields) |def| {
         if (!is_referenced_by(def)) {
@@ -146,7 +142,7 @@ fn repoint(
         return error.Invalid;
     }
 
-    const fields = try parse(arena, got.document.text);
+    const fields = try got.document.tree(arena);
     const held: Value = if (fields == .object) fields.object.get(def.options.via) orelse
         .null else .null;
     const next = try moved(arena, held, (try reference_of(ctx, def)).many, parent, move);
@@ -154,17 +150,11 @@ fn repoint(
 
     change.put(arena, def.options.via, next) catch return error.OutOfMemory;
 
-    const document = std.json.Stringify.valueAlloc(arena, Value{
-        .object = change,
-    }, .{}) catch {
-        return error.OutOfMemory;
-    };
-
     const saved = try registry.SDK.dispatch(ctx, records.Save, .{
         .id = child,
-        .document = .{
-            .text = document,
-        },
+        .document = try Json.from_tree(arena, .{
+            .object = change,
+        }),
     });
 
     // A live child joins or leaves at once, not as a pending change waiting for its own
@@ -295,7 +285,7 @@ fn points_here(
 
     // A record that does not read is an error, never "not a member": the list would drop it,
     // and saving that list unlinks it.
-    const fields = try parse(ctx.arena, got.document.text);
+    const fields = try got.document.tree(ctx.arena);
 
     if (fields != .object) {
         return false;
@@ -426,14 +416,4 @@ fn has_virtual(fields: []const model.field.Def) bool {
     }
 
     return false;
-}
-
-/// A document as a value: out of memory stays so, anything else that does not read is
-/// `Invalid`.
-fn parse(arena: std.mem.Allocator, text: []const u8) Error!Value {
-    std.debug.assert(text.len <= std.math.maxInt(u32));
-
-    return std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
-    };
 }

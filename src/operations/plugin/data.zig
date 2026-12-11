@@ -502,6 +502,7 @@ const Group = struct {
 fn group_of(ctx: *Ctx, text: []const u8) ?Group {
     std.debug.assert(text.len > 0);
 
+    // JSON at the edge: a custom field group's definition as stored.
     return std.json.parseFromSliceLeaky(Group, ctx.arena, text, .{
         .ignore_unknown_fields = true,
     }) catch null;
@@ -531,12 +532,10 @@ fn handle_of(key: []const u8) []const u8 {
     return key[colon + 1 ..];
 }
 
-fn quoted(ctx: *Ctx, value: []const u8) Error![]const u8 {
+fn quoted(ctx: *Ctx, value: []const u8) Error![]const []const u8 {
     std.debug.assert(value.len > 0);
 
-    const one = [_][]const u8{value};
-
-    return std.json.Stringify.valueAlloc(ctx.arena, &one, .{}) catch error.OutOfMemory;
+    return ctx.arena.dupe([]const u8, &.{value}) catch error.OutOfMemory;
 }
 
 fn has(keys: []const []const u8, key: []const u8) bool {

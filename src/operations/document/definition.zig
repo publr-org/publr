@@ -143,6 +143,31 @@ pub fn Of(comptime Domain: type) type {
             }) catch "";
 
             const cache = ctx.definitions orelse return find_uncached(ctx, handle_or_id);
+
+            // Kept from request to request while the schema stays as it was: decoded once.
+            if (key.len > 0) {
+                if (cache.lasting_get(key)) |kept| {
+                    const found: *const Row = @ptrCast(@alignCast(kept));
+
+                    return found.*;
+                }
+
+                if (cache.lasting_memory()) |lasting| {
+                    var reading = ctx.*;
+
+                    reading.arena = lasting;
+                    defer ctx.next_operation_id = reading.next_operation_id;
+
+                    const expanded = try find_uncached(&reading, handle_or_id) orelse return null;
+                    const kept = lasting.create(Row) catch return error.OutOfMemory;
+
+                    kept.* = expanded;
+                    cache.lasting_put(key, kept);
+
+                    return expanded;
+                }
+            }
+
             // A read on the scratch or on the calls' scratch (children read within a query's
             // page) keeps what it decodes in the request's arena all the same.
             const arena = cache.arena_for(ctx.arena, ctx.scratch_set_aside) orelse
@@ -378,11 +403,7 @@ pub fn Of(comptime Domain: type) type {
             // The flow as read back unchanged keeps the stored one: what other plugins and
             // the site's changes lay over it is never copied in.
             if (try find(ctx, handle_or_id)) |read| {
-                const options: std.json.Stringify.Options = .{};
-                const posted = std.json.Stringify.valueAlloc(ctx.arena, def.flow, options);
-                const shown = std.json.Stringify.valueAlloc(ctx.arena, read.def.flow, options);
-
-                if (std.mem.eql(u8, posted catch "", shown catch "-")) {
+                if (@import("../../publr/equal.zig").deep(def.flow, read.def.flow)) {
                     def.flow = row.def.flow;
                 }
             }
@@ -614,7 +635,7 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(ctx.db.transaction_depth >= 1);
 
             const names = definitions.names;
-            const key = std.fmt.allocPrint(ctx.arena, "[\"{s}\"]", .{id}) catch {
+            const key = ctx.arena.dupe([]const u8, &.{id}) catch {
                 return error.OutOfMemory;
             };
             const of_type: store.trash_copy.Root = .{

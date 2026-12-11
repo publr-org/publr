@@ -15,6 +15,7 @@ const trash = @import("../trash.zig");
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
 const Error = sdk.Error;
+const Json = sdk.operation.Json;
 const Scratch = sdk.Scratch;
 const stored_rows = store.stored_rows;
 const records = record_operations.domain.lifecycle;
@@ -65,7 +66,7 @@ pub const Put = struct {
 
             // A file removed goes to the trash as `media.delete` puts it there.
             if (was == .record and was.record.file != null) {
-                if (try removes(ctx.arena, unit.rows.text)) {
+                if (try removes(ctx.arena, unit.rows)) {
                     try media_edit.keep_in_trash(ctx, was.record.file.?);
                 }
             }
@@ -79,7 +80,7 @@ pub const Put = struct {
             const begun = working.begin(ctx);
             defer working.end(ctx);
 
-            const rows = unit.rows.text;
+            const rows = (try unit.rows.to_text(ctx.arena));
             const result = try stored_rows.put(ctx.db, ctx.arena, rows_shape, unit.id, rows);
 
             outcome.* = result.outcome;
@@ -163,6 +164,10 @@ pub const Working = struct {
 
 /// `value` with every text it holds copied into `arena`.
 fn kept_copy(comptime Kept: type, arena: std.mem.Allocator, value: Kept) Error!Kept {
+    if (Kept == std.json.Value) {
+        return tree_copy(arena, value);
+    }
+
     switch (@typeInfo(Kept)) {
         .optional => |optional| {
             const held = value orelse return null;
@@ -196,6 +201,51 @@ fn kept_copy(comptime Kept: type, arena: std.mem.Allocator, value: Kept) Error!K
         },
         .bool, .int, .void => return value,
         else => @compileError("no copy of " ++ @typeName(Kept)),
+    }
+}
+
+/// A document's tree with every text, list and object it holds copied into `arena`.
+fn tree_copy(arena: std.mem.Allocator, value: std.json.Value) Error!std.json.Value {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    switch (value) {
+        .string => |text| return .{
+            .string = try arena.dupe(u8, text),
+        },
+        .number_string => |digits| return .{
+            .number_string = try arena.dupe(u8, digits),
+        },
+        .array => |items| {
+            var copy = std.json.Array.initCapacity(arena, items.items.len) catch {
+                return error.OutOfMemory;
+            };
+
+            for (items.items) |item| {
+                copy.appendAssumeCapacity(try tree_copy(arena, item));
+            }
+
+            return .{
+                .array = copy,
+            };
+        },
+        .object => |object| {
+            var copy: std.json.ObjectMap = .empty;
+
+            copy.ensureTotalCapacity(arena, object.count()) catch return error.OutOfMemory;
+
+            var entries = object.iterator();
+
+            while (entries.next()) |entry| {
+                const key = try arena.dupe(u8, entry.key_ptr.*);
+
+                copy.putAssumeCapacity(key, try tree_copy(arena, entry.value_ptr.*));
+            }
+
+            return .{
+                .object = copy,
+            };
+        },
+        else => return value,
     }
 }
 
@@ -279,12 +329,10 @@ const Recorded = struct {
 };
 
 /// Whether the rows given remove the record: no row of its own.
-fn removes(arena: std.mem.Allocator, rows: []const u8) Error!bool {
-    std.debug.assert(rows.len > 0);
+fn removes(arena: std.mem.Allocator, rows: Json) Error!bool {
+    std.debug.assert(rows.bytes.len > 0);
 
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, rows, .{}) catch {
-        return error.Invalid;
-    };
+    const parsed = try rows.tree(arena);
 
     if (parsed != .object) {
         return error.Invalid;
@@ -351,6 +399,7 @@ fn handle_of(arena: std.mem.Allocator, own: []const u8) Error![]const u8 {
     const Row = struct {
         handle: []const u8,
     };
+    // JSON at the edge: the type's row as the database writes it out (canonical JSON).
     const rows = std.json.parseFromSliceLeaky([]const Row, arena, own, .{
         .ignore_unknown_fields = true,
     }) catch return error.Invalid;

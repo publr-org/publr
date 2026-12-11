@@ -46,7 +46,9 @@ pub const Query = struct {
     pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
         std.debug.assert(granted.allows());
 
-        if (in.query.len == 0 or in.query.len > 16 << 10 or in.params.text.len > 64 << 10) {
+        const params_len = in.params.bytes.len;
+
+        if (in.query.len == 0 or in.query.len > 16 << 10 or params_len > 64 << 10) {
             return error.Invalid;
         }
 
@@ -54,7 +56,7 @@ pub const Query = struct {
         ctx.depends_on(changes.all_records_key);
 
         const arena = ctx.arena;
-        const params = try params_of(arena, in.params.text);
+        const params = try params_of(arena, in.params);
         var source = try source_of(ctx, granted, in.perspective);
 
         source.trashed = in.trashed and source.live == null;
@@ -85,12 +87,16 @@ pub const Query = struct {
 
         source.expand = reads.expands();
         source.expand_fields = reads.expand_fields();
+        source.fields = if (reads.whole) null else reads.names;
 
         const answered = groq.run(arena, parsed, source.dataset(), &problem, options);
         const answer = answered catch |err| return refused(ctx, err, problem, source.refused_type);
-        const text = groq.values.to_json(arena, answer.value) catch return error.OutOfMemory;
+        // The answer as the value Publr hands on: written as JSON only by whoever sends it
+        // out (REST, the CLI), never here.
+        const free = @import("query_dataset/free_values.zig");
+        const made = try free.written(arena, answer.value);
 
-        if (text.len > answer_bytes_max) {
+        if (made.bytes.len > answer_bytes_max) {
             return ctx.fail(.{
                 .name = "TooLarge",
                 .status = 413,
@@ -102,7 +108,7 @@ pub const Query = struct {
 
         return .{
             .result = .{
-                .text = text,
+                .bytes = made.bytes,
             },
             .problems = problems,
         };
@@ -126,18 +132,18 @@ fn kept_of(ctx: *const Ctx, text: []const u8) ?*const groq.Prepared {
     return if (std.mem.eql(u8, prepared.text, text)) prepared else null;
 }
 
-fn params_of(arena: std.mem.Allocator, text: []const u8) Error!groq.values.Object {
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
-        return error.Invalid;
-    };
+/// The query's parameters, read from their value straight into GROQ's: no JSON between.
+fn params_of(arena: std.mem.Allocator, params: sdk.operation.Json) Error!groq.values.Object {
+    std.debug.assert(params.bytes.len > 0);
 
-    if (parsed != .object) {
+    const free = @import("query_dataset/free_values.zig");
+    const converted = free.read(arena, .{
+        .bytes = params.bytes,
+    }) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+
+    if (converted != .object) {
         return error.Invalid;
     }
-
-    const converted = groq.values.from_json(arena, parsed) catch return error.OutOfMemory;
-
-    std.debug.assert(converted == .object);
 
     return converted.object;
 }

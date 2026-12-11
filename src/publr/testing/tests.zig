@@ -113,9 +113,7 @@ test "a refused input's problems reach the test, each beside its field" {
     defer site.deinit();
 
     const Json = @import("../operation.zig").Json;
-    const blank: Json = .{
-        .text = "{}",
-    };
+    const blank: Json = .example_of("{}");
     const empty: [internal.many_max + 1]Json = @splat(blank);
     const keeper: Who = .{
         .plugin = .{

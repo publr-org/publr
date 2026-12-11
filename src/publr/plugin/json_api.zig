@@ -14,6 +14,7 @@ pub fn parse(
 ) error{ Invalid, OutOfMemory }!Shape {
     std.debug.assert(text.len <= std.math.maxInt(u32));
 
+    // JSON at the edge: `publr.json` reads a plugin's outside answers and own stored JSON.
     return wire_json.parse(Shape, arena, text, .{});
 }
 

@@ -103,8 +103,9 @@ pub fn run(
         return wire.error_of(status);
     }
 
+    // An entry that answered nothing hands back the empty value.
     const answered = invocation.answer orelse return .{
-        .json = "{}",
+        .laid = held_module.nothing,
     };
 
     defer {
@@ -194,6 +195,7 @@ fn place(
 
     switch (passed) {
         .json => |text| {
+            // JSON at the edge: an input that came as JSON text: an outside caller's, a job's.
             const tree = std.json.parseFromSliceLeaky(std.json.Value, scratch, text, .{}) catch {
                 return error.Invalid;
             };

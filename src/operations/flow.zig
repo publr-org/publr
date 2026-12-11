@@ -363,6 +363,7 @@ fn key_of(arena: std.mem.Allocator, handle: []const u8) Error![]const u8 {
 fn parsed(arena: std.mem.Allocator, text: []const u8) Error!flow.Changes {
     std.debug.assert(text.len > 0);
 
+    // JSON at the edge: the site's changes to a flow as their setting stores them.
     return std.json.parseFromSliceLeaky(flow.Changes, arena, text, .{
         .allocate = .alloc_always,
         .ignore_unknown_fields = true,
@@ -400,6 +401,7 @@ fn save(ctx: *Ctx, handle: []const u8, changes: flow.Changes) Error!Flow {
     std.debug.assert(handle.len > 0);
 
     const key = try key_of(ctx.arena, handle);
+    // JSON at the edge: the site's changes to a flow as their setting stores them.
     const text = std.json.Stringify.valueAlloc(ctx.arena, changes, .{}) catch {
         return error.OutOfMemory;
     };
@@ -658,9 +660,7 @@ const Testing = struct {
         var by = site.person("editor");
         const made = try registry_sdk().dispatch(&by, testing_record.Create, .{
             .type = "guestbook.entry",
-            .document = .{
-                .text = "{\"title\":\"Lovely\"}",
-            },
+            .document = .example_of("{\"title\":\"Lovely\"}"),
         });
 
         std.debug.assert(made.id.len > 0);
@@ -905,9 +905,7 @@ test "a site type on core's flow takes a status and a transition of its own" {
 
     const made = try SDK.dispatch(&admin, testing_record.Create, .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Hi\"}",
-        },
+        .document = .example_of("{\"title\":\"Hi\"}"),
     });
 
     try std.testing.expectEqualStrings("post.in_review", try site.moved(&admin, made.id, "review"));

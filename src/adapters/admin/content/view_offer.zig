@@ -37,9 +37,7 @@ pub fn of(session: *admin.Session, filters: Filters) Error!?Offer {
 /// filter by, a field meaning something within one type only.
 pub fn across_types() Offer {
     return .{
-        .query = .{
-            .text = "{}",
-        },
+        .query = .example_of("{}"),
         .layer = "core",
         .everyone = false,
         .title_field = "",
@@ -95,9 +93,13 @@ pub const across_default_columns = [_][]const u8{ "type", "slug", "status", "upd
 
 /// The view the offer starts at.
 pub fn start(arena: std.mem.Allocator, offer: Offer) Filters {
-    std.debug.assert(offer.query.text.len > 0);
+    std.debug.assert(offer.query.bytes.len > 0);
 
-    return model.view.decode(arena, offer.query.text) catch .{};
+    // Dropped error: an offer whose query cannot be written starts with no filters, as one
+    // that does not decode does.
+    const text = offer.query.to_text(arena) catch return .{};
+
+    return model.view.decode(arena, text) catch .{};
 }
 
 /// The view with only what the type offers: clauses on fields it filters by, with their

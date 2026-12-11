@@ -27,6 +27,7 @@ pub const SearchLookup = list_module.SearchLookup;
 pub const search_lookups_max = list_module.search_lookups_max;
 pub const Record = list_module.Record;
 pub const Match = list_module.Match;
+pub const Kept = list_module.Kept;
 
 /// A document's status and its type's handle: what a change to many needs to know.
 pub const Brief = struct {
@@ -58,6 +59,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
         const List = list_module.List(tables);
 
         pub const list = List.list;
+        pub const list_kept = List.list_kept;
         pub const count = List.count;
         pub const gather = List.gather;
         pub const gathered = List.gathered;
@@ -98,24 +100,23 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return id;
         }
 
-        /// Each of many documents' status and type, by a JSON array of ids; the ones gone
-        /// are left out.
+        /// Each of many documents' status and type, by their ids; the ones gone are left
+        /// out.
         pub fn briefs(
             connection: *db.Db,
             arena: std.mem.Allocator,
-            ids_json: []const u8,
+            asked_ids: []const []const u8,
         ) Error![]const Brief {
-            std.debug.assert(ids_json.len >= 2 and ids_json[0] == '[');
             std.debug.assert(table.len > 0);
 
             var select = try connection.prepare(
                 "SELECT r.id, r.status, t.handle FROM " ++ table ++ " r JOIN " ++
                     tables.definitions ++ " t ON t.id = r.type_id " ++
-                    "WHERE r.id IN (SELECT value FROM json_each(?1))",
+                    "WHERE r.id IN (SELECT value FROM carray(?1))",
             );
             defer select.finalize();
 
-            try select.bind_text(1, ids_json);
+            try select.bind_texts(1, asked_ids);
 
             var found: std.ArrayList(Brief) = .empty;
 
@@ -249,31 +250,31 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return current + 1;
         }
 
-        /// Many documents moved to `status` in one statement, each a version on; `ids_json`
-        /// and `applied_json` are JSON arrays of ids, the second the ones whose pending
-        /// changes went live with the move, so they are no longer changed.
+        /// Many documents moved to `status` in one statement, each a version on; `applied`
+        /// lists the ones whose pending changes went live with the move, so they are no
+        /// longer changed.
         pub fn set_status_many(
             connection: *db.Db,
-            ids_json: []const u8,
-            applied_json: []const u8,
+            moved_ids: []const []const u8,
+            applied: []const []const u8,
             status: []const u8,
             now_ms: i64,
             updated_by: ?[]const u8,
         ) Error!u32 {
-            std.debug.assert(ids_json.len >= 2 and ids_json[0] == '[');
+            std.debug.assert(moved_ids.len > 0);
             std.debug.assert(status.len > 0);
 
             var statement = try connection.prepare(
                 "UPDATE " ++ table ++ " SET status = ?3, version = version + 1, " ++
                     "updated_at = ?4, updated_by = ?5, changed = changed AND id NOT IN " ++
-                    "(SELECT value FROM json_each(?2)), " ++ trashed_many_set ++ ", " ++
+                    "(SELECT value FROM carray(?2)), " ++ trashed_many_set ++ ", " ++
                     requests_module.cleared_set ++
-                    " WHERE id IN (SELECT value FROM json_each(?1))",
+                    " WHERE id IN (SELECT value FROM carray(?1))",
             );
             defer statement.finalize();
 
-            try statement.bind_text(1, ids_json);
-            try statement.bind_text(2, applied_json);
+            try statement.bind_texts(1, moved_ids);
+            try statement.bind_texts(2, applied);
             try statement.bind_text(3, status);
             try statement.bind_int(4, now_ms);
             try statement.bind_optional_text(5, updated_by);

@@ -55,7 +55,7 @@ pub fn Helps(comptime Domain: type) type {
             }
 
             const row = try Domain.definition.find(ctx, in.type) orelse return error.NotFound;
-            const text = in.document.text;
+            const text = (try in.document.to_text(ctx.arena));
             const record = @import("../../lib/json.zig").parse(Value, ctx.arena, text, .{
                 .allocate = .alloc_always,
             }) catch return error.Invalid;

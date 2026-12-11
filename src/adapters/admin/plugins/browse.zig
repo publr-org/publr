@@ -200,7 +200,7 @@ fn internal(
 
     for (listed.records, rows) |item, *row| {
         row.* = .{
-            .title = try title_of_document(session.arena, item.document.text, item.id),
+            .title = title_of_document(try item.document.tree(session.arena), item.id),
             .href = "",
             .status = "",
             .changed = try changed_of(session, item.updated_at),
@@ -270,16 +270,9 @@ fn changed_of(session: *const Session, at_ms: i64) Error![]const u8 {
 }
 
 /// An internal record's own name: its document's `title`, else its `name`, else its id.
-fn title_of_document(arena: std.mem.Allocator, text: []const u8, id: []const u8) Error![]const u8 {
+fn title_of_document(parsed: std.json.Value, id: []const u8) []const u8 {
     std.debug.assert(id.len > 0);
 
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch |err| {
-        switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            // Dropped error: a document that does not read is named by its id.
-            else => return id,
-        }
-    };
     const object = switch (parsed) {
         .object => |object| object,
         else => return id,

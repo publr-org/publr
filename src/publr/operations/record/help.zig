@@ -33,9 +33,7 @@ pub const Helps = struct {
     pub const example_signed_in = true;
     pub const example: In = .{
         .type = "post",
-        .document = .{
-            .text = "{\"title\":\"Hello\"}",
-        },
+        .document = .example_of("{\"title\":\"Hello\"}"),
     };
     pub const example_out: Out = .{
         .helps = &.{},

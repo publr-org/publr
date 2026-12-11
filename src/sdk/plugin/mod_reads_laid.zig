@@ -1,9 +1,11 @@
-//! How an installed plugin's module keeps the reads a modifier notes (`mod_reads.zig`):
-//! what was asked stays the struct it is, the question goes to Publr laid out, and the
-//! answer is kept as the struct Publr laid out. A read is told from another by its input's
-//! bytes (`laid_key.zig`); no text and no free-form value is built for it.
+//! How the reads a modifier notes are kept (`mod_reads.zig`), by a plugin compiled in and by
+//! an installed plugin's module alike: what was asked stays the struct it is, the question
+//! goes to Publr as that struct (an installed module's laid out, a compiled-in plugin's
+//! dispatched with it), and the answer is kept as the struct Publr answered. A read is told
+//! from another by its input's bytes (`laid_key.zig`); no text and no free-form value is
+//! built for it.
 const std = @import("std");
-const sdk = @import("../../sdk.zig");
+const builtin = @import("builtin");
 const record = @import("../../operations/record.zig");
 const laid_key = @import("laid_key.zig");
 const mod_reads = @import("mod_reads.zig");
@@ -13,6 +15,36 @@ const Error = @import("../../publr/operation.zig").Error;
 const Entry = mod_reads.Entry;
 const Reads = mod_reads.Reads;
 
+/// What a read is asked through: Publr behind the plugin's context; in a test, a stand-in
+/// for it as well (`mod_reads.StandIn`).
+const Behind = switch (guest.mode) {
+    .sandboxed => guest.SandboxApi,
+    .native => @import("context.zig").HostApi,
+};
+const apis = if (builtin.is_test) [_]type{ Behind, mod_reads.StandIn } else [_]type{Behind};
+
+/// Which of `apis` `Api` is.
+fn api_index(comptime Api: type) u32 {
+    comptime {
+        for (apis, 0..) |Known, index| {
+            if (*Known == Api) {
+                std.debug.assert(index < apis.len);
+
+                return index;
+            }
+        }
+
+        @compileError(@typeName(Api) ++ " asks no reads: Publr's context does");
+    }
+}
+
+const AskFn = *const fn (
+    api: *anyopaque,
+    which: u32,
+    arena: std.mem.Allocator,
+    entry: *Entry,
+) Error!void;
+
 /// What an entry keeps beside its key: its input and answer as the structs they are.
 pub const Held = struct {
     asked: ?*const anyopaque = null,
@@ -20,12 +52,15 @@ pub const Held = struct {
     /// The types the two are, by name: an answer is only ever read as what it was kept as.
     asked_as: []const u8 = "",
     out_as: []const u8 = "",
-    ask: ?*const fn (api: *guest.SandboxApi, arena: std.mem.Allocator, entry: *Entry) Error!void =
-        null,
+    ask: ?AskFn = null,
 };
 
 pub fn key(arena: std.mem.Allocator, value: anytype) error{OutOfMemory}![]const u8 {
-    return laid_key.of(arena, value);
+    const made = try laid_key.of(arena, value);
+
+    std.debug.assert(made.len <= std.math.maxInt(u32));
+
+    return made;
 }
 
 /// `in` kept as it is, with the call that asks it and keeps the answer as an `Out`.
@@ -33,13 +68,22 @@ pub fn note(arena: std.mem.Allocator, comptime Out: type, in: anytype) error{Out
     const In = @TypeOf(in);
     const asked = try arena.create(In);
     const Asking = struct {
-        fn ask(api: *guest.SandboxApi, memory: std.mem.Allocator, entry: *Entry) Error!void {
+        fn ask(api: *anyopaque, which: u32, memory: std.mem.Allocator, entry: *Entry) Error!void {
             const given: *const In = @ptrCast(@alignCast(entry.held.asked.?));
             const out = memory.create(Out) catch return error.OutOfMemory;
 
             std.debug.assert(entry.name.len > 0);
 
-            out.* = try api.call_shaped(In, Out, entry.name, given);
+            inline for (apis, 0..) |Api, index| {
+                if (which == index) {
+                    const through: *Api = @ptrCast(@alignCast(api));
+
+                    out.* = through.call_named(Out, entry.name, given.*) catch |err| {
+                        return refusal(err);
+                    };
+                }
+            }
+
             entry.held.out = out;
         }
     };
@@ -56,6 +100,18 @@ pub fn note(arena: std.mem.Allocator, comptime Out: type, in: anytype) error{Out
     };
 }
 
+/// An error a call ended with, as a plugin's code is told it: core's own named as the SDK
+/// names them.
+fn refusal(err: anytype) Error {
+    std.debug.assert(@errorName(err).len > 0);
+
+    if (comptime guest.mode == .sandboxed) {
+        return err;
+    }
+
+    return @import("../operation.zig").public_of(err);
+}
+
 pub fn same(entry: *const Entry, comptime Out: type) bool {
     std.debug.assert(entry.held.out_as.len > 0);
 
@@ -64,6 +120,8 @@ pub fn same(entry: *const Entry, comptime Out: type) bool {
 }
 
 pub fn answered(entry: *const Entry) bool {
+    std.debug.assert(entry.name.len > 0);
+
     return entry.held.out != null;
 }
 
@@ -77,15 +135,15 @@ pub fn read(comptime Out: type, arena: std.mem.Allocator, entry: *const Entry) E
     return out.*;
 }
 
-pub fn ask(api: *guest.SandboxApi, arena: std.mem.Allocator, entry: *Entry) Error!void {
+pub fn ask(api: anytype, arena: std.mem.Allocator, entry: *Entry) Error!void {
     std.debug.assert(entry.held.ask != null);
 
-    return entry.held.ask.?(api, arena, entry);
+    return entry.held.ask.?(api, comptime api_index(@TypeOf(api)), arena, entry);
 }
 
 /// The plain `record.get`s noted, read together in one `record.list`; a list that fails
 /// leaves each get to be read on its own.
-pub fn gets(reads: *Reads, api: *guest.SandboxApi) Error!void {
+pub fn gets(reads: *Reads, api: anytype) Error!void {
     var ids: std.ArrayList([]const u8) = .empty;
     var found: std.ArrayList(*Entry) = .empty;
 
@@ -110,7 +168,7 @@ pub fn gets(reads: *Reads, api: *guest.SandboxApi) Error!void {
         .purpose = .edit,
     };
     const List = record.List;
-    const listed = api.call_shaped(List.In, List.Out, List.name, &asked) catch return;
+    const listed = api.call_named(List.Out, List.name, asked) catch return;
 
     if (listed.documents.len != listed.records.len) {
         return error.Invalid;

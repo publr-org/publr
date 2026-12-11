@@ -43,12 +43,12 @@ globalThis.__publr = (() => {
     header: name => host(scope + ".header", [name]),
     cookie: name => host(scope + ".cookie", [name]),
     param: name => host(scope + ".param", [name]),
-    query: (text, params) => host(scope + ".query", [text, JSON.stringify(params ?? {})]),
+    query: (text, params) => host(scope + ".query", [text, params ?? {}]),
     userField: name => host(scope + ".userField", [name]),
-    call: (name, input) => host(scope + ".call", [name, input === undefined ? "" : JSON.stringify(input)]),
+    call: (name, input) => host(scope + ".call", [name, input === undefined ? {} : input]),
     get: (type, id) => host(scope + ".get", [type, id]),
     findOne: (type, field, value) => host(scope + ".findOne", [type, field, String(value)]),
-    find: (type, where, page) => host(scope + ".find", [type, JSON.stringify(where ?? {}), JSON.stringify(page ?? {})]),
+    find: (type, where, page) => host(scope + ".find", [type, where ?? {}, page ?? {}]),
     redirect: path => host(scope + ".redirect", [path]),
     // The file a media field holds: { url, alt, title, width, height, ... } or null.
     media: id => (typeof id === "string" && id !== "" ? host(scope + ".media", [id]) : null),
@@ -62,7 +62,7 @@ globalThis.__publr = (() => {
     },
   });
   // `Publr.t`, `Publr.tn`, `Publr.tx`: the words in the page's language, as components say them.
-  const words = values => JSON.stringify(values ?? {});
+  const words = values => values ?? {};
   const t = (id, values) => host("build.t", ["", id, "", 0, false, words(values)]);
   const tx = (context, id, values) => host("build.t", [context, id, "", 0, false, words(values)]);
   const tn = (one, other, count, values) =>

@@ -14,6 +14,7 @@ const identity_operations = @import("../../operations/identity.zig");
 const sign_in_model = @import("../../model/sign_in.zig");
 const Extended = @import("../../sdk/extended.zig").Extended;
 const view_columns = @import("content/view_columns.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -280,7 +281,7 @@ pub fn update(request: *Request, response: *Response, ctx: *Context) Error!void 
     }
 
     const form_defs = try editor.varied(session, shape.defs, .{});
-    const document = fields.decode.document_of(
+    const document = try fields.decode.document_of(
         session.arena,
         admin.kinds_of(session),
         session.zone.rule,
@@ -293,15 +294,13 @@ pub fn update(request: *Request, response: *Response, ctx: *Context) Error!void 
         .user = id,
         .display_name = shape.name,
         .roles = shape.roles,
-        .document = .{
-            .text = document,
-        },
+        .document = document,
     }) catch |err| {
         const said = try reason(session, err, .update);
 
         shape.problem = said orelse return admin.fail(session, err, back);
         shape.problems = try problems_of(session, id, document);
-        shape.document = parse(session.arena, document);
+        shape.document = try object_of(session.arena, document);
 
         return render_form(session, .unprocessable_content, shape);
     };
@@ -374,7 +373,8 @@ fn load(session: *Session, id: []const u8) Error!?Shape {
         .roles = user.roles,
         .invited = !user.active,
         .defs = got.fields,
-        .document = parse(session.arena, got.document.text),
+        // Dropped error: a document that cannot be read shows none, as before.
+        .document = got.document.tree(session.arena) catch null,
     };
 }
 
@@ -410,15 +410,13 @@ fn reshaped(session: *Session, shape: *Shape, form: *const admin.Form) Error!boo
 }
 
 /// Why the values were refused, by path, from the validate operation.
-fn problems_of(session: *Session, id: []const u8, document: []const u8) Error![]const Problem {
+fn problems_of(session: *Session, id: []const u8, document: Json) Error![]const Problem {
     std.debug.assert(id.len > 0);
-    std.debug.assert(document.len > 0);
+    std.debug.assert(document.bytes.len > 0);
 
     const checked = registry.SDK.dispatch(&session.ctx, user_operations.Validate, .{
         .user = id,
-        .document = .{
-            .text = document,
-        },
+        .document = document,
     }) catch return &.{};
     const problems = try session.arena.alloc(Problem, checked.problems.len);
 
@@ -432,13 +430,13 @@ fn problems_of(session: *Session, id: []const u8, document: []const u8) Error![]
     return problems;
 }
 
-fn parse(arena: std.mem.Allocator, text: []const u8) ?Value {
-    std.debug.assert(text.len <= fields.json_bytes_max);
-    std.debug.assert(text.len >= 2);
+/// The document as a tree read over its bytes; null when it is not an object.
+fn object_of(arena: std.mem.Allocator, document: Json) error{OutOfMemory}!?Value {
+    std.debug.assert(document.bytes.len > 0);
 
-    const parsed = std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch return null;
+    const tree = try document.tree(arena);
 
-    return if (parsed == .object) parsed else null;
+    return if (tree == .object) tree else null;
 }
 
 /// The custom field rows: the account's groups as the record editor draws them.

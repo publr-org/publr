@@ -14,6 +14,7 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 const snapshot = store.snapshots;
 const sealing = @import("document/sealing.zig");
+const Json = @import("../publr/operation.zig").Json;
 
 const Item = public.Item;
 
@@ -59,14 +60,15 @@ pub const List = struct {
                 .at = found.at,
                 .by = found.by,
                 .title = found.title,
-                .document = if (in.documents) .{
-                    .text = try readable(ctx, type_row.def.fields, try sealing.opened_text(
+                .document = if (in.documents)
+                    try readable(ctx, type_row.def.fields, try sealing.opened_text(
                         ctx,
                         type_row.def,
                         row.id,
                         found.document,
-                    )),
-                } else null,
+                    ))
+                else
+                    null,
             };
         }
 
@@ -103,13 +105,11 @@ pub const Get = struct {
         const found = try snapshot.get(ctx.db, ctx.arena, row.id, in.seq) orelse {
             return error.NotFound;
         };
-        var item = item_of(found);
+        var item = try item_of(ctx, found);
 
         const opened = try sealing.opened_text(ctx, type_row.def, row.id, found.document);
 
-        item.document = .{
-            .text = try readable(ctx, type_row.def.fields, opened),
-        };
+        item.document = try readable(ctx, type_row.def.fields, opened);
 
         return item;
     }
@@ -136,8 +136,7 @@ pub const Take = struct {
         const type_row = try types.find(ctx, row.type_id) orelse return error.NotFound;
         const live = store.values.live;
         const document = try document_module.document_of(ctx, row.id, live, type_row.def);
-        const plain = try std.json.Stringify.valueAlloc(ctx.arena, document, .{});
-        const text = try sealing.sealed_text(ctx, type_row.def, row.id, plain);
+        const text = try sealing.sealed_tree(ctx, type_row.def, row.id, document);
         const seq = try snapshot.take(
             ctx.db,
             row.id,
@@ -180,9 +179,7 @@ pub const Restore = struct {
         const record_operations = @import("record.zig");
         const saved = try registry.SDK.dispatch(ctx, record_operations.Save, .{
             .id = row.id,
-            .document = .{
-                .text = opened,
-            },
+            .document = try Json.from_text(ctx.arena, opened),
             .expected_version = in.expected_version,
         });
 
@@ -220,26 +217,32 @@ pub const Prune = struct {
     }
 };
 
-/// A snapshot's document as the caller reads it: a field they may not read left out.
-fn readable(ctx: *Ctx, fields: []const model.field.Def, text: []const u8) Error![]const u8 {
+/// A snapshot's document as the caller reads it, read once from the copy as kept: a field
+/// they may not read left out.
+fn readable(ctx: *Ctx, fields: []const model.field.Def, text: []const u8) Error!Json {
     std.debug.assert(fields.len <= model.field.fields_max);
 
     const visibility = @import("document/visibility.zig");
 
-    if (text.len == 0 or !visibility.any_hidden(fields)) {
-        return text;
+    if (text.len == 0) {
+        return .{};
     }
 
+    if (!visibility.any_hidden(fields)) {
+        return Json.from_text(ctx.arena, text);
+    }
+
+    // JSON at the edge: the snapshot's copy as stored, opened.
     var parsed = std.json.parseFromSliceLeaky(std.json.Value, ctx.arena, text, .{}) catch {
         return error.Invalid;
     };
 
     visibility.strip(ctx, fields, &parsed);
 
-    return std.json.Stringify.valueAlloc(ctx.arena, parsed, .{}) catch error.OutOfMemory;
+    return Json.from_tree(ctx.arena, parsed);
 }
 
-fn item_of(row: snapshot.Row) Item {
+fn item_of(ctx: *Ctx, row: snapshot.Row) Error!Item {
     std.debug.assert(row.seq >= 1);
     std.debug.assert(row.kind.len > 0);
 
@@ -248,9 +251,7 @@ fn item_of(row: snapshot.Row) Item {
         .kind = row.kind,
         .at = row.at,
         .by = row.by,
-        .document = .{
-            .text = row.document,
-        },
+        .document = try Json.from_text(ctx.arena, row.document),
     };
 }
 

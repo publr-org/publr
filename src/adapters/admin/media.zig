@@ -820,6 +820,7 @@ fn facts_with(
         const text = switch (value) {
             .string => |string| string,
             .null => continue,
+            // JSON at the edge: a value with no text of its own, shown to the person as JSON.
             else => std.json.Stringify.valueAlloc(arena, value, .{}) catch return error.OutOfMemory,
         };
 

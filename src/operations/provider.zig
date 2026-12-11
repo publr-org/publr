@@ -158,6 +158,7 @@ pub const Set = struct {
             .order = in.order,
             .off = in.off,
         };
+        // JSON at the edge: the contract's choice of providers as its setting stores it.
         const text = try sdk.stringify(ctx.arena, choice);
         const key = try contract.setting_key(ctx.arena, in.contract);
 

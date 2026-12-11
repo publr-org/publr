@@ -13,6 +13,7 @@ const plugin_types = @import("../../sdk/plugin/types.zig");
 const taxonomy = @import("../taxonomy.zig");
 const content_types = @import("../content_type.zig");
 const record = @import("../record.zig");
+const Changes = @import("edit.zig").Changes;
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -227,28 +228,22 @@ pub fn written_of(ctx: *Ctx, id: []const u8) Error!Written {
     const got = try registry.SDK.dispatch(ctx, record.Get, .{
         .id = id,
     });
-    const parsed = std.json.parseFromSliceLeaky(Written, ctx.arena, got.document.text, .{
-        .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
+    const parsed = got.document.as(Written, ctx.arena) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    };
 
     return parsed;
 }
 
 /// Writes the fields given and publishes them: the library's records are never drafts.
 /// Someone changing a file has looked at it: it leaves the unreviewed ones.
-pub fn save(ctx: *Ctx, id: []const u8, document: anytype) Error!void {
+pub fn save(ctx: *Ctx, id: []const u8, changes: Changes) Error!void {
     std.debug.assert(id.len > 0);
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
-    const text = std.json.Stringify.valueAlloc(ctx.arena, document, .{
-        .emit_null_optional_fields = false,
-    }) catch return error.OutOfMemory;
-
     const saved = try registry.SDK.dispatch(ctx, record.Save, .{
         .id = id,
-        .document = .{
-            .text = text,
-        },
+        .document = try changes.document(ctx.arena),
     });
 
     if (saved.changed) {

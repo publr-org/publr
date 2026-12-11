@@ -69,6 +69,7 @@ fn handoff(request: *Request, response: *Response, ctx: *Context) HttpError!void
     const Asked = struct {
         email: []const u8,
     };
+    // JSON at the edge: the handoff request another copy's server posts over HTTP.
     const asked = std.json.parseFromSliceLeaky(Asked, ctx.arena(), request.body(), .{}) catch {
         return response.text(.bad_request, "Bad Request");
     };
@@ -126,6 +127,7 @@ fn wake(request: *Request, response: *Response, ctx: *Context) HttpError!void {
     const Asked = struct {
         name: []const u8,
     };
+    // JSON at the edge: the wake request posted to `/_publr/branch/wake` over HTTP.
     const asked = std.json.parseFromSliceLeaky(Asked, ctx.arena(), request.body(), .{}) catch {
         return response.text(.bad_request, "Bad Request");
     };
@@ -152,6 +154,7 @@ fn sign_out(request: *Request, response: *Response, ctx: *Context) HttpError!voi
     const Asked = struct {
         email: []const u8,
     };
+    // JSON at the edge: the sign-out request the live server posts over HTTP.
     const asked = std.json.parseFromSliceLeaky(Asked, ctx.arena(), request.body(), .{}) catch {
         return response.text(.bad_request, "Bad Request");
     };

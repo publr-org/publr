@@ -130,8 +130,14 @@ fn write_struct(writer: *std.Io.Writer, value: anytype) std.Io.Writer.Error!void
     const info = @typeInfo(Shape).@"struct";
 
     if (comptime Shape == operation.Json) {
-        std.debug.assert(value.text.len > 0);
-        return writer.writeAll(value.text);
+        const free_json = @import("../free_json.zig");
+
+        return free_json.write(writer, .{
+            .bytes = value.bytes,
+        }) catch |err| switch (err) {
+            error.WriteFailed => error.WriteFailed,
+            else => unreachable,
+        };
     }
 
     if (comptime Shape == words.Time) {
@@ -1198,16 +1204,9 @@ fn Parser(comptime options: ParseOptions) type {
 
             std.debug.assert(text.len > 0);
 
-            if (has_space(text)) {
-                const reread = try Self.parse_slice(std.json.Value, self.arena, text);
-
-                return .{
-                    .text = stringify(self.arena, reread) catch return error.OutOfMemory,
-                };
-            }
-
-            return .{
-                .text = text,
+            return operation.Json.from_text(self.arena, text) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Invalid => return error.Invalid,
             };
         }
 
@@ -1231,6 +1230,7 @@ fn Parser(comptime options: ParseOptions) type {
         ) ParseError!Shape {
             std.debug.assert(text.len > 0);
 
+            // JSON at the edge: within this parser (a type reading itself); its caller decides.
             return std.json.parseFromSliceLeaky(Shape, arena, text, .{
                 .ignore_unknown_fields = options.ignore_unknown_fields,
                 .allocate = .alloc_always,
@@ -1333,9 +1333,7 @@ const Sample = struct {
     kind: enum { one, two } = .one,
     tags: []const []const u8 = &.{},
     nested: ?*const Sample = null,
-    money: operation.Json = .{
-        .text = "{}",
-    },
+    money: operation.Json = .example_of("{}"),
     prices: std.json.ArrayHashMap(i64) = .{},
     at: words.Time = .{
         .ms = 0,
@@ -1360,11 +1358,13 @@ fn same_as_std(comptime Shape: type, text: []const u8) !void {
     const arena = arena_state.allocator();
 
     const fast = try parse(Shape, arena, text, .{});
+    // JSON at the edge: a test helper, holding this parser to std's on fixed texts.
     const slow = try std.json.parseFromSliceLeaky(Shape, arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
     });
     const fast_text = try stringify(arena, fast);
+    // JSON at the edge: a test helper, holding this writer to std's on fixed texts.
     const slow_text = try std.json.Stringify.valueAlloc(arena, slow, .{});
 
     try testing.expectEqualStrings(slow_text, fast_text);

@@ -85,6 +85,7 @@ pub const Set = struct {
         const setting: model.Setting = .{
             .apps = in.apps,
         };
+        // JSON at the edge: the user type's setting as stored.
         const text = try sdk.stringify(ctx.arena, setting);
         const key = try user_types.setting_key(ctx.arena, in.user_type);
 

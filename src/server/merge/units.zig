@@ -110,32 +110,44 @@ pub const MediaFile = struct {
     hash: []const u8,
 };
 
-/// The files `media_rows` (a JSON array of `media` rows) name: none for a file whose bytes
-/// are still on their way (no hash yet), nor for a key that would leave the media folder.
-pub fn media_files(arena: std.mem.Allocator, media_rows: []const u8) ![]const MediaFile {
-    std.debug.assert(media_rows.len > 0);
+/// The files `media_rows` (a record's `media` rows) name: none for a file whose bytes are
+/// still on their way (no hash yet), nor for a key that would leave the media folder.
+pub fn media_files(
+    arena: std.mem.Allocator,
+    media_rows: []const std.json.Value,
+) ![]const MediaFile {
+    std.debug.assert(media_rows.len <= 1 << 16);
 
-    const Row = struct {
-        storage_key: []const u8 = "",
-        hash: []const u8 = "",
-    };
-    const parsed = try std.json.parseFromSliceLeaky([]const Row, arena, media_rows, .{
-        .ignore_unknown_fields = true,
-    });
     var found: std.ArrayList(MediaFile) = .empty;
 
-    for (parsed) |row| {
-        if (row.hash.len != files.hash_len or !media_key(row.storage_key)) {
+    for (media_rows) |row| {
+        const storage_key = text_in(row, "storage_key");
+        const hash = text_in(row, "hash");
+
+        if (hash.len != files.hash_len or !media_key(storage_key)) {
             continue;
         }
 
         try found.append(arena, .{
-            .key = row.storage_key,
-            .hash = row.hash,
+            .key = storage_key,
+            .hash = hash,
         });
     }
 
     return found.items;
+}
+
+/// A row's column when it is text; empty otherwise.
+fn text_in(row: std.json.Value, column: []const u8) []const u8 {
+    std.debug.assert(column.len > 0);
+
+    if (row != .object) {
+        return "";
+    }
+
+    const value = row.object.get(column) orelse return "";
+
+    return if (value == .string) value.string else "";
 }
 
 /// A key inside the media folder: relative, no step out, no hidden part (its trash, its
@@ -171,8 +183,9 @@ fn keep_media(io: std.Io, arena: std.mem.Allocator, copy: Copy, media_rows: []co
     }
 
     const cwd = std.Io.Dir.cwd();
+    const parsed = try std.json.parseFromSliceLeaky([]const std.json.Value, arena, media_rows, .{});
 
-    for (try media_files(arena, media_rows)) |file| {
+    for (try media_files(arena, parsed)) |file| {
         const kept = try std.fs.path.join(arena, &.{ copy.blobs, file.hash });
 
         if (cwd.access(io, kept, .{})) |_| continue else |_| {}
@@ -195,6 +208,7 @@ pub fn place_media(io: std.Io, arena: std.mem.Allocator, copy: Copy, state: []co
         return;
     }
 
+    // JSON at the edge: the record's canonical state, as merge keeps it in `merge_states`.
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, state, .{});
     const media_rows = rows_in(parsed, "media");
 
@@ -203,9 +217,8 @@ pub fn place_media(io: std.Io, arena: std.mem.Allocator, copy: Copy, state: []co
     }
 
     const cwd = std.Io.Dir.cwd();
-    const text = try std.json.Stringify.valueAlloc(arena, media_rows, .{});
 
-    for (try media_files(arena, text)) |file| {
+    for (try media_files(arena, media_rows)) |file| {
         const target = try std.fs.path.join(arena, &.{ copy.folder, media_folder, file.key });
 
         if (cwd.access(io, target, .{})) |_| continue else |_| {}
@@ -366,6 +379,7 @@ pub fn apply(
     const parsed: ?std.json.Value = if (state.len == 0)
         null
     else
+        // JSON at the edge: the unit's canonical state, as merge keeps it in `merge_states`.
         try std.json.parseFromSliceLeaky(std.json.Value, arena, state, .{});
 
     if (try root_of(arena, unit)) |root| {

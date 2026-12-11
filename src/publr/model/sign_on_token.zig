@@ -36,6 +36,7 @@ pub fn sign(arena: std.mem.Allocator, seed: [32]u8, claims: Claims) Error![]cons
     std.debug.assert(claims.sub.len > 0);
 
     const pair = Ed25519.KeyPair.generateDeterministic(seed) catch return error.Malformed;
+    // JSON at the edge: the claims of a token the issuer sends to the site through the browser.
     const json = std.json.Stringify.valueAlloc(arena, claims, .{}) catch return error.OutOfMemory;
     const payload = try encode(arena, json);
     const signature = pair.sign(payload, null) catch return error.Malformed;
@@ -68,6 +69,7 @@ pub fn verify(arena: std.mem.Allocator, token: []const u8, public_key: [32]u8) E
 
     const json = try decode(arena, payload);
 
+    // JSON at the edge: the claims of a token the browser brought from the issuer.
     return std.json.parseFromSliceLeaky(Claims, arena, json, .{}) catch error.Malformed;
 }
 

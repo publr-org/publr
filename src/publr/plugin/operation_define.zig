@@ -117,7 +117,9 @@ pub fn Described(comptime Definition: type, comptime plugin: []const u8, comptim
             pub const kind: Kind = options.kind;
             pub const In = Definition.In;
             pub const Out = Definition.Out;
+            // JSON at the edge: the example written in the plugin's source, read when it is built.
             pub const example: In = comptime_json.parse(In, parsed.example_in);
+            // JSON at the edge: the example written in the plugin's source, read when it is built.
             pub const example_out: Out = comptime_json.parse(Out, parsed.example_out);
             /// The example as written: what an installed plugin's build runs.
             pub const example_json = parsed.example_in;

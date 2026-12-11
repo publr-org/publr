@@ -28,7 +28,7 @@ pub fn job(
     ctx: *sdk.Ctx,
     plugin: []const u8,
     name: []const u8,
-    input: []const u8,
+    input: Passed,
     last: bool,
 ) sdk.Error!Passed {
     const host = host_of(context);
@@ -36,7 +36,7 @@ pub fn job(
     const manifest = loaded.manifest;
 
     std.debug.assert(name.len > 0);
-    std.debug.assert(input.len > 0);
+    std.debug.assert(input.bytes().len > 0);
 
     var found: ?usize = null;
 
@@ -59,9 +59,7 @@ pub fn job(
     defer run_told(host, ctx, name);
 
     return working_run(loaded, ctx, &access, @intCast(entry), .{
-        .in = .{
-            .json = input,
-        },
+        .in = input,
         .last = last,
     }, manifest.jobs[position].answers);
 }
@@ -149,7 +147,7 @@ pub fn working_run(
 
     if (!kept) {
         return .{
-            .json = "{}",
+            .laid = @import("held.zig").nothing,
         };
     }
 
@@ -254,7 +252,6 @@ pub fn on(
 
     const target = hook_target(host, hook, name) orelse return error.NotFound;
     const loaded = &host.loaded.items[target.sandboxed_plugin];
-    const input = try payload_json(ctx, subject);
     var access = try access_of(loaded, ctx);
 
     ctx.plugin_depth += 1;
@@ -266,19 +263,10 @@ pub fn on(
     defer host.request_end();
     defer run_told(host, ctx, name);
 
+    // The payload as `job_queue` keeps it: JSON, written when the event was queued.
     return queued_run(loaded, ctx, &access, target.entry, .{
         .in = .{
-            .json = input,
+            .json = subject,
         },
     });
-}
-
-/// An event's payload as a hook's input: JSON as emitted; one of core's events not yet
-/// typed carries a text, handed on as a JSON string.
-fn payload_json(ctx: *sdk.Ctx, subject: []const u8) sdk.Error![]const u8 {
-    if (subject.len > 0 and (subject[0] == '{' or subject[0] == '[')) {
-        return subject;
-    }
-
-    return sdk.stringify(ctx.arena, subject);
 }

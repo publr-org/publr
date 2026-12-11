@@ -23,11 +23,11 @@ const Group = struct {
 };
 
 /// `restaurant keeps its field groups as: restaurant_menu (Menu) on products.variant`.
-pub fn say(arena: std.mem.Allocator, name: []const u8, manifest: []const u8) !void {
+pub fn say(arena: std.mem.Allocator, name: []const u8, manifest: std.json.Value) !void {
     std.debug.assert(name.len > 0);
-    std.debug.assert(manifest.len > 0);
+    std.debug.assert(manifest == .object);
 
-    const declared = try std.json.parseFromSliceLeaky(Declared, arena, manifest, .{
+    const declared = try std.json.parseFromValueLeaky(Declared, arena, manifest, .{
         .ignore_unknown_fields = true,
     });
 

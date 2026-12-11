@@ -106,6 +106,7 @@ fn check_source(ctx: *Ctx, source: []const u8) Error!void {
     defer reading_state.deinit();
 
     const reading = reading_state.allocator();
+    // JSON at the edge: the source files an uploaded module carries.
     const carried = std.json.parseFromSliceLeaky([]const Carried, reading, source, .{
         .allocate = .alloc_always,
     }) catch |err| {

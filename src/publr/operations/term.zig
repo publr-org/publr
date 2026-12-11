@@ -97,9 +97,7 @@ pub const Create = struct {
     };
     pub const example: In = .{
         .taxonomy = "topics",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     };
     pub const example_out: Out = .{
         .id = example_id,
@@ -153,9 +151,7 @@ pub const Get = struct {
         .term = example_term,
         .parent = example_parent_id,
         .slot = "live",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     };
     pub const field_docs: operation.Docs(In) = .{
         .id = "The term id",
@@ -194,9 +190,7 @@ pub const Save = struct {
     };
     pub const example: In = .{
         .id = example_id,
-        .document = .{
-            .text = example_edit,
-        },
+        .document = .example_of(example_edit),
     };
     pub const example_out: Out = .{
         .version = 3,
@@ -329,9 +323,7 @@ pub const Validate = struct {
     pub const Out = document.Report;
     pub const example: In = .{
         .taxonomy = "topics",
-        .document = .{
-            .text = "{\"slug\":\"no name\"}",
-        },
+        .document = .example_of("{\"slug\":\"no name\"}"),
     };
     pub const example_out: Out = .{
         .valid = false,

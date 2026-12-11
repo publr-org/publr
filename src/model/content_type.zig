@@ -492,6 +492,7 @@ pub fn encode(arena: std.mem.Allocator, def: Def) Error![]const u8 {
     std.debug.assert(def.handle.len > 0);
     std.debug.assert(def.fields.len <= field.fields_max);
 
+    // JSON at the edge: the definition as `content_types.definition` stores it.
     const encoded = std.json.Stringify.valueAlloc(arena, def, .{}) catch
         return error.OutOfMemory;
 

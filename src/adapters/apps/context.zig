@@ -2,6 +2,7 @@
 //! over the record operations, dispatched anonymously so a template can only ever see live
 //! records of public types. Every read is written down in `Deps` when a build asks for it.
 
+const Json = @import("../../publr/operation.zig").Json;
 const std = @import("std");
 const site_dimensions = @import("../../operations/dimensions.zig");
 const jit = @import("publr_jit");
@@ -913,7 +914,7 @@ pub const Context = struct {
             return error.EntryNotFound;
         }
 
-        return ctx.adopt_term(listed.terms[0], listed.documents[0].text);
+        return ctx.adopt_term(listed.terms[0], listed.documents[0]);
     }
 
     /// `Publr.build.getEntry({ type })` outside a `[slug]` template: the type's newest live
@@ -1011,7 +1012,7 @@ pub const Context = struct {
         const entries = try ctx.arena.alloc(Entry, listed.records.len);
 
         for (listed.records, listed.documents, entries) |record, text, *out| {
-            out.* = try ctx.adopt(record, text.text);
+            out.* = try ctx.adopt(record, text);
         }
 
         return entries;
@@ -1038,7 +1039,7 @@ pub const Context = struct {
         const entries = try ctx.arena.alloc(Entry, listed.terms.len);
 
         for (listed.terms, listed.documents, entries) |term, text, *out| {
-            out.* = try ctx.adopt_term(term, text.text);
+            out.* = try ctx.adopt_term(term, text);
         }
 
         return entries;
@@ -1090,7 +1091,9 @@ pub const Context = struct {
             return found[0];
         }
 
-        const empty = try @import("../../lib/json.zig").parse(std.json.Value, ctx.arena, "{}", .{});
+        const empty: std.json.Value = .{
+            .object = .empty,
+        };
 
         return .{
             .id = "",
@@ -1120,7 +1123,9 @@ pub const Context = struct {
             else => return err,
         };
         const reason = reach.reason orelse return null;
-        const empty = try @import("../../lib/json.zig").parse(std.json.Value, ctx.arena, "{}", .{});
+        const empty: std.json.Value = .{
+            .object = .empty,
+        };
 
         return .{
             .id = "",
@@ -1174,7 +1179,7 @@ pub const Context = struct {
             error.NotFound => return ctx.fetch_term(id),
             else => return err,
         };
-        return ctx.entry_of(got.record, got.document.text);
+        return ctx.entry_of(got.record, got.document);
     }
 
     /// A term a reference names (a record filed under it), through `term.get`, which writes
@@ -1191,19 +1196,19 @@ pub const Context = struct {
             else => return err,
         };
 
-        var placed = try ctx.entry_of(got.term, got.document.text);
+        var placed = try ctx.entry_of(got.term, got.document);
 
         placed.parent = try ctx.parent_shown(got.parent);
         return placed;
     }
 
-    /// A record and its document text as templates read them.
-    fn entry_of(ctx: *const Context, record: record_operations.Record, text: []const u8) !Entry {
+    /// A record and its document as templates read them: its tree read over its bytes.
+    fn entry_of(ctx: *const Context, record: record_operations.Record, text: Json) !Entry {
         std.debug.assert(record.id.len > 0);
-        std.debug.assert(text.len > 0);
 
-        const parsed = @import("../../lib/json.zig").parse(std.json.Value, ctx.arena, text, .{});
-        const document = parsed catch return error.EntryNotFound;
+        const document = text.tree(ctx.arena) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.EntryNotFound;
+        };
 
         if (document != .object) {
             return error.EntryNotFound;
@@ -1277,7 +1282,7 @@ pub const Context = struct {
     }
 
     /// A listed record, its document read with its page: remembered like a loaded one.
-    pub fn adopt(ctx: *const Context, record: record_operations.Record, text: []const u8) !Entry {
+    pub fn adopt(ctx: *const Context, record: record_operations.Record, text: Json) !Entry {
         std.debug.assert(record.id.len > 0);
 
         if (ctx.deps) |deps| {
@@ -1300,7 +1305,7 @@ pub const Context = struct {
     }
 
     /// A term a list answered, adopted as `adopt` does, with its `parent`.
-    fn adopt_term(ctx: *const Context, term: record_operations.Record, text: []const u8) !Entry {
+    fn adopt_term(ctx: *const Context, term: record_operations.Record, text: Json) !Entry {
         std.debug.assert(term.id.len > 0);
 
         if (ctx.deps) |deps| {
@@ -1381,13 +1386,14 @@ pub const Context = struct {
     }
 
     /// `Publr.build.languages()`: the page in every language, `{ code, label, href,
-    /// current, main }` each, the main one first; `[]` on a site without languages.
-    pub fn languages_json(ctx: *const Context) ![]const u8 {
+    /// current, main }` each, the main one first; `[]` on a site without languages. A tree
+    /// the template engine builds its value from, no JSON between.
+    pub fn languages(ctx: *const Context) !std.json.Value {
         std.debug.assert(ctx.app.url.len > 0);
 
         const all = try @import("alternates.zig").of(ctx);
 
-        return std.json.Stringify.valueAlloc(ctx.arena, all, .{});
+        return @import("../../publr/json_tree_writer.zig").of(ctx.arena, all);
     }
 
     /// `Publr.build.managed()`: whether someone else runs this site and keeps its Publr up to
@@ -1549,10 +1555,13 @@ pub const Context = struct {
             return error.FrontmatterCallRefused;
         }
 
-        const json = @import("../../lib/json.zig");
-        const in = json.parse(Operation.In, ctx.arena, "{}", .{}) catch {
+        const tree_writer = @import("../../publr/json_tree_writer.zig");
+        // A call from a page sends nothing: it runs only an operation whose every input has
+        // a default.
+        const in: Operation.In = if (comptime all_defaulted(Operation.In))
+            .{}
+        else
             return error.FrontmatterCallNeedsInput;
-        };
         var sdk_ctx = if (ctx.request) |request|
             identity_module.request_context(ctx.project, request, ctx.arena, ctx.caller)
         else
@@ -1577,8 +1586,13 @@ pub const Context = struct {
 
             return result;
         };
-        const text = try std.json.Stringify.valueAlloc(ctx.arena, out, .{});
-        const document = json.parse(std.json.Value, ctx.arena, text, .{}) catch return blank;
+        // The answer as the tree its JSON would read back to, with no JSON written.
+        // Dropped error: an answer with no JSON shape (a number not finite) reads blank, as
+        // one whose JSON did not read back did.
+        const document = tree_writer.of(ctx.arena, out) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            error.WriteFailed => return blank,
+        };
 
         if (document != .object) {
             return blank;
@@ -1591,6 +1605,20 @@ pub const Context = struct {
         result.state = "answered";
 
         return result;
+    }
+
+    fn all_defaulted(comptime In: type) bool {
+        comptime {
+            std.debug.assert(@typeInfo(In) == .@"struct");
+
+            for (@typeInfo(In).@"struct".field_attrs) |attrs| {
+                if (attrs.default_value_ptr == null) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     /// `Publr.request.userField('<group>.<field>')`: the signed-in user's custom field as
@@ -1784,12 +1812,9 @@ pub fn user_field_of(
     const got = try registry.SDK.dispatch(&sdk_ctx, user_operations.Get, .{
         .user = user_id,
     });
-    const document = @import("../../lib/json.zig").parse(
-        std.json.Value,
-        arena,
-        got.document.text,
-        .{},
-    ) catch return null;
+    const document = got.document.tree(arena) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else null;
+    };
     const dot = std.mem.indexOfScalar(u8, path, '.') orelse return null;
 
     if (document != .object) {

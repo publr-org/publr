@@ -303,6 +303,7 @@ const Archive = struct {
         std.debug.assert(archive.files == 0);
 
         const site = archive.site;
+        // JSON at the edge: the bundle's manifest file, written into the archive on disk.
         const about = try std.json.Stringify.valueAlloc(archive.arena, manifest, .{
             .whitespace = .indent_2,
         });

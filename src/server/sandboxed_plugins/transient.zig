@@ -9,23 +9,25 @@ const wasm = @import("publr_wasm");
 const db = @import("../../lib/db.zig");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
-const store = @import("../../store.zig");
 const json = @import("../../lib/json.zig");
 const registry = @import("../registry.zig");
 const lifecycle = @import("../../operations/plugin/lifecycle.zig");
 const plugin_manifest = @import("../../sdk/plugin/manifest.zig");
 const AuthState = @import("../../lib/auth.zig").State;
+const Loaded = @import("loaded.zig").Loaded;
 
 const sandboxed_plugin = model.sandboxed_plugin;
 
 pub const transients_max: u32 = 8;
 const module_bytes_max: u32 = 64 << 20;
 
-/// One transient plugin: its module as read, and the row it loads from as an installed one
-/// does.
+/// One transient plugin: its module as read, and what it loads from: its manifest and
+/// everything it asks for granted, as values, never stored.
 pub const Plugin = struct {
     bytes: []const u8,
-    row: store.sandboxed_plugins.Row,
+    given: Loaded.Given,
+    /// Its manifest, read once from the module.
+    manifest: sandboxed_plugin.Manifest,
 };
 
 pub const Transient = struct {
@@ -103,19 +105,11 @@ pub const Transient = struct {
 
         try registry.SDK.bootstrap(&ctx);
 
-        for (transient.plugins) |plugin| {
-            const text = plugin.row.manifest;
-            var manifest = try json.parse(sandboxed_plugin.Manifest, arena, text, .{
-                .allocate = .alloc_always,
-                .ignore_unknown_fields = true,
-            });
-
-            try sandboxed_plugin.resolve_shapes(arena, &manifest);
-
+        for (transient.plugins) |*plugin| {
             var transaction = try transient.connection.transaction();
             errdefer transaction.rollback();
 
-            try lifecycle.apply_types(&ctx, &manifest);
+            try lifecycle.apply_types(&ctx, &plugin.manifest);
             try transaction.commit();
         }
     }
@@ -153,6 +147,7 @@ fn read(arena: std.mem.Allocator, io: std.Io, path: []const u8) !Plugin {
         std.log.err("--plugin {s}: not a plugin built for Publr", .{path});
         return error.NotAPlugin;
     };
+    // JSON at the edge: the manifest in the `publr` section of the module file given.
     var manifest = try json.parse(sandboxed_plugin.Manifest, arena, text, .{
         .allocate = .alloc_always,
         .ignore_unknown_fields = true,
@@ -166,16 +161,17 @@ fn read(arena: std.mem.Allocator, io: std.Io, path: []const u8) !Plugin {
 
     return .{
         .bytes = bytes,
-        .row = try row_of(arena, &manifest, text),
+        .given = try given_of(arena, &manifest, text),
+        .manifest = manifest,
     };
 }
 
-/// The row an installed plugin would have once every request was granted, never stored.
-fn row_of(
+/// What an installed plugin would be granted once every request was granted.
+fn given_of(
     arena: std.mem.Allocator,
     manifest: *const sandboxed_plugin.Manifest,
     text: []const u8,
-) !store.sandboxed_plugins.Row {
+) !Loaded.Given {
     std.debug.assert(manifest.name.len > 0);
 
     const asked = try sandboxed_plugin.requests(manifest, arena);
@@ -192,21 +188,9 @@ fn row_of(
 
     return .{
         .name = manifest.name,
-        .version = manifest.version,
-        .hash = "",
         .manifest = text,
-        .enabled = true,
-        .granted = try std.json.Stringify.valueAlloc(arena, keys.items, .{}),
-        .denied = "[]",
-        .grants = try std.json.Stringify.valueAlloc(arena, grants.items, .{}),
-        .next_version = null,
-        .next_hash = null,
-        .next_manifest = null,
-        .previous_version = null,
-        .previous_hash = null,
-        .previous_manifest = null,
-        .installed_at = 0,
-        .updated_at = 0,
+        .granted = keys.items,
+        .grants = grants.items,
     };
 }
 

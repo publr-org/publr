@@ -196,6 +196,7 @@ pub fn choices_of(arena: std.mem.Allocator, field: model.field.Def) ![]const u8 
         };
     }
 
+    // JSON at the edge: the choices in the rule builder's `data-choices`, read by the browser.
     return std.json.Stringify.valueAlloc(arena, choices, .{});
 }
 

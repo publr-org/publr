@@ -37,9 +37,7 @@ pub const Get = struct {
             .active = true,
         },
         .fields = &.{},
-        .document = .{
-            .text = "{}",
-        },
+        .document = .example_of("{}"),
     };
     pub const field_docs: operation.Docs(In) = .{
         .user = "The user's id or email",
@@ -66,9 +64,7 @@ pub const Validate = struct {
     };
     pub const example: In = .{
         .user = "editor@example.com",
-        .document = .{
-            .text = "{}",
-        },
+        .document = .example_of("{}"),
     };
     pub const example_out: Out = .{
         .valid = true,

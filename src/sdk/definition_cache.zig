@@ -10,11 +10,119 @@ const Scratch = @import("scratch.zig").Scratch;
 const entries_max: u32 = 64;
 const key_len_max: u32 = 160;
 
+/// The site's schema generation: raised by the database on every write to a content type,
+/// a field group or a taxonomy, whichever process makes it.
+pub fn schema_generation(connection: *@import("../lib/db.zig").Db) !i64 {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT n FROM schema_generation WHERE id = 1");
+    defer select.finalize();
+
+    if (!try select.step()) {
+        return -1;
+    }
+
+    return select.read_int();
+}
+
 pub const DefinitionCache = struct {
     entries: [entries_max]Entry = undefined,
     len: u32 = 0,
     /// The arena of the request running; null between requests.
     arena: ?std.mem.Allocator = null,
+    /// Definitions kept from one request to the next, in memory of their own, for a
+    /// process that keeps a cache (`keep`): read again only when the site's schema changed
+    /// (`schema_generation`, raised by the database itself on any definition's write).
+    lasting: Lasting = .{},
+
+    pub const Lasting = struct {
+        memory: ?std.heap.ArenaAllocator = null,
+        entries: [entries_max]Entry = undefined,
+        len: u32 = 0,
+        /// The schema's generation the entries were read at; -1 before the first.
+        generation: i64 = -1,
+        /// A write ran since the generation was read: read it again before answering.
+        suspect: bool = false,
+        db: ?*@import("../lib/db.zig").Db = null,
+    };
+
+    /// Definitions are kept across requests, in memory `gpa` gives, until the schema changes.
+    pub fn keep(cache: *DefinitionCache, gpa: std.mem.Allocator) void {
+        std.debug.assert(cache.lasting.len == 0);
+
+        std.debug.assert(cache.lasting.memory == null);
+
+        cache.lasting.memory = .init(gpa);
+    }
+
+    /// The memory a lasting definition is decoded into; null when none is kept.
+    pub fn lasting_memory(cache: *DefinitionCache) ?std.mem.Allocator {
+        std.debug.assert(cache.lasting.len <= entries_max);
+
+        const memory = &(cache.lasting.memory orelse return null);
+
+        return if (cache.lasting.db == null) null else memory.allocator();
+    }
+
+    /// What was kept for `key` across requests, when the schema has not changed since.
+    pub fn lasting_get(cache: *DefinitionCache, key: []const u8) ?*const anyopaque {
+        std.debug.assert(cache.lasting.len <= entries_max);
+
+        if (cache.lasting.memory == null or key.len > key_len_max) {
+            return null;
+        }
+
+        if (cache.lasting.suspect) {
+            cache.lasting.suspect = false;
+            cache.check_generation();
+        }
+
+        for (cache.lasting.entries[0..cache.lasting.len]) |*entry| {
+            if (std.mem.eql(u8, entry.key[0..entry.key_len], key)) {
+                return entry.row;
+            }
+        }
+
+        return null;
+    }
+
+    pub fn lasting_put(cache: *DefinitionCache, key: []const u8, row: *const anyopaque) void {
+        std.debug.assert(cache.lasting.len <= entries_max);
+
+        const lasting = &cache.lasting;
+
+        if (lasting.memory == null or key.len > key_len_max or lasting.len == entries_max) {
+            return;
+        }
+
+        const entry = &lasting.entries[lasting.len];
+
+        @memcpy(entry.key[0..key.len], key);
+        entry.key_len = @intCast(key.len);
+        entry.row = row;
+        lasting.len += 1;
+    }
+
+    /// The schema's generation read again; what was kept goes when it changed.
+    fn check_generation(cache: *DefinitionCache) void {
+        std.debug.assert(cache.lasting.len <= entries_max);
+
+        const lasting = &cache.lasting;
+        const db = lasting.db orelse return;
+        // Dropped error: a generation that cannot be read reads as none: what was kept goes.
+        const now = schema_generation(db) catch -1;
+
+        if (now == lasting.generation and now >= 0) {
+            return;
+        }
+
+        if (lasting.memory) |*memory| {
+            _ = memory.reset(.retain_capacity);
+        }
+
+        lasting.len = 0;
+        lasting.generation = now;
+    }
 
     const Entry = struct {
         key: [key_len_max]u8,
@@ -22,10 +130,12 @@ pub const DefinitionCache = struct {
         row: *const anyopaque,
     };
 
-    /// A request starts on `arena`: what an earlier one kept is gone.
+    /// A request starts on `arena`: what an earlier one kept for itself is gone; what lasts
+    /// stays while the schema is as it was.
     pub fn begin(cache: *DefinitionCache, arena: std.mem.Allocator) void {
         cache.len = 0;
         cache.arena = arena;
+        cache.lasting.suspect = true;
 
         std.debug.assert(cache.arena != null);
     }
@@ -38,9 +148,10 @@ pub const DefinitionCache = struct {
         std.debug.assert(cache.len == 0);
     }
 
-    /// A write ran: everything is read again.
+    /// A write ran: everything is read again; what lasts, once the schema says it changed.
     pub fn forget(cache: *DefinitionCache) void {
         cache.len = 0;
+        cache.lasting.suspect = true;
 
         std.debug.assert(cache.len == 0);
     }

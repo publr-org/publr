@@ -299,35 +299,23 @@ const test_fields = [_]Def{
     },
 };
 
-fn parse(arena: std.mem.Allocator, text: []const u8) !Value {
-    std.debug.assert(text.len > 0);
-    std.debug.assert(text[0] == '{');
-
-    return @import("../../../lib/json.zig").parse(Value, arena, text, .{});
-}
-
-fn text_of(arena: std.mem.Allocator, value: Value) ![]const u8 {
-    std.debug.assert(value == .object);
-    std.debug.assert(items_max > 0);
-
-    return std.json.Stringify.valueAlloc(arena, value, .{});
-}
-
 test "add, remove and move change one list and leave the rest" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const picked = Form.parse(arena, "pick%3Atags=t9").?;
     const nothing = Form.parse(arena, "title=x").?;
-    const start = try parse(
+    const start = try @import("../../../lib/json.zig").parse(
+        Value,
         arena,
         "{\"title\":\"T\",\"tags\":[\"t1\",\"t2\"],\"faq\":[{\"question\":\"a\"}]}",
+        .{},
     );
 
     const added = try apply(arena, &test_fields, start, "add:tags", &picked);
     try std.testing.expectEqualStrings(
         "{\"title\":\"T\",\"tags\":[\"t1\",\"t2\",\"t9\"],\"faq\":[{\"question\":\"a\"}]}",
-        try text_of(arena, added),
+        try std.json.Stringify.valueAlloc(arena, added, .{}),
     );
 
     const unpicked = try apply(arena, &test_fields, added, "add:tags", &nothing);

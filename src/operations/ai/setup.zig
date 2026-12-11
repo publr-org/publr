@@ -15,6 +15,7 @@ const state = @import("../plugin/state.zig");
 const jobs = @import("../job.zig");
 const http_stream = @import("../http_stream.zig");
 const market = @import("../plugin/market.zig");
+const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -192,11 +193,9 @@ pub fn test_job(ctx: *Ctx, in: Testing) Error!void {
         .messages = &asked,
         .output_tokens_max = 16,
     }) catch return error.OutOfMemory;
-    const input = std.json.Stringify.valueAlloc(ctx.arena, sdk_ai.Completion.In{
-        .request = .{
-            .text = request,
-        },
-    }, .{}) catch return error.OutOfMemory;
+    const input: sdk_ai.Completion.In = .{
+        .request = try Json.from_text(ctx.arena, request),
+    };
     const provider = try providers.registered(ctx, in.provider) orelse {
         return jobs.answer(ctx, in.asked, Tested{
             .ok = false,
@@ -213,7 +212,15 @@ pub fn test_job(ctx: *Ctx, in: Testing) Error!void {
     ctx.streams = &streams;
     defer ctx.streams = null;
 
-    const output = SDK.call_json(ctx, operation, input) catch |err| {
+    // The request reaches the provider as the value it is; the answer comes back the same.
+    const Completion = sdk_ai.Completion;
+    const output = SDK.call_named(
+        ctx,
+        operation,
+        Completion.In,
+        Completion.Out,
+        input,
+    ) catch |err| {
         return jobs.answer(ctx, in.asked, Tested{
             .ok = false,
             .reply = jobs.problem_of(ctx, err),
@@ -232,13 +239,13 @@ pub fn test_job(ctx: *Ctx, in: Testing) Error!void {
     });
 }
 
-fn reply_of(ctx: *Ctx, output: []const u8) Error![]const u8 {
-    std.debug.assert(output.len > 0);
+fn reply_of(ctx: *Ctx, out: sdk_ai.Completion.Out) Error![]const u8 {
+    std.debug.assert(out.response.bytes.len > 0);
 
-    const out = std.json.parseFromSliceLeaky(sdk_ai.Completion.Out, ctx.arena, output, .{
-        .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
-    const response = lib_ai.response_of(ctx.arena, out.response.text) catch return error.Invalid;
+    const response = lib_ai.response_of(
+        ctx.arena,
+        try out.response.to_text(ctx.arena),
+    ) catch return error.Invalid;
 
     for (response.parts) |part| {
         if (part.kind == .text) {

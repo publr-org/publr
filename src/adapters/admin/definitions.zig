@@ -205,6 +205,10 @@ const term_fields = [_]model.field.Def{
 
 /// An operation's input with the definition under the domain's key, the rest from
 /// `extra` or the field's default; a JSON field takes its text from `extra`.
+fn is_json(comptime Type: type) bool {
+    return Type == sdk_operation.Json;
+}
+
 pub fn keyed(comptime In: type, comptime key: []const u8, value: []const u8, extra: anytype) In {
     comptime std.debug.assert(@hasField(In, key));
     std.debug.assert(value.len > 0);
@@ -218,10 +222,13 @@ pub fn keyed(comptime In: type, comptime key: []const u8, value: []const u8, ext
     ) |info_name, InfoType, info_attrs| {
         if (comptime std.mem.eql(u8, info_name, key)) {
             @field(in, info_name) = value;
-        } else if (comptime InfoType == sdk_operation.Json) {
-            @field(in, info_name) = .{
-                .text = @field(extra, info_name),
-            };
+        } else if (comptime is_json(InfoType) and @hasField(@TypeOf(extra), info_name)) {
+            const given = @field(extra, info_name);
+
+            @field(in, info_name) = if (comptime @TypeOf(given) == sdk_operation.Json)
+                given
+            else
+                .example_of(given);
         } else if (comptime @hasField(@TypeOf(extra), info_name)) {
             @field(in, info_name) = @field(extra, info_name);
         } else if (comptime info_attrs.defaultValue(InfoType)) |fallback| {
@@ -1047,6 +1054,6 @@ test "handles are made from names; an input is keyed under the domain's name" {
         .definition = "{}",
     });
     try std.testing.expectEqualStrings("topics", in.taxonomy);
-    try std.testing.expectEqualStrings("{}", in.definition.text);
+    try std.testing.expectEqualStrings("{}", (try in.definition.to_text(arena)));
     try std.testing.expect(!in.drop_content);
 }

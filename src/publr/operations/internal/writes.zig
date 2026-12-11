@@ -29,9 +29,7 @@ pub const Create = struct {
     pub const example: In = .{
         .plugin = "greeter",
         .kind = "visit",
-        .document = .{
-            .text = example_document,
-        },
+        .document = .example_of(example_document),
     };
     pub const example_out: Out = .{
         .id = example_id,
@@ -66,9 +64,7 @@ pub const CreateMany = struct {
     pub const example: In = .{
         .plugin = "greeter",
         .kind = "visit",
-        .documents = &.{.{
-            .text = example_document,
-        }},
+        .documents = &.{.example_of(example_document)},
     };
     pub const example_out: Out = .{
         .ids = &.{example_id},
@@ -108,9 +104,7 @@ pub const Save = struct {
         .plugin = "greeter",
         .kind = "visit",
         .id = example_id,
-        .document = .{
-            .text = "{\"count\":2}",
-        },
+        .document = .example_of("{\"count\":2}"),
     };
     pub const example_out: Out = .{
         .version = 2,
@@ -152,9 +146,7 @@ pub const SaveMany = struct {
         .kind = "visit",
         .records = &.{.{
             .id = example_id,
-            .document = .{
-                .text = "{\"count\":2}",
-            },
+            .document = .example_of("{\"count\":2}"),
         }},
     };
     pub const example_out: Out = .{
