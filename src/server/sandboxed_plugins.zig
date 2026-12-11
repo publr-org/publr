@@ -66,6 +66,33 @@ pub const Off = struct {
     name: []const u8,
 };
 
+/// The name of an operation that changed the plugins inside a job's write, kept past the
+/// arena that held it.
+pub const Waiting = struct {
+    pub const name_len_max: u32 = 128;
+
+    bytes: [name_len_max]u8 = undefined,
+    len: u32 = 0,
+
+    pub fn of(operation: []const u8) Waiting {
+        std.debug.assert(operation.len > 0);
+
+        var waiting: Waiting = .{};
+        const kept: u32 = @intCast(@min(operation.len, name_len_max));
+
+        @memcpy(waiting.bytes[0..kept], operation[0..kept]);
+        waiting.len = kept;
+
+        return waiting;
+    }
+
+    pub fn name(waiting: *const Waiting) []const u8 {
+        std.debug.assert(waiting.len > 0);
+
+        return waiting.bytes[0..waiting.len];
+    }
+};
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     heap: []u8,
@@ -106,6 +133,9 @@ pub const Host = struct {
     requests: u32 = 0,
     /// The open request's own figures, and whether its lines are said (`counted.zig`).
     counted: counted_module.Request = .{},
+    /// The operation that changed the plugins inside a job's write: they are loaded again,
+    /// and announced, once that write commits (`written`).
+    reload_waiting: ?Waiting = null,
 
     pub fn init(host: *Host, gpa: std.mem.Allocator, io: std.Io, dir: []const u8) !void {
         std.debug.assert(dir.len > 0);

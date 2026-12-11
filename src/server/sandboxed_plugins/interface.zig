@@ -42,6 +42,7 @@ pub const vtable: sdk.sandboxed_plugins.SandboxedPlugins.VTable = .{
     .before = &hooks.before,
     .after = &hooks.after,
     .event = &hooks.event,
+    .written = &hooks.written,
     .on_hooks = &queued.on_hooks,
     .on = &queued.on,
     .on_input = &queued.on_input,

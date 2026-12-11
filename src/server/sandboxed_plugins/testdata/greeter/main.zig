@@ -13,6 +13,7 @@ const record = publr.operations.record;
 const manifest: publr.Manifest = .{
     .name = "greeter",
     .version = "0.1.0",
+    .api = "2026-12-01",
 };
 
 /// Greeter works with sampler when it is there: it says hello through it.

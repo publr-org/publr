@@ -260,6 +260,8 @@ pub const SandboxedPlugins = struct {
             extended: ?Extended,
         ) Error!void,
         event: *const fn (context: *anyopaque, ctx: *Ctx, event: hooks.Event) void,
+        /// A job's write ended: what waited for it to commit runs now.
+        written: *const fn (context: *anyopaque, ctx: *Ctx) void,
         /// Runs operation `name` as the installed plugin `plugin`, on behalf of whoever calls:
         /// each check gets the narrower of the plugin's grants and their roles. What a plugin's
         /// frame asks of the admin beyond its own operations (a GROQ read).
@@ -806,5 +808,12 @@ pub const SandboxedPlugins = struct {
         std.debug.assert(ctx.now_ms >= 0);
 
         sandboxed.vtable.event(sandboxed.context, ctx, happened);
+    }
+
+    /// A job's write ended: plugins it changed are loaded again now that it committed.
+    pub fn written(sandboxed: *const SandboxedPlugins, ctx: *Ctx) void {
+        std.debug.assert(ctx.db.transaction_depth == 0);
+
+        sandboxed.vtable.written(sandboxed.context, ctx);
     }
 };

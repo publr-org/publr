@@ -224,7 +224,7 @@ fn same_from_end(base: []const u8, changed: []const u8, prefix: u64, suffix: u64
         return false;
     }
 
-    return base[base.len - 1 - suffix] == changed[changed.len - 1 - suffix];
+    return base[@intCast(base.len - 1 - suffix)] == changed[@intCast(changed.len - 1 - suffix)];
 }
 
 fn texts(comptime values: []const []const u8) [values.len]std.json.Value {

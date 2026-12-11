@@ -474,6 +474,10 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             std.debug.assert(ctx.db.transaction_depth == 0);
 
+            if (ctx.sandboxed_plugins) |sandboxed| {
+                sandboxed.written(ctx);
+            }
+
             if (ran.len == 0) {
                 if (refused) |err| {
                     return @errorName(err);

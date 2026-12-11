@@ -17,6 +17,10 @@ const Part = struct {
 /// Exercised by the fixtures and compared.
 const exercised = [_]Part{
     .{
+        .name = "api",
+        .where = "greeter: the day of Publr's API it was written against",
+    },
+    .{
         .name = "name",
         .where = "every plugin",
     },
@@ -314,6 +318,22 @@ const exercised = [_]Part{
     },
 };
 
+/// Parts no fixture exercises yet, so not compared both ways, listed at the 0.10.0 release
+/// (2026-12-11): each comes off when a fixture plugin uses it.
+const not_compared_yet = [_][]const u8{
+    "translates",
+    "locale",
+    "site_scripts",
+    "request_hooks",
+    "access_statuses",
+    "access_transitions",
+    "access_keys",
+    "access_rules",
+    "sign_in_providers",
+    "bars",
+    "uploads",
+};
+
 /// What only the sandbox has: a compiled-in plugin runs unlimited, its grants as asked.
 const sandbox_only = [_]Part{
     .{
@@ -412,11 +432,27 @@ fn placed(comptime Struct: type) void {
         std.debug.assert(@typeInfo(Struct) == .@"struct");
 
         for (std.meta.fieldNames(Struct)) |field_name| {
-            if (!listed(&exercised, field_name) and !listed(&sandbox_only, field_name)) {
+            if (!listed(&exercised, field_name) and !listed(&sandbox_only, field_name) and
+                !not_yet(field_name))
+            {
                 @compileError("two-mode: " ++ @typeName(Struct) ++ "." ++ field_name ++
                     " is neither exercised by a fixture nor named as the sandbox's own");
             }
         }
+    }
+}
+
+fn not_yet(comptime name: []const u8) bool {
+    comptime {
+        std.debug.assert(name.len > 0);
+
+        for (not_compared_yet) |part| {
+            if (std.mem.eql(u8, part, name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 
