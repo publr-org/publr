@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.10.0 (2026-12-11)
+
 ### `template:follow`
 
 Gone: a dynamic island no longer says `follow`. Every live island hears what changed over

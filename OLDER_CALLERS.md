@@ -22,3 +22,5 @@ New entries go under `## Unreleased`; a release renames it to its version and da
 notes carry the section as "For plugins and apps written before this release".
 
 ## Unreleased
+
+## 0.10.0 (2026-12-11)
