@@ -1,6 +1,6 @@
 # Build reference
 
-Requires Zig 0.17.0 (`.zigversion`). `build.zig` only wires steps together;
+Requires Zig 0.17.1 (`.zigversion`). `build.zig` only wires steps together;
 each concern lives in `build/<topic>.zig`.
 
 ## Steps

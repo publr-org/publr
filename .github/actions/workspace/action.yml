@@ -53,7 +53,7 @@ runs:
     # Its own cache saves Zig's cache folders on every run (hundreds of MB each), more than
     # the repository's 10 GB keeps well.
     - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-      with: { version: 0.17.0, use-cache: false }
+      with: { version: 0.17.1, use-cache: false }
 
     - name: Record what was built
       shell: bash
