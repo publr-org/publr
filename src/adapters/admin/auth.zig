@@ -325,7 +325,7 @@ fn proxy_login(session: *Session, provider: sign_in.Declared) Error!void {
 
     const arena = session.arena;
     const path = try std.fmt.allocPrint(arena, "/auth/{s}?next={s}", .{
-        provider.name,
+        sign_in.path_of(provider),
         try return_of(session),
     });
     const signed_out = identity_module.signed_out_here(session.request);

@@ -49,7 +49,7 @@ pub const Ask = struct {
 
         try throttle(ctx, provider.name, value);
 
-        const made = try mint(ctx, provider.name, value, true);
+        const made = try mint(ctx, provider, value, true);
         const link = std.fmt.allocPrint(ctx.arena, "{s}{s}&next={s}", .{
             in.origin,
             made.path,
@@ -93,7 +93,7 @@ pub const SignInLink = struct {
             return error.Invalid;
         }
 
-        return mint(ctx, provider.name, in.value, false);
+        return mint(ctx, provider, in.value, false);
     }
 };
 
@@ -140,8 +140,13 @@ pub const UseLink = struct {
     }
 };
 
-fn mint(ctx: *Ctx, provider: []const u8, value: []const u8, asked: bool) Error!SignInLink.Out {
-    std.debug.assert(provider.len > 0);
+fn mint(
+    ctx: *Ctx,
+    provider: sign_in.Declared,
+    value: []const u8,
+    asked: bool,
+) Error!SignInLink.Out {
+    std.debug.assert(provider.name.len > 0);
     std.debug.assert(value.len > 0);
 
     var raw: [32]u8 = undefined;
@@ -157,7 +162,7 @@ fn mint(ctx: *Ctx, provider: []const u8, value: []const u8, asked: bool) Error!S
 
     _ = try store.sign_in_codes.cleanup(ctx.db, ctx.now_ms);
     try store.sign_in_codes.put(ctx.db, &hash, .{
-        .provider = provider,
+        .provider = provider.name,
         .value = value,
         .asked = asked,
         .expires_at = expires_at,
@@ -166,7 +171,7 @@ fn mint(ctx: *Ctx, provider: []const u8, value: []const u8, asked: bool) Error!S
     return .{
         .code = code,
         .path = std.fmt.allocPrint(ctx.arena, "/auth/{s}/callback?code={s}", .{
-            provider,
+            sign_in.path_of(provider),
             code,
         }) catch return error.OutOfMemory,
         .expires_at = expires_at,

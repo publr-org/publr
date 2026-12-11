@@ -331,7 +331,7 @@ fn action_of(arena: std.mem.Allocator, provider: Declared, rest: []const u8) Err
     std.debug.assert(provider.name.len > 0);
     std.debug.assert(rest.len <= 16);
 
-    return std.fmt.allocPrint(arena, "/auth/{s}{s}", .{ provider.name, rest });
+    return std.fmt.allocPrint(arena, "/auth/{s}{s}", .{ sign_in.path_of(provider), rest });
 }
 
 /// The login a step's "Back" leads to: the admin's for an admin sign-in, else where the

@@ -9,6 +9,8 @@ const owned_name = @import("../../model/owned_name.zig");
 const sandboxed_plugin = @import("../../model/sandboxed_plugin.zig");
 const owned_names = @import("../../sdk/plugin/owned_names.zig");
 const claims = @import("../custom_fields/claims.zig");
+const sign_in = @import("../../model/sign_in.zig");
+const sign_in_providers = @import("../identity/providers.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -105,7 +107,38 @@ pub fn problem(ctx: *Ctx, manifest: *const Manifest) Error!?[]const u8 {
         }
     }
 
+    if (try sign_in_taken(ctx, manifest)) |found| {
+        return found;
+    }
+
     return claims_others(ctx, plugin);
+}
+
+/// A sign-in provider of the plugin's whose name or `/auth/<path>` another plugin's
+/// provider, or core's, has already, in words; null when none.
+fn sign_in_taken(ctx: *Ctx, manifest: *const Manifest) Error!?[]const u8 {
+    std.debug.assert(manifest.name.len > 0);
+
+    if (manifest.sign_in_providers.len == 0) {
+        return null;
+    }
+
+    for (manifest.sign_in_providers) |declared| {
+        for (try sign_in_providers.all(ctx)) |other| {
+            const taken = sign_in.clash(declared, other) and
+                !std.mem.eql(u8, other.plugin, manifest.name);
+
+            if (taken) {
+                return try std.fmt.allocPrint(
+                    ctx.arena,
+                    "its sign-in provider at /auth/{s} clashes with plugin {s}'s `{s}`",
+                    .{ sign_in.path_of(declared), other.plugin, other.name },
+                );
+            }
+        }
+    }
+
+    return null;
 }
 
 /// The plugin, compiled in or installed, with a name longer than `plugin`'s that `one` is
@@ -244,6 +277,40 @@ test "an installed plugin's names are under its own, and a longer plugin's are t
     }};
     try std.testing.expectEqualStrings(
         "its role `zq_extra_member` is under plugin zq_extra's name, so it would be zq_extra's",
+        (try problem(&system, &manifest)).?,
+    );
+}
+
+test "an installed plugin's sign-in provider answers at a path no other provider has" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    var manifest: Manifest = .{
+        .name = "zq_auth",
+        .version = "0.1.0",
+        .summary = "",
+        .sign_in_providers = &.{.{
+            .name = "zq_auth",
+            .path = "zq",
+            .label = "Zq",
+            .icon = "M0 0h24v24H0z",
+            .plugin = "zq_auth",
+        }},
+    };
+
+    try std.testing.expect(try problem(&system, &manifest) == null);
+
+    manifest.sign_in_providers = &.{.{
+        .name = "zq_auth",
+        .path = "branch",
+        .label = "Zq",
+        .icon = "M0 0h24v24H0z",
+        .plugin = "zq_auth",
+    }};
+    try std.testing.expectEqualStrings(
+        "its sign-in provider at /auth/branch clashes with plugin branch's `branch`",
         (try problem(&system, &manifest)).?,
     );
 }

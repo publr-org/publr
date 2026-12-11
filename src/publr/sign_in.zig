@@ -14,8 +14,13 @@ pub const Field = @import("model/sign_in.zig").Field;
 /// A provider as a plugin declares it. Every step names an operation of the plugin's own
 /// `.operations`, made with `publr.operation.define` on the shapes below.
 pub const SignInProvider = struct {
-    /// In URLs and identity rows: `[a-z][a-z0-9_]*`, at most 96.
+    /// In identity rows: `[a-z][a-z0-9_]*`, at most 96, under the plugin's name
+    /// (`auth_github`).
     name: []const u8,
+    /// Its part of `/auth/<path>` and `/auth/<path>/callback`, named for the service
+    /// (`github`): the callback the service's console holds. Left out: the name. A path
+    /// another provider has fails the build, or refuses the installed plugin.
+    path: []const u8 = "",
     /// On its button: "GitHub", "Email me a link"; 1 to 32 characters.
     label: []const u8,
     /// The provider's mark: the `d` of one path on a 24 by 24 canvas, filled with the

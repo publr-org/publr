@@ -1792,8 +1792,11 @@ changed stays. Only an admin gives an account a role; a plugin's open sign-up cr
 accounts with its own. See [Auth](auth.md#roles).
 
 A plugin, built-in or installed, lists its **sign-in providers** in `define`
-(`.sign_in_providers = &.{publr.SignInProvider{...}}`): a name (`github`, in URLs and
-identity rows), a label (the button reads "Continue with GitHub"; a provider that asks first
+(`.sign_in_providers = &.{publr.SignInProvider{...}}`): a name (`auth_github`, in identity
+rows, under the plugin's name like every name it registers), the `.path` it answers at,
+named for the service (`.path = "github"`: `/auth/github` and the callback
+`/auth/github/callback` the service's console holds; left out, the name; a path or name
+another provider has fails the build, or refuses the installed plugin), a label (the button reads "Continue with GitHub"; a provider that asks first
 shows its label as it is, "Email me a link"), its mark as one SVG path on a 24 by 24 canvas
 (brand marks are the plugin's, never the icon set's), and its steps. Each step is one of the
 plugin's own `.operations`, made with `publr.operation.define` on the shapes in

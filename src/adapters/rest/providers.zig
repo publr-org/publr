@@ -90,7 +90,7 @@ fn redirect(
     const begun = try round_trip.begin(arena, project.io, request, cookie_name, next);
     var system = identity_module.context(project, arena, .system);
     const location = steps.call(&system, provider, provider.authorize, steps.public.Authorize, .{
-        .callback_url = try callback_url(arena, request, provider.name),
+        .callback_url = try callback_url(arena, request, sign_in.path_of(provider)),
         .state = begun.state,
         .code_challenge = begun.challenge,
     }, steps.public.Location) catch return response.redirect(.see_other, refused_path);
@@ -140,7 +140,7 @@ fn callback(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     const claims = try exchanged(request, response, ctx, provider, cleared, .{
-        .callback_url = try callback_url(arena, request, provider.name),
+        .callback_url = try callback_url(arena, request, sign_in.path_of(provider)),
         .code = code,
         .code_verifier = kept.verifier,
     }) orelse return;
@@ -194,7 +194,7 @@ fn use_link(
         .code = code,
     }) catch |err| return refuse(response, cleared, "the link was used, expired or wrong", err);
     const claims = try exchanged(request, response, ctx, provider, cleared, .{
-        .callback_url = try callback_url(arena, request, provider.name),
+        .callback_url = try callback_url(arena, request, sign_in.path_of(provider)),
         .code = code,
         .value = used.value,
     }) orelse return;
@@ -244,12 +244,12 @@ pub fn input_of(provider: Declared, claims: steps.public.Claims) identity_operat
 pub fn offered(request: *const Request, ctx: *Context) Error!?Declared {
     std.debug.assert(ctx.user_data != null);
 
-    const name = request.params.get("provider") orelse return null;
+    const path = request.params.get("provider") orelse return null;
 
-    std.debug.assert(name.len > 0);
+    std.debug.assert(path.len > 0);
 
     var reading = identity_module.context(Project.of(ctx), ctx.arena, .system);
-    const provider = providers.find(&reading, name) catch return null;
+    const provider = providers.find_path(&reading, path) catch return null;
     const found = provider orelse return null;
     const offering = providers.available(&reading, found) catch return null;
 

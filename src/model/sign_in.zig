@@ -47,8 +47,13 @@ pub const FromRequest = struct {
 };
 
 pub const Declared = struct {
-    /// In URLs and identity rows: `[a-z][a-z0-9_]*`, at most 96.
+    /// In identity rows: `[a-z][a-z0-9_]*`, at most 96, under the plugin's name
+    /// (`auth_github`).
     name: []const u8,
+    /// Its part of `/auth/<path>` and `/auth/<path>/callback`, named for the service
+    /// (`github`), as the service's console holds the callback; empty: the name. Two
+    /// providers never share one.
+    path: []const u8 = "",
     /// On its button: "GitHub", "Email me a link".
     label: []const u8,
     /// One path on a 24 by 24 canvas, filled with the button's text colour.
@@ -111,6 +116,10 @@ pub fn problem(declared: Declared) ?[]const u8 {
 
     if (!identity.valid_provider(declared.name)) {
         return "`name` is [a-z][a-z0-9_]*, at most 96 characters";
+    }
+
+    if (declared.path.len > 0 and !identity.valid_provider(declared.path)) {
+        return "`path` is [a-z][a-z0-9_]*, at most 96 characters";
     }
 
     if (declared.label.len == 0 or declared.label.len > label_len_max) {
@@ -270,6 +279,35 @@ pub fn proxy_of(list: []const Declared) ?*const Declared {
     return null;
 }
 
+/// Its part of `/auth/<path>`: the path it declares, else its name.
+pub fn path_of(declared: Declared) []const u8 {
+    std.debug.assert(declared.name.len > 0);
+
+    return if (declared.path.len > 0) declared.path else declared.name;
+}
+
+/// Whether the two would answer at one `/auth/<path>` or share a name.
+pub fn clash(one: Declared, other: Declared) bool {
+    std.debug.assert(one.name.len > 0);
+    std.debug.assert(other.name.len > 0);
+
+    return std.mem.eql(u8, one.name, other.name) or
+        std.mem.eql(u8, path_of(one), path_of(other));
+}
+
+/// The provider at `/auth/<path>` in `list`, when one is declared.
+pub fn find_path(list: []const Declared, path: []const u8) ?*const Declared {
+    std.debug.assert(list.len <= providers_max * 8);
+
+    for (list) |*declared| {
+        if (std.mem.eql(u8, path_of(declared.*), path)) {
+            return declared;
+        }
+    }
+
+    return null;
+}
+
 /// The provider of that name in `list`, when one is declared.
 pub fn find(list: []const Declared, name: []const u8) ?*const Declared {
     std.debug.assert(list.len <= providers_max * 8);
@@ -348,4 +386,39 @@ test "what the person typed is taken as the field asks" {
     try std.testing.expect(value_of(.phone, "600 1oo 200", &buffer) == null);
     try std.testing.expectEqualStrings("ann", value_of(.text, "ann", &buffer).?);
     try std.testing.expect(value_of(.text, "a\x00b", &buffer) == null);
+}
+
+test "a provider answers at its path, else its name, and two never share one" {
+    const named: Declared = .{
+        .name = "auth_github",
+        .path = "github",
+        .label = "GitHub",
+        .icon = "M0 0h24v24H0z",
+        .plugin = "auth_github",
+    };
+    const plain: Declared = .{
+        .name = "github",
+        .label = "GitHub",
+        .icon = "M0 0h24v24H0z",
+        .plugin = "github",
+    };
+    const other: Declared = .{
+        .name = "auth_google",
+        .path = "google",
+        .label = "Google",
+        .icon = "M0 0h24v24H0z",
+        .plugin = "auth_google",
+    };
+    const list = [_]Declared{ named, other };
+
+    try std.testing.expectEqualStrings("github", path_of(named));
+    try std.testing.expectEqualStrings("github", path_of(plain));
+    try std.testing.expect(clash(named, plain));
+    try std.testing.expect(!clash(named, other));
+    try std.testing.expectEqualStrings("auth_google", find_path(&list, "google").?.name);
+    try std.testing.expect(find_path(&list, "auth_github") == null);
+
+    var bad = named;
+    bad.path = "Git-Hub";
+    try std.testing.expect(problem(bad) != null);
 }

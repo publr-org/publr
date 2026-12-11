@@ -82,7 +82,15 @@ fn installed_fits(plugin: []const u8, declared: Declared, before: []const Declar
         own(plugin, if (declared.browser) |prompt| prompt.options else "") and
         own(plugin, if (declared.from_request) |reading| reading.read else "") and
         own(plugin, if (declared.from_request) |reading| reading.organization_member else "");
-    const taken = sign_in.find(before, declared.name) != null;
+    const taken = taken: {
+        for (before) |other| {
+            if (sign_in.clash(declared, other)) {
+                break :taken true;
+            }
+        }
+
+        break :taken false;
+    };
     const second_proxy = declared.from_request != null and sign_in.proxy_of(before) != null;
 
     return ours and steps_ours and !taken and !second_proxy and before.len < 64;
@@ -114,6 +122,19 @@ pub fn find(ctx: *const Ctx, name: []const u8) Error!?Declared {
     return found.*;
 }
 
+/// The declared provider at `/auth/<path>`, when there is one.
+pub fn find_path(ctx: *const Ctx, path: []const u8) Error!?Declared {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (path.len == 0) {
+        return null;
+    }
+
+    const found = sign_in.find_path(try all(ctx), path) orelse return null;
+
+    return found.*;
+}
+
 /// The providers a login page shows a button for, available now: every one but those only a
 /// link leads to.
 pub fn offered(ctx: *Ctx) Error![]const Offered {
@@ -128,7 +149,7 @@ pub fn offered(ctx: *Ctx) Error![]const Offered {
             continue;
         }
 
-        const path = std.fmt.allocPrint(arena, "/auth/{s}", .{provider.name}) catch {
+        const path = std.fmt.allocPrint(arena, "/auth/{s}", .{sign_in.path_of(provider)}) catch {
             return error.OutOfMemory;
         };
 

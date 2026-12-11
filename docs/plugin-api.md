@@ -1985,7 +1985,7 @@ at enable the same way, each message saying what the name must look like. For pl
 | a type of user | `.user_types` | `shop`, `shop_<rest>` |
 | a secret | `.secrets` | `SHOP`, `SHOP_<REST>` |
 | a dimension, its `.param`, its field option and read option | `.dimensions` | `shop`, `shop_<rest>` |
-| a sign-in provider | `.sign_in_providers` | `shop`, `shop_<rest>` |
+| a sign-in provider | `.sign_in_providers` | `shop`, `shop_<rest>`; its `.path` in `/auth/<path>` is the service's (`github`), one per site |
 | a provider | `.register_providers` | `shop`, `shop_<rest>` |
 | a record's address | `.url` | `shop`, `shop/<rest>` |
 | a query parameter, a cookie | `.request` | `shop`, `shop_<rest>` |

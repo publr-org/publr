@@ -59,7 +59,7 @@ fn typed(comptime written: anytype) public.SignInProvider {
             .icon = written.icon,
         };
 
-        for (.{ "available", "authorize", "exchange" }) |field| {
+        for (.{ "path", "available", "authorize", "exchange" }) |field| {
             if (@hasField(Written, field)) {
                 @field(made, field) = @field(written, field);
             }
@@ -108,6 +108,7 @@ fn declared_one(comptime Plugin: type, comptime given: public.SignInProvider) mo
 
         return .{
             .name = given.name,
+            .path = given.path,
             .label = given.label,
             .icon = given.icon,
             .plugin = Plugin.manifest.name,

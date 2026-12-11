@@ -947,8 +947,9 @@ pub fn Merged(comptime plugins: anytype) type {
 
         for (sign_in_providers, 0..) |declared, index| {
             for (sign_in_providers[index + 1 ..]) |other| {
-                if (std.mem.eql(u8, declared.name, other.name)) {
-                    @compileError("two plugins declare the sign-in provider " ++ declared.name);
+                if (sign_in_model.clash(declared, other)) {
+                    @compileError("two plugins declare the sign-in provider " ++
+                        sign_in_model.path_of(declared));
                 }
             }
 
