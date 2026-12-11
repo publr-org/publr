@@ -205,6 +205,13 @@ jobs:
             2>&1 | tee ../upgrade.txt
           test "${PIPESTATUS[0]}" -eq 0
 
+      # Every preset applied to a fresh site with the marketplace's plugins, as this release
+      # would install them (`scripts/presets.zig`): a content type or settings field a
+      # preset's words or files assume that its plugins do not give fails the release.
+      - name: Presets get what they assume
+        working-directory: publr
+        run: zig build -Drelease presets -- "$PWD/../out/bin/publr" ../presets
+
       # What this release offers plugins and apps (`scripts/surface.zig`), against the last
       # release's (a patch's own minor too, so BREAKING.md's released sections stay as they are):
       # nothing past its removal day still here, nothing gone that was not

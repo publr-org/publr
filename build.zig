@@ -37,6 +37,7 @@ pub fn build(builder: *std.Build) void {
     apps.add_check(builder, exe, target);
     @import("build/native_plugins.zig").add_check(builder, exe, target);
     @import("build/surface.zig").add(builder, exe);
+    @import("build/presets.zig").add(builder);
 
     run_cmd.step.dependOn(builder.getInstallStep());
 

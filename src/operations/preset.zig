@@ -56,6 +56,8 @@ pub const List = struct {
                 .plugins = preset.plugins,
                 .steps = preset.steps,
                 .questions = preset.questions,
+                .types = preset.types,
+                .settings = preset.settings,
             };
         }
 

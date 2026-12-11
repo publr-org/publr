@@ -12,6 +12,7 @@ pub const File = struct {
 };
 
 pub const Question = public.Question;
+pub const Setting = public.Setting;
 pub const answer_mark = public.answer_mark;
 
 pub const Preset = struct {
@@ -29,6 +30,10 @@ pub const Preset = struct {
     files: []const File,
     /// Marketplace plugins it needs, installed with it.
     plugins: []const []const u8 = &.{},
+    /// The content types and settings fields its words and files assume those plugins give
+    /// (`pages.page`; `pages` `home_www`): a release fails when the marketplace's lack one.
+    types: []const []const u8 = &.{},
+    settings: []const Setting = &.{},
     /// What a person building by hand does next, in order.
     steps: []const []const u8,
     /// The first message for an agent; `{ask}` is where the person's own words go.
@@ -60,6 +65,13 @@ const website_files = [_]File{
     },
 };
 
+/// What a website's files and first message assume of the `pages` plugin.
+const website_types = [_][]const u8{"pages.page"};
+const website_settings = [_]Setting{.{
+    .set = "pages",
+    .field = "home_www",
+}};
+
 /// What a website's first message says about its pages and settings.
 const pages_message = " Its pages, the home page included, are records of `pages.page` " ++
     "(the `pages` plugin, installed with it): write the home page as one, publish it and " ++
@@ -82,6 +94,8 @@ pub const all = [_]Preset{
         .mount = "/",
         .files = &website_files,
         .plugins = &.{"pages"},
+        .types = &website_types,
+        .settings = &website_settings,
         .steps = &.{
             "Write your home page in Content › Pages",
             "Choose it as the home page in Settings › System › Pages",
@@ -110,6 +124,8 @@ pub const all = [_]Preset{
         .mount = "/",
         .files = &website_files,
         .plugins = &.{"pages"},
+        .types = &website_types,
+        .settings = &website_settings,
         .steps = &.{
             "Hand the move to your AI tool: it brings the pages, posts and pictures over",
             "Compare the two sites page by page",
@@ -169,7 +185,7 @@ pub fn message_of(arena: std.mem.Allocator, preset: *const Preset, ask: []const 
     return std.mem.replaceOwned(u8, arena, preset.message, ask_mark, words);
 }
 
-test "every preset is complete, its name unique and its app one Publr can load" {
+test "every preset is complete and unique; what it assumes comes from its plugins" {
     const valid_name = @import("../publr/model/app.zig").valid_name;
 
     for (all, 0..) |preset, index| {
@@ -190,10 +206,35 @@ test "every preset is complete, its name unique and its app one Publr can load" 
             }
         }
 
+        for (preset.types) |name| {
+            const dot = std.mem.indexOfScalar(u8, name, '.') orelse return error.TestBadType;
+
+            try std.testing.expect(installed(preset, name[0..dot]));
+            try std.testing.expect(std.mem.indexOf(u8, preset.message, name) != null);
+        }
+
+        for (preset.settings) |setting| {
+            try std.testing.expect(installed(preset, setting.set));
+            try std.testing.expect(std.mem.indexOf(u8, preset.message, setting.field) != null);
+        }
+
         for (all[index + 1 ..]) |other| {
             try std.testing.expect(!std.mem.eql(u8, preset.name, other.name));
         }
     }
+}
+
+/// Whether `plugin` is one the preset installs.
+fn installed(preset: Preset, plugin: []const u8) bool {
+    std.debug.assert(plugin.len > 0);
+
+    for (preset.plugins) |name| {
+        if (std.mem.eql(u8, name, plugin)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 test "the first message carries the person's words, or asks for them" {

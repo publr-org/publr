@@ -40,6 +40,12 @@ pub const Question = struct {
 /// Where an answer goes in a question's `said`.
 pub const answer_mark = "{answer}";
 
+/// A settings field a preset's words or files assume its plugins give: `pages` `home_www`.
+pub const Setting = struct {
+    set: []const u8,
+    field: []const u8,
+};
+
 /// One preset, as `preset.list` shows it.
 pub const Entry = struct {
     name: []const u8,
@@ -51,6 +57,10 @@ pub const Entry = struct {
     /// What Build asks for it; the answers, as each `said` puts them and joined by commas,
     /// are the person's words (`ask`).
     questions: []const Question = &.{},
+    /// The content types and settings fields its words and files assume its plugins give;
+    /// a release fails when the marketplace's plugins lack one.
+    types: []const []const u8 = &.{},
+    settings: []const Setting = &.{},
 };
 
 pub const List = struct {
@@ -86,7 +96,9 @@ pub const List = struct {
             "(what people see), `app` (the app it adds), `plugins` (installed with it), " ++
             "`steps` (what a person building by hand does next), `questions` (what to ask " ++
             "first: `name`, `label`, `kind` `words`, `line` or `address`, `required`, " ++
-            "`placeholder`, and `said`, how an answer goes into `ask`, at `{answer}`)",
+            "`placeholder`, and `said`, how an answer goes into `ask`, at `{answer}`), " ++
+            "`types` and `settings` (the content types and settings fields, `set` and " ++
+            "`field`, its words and files assume its plugins give)",
     };
 };
 
