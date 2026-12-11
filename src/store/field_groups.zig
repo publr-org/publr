@@ -19,7 +19,10 @@ pub fn put(
 ) Error!void {
     std.debug.assert(owner.len > 0);
     std.debug.assert(group.fields.len <= model.field.fields_max);
-    const encoded = try std.json.Stringify.valueAlloc(arena, group, .{});
+    const encoded = try model.stored_definition.leave_out_defaults(
+        arena,
+        try std.json.Stringify.valueAlloc(arena, group, .{}),
+    );
 
     if (encoded.len > model.content_type.definition_bytes_max) {
         return error.Invalid;

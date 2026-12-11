@@ -492,7 +492,11 @@ pub fn encode(arena: std.mem.Allocator, def: Def) Error![]const u8 {
     std.debug.assert(def.handle.len > 0);
     std.debug.assert(def.fields.len <= field.fields_max);
 
-    return std.json.Stringify.valueAlloc(arena, def, .{}) catch error.OutOfMemory;
+    const encoded = std.json.Stringify.valueAlloc(arena, def, .{}) catch
+        return error.OutOfMemory;
+
+    return @import("stored_definition.zig").leave_out_defaults(arena, encoded) catch
+        error.OutOfMemory;
 }
 
 /// `def` with the fields a preset kind brings (a `link`'s `url` and `label`) filled in.
