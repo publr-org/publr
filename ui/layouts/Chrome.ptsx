@@ -96,7 +96,6 @@ export function Chrome({ title, parents = [], focus = false, bar, bar_end, child
               href="/admin/build"
               label={Publr.t("Build")}
               icon_name="sparkles"
-              count={Publr.request.admin.build_waiting}
               active={Publr.request.admin.area === "build" && !Publr.request.admin.pinned_lit}
             />
             {Publr.request.admin.rail}

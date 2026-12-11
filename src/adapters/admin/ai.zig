@@ -134,7 +134,11 @@ pub fn workspace(request: *Request, response: *Response, ctx: *Context) Error!vo
             try framed_url(&session, frame_path)
         else
             "",
-        .review_path = read.removal.href,
+        // What waits for the person: the newer of a removal list and plugin permissions.
+        .review_path = if (read.approval.position > read.removal.position)
+            read.approval.href
+        else
+            read.removal.href,
         .undoable = trash_entries.len > 0,
         .trash_entries = trash_entries,
     }, .{});

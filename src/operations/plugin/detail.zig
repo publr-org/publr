@@ -119,8 +119,7 @@ fn approval_of(ctx: *Ctx, plugin: []const u8) Error![]const u8 {
         return "";
     }
 
-    const token = ctx.caller.token;
-    const id = try store.approvals.waiting_for(ctx.db, ctx.arena, token.id, token.session, plugin);
+    const id = try store.approvals.waiting_for(ctx.db, ctx.arena, ctx.caller.token.id, plugin);
 
     return if (id) |found| @import("../approval.zig").path_of(ctx.arena, found) else "";
 }

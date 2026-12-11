@@ -15,7 +15,6 @@ const json_module = @import("../lib/json.zig");
 const oauth = @import("oauth.zig");
 const agents = @import("agents.zig");
 const mcp_approve = @import("mcp_approve.zig");
-const agent_session = @import("../model/agent_session.zig");
 const store = @import("../store.zig");
 const Project = @import("project.zig").Project;
 
@@ -28,8 +27,6 @@ pub const route = oauth.mcp_path;
 pub const protocol_version = "2025-06-18";
 pub const args_max: u32 = 64;
 pub const body_bytes_max: u32 = 1 << 20;
-/// MCP's own header naming the session (one agent window), given at `initialize`.
-pub const session_header = "Mcp-Session-Id";
 
 pub const instructions =
     \\This server is one Publr site, the one its person approved. Call `setup` first: it says
@@ -81,17 +78,6 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
         return unauthorized(project, request, response, ctx.arena);
     }
 
-    var device = identity.caller;
-
-    // The agent window it comes from, as `initialize` named it.
-    if (request.header(session_header)) |given| {
-        if (!agent_session.valid_id(given)) {
-            return rpc_error(response, .null, -32600, "Invalid session");
-        }
-
-        device.token.session = given;
-    }
-
     if (request.body.len > body_bytes_max) {
         return response.json(.payload_too_large, .{
             .@"error" = "too_large",
@@ -106,18 +92,11 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
         return rpc_error(response, .null, -32600, "Invalid request");
     }
 
-    // The client's answer to a question Publr asked its person (`approve`).
-    if (try mcp_approve.answered(project, response, ctx, message, device.token)) {
-        return;
-    }
-
     const method = string_of(message, "method") orelse "";
     // A notification: nothing to answer.
     const id = message.object.get("id") orelse return response.text(.accepted, "");
 
     if (eql(method, "initialize")) {
-        try response.set_header(session_header, try new_session(project, ctx.arena));
-
         return result(response, id, .{
             .protocolVersion = protocol_version,
             .capabilities = .{
@@ -144,11 +123,11 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
     if (eql(method, "tools/call") and tool_of(message, "approve")) {
         const env = argument_of(message, "env");
 
-        if (try mcp_approve.ask(project, request, ctx, id, device.token, env)) {
+        if (try mcp_approve.ask(project, request, ctx, id, identity.caller.token, env)) {
             return;
         }
 
-        const text = try unasked(project, ctx.arena, device, env);
+        const text = try unasked(project, request, ctx.arena, identity.caller, env);
 
         return text_result(response, id, text, false);
     }
@@ -157,27 +136,11 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
         return call(project, request, response, ctx.arena, .{
             .id = id,
             .message = message,
-            .device = device,
+            .device = identity.caller,
         });
     }
 
     return rpc_error(response, id, -32601, "Method not found");
-}
-
-/// A new agent session's id: random, 32 hex digits. Nothing is kept until it asks its
-/// person something (`operations/agent_session.zig`).
-fn new_session(project: *const Project, arena: std.mem.Allocator) http.Error![]const u8 {
-    std.debug.assert(project.connection.transaction_depth == 0);
-
-    var bytes: [16]u8 = undefined;
-
-    project.io.random(&bytes);
-
-    const id = std.fmt.allocPrint(arena, "{x}", .{&bytes}) catch return error.OutOfMemory;
-
-    std.debug.assert(agent_session.valid_id(id));
-
-    return id;
 }
 
 /// `GET /mcp`: no stream to open; everything is answered as it is asked.
@@ -218,6 +181,7 @@ fn argument_of(message: Value, name: []const u8) []const u8 {
 /// `approve` when Publr cannot ask here: nothing waits, or the client takes no stream.
 fn unasked(
     project: *const Project,
+    request: *const Request,
     arena: std.mem.Allocator,
     device: sdk.Caller,
     env: []const u8,
@@ -226,23 +190,20 @@ fn unasked(
     std.debug.assert(project.base.len == 0 or project.base[0] == '/');
 
     if (env.len > 0) {
-        return std.fmt.allocPrint(arena, "Nothing waits for your person in the branch {s}, " ++
-            "or Publr cannot ask them in this terminal: ask them to open the branch's " ++
-            "admin, Approvals.", .{env});
+        return std.fmt.allocPrint(arena, "Nothing waits for your person in the branch {s}.", .{
+            env,
+        });
     }
 
     const reading = identity_module.context(project, arena, device);
-    const found = store.approvals.waiting_of_device(
-        reading.db,
-        arena,
-        device.token.id,
-        device.token.session,
-    ) catch null;
+    // Dropped error: said as nothing waiting; the agent asks again.
+    const found = store.approvals.waiting_of_device(reading.db, arena, device.token.id) catch null;
     const waiting = found orelse return "Nothing waits for your person's approval.";
-    const path = try @import("../operations/approval.zig").path_of(arena, waiting);
+    const page = try mcp_approve.page_of(project, request, arena, waiting, "");
 
-    return std.fmt.allocPrint(arena, "Publr cannot ask your person in this terminal. Ask " ++
-        "them to approve it at {s} in the admin, and wait for their answer.", .{path});
+    return std.fmt.allocPrint(arena, "Open {s} in your person's browser (run `open` with it) " ++
+        "and ask them to allow or deny each there. Call `approve` again to wait for their " ++
+        "decision.", .{page});
 }
 
 fn unauthorized(
@@ -381,17 +342,10 @@ fn setup_of(
         project.site_origin
     else
         try oauth.base_of(project, request, arena);
-    const as_device = if (device.session.len > 0)
-        try std.fmt.allocPrint(arena, "{s} --device {s} --session {s}", .{
-            project.binary,
-            device.id,
-            device.session,
-        })
-    else
-        try std.fmt.allocPrint(arena, "{s} --device {s}", .{
-            project.binary,
-            device.id,
-        });
+    const as_device = try std.fmt.allocPrint(arena, "{s} --device {s}", .{
+        project.binary,
+        device.id,
+    });
 
     if (device.scope == .read) {
         return std.fmt.allocPrint(arena,
@@ -415,7 +369,7 @@ fn setup_of(
             \\   the files there as in any codebase, with your own file tools: apps/<app>/
             \\   (pages, layouts, components, public/) and plugins/<name>/. Its server watches
             \\   apps/: a saved file is live on the branch within half a second.
-            \\3. Content, content types and settings: `{s} --env <name> {s} <command>`
+            \\3. Content, content types and settings: `{s} --env <name> --device {s} <command>`
             \\   from this site's folder. `{s} --help` lists the commands.
             \\4. Always end your reply with the `review` address it answered: your person reviews
             \\   the branch there and merges it into the live site.
@@ -424,7 +378,7 @@ fn setup_of(
             as_device,
             as_device,
             project.binary,
-            as_device[project.binary.len + 1 ..],
+            device.id,
             as_device,
         }) catch error.OutOfMemory;
     }

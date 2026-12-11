@@ -493,35 +493,22 @@ item is then granted through `plugin.set_grant` as that person.
 | `user_id` | text | The device's person, who decides |
 | `device_id`, `device_name` | text | The device that asked, as its person named it |
 | `conversation_id` | text | The agent conversation it came from, if any |
-| `state` | text | `waiting`, `approved`, `refused` or `taken_back` (its person revoked what it granted) |
+| `state` | text | `waiting`, `approved` or `refused` |
 | `created_at` | integer | When it was opened |
 | `decided_by`, `decided_at` | text, integer | Who decided, and when |
-| `session_id` | text | The agent session it was asked in (`agent_sessions`), if any |
+| `session_id` | text | Unused since 0.10's session modes were removed; always empty |
 
 ## `agent_sessions`
 
-One agent window (one MCP connection, `Mcp-Session-Id`) and the mode its person chose for
-it, which decides what of a plugin's requests the agent grants itself
-(`model/agent_session.zig`). A row is made the first time the session asks its person
-something; until then the session has chosen nothing, and every pick waits.
-
-| Column | Type | Meaning |
-|---|---|---|
-| `id` | text, primary key | The session, as the client sends it |
-| `user_id` | text | The device's person, who chooses the mode |
-| `device_id`, `device_name` | text | The device the session works as |
-| `mode` | text | `always_ask`, `auto`, `full_access`, or empty while not chosen |
-| `started_at` | integer | When it first asked something |
-| `chosen_by`, `chosen_at` | text, integer | Who chose the mode, and when |
-
-Index: `agent_sessions_user (user_id, started_at)`.
+Unused: 0.10's agent session modes were removed. The table stays until a one-way
+migration drops it, so a database can still step back to 0.10.
 
 ## `approval_items`
 
 Primary key `(approval_id, position)`: `plugin`, `key` (the request),
 `sentence` (what it lets the plugin do), `input` (the `plugin.set_grant` input that grants
-it), `state` (`waiting`, `granted`, `refused`, `failed`, `taken_back`), `message` (why one failed)
-and `tier` (`low`, `medium` or `high`, as the plugin asked it).
+it), `state` (`waiting`, `granted`, `refused`, `failed`) and `message` (why one failed); `tier`
+is unused since 0.10's session modes were removed.
 
 ## `trash`
 

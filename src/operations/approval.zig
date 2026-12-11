@@ -1,8 +1,7 @@
-//! Approvals: what a device (an agent) picks for a plugin that its session's mode leaves to its
-//! person (`agent_session.zig`: high-tier requests in Auto, everything in Always ask) goes on
-//! the device's waiting approval instead (`divert`), and the person approves the whole
-//! approval or refuses it, as themselves: in the admin, or in the agent's own terminal, where
-//! Publr asks them directly.
+//! Approvals: a device (an agent) never grants a plugin a high-tier request. Switching one on
+//! as a device puts it on the device's waiting approval instead (`divert`), and the person
+//! approves the whole approval or refuses it, as themselves: in the admin, or in the agent's
+//! own terminal, where Publr asks them directly.
 
 const std = @import("std");
 const sdk = @import("../sdk.zig");
@@ -12,7 +11,7 @@ const model = @import("../model.zig");
 const public = @import("../publr/operations/approval.zig");
 const grants_public = @import("../publr/operations/plugin/grants.zig");
 const plugin_state = @import("plugin/state.zig");
-const agent_session = @import("agent_session.zig");
+const ai_operations = @import("ai.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -23,25 +22,17 @@ const Request = model.sandboxed_plugin.Request;
 
 pub const namespace = public.namespace;
 
-pub const operations = [_]type{
-    List,
-    Get,
-    Approve,
-    Refuse,
-    TakeBack,
-    agent_session.Sessions,
-    agent_session.SetMode,
-};
+pub const operations = [_]type{ List, Get, Approve, Refuse };
 
 pub const Summary = public.Summary;
 pub const Item = public.Item;
 
-/// Whether the choice switches on what the caller's session leaves to its person.
-pub fn needs_person(ctx: *Ctx, request: Request, choice: Choice) Error!bool {
+/// Whether the choice switches on what only a person may grant: a high-tier request.
+pub fn needs_person(ctx: *const Ctx, request: Request, choice: Choice) bool {
     std.debug.assert(choice.key.len > 0);
     std.debug.assert(request.key.len > 0);
 
-    if (!try agent_session.asks_person(ctx, request)) {
+    if (ctx.caller != .token or request.tier != .high) {
         return false;
     }
 
@@ -59,15 +50,11 @@ pub fn divert(ctx: *Ctx, plugin: []const u8, request: Request, choice: Choice) E
 
     const device = ctx.caller.token;
     const conversation = try store.ai_conversations.by_device(ctx.db, ctx.arena, device.id);
-
-    try agent_session.keep(ctx);
-
     const approval_id = try approvals.open_for(ctx.db, ctx.io, ctx.arena, .{
         .user_id = device.user_id,
         .device_id = device.id,
         .device_name = device.name,
         .conversation_id = conversation orelse "",
-        .session_id = device.session,
     }, ctx.now_ms);
     // JSON at the edge: the `plugin.set_grant` input the approval keeps, stored.
     const input = std.json.Stringify.valueAlloc(ctx.arena, .{
@@ -86,14 +73,13 @@ pub fn divert(ctx: *Ctx, plugin: []const u8, request: Request, choice: Choice) E
         .key = choice.key,
         .sentence = request.sentence,
         .input = input,
-        .tier = @tagName(request.tier),
     }) orelse return ctx.fail(full);
 
     return path_of(ctx.arena, approval_id);
 }
 
-/// A device switching on what its session leaves to its person: put on their approval instead
-/// of granted. True when it was; the plugin's detail then says where it waits.
+/// A device switching on a high-tier request: put on its person's approval instead of
+/// granted. True when it was; the plugin's detail then says where it waits.
 pub fn held_back(ctx: *Ctx, decoded: *const plugin_state.Decoded, choice: Choice) Error!bool {
     std.debug.assert(choice.key.len > 0);
     std.debug.assert(decoded.row.name.len > 0);
@@ -111,7 +97,7 @@ pub fn held_back(ctx: *Ctx, decoded: *const plugin_state.Decoded, choice: Choice
             continue;
         }
 
-        if (!try needs_person(ctx, request, choice)) {
+        if (!needs_person(ctx, request, choice)) {
             return false;
         }
 
@@ -126,74 +112,6 @@ pub fn held_back(ctx: *Ctx, decoded: *const plugin_state.Decoded, choice: Choice
         _ = try divert(ctx, decoded.row.name, request, choice);
 
         return true;
-    }
-
-    return false;
-}
-
-/// What enabling or updating granted by itself (low and medium, not `held` before) taken
-/// back and put on the person's approval, when the caller's session leaves even those to its
-/// person. One the agent switched off itself (`chosen`) is left off, not asked.
-pub fn hold_fresh(
-    ctx: *Ctx,
-    decoded: *plugin_state.Decoded,
-    held: []const []const u8,
-    chosen: []const Choice,
-) Error!void {
-    std.debug.assert(decoded.row.name.len > 0);
-    std.debug.assert(chosen.len <= 1 << 16);
-
-    const asking = try agent_session.asking_of(ctx) orelse return;
-
-    if (asking.grants_low()) {
-        return;
-    }
-
-    const asked = model.sandboxed_plugin.requests(&decoded.manifest, ctx.arena) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
-    };
-    var kept: std.ArrayList([]const u8) = .empty;
-
-    for (decoded.granted) |key| {
-        const request = request_of(asked, key);
-
-        if (model.permission.contains(held, key) or request == null) {
-            kept.append(ctx.arena, key) catch return error.OutOfMemory;
-            continue;
-        }
-
-        if (switched_off(chosen, key)) {
-            continue;
-        }
-
-        _ = try divert(ctx, decoded.row.name, request.?, .{
-            .key = key,
-            .on = true,
-        });
-    }
-
-    decoded.granted = kept.items;
-}
-
-fn request_of(asked: []const Request, key: []const u8) ?Request {
-    std.debug.assert(key.len > 0);
-
-    for (asked) |request| {
-        if (std.mem.eql(u8, request.key, key)) {
-            return request;
-        }
-    }
-
-    return null;
-}
-
-fn switched_off(chosen: []const Choice, key: []const u8) bool {
-    std.debug.assert(key.len > 0);
-
-    for (chosen) |choice| {
-        if (std.mem.eql(u8, choice.key, key) and choice.on == false) {
-            return true;
-        }
     }
 
     return false;
@@ -307,7 +225,7 @@ pub const Approve = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        return decide(ctx, in.id, true, in.mode);
+        return decide(ctx, in.id, true, in.plugins);
     }
 };
 
@@ -329,77 +247,18 @@ pub const Refuse = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        return decide(ctx, in.id, false, "");
+        return decide(ctx, in.id, false, null);
     }
 };
 
-pub const TakeBack = struct {
-    pub const shape = public.TakeBack;
-    pub const name = shape.name;
-    pub const description = shape.description;
-    pub const details = shape.details;
-    pub const kind = shape.kind;
-    pub const open = shape.open;
-    pub const example_signed_in = shape.example_signed_in;
-    pub const In = shape.In;
-    pub const Out = shape.Out;
-    pub const example = shape.example;
-    pub const example_out = shape.example_out;
-    pub const field_docs = shape.field_docs;
-
-    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
-        std.debug.assert(granted.allows());
-        std.debug.assert(ctx.db.transaction_depth >= 1);
-
-        return take_back(ctx, in.id);
-    }
-};
-
-/// Revokes, as the person, each request the approval granted; then it is taken back.
-fn take_back(ctx: *Ctx, id: []const u8) Error!Get.Out {
-    std.debug.assert(ctx.now_ms >= 0);
-
-    if (ctx.caller == .token) {
-        return ctx.fail(no_device);
-    }
-
-    const row = try own(ctx, id);
-
-    if (!std.mem.eql(u8, row.state, "approved")) {
-        return error.Conflict;
-    }
-
-    for (try approvals.items(ctx.db, ctx.arena, row.id)) |item| {
-        if (!std.mem.eql(u8, item.state, "granted")) {
-            continue;
-        }
-
-        const Revoke = grants_public.Revoke;
-        const input: Revoke.In = .{
-            .name = item.plugin,
-            .key = item.key,
-        };
-
-        ctx.failure = null;
-
-        _ = registry.SDK.call_named(ctx, Revoke.name, Revoke.In, Revoke.Out, input) catch |err| {
-            const why = if (ctx.failure) |failure| failure.message else @errorName(err);
-
-            try approvals.settle(ctx.db, row.id, @intCast(item.position), .failed, why);
-            continue;
-        };
-
-        try approvals.settle(ctx.db, row.id, @intCast(item.position), .taken_back, "");
-    }
-
-    try approvals.take_back(ctx.db, row.id, ctx.caller.user_id().?, ctx.now_ms);
-
-    return answer_of(ctx, (try approvals.get(ctx.db, ctx.arena, row.id)).?);
-}
-
-/// Grants every waiting request as the person, or none: then the approval is decided. With
-/// `mode`, the agent session it was asked in takes that mode from now.
-pub fn decide(ctx: *Ctx, id: []const u8, approved: bool, mode: []const u8) Error!Get.Out {
+/// Grants every waiting request as the person, or none: then the approval is decided, and the
+/// conversation that asked, if any, carries on.
+pub fn decide(
+    ctx: *Ctx,
+    id: []const u8,
+    approved: bool,
+    plugins: ?[]const []const u8,
+) Error!Get.Out {
     std.debug.assert(ctx.now_ms >= 0);
 
     if (ctx.caller == .token) {
@@ -412,22 +271,15 @@ pub fn decide(ctx: *Ctx, id: []const u8, approved: bool, mode: []const u8) Error
         return error.Conflict;
     }
 
-    if (mode.len > 0) {
-        if (row.session_id.len == 0) {
-            return error.Invalid;
-        }
-
-        _ = try agent_session.choose(ctx, row.session_id, mode);
-    }
-
     for (try approvals.items(ctx.db, ctx.arena, row.id)) |item| {
         if (!std.mem.eql(u8, item.state, "waiting")) {
             continue;
         }
 
         const position: u32 = @intCast(item.position);
+        const allows = approved and (plugins == null or named(plugins.?, item.plugin));
 
-        if (!approved) {
+        if (!allows) {
             try approvals.settle(ctx.db, row.id, position, .refused, "");
             continue;
         }
@@ -446,7 +298,10 @@ pub fn decide(ctx: *Ctx, id: []const u8, approved: bool, mode: []const u8) Error
 
     const person = ctx.caller.user_id().?;
 
-    try approvals.decide(ctx.db, row.id, approved, person, ctx.now_ms);
+    const any = approved and (plugins == null or plugins.?.len > 0);
+
+    try approvals.decide(ctx.db, row.id, any, person, ctx.now_ms);
+    try carry_on(ctx, row);
 
     return answer_of(ctx, (try approvals.get(ctx.db, ctx.arena, row.id)).?);
 }
@@ -457,6 +312,7 @@ fn answer_of(ctx: *Ctx, row: approvals.Approval) Error!Get.Out {
 
     const rows = try approvals.items(ctx.db, ctx.arena, row.id);
     const out = ctx.arena.alloc(Item, rows.len) catch return error.OutOfMemory;
+    var asked: Asked = .{};
 
     for (rows, out) |item, *shown| {
         shown.* = .{
@@ -466,7 +322,8 @@ fn answer_of(ctx: *Ctx, row: approvals.Approval) Error!Get.Out {
             .sentence = item.sentence,
             .state = item.state,
             .message = item.message,
-            .tier = item.tier,
+            .reason = try asked.reason(ctx, item.plugin, item.key),
+            .reaches = try reaches_of(ctx.arena, item.input),
         };
     }
 
@@ -474,22 +331,7 @@ fn answer_of(ctx: *Ctx, row: approvals.Approval) Error!Get.Out {
         .approval = try summary_of(ctx, row),
         .items = out,
         .path = try path_of(ctx.arena, row.id),
-        .choose_mode = try mode_open(ctx, row.session_id),
     };
-}
-
-/// Whether the session the approval was asked in (if any) has no mode yet.
-fn mode_open(ctx: *Ctx, session_id: []const u8) Error!bool {
-    std.debug.assert(session_id.len <= 4096);
-
-    if (session_id.len == 0) {
-        return false;
-    }
-
-    const session = try store.agent_sessions.get(ctx.db, ctx.arena, session_id) orelse
-        return true;
-
-    return session.mode.len == 0;
 }
 
 fn summary_of(ctx: *Ctx, row: approvals.Approval) Error!Summary {
@@ -507,7 +349,6 @@ fn summary_of(ctx: *Ctx, row: approvals.Approval) Error!Summary {
         .created_at = row.created_at,
         .decided_by = row.decided_by,
         .decided_at = row.decided_at,
-        .session_id = row.session_id,
     };
 }
 
@@ -520,9 +361,7 @@ fn waiting_of_caller(ctx: *Ctx) Error![]const u8 {
         return error.Invalid;
     }
 
-    const token = ctx.caller.token;
-
-    return try approvals.waiting_of_device(ctx.db, ctx.arena, token.id, token.session) orelse
+    return try approvals.waiting_of_device(ctx.db, ctx.arena, ctx.caller.token.id) orelse
         error.NotFound;
 }
 
@@ -541,4 +380,142 @@ fn own(ctx: *Ctx, id: []const u8) Error!approvals.Approval {
     }
 
     return row;
+}
+
+/// The conversation whose agent asked, waiting for it (Publr's own AI): told what its person
+/// allowed and denied, it carries on.
+fn carry_on(ctx: *Ctx, row: approvals.Approval) Error!void {
+    std.debug.assert(row.id.len > 0);
+
+    if (row.conversation_id.len == 0) {
+        return;
+    }
+
+    const talk = try store.ai_conversations.get(ctx.db, ctx.arena, row.conversation_id) orelse
+        return;
+
+    if (model.ai.State.parse(talk.state) != .waiting) {
+        return;
+    }
+
+    var said: std.ArrayList(u8) = .empty;
+
+    const opening = "I decided the plugin permissions you asked for. If I did not allow them, " ++
+        "do not do that part: tell me why you need it and what else you could do.";
+
+    said.appendSlice(ctx.arena, opening) catch return error.OutOfMemory;
+
+    for (try approvals.items(ctx.db, ctx.arena, row.id)) |item| {
+        const word = if (std.mem.eql(u8, item.state, "granted")) "allowed" else "denied";
+        const line = .{ item.plugin, item.sentence, word };
+
+        said.print(ctx.arena, "\n- {s}: {s} ({s})", line) catch return error.OutOfMemory;
+    }
+
+    _ = try registry.SDK.dispatch(ctx, ai_operations.Reply, .{
+        .id = row.conversation_id,
+        .prompt = said.items,
+    });
+}
+
+fn named(plugins: []const []const u8, plugin: []const u8) bool {
+    std.debug.assert(plugin.len > 0);
+
+    for (plugins) |each| {
+        if (std.mem.eql(u8, each, plugin)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// What a plugin asks, read once per plugin while an approval's items are shown.
+const Asked = struct {
+    plugin: []const u8 = "",
+    requests: []const Request = &.{},
+
+    /// The plugin's own reason for `key`, as it wrote it; empty when it no longer asks.
+    fn reason(asked: *Asked, ctx: *Ctx, plugin: []const u8, key: []const u8) Error![]const u8 {
+        std.debug.assert(plugin.len > 0);
+        std.debug.assert(key.len > 0);
+
+        if (!std.mem.eql(u8, asked.plugin, plugin)) {
+            const decoded = try plugin_state.load(ctx, plugin);
+
+            asked.plugin = plugin;
+            const manifest = &decoded.manifest;
+
+            asked.requests = model.sandboxed_plugin.requests(manifest, ctx.arena) catch |err|
+                return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+        }
+
+        for (asked.requests) |request| {
+            if (std.mem.eql(u8, request.key, key)) {
+                return request.reason;
+            }
+        }
+
+        return "";
+    }
+};
+
+/// The domains a request would reach, as asked (`http.fetch`): "api.example.com, *.cdn.net";
+/// empty for any other request.
+fn reaches_of(arena: std.mem.Allocator, input: []const u8) Error![]const u8 {
+    std.debug.assert(input.len > 0);
+
+    const Domains = struct {
+        domains: ?[]const []const u8 = null,
+    };
+    // JSON at the edge: the request's input as `approval_items.input` stores it.
+    const parsed = std.json.parseFromSliceLeaky(Domains, arena, input, .{
+        .ignore_unknown_fields = true,
+    }) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    const domains = parsed.domains orelse return "";
+
+    return std.mem.join(arena, ", ", domains) catch error.OutOfMemory;
+}
+
+/// A device enabling a plugin: every high-tier request it asks for that is not granted, not
+/// refused before and not switched off by the agent goes on its person's approval, picked or
+/// not. An agent never leaves one unasked: the person is asked as the plugin is installed.
+pub fn ask_high(
+    ctx: *Ctx,
+    decoded: *const plugin_state.Decoded,
+    asked: []const Request,
+    chosen: []const Choice,
+) Error!void {
+    std.debug.assert(decoded.row.name.len > 0);
+    std.debug.assert(asked.len <= model.sandboxed_plugin.requests_max);
+
+    if (ctx.caller != .token) {
+        return;
+    }
+
+    for (asked) |request| {
+        const waiting = request.tier == .high and request.available and
+            !model.permission.contains(decoded.granted, request.key) and
+            !model.permission.contains(decoded.denied, request.key) and
+            !switched_off(chosen, request.key);
+
+        if (waiting) {
+            _ = try divert(ctx, decoded.row.name, request, .{
+                .key = request.key,
+                .on = true,
+            });
+        }
+    }
+}
+
+fn switched_off(chosen: []const Choice, key: []const u8) bool {
+    std.debug.assert(key.len > 0);
+
+    for (chosen) |choice| {
+        if (std.mem.eql(u8, choice.key, key) and choice.on == false) {
+            return true;
+        }
+    }
+
+    return false;
 }

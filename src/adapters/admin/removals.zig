@@ -2,13 +2,11 @@
 //! with everything ticked; the person unticks what should stay and removes the rest, as
 //! themselves, or keeps everything.
 const std = @import("std");
-const page_tabs = @import("page_tabs.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const removal = @import("../../operations/removal.zig");
 const ai = @import("../../operations/ai.zig");
 const model_ai = @import("../../model/ai.zig");
-const time = @import("../../lib/time.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -17,72 +15,16 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/removals";
-const page_size: u32 = 50;
-pub const routes_count: u32 = 4;
+/// Where a failure or a list gone leads: Build, where agents work.
+const leave = "/admin/build";
+pub const routes_count: u32 = 3;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
 
-    router.get(back, &lists);
     router.get(back ++ "/:id", &review);
     router.post(back ++ "/:id/confirm", &confirm);
     router.post(back ++ "/:id/decline", &decline);
-}
-
-/// `GET /admin/removals`: the person's lists, those waiting first.
-pub fn lists(request: *Request, response: *Response, ctx: *Context) Error!void {
-    std.debug.assert(request.method() == .get or request.method() == .head);
-    std.debug.assert(ctx.user_data != null);
-
-    var session = try admin.require(request, response, ctx) orelse return;
-    const page = admin.pager.page_of(&session, page_size);
-    const offset = page.offset();
-    const listed = registry.SDK.dispatch(&session.ctx, removal.List, .{
-        .all = true,
-        .offset = offset,
-        .limit = page.size,
-    }) catch |err| {
-        return admin.fail(&session, err, "/admin");
-    };
-    const arena = session.arena;
-    const rows = try arena.alloc(views.Removals.ListsItem, listed.lists.len);
-
-    for (listed.lists, rows) |list, *row| {
-        const waiting = std.mem.eql(u8, list.state, "waiting");
-        const count = if (waiting) list.waiting else list.items;
-
-        row.* = .{
-            .href = try std.fmt.allocPrint(arena, "{s}/{s}", .{ back, list.id }),
-            .label = try std.fmt.allocPrint(arena, "{d} thing{s} from {s}", .{
-                count,
-                if (count == 1) "" else "s",
-                if (list.conversation_id.len > 0) "a conversation" else "your agent",
-            }),
-            .waiting = waiting,
-            .created = time.datetime_text(arena, session.local_ms(list.created_at)) catch "",
-        };
-    }
-
-    const pages = try admin.pager.bar(
-        views.Removals.SizesItem,
-        views.Removals.Page_optionsItem,
-        &session,
-        back,
-        page,
-        @intCast(rows.len),
-        listed.total,
-    );
-
-    try admin.screen(&session, .ok, views.Removals, .{
-        .tabs = try page_tabs.of(views.Removals.TabsItem, &page_tabs.build, &session, back),
-        .lists = rows,
-        .range = pages.range,
-        .page = pages.page,
-        .pages = pages.pages,
-        .page_href = pages.page_href,
-        .page_options = pages.page_options,
-        .sizes = pages.sizes,
-    }, .{});
 }
 
 /// `GET /admin/removals/:id`: one list to review.
@@ -91,7 +33,7 @@ pub fn review(request: *Request, response: *Response, ctx: *Context) Error!void 
     std.debug.assert(ctx.user_data != null);
 
     var session = try admin.require(request, response, ctx) orelse return;
-    const id = try admin.param(&session, "id", back) orelse return;
+    const id = try admin.param(&session, "id", leave) orelse return;
     const done = admin.query_param(&session, "done") orelse "";
     const notice = if (done.len > 0)
         try session.translated("Done. What was removed is gone; what you kept stays.", .{})
@@ -113,7 +55,7 @@ fn screen(
     const got = registry.SDK.dispatch(&session.ctx, removal.Get, .{
         .id = id,
     }) catch |err| {
-        return admin.fail(session, err, back);
+        return admin.fail(session, err, leave);
     };
     const arena = session.arena;
     const items = try arena.alloc(views.Removal.ItemsItem, got.items.len);
@@ -183,13 +125,13 @@ pub fn confirm(request: *Request, response: *Response, ctx: *Context) Error!void
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
 
-    var post = try admin.accept(request, response, ctx, back) orelse return;
+    var post = try admin.accept(request, response, ctx, leave) orelse return;
     const session = &post.session;
-    const id = try admin.param(session, "id", back) orelse return;
+    const id = try admin.param(session, "id", leave) orelse return;
     const got = registry.SDK.dispatch(&session.ctx, removal.Get, .{
         .id = id,
     }) catch |err| {
-        return admin.fail(session, err, back);
+        return admin.fail(session, err, leave);
     };
     var keep: std.ArrayList(u32) = .empty;
 
@@ -203,7 +145,7 @@ pub fn confirm(request: *Request, response: *Response, ctx: *Context) Error!void
         .id = id,
         .keep = keep.items,
         .trash = post.form.get("trash") != null,
-    }) catch |err| return admin.fail(session, err, back);
+    }) catch |err| return admin.fail(session, err, leave);
 
     try response.redirect(.see_other, try std.fmt.allocPrint(session.arena, "{s}/{s}?done=1", .{
         back,
@@ -216,14 +158,14 @@ pub fn decline(request: *Request, response: *Response, ctx: *Context) Error!void
     std.debug.assert(request.method() == .post);
     std.debug.assert(ctx.user_data != null);
 
-    var post = try admin.accept(request, response, ctx, back) orelse return;
+    var post = try admin.accept(request, response, ctx, leave) orelse return;
     const session = &post.session;
-    const id = try admin.param(session, "id", back) orelse return;
+    const id = try admin.param(session, "id", leave) orelse return;
 
     _ = registry.SDK.dispatch(&session.ctx, removal.Decline, .{
         .id = id,
     }) catch |err| {
-        return admin.fail(session, err, back);
+        return admin.fail(session, err, leave);
     };
 
     try response.redirect(.see_other, try std.fmt.allocPrint(session.arena, "{s}/{s}?done=1", .{

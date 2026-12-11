@@ -8,7 +8,7 @@
 5 src/template/javascript/vm.zig
 1 src/template/components.zig
 2 src/server/remote.zig
-6 src/server/mcp_approve.zig
+3 src/server/mcp_approve.zig
 1 src/server/oversized_head.zig
 12 src/server/serve.zig
 3 src/server/oauth.zig
@@ -111,7 +111,7 @@
 2 src/server/routes.zig
 1 src/server/agent_start.zig
 4 src/server/relay/answer.zig
-2 src/server/mcp.zig
+1 src/server/mcp.zig
 14 src/server/plugin_build.zig
 1 src/server/queue_worker.zig
 12 src/server/operator.zig
@@ -219,7 +219,7 @@
 1 src/operations/media/upload.zig
 13 src/adapters/cli.zig
 1 src/adapters/apps.zig
-1 src/adapters/admin/approvals.zig
+0 src/adapters/admin/approvals.zig
 2 src/adapters/admin/type_placement.zig
 6 src/adapters/admin/design/files.zig
 1 src/adapters/admin/plugins.zig
@@ -228,7 +228,7 @@
 5 src/adapters/admin/ledger/shown.zig
 2 src/adapters/admin/connect.zig
 1 src/adapters/admin/devices.zig
-3 src/adapters/admin/removals.zig
+2 src/adapters/admin/removals.zig
 3 src/adapters/admin/view_as.zig
 2 src/adapters/admin/merge/approve_conversation.zig
 2 src/adapters/admin/merge/approve_pages.zig

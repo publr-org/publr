@@ -207,7 +207,6 @@ pub fn request_of(session: *const Session, options: Options) admin.Error!*const 
             .session_bar = session_bar(session),
             .rail = rail.node,
             .pinned_lit = rail.lit,
-            .build_waiting = try @import("build/waiting.zig").count(session),
             .sidebar = if (in) |section|
                 try sections.sidebar_of(session, section, options.content, section_page)
             else

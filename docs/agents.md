@@ -35,7 +35,7 @@ admin. An app that needs logic of its own brings a plugin for it.
   photo field, settings type
 - **Currencies.** Which currencies a site prices in, and how it writes amounts (`1 234,56
   zł`), are the `currencies` plugin's, from Publr's marketplace: `publr plugin install
-  --name currencies`, then `publr --as-admin currencies save` (`--help` shows it) or
+  --name currencies`, then `publr currencies save` (`--help` shows it) or
   Settings › System › Currencies (Shop settings once a shop is there), the default first.
   Without it a `money` field takes any ISO 4217 code. Amounts are minor units:
   `{ "PLN": 12300 }` is 123,00 zł.
@@ -46,14 +46,17 @@ admin. An app that needs logic of its own brings a plugin for it.
 signed in; `publr ls` says where each site answers). While it runs, every other `publr`
 command is sent to it and takes effect at once: you never restart it.
 `publr --help` lists Publr's own commands; installed plugins bring namespaces of their own
-(`publr --as-admin plugin list` names the plugins). `publr <namespace> --help` lists a
+(`publr plugin list` names the plugins). `publr <namespace> --help` lists a
 namespace's commands, either kind, and `publr <namespace> <verb> --help` explains one.
 To find the command for a task, run `publr find "<what you want to do>"` first: the five
 commands and guide entries that fit best, the installed plugins' included, as JSON.
 Answers that change a type carry `hints`: a field another API probably fits better (a
 `category` text field is a taxonomy's). They are notes; the change was made as asked.
-`--as-admin` runs a command as an administrator, `--as <email>` as that account; without
-either, a command acts as a visitor and most are refused.
+From an agent, every command runs as the site's agent device: on this computer the `publr`
+command makes it the first time, for the site's first administrator, and you have what they
+have, less what waits for them (below). `--as-admin` and `--as <email>` are your person's,
+never an agent's: under an agent `publr` refuses them. To see what a visitor sees, read the
+page itself (`curl`).
 
 ## Every session is a branch
 
@@ -63,9 +66,9 @@ giving your person the branch's review link: they see what changed, and merge it
 click or not. Visitors see none of it until they do.
 
 ```sh
-publr --as-admin branch create --name "Recipes section"   # answers name, address, review
-publr --as-admin branch locate --name recipes-section     # answers its folder
-publr --env recipes-section --as-admin record list --type post
+publr branch create --name "Recipes section"   # answers name, address, review
+publr branch locate --name recipes-section     # answers its folder
+publr --env recipes-section record list --type post
 publr --env recipes-section plugin build --name recipes
 publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
 ```
@@ -89,7 +92,7 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   in to the site's admin opens it too. Merged, the branch's work is live and the branch is
   gone; for the next task, make a new one.
 - **What they said:** on the review page your person approves, asks for changes or
-  comments, with words. `publr --env <name> --as-admin merge status --branch <name>` answers
+  comments, with words. `publr --env <name> merge status --branch <name>` answers
   the verdict standing (`status`: `approved`, `needs_changes` or empty) and every review,
   oldest first, with what they wrote (`body`). Read it when they say they reviewed, and
   before you start again on a branch: work on what they asked, then end with the `review`
@@ -109,13 +112,13 @@ whether plugins give it already. It decides on its side which of its plugins wha
 person asked needs, and answers them best first, leaving out those installed:
 
 ```sh
-publr --as-admin plugin find --request "A shop with tea in several sizes, and orders I can manage"
-publr --as-admin job answer --id <asked>        # again until it is no longer `waiting`
-publr --as-admin plugin install --name checkout # with what it requires: orders
-publr --as-admin job answer --id <asked>        # `done` once they run
+publr plugin find --request "A shop with tea in several sizes, and orders I can manage"
+publr job answer --id <asked>        # again until it is no longer `waiting`
+publr plugin install --name checkout # with what it requires: orders
+publr job answer --id <asked>        # `done` once they run
 ```
 
-Both are an administrator's: on this computer `--as-admin` runs them as the site's.
+Both are an administrator's: your agent device runs them as your person.
 `find` offers only plugins this Publr runs, and `install` takes the newest version that runs
 here; `--version 0.2.3` installs an earlier one, as the marketplace keeps every version.
 
@@ -333,7 +336,7 @@ never content: `getEntry` and `getCollection` refuse it.
   copied into another field. Its function takes one value (`*publr.Title(Variant)`:
   `.record` typed, `.title` to change); its reads are batched for the whole list by Publr. A
   value of yours others may change goes through `ctx.mod("yourplugin.name", value)`. A
-  modifier cannot write or call out. `publr --as-admin mod list` lists every modifier.
+  modifier cannot write or call out. `publr mod list` lists every modifier.
   Core's own: `money.currencies` (`{ currencies }`) and `media.base` (`{ base }`, empty for
   the site's own address): a modifier that sets `base` to an origin serves every media
   address from there (a CDN), and nothing else.
@@ -445,7 +448,7 @@ never content: `getEntry` and `getCollection` refuse it.
   `http.fetch` waits for your person's approval before the first call; until then the
   island reads `failed`.
   You need not wait to see the page with data: on a test site (`http://localhost`),
-  `publr --as-admin job run --job weather.refresh --fetched forecast.json` runs one run of a
+  `publr job run --job weather.refresh --fetched forecast.json` runs one run of a
   job now, each of its fetches answered from the file and never sent, so no approval is
   needed. The file is a list, `[{ "url": "https://api.example.com/now*", "body": "{\"temperature\":21}" }]`
   (`status` 200 unless given; a `url` ending in `*` answers every address it starts); a job
@@ -462,7 +465,7 @@ never content: `getEntry` and `getCollection` refuse it.
 - **Time.** `ctx.now()` is a `publr.Time`; `try ctx.time_zone()` the site's zone, for
   `time.add_months(zone, 1)`, `start_of_day`, `local_date`, `days_until`. A new site's zone
   is UTC; set the one its people live in with
-  `publr --as-admin project set_time_zone --time_zone Europe/Warsaw`.
+  `publr project set_time_zone --time_zone Europe/Warsaw`.
 - **What visitors bring.** `.request = .{ .query = .{"affiliates_ref"}, .cookies =
   .{"affiliates"}, .redirects = .{.{ .prefix = "/affiliates/", .operation = "follow" }} }`
   in `define` (plugin `affiliates`), with the
@@ -567,7 +570,7 @@ work for.
   writes the bytes it runs to a file (the command asks for every piece and checks the
   size). Without `--out` it answers them base64 in `data`, up to 8 MiB a piece: while
   `more` is true, ask again with `--offset` past what came.
-  `publr --as-admin plugin interfaces` shows every contract's parts with their input and
+  `publr plugin interfaces` shows every contract's parts with their input and
   output.
 - **Parents never know their children.** A plugin others extend exposes documented
   operations and accepts hooks on them; it never names, imports or checks for the plugins
@@ -690,13 +693,13 @@ for what an empty site lacks (nothing found, the plugin's own failure); a refusa
 example's own input fails the build. So write examples an empty site answers
 (`{ "currency": "PLN", "lines": [] }`, not an id that must exist). The `publr` command
 builds only the module: it runs no Zig `test` blocks. Check the rest on the running site:
-call each operation as the people who will (`publr --as <email> booking cancel --booking
-<id>`, a visitor's call with `curl` as below), read what it kept (`publr --as-admin internal
-find --plugin booking --kind booking`), and read `publr --as-admin plugin log --name booking` and
-`publr errors list`.
+call each operation (`publr booking cancel --booking <id>`, a visitor's call with `curl` as
+below; checking it as another account, `publr --as <email>`, is your person's), read what it
+kept (`publr internal find --plugin booking --kind booking`), and read
+`publr plugin log --name booking` and `publr errors list`.
 
 ```sh
-publr --as-admin plugin get --name guestbook     # version, what it asked for, what waits
+publr plugin get --name guestbook     # version, what it asked for, what waits
 publr guestbook --help                           # the plugin's own commands
 curl -X POST http://127.0.0.1:8080/api/guestbook.sign \
   -H 'content-type: application/json' -H 'origin: http://127.0.0.1:8080' \
@@ -705,7 +708,7 @@ curl -X POST http://127.0.0.1:8080/api/guestbook.sign \
 
 **A test clock.** Work that waits for a date (a month's billing, an overdue request, a lapsed
 cart) is tried by moving the site's clock:
-`publr --as-admin project set_clock --ahead_ms 2678400000` (31 days on), `--at_ms <ms>` (a
+`publr project set_clock --ahead_ms 2678400000` (31 days on), `--at_ms <ms>` (a
 moment), `--reset` (back to the wall clock). `ctx.now()`, queued work's moments and the
 queue worker read it, so what falls due runs. Only on a test site: one on this computer,
 served over plain http at `localhost` (or a name under it, `127.*`); sign-ins keep the wall
@@ -828,7 +831,7 @@ A page declared with `.form` needs no views: the admin draws the form from `save
 starts from a working one:
 
 ```sh
-publr --as-admin plugin scaffold --name notes --page list   # or --page form
+publr plugin scaffold --name notes --page list   # or --page form
 ```
 
 It answers every file of a plugin with a page (`{ path, content }`); write them into
@@ -894,8 +897,8 @@ The site people visit is made of apps: folders of templates, never compiled. An 
 answers at a mount and works with what its plugins store and do. A project may have
 several apps, or none (then its address opens the admin).
 
-**A new app starts from a preset.** `publr --as-admin preset list` names the kinds (a
-website, a move from another site); in your branch, `publr --env <branch> --as-admin preset
+**A new app starts from a preset.** `publr preset list` names the kinds (a
+website, a move from another site); in your branch, `publr --env <branch> preset
 apply --preset <name>` writes its app into `apps/<app>/` and installs its plugins. A second
 one takes `--app <name>` and answers at `/<name>`. Its `message` says what was set up;
 build on top of it, never next to it.
@@ -1247,13 +1250,14 @@ until then a request naming it is refused: "Supplier API key isn't set".
 The build tells you when one is missing: calling an operation none of the plugin's
 permissions opens fails to compile, naming the key to add. `publr agents` ends with every
 key there is, its tier, and the operations it opens. When you enable a plugin, switch on
-only the requests your task needs (`--grants`). What your session's mode leaves to your
-person waits for them, and the answer says `approval`: call the `approve` tool, which asks
-them in your terminal, or give them the address it names. Your person chose the mode:
-Always ask (everything waits), Auto (high-risk requests wait) or Full access (only sealed
-data waits). Never work around a wait. On No, stop that step and tell them why you need it
-and what else you could do. A call the plugin was not granted answers `Denied`; handle it,
-so the plugin still works without it.
+only the requests your task needs (`--grants`). Low and medium ones are granted; every high
+one waits for your person, and the answer says `approval`. You work as the site's agent
+device, never as its owner: under an agent, `publr` refuses `--as-admin` and `--as`. What
+waits opens in your person's browser by itself, where they allow or deny it; carry on, and
+your next `publr` command starts by telling you what they decided (through `publr mcp`,
+call the `approve` tool once instead). Never work around a wait. For what was denied, do not
+do that part: tell them why you need it and what else you could do. A call the plugin was
+not granted answers `Denied`; handle it, so the plugin still works without it.
 
 ## Emails and text messages
 
@@ -1321,7 +1325,7 @@ lines and charges, its books on Publr's ledger), `payments`, `tax` with a
 country's law (`tax_pl`), and on top of them `products`, `inventory`, `shipping`,
 `discounts`, `customers`, `checkout`, `bank_transfer`, `cash_on_delivery`. Anything can be
 sold: each way of selling is a plugin providing `orders`' contracts. `publr orders --help`
-lists every operation with its input, output and failures; `publr --as-admin plugin
+lists every operation with its input, output and failures; `publr plugin
 interfaces` every contract part's shapes.
 
 **Rules.** Each one is also what the base holds you to.

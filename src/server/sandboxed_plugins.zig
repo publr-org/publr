@@ -318,7 +318,6 @@ test {
     _ = @import("sandboxed_plugins/scenarios_chat.zig");
     _ = @import("sandboxed_plugins/scenarios_recruiting.zig");
     _ = @import("sandboxed_plugins/scenarios_approvals.zig");
-    _ = @import("sandboxed_plugins/scenarios_session_modes.zig");
     _ = @import("sandboxed_plugins/scenarios_test_clock.zig");
     _ = @import("sandboxed_plugins/scenarios_stubbed_fetch.zig");
     _ = @import("sandboxed_plugins/scenarios_site_output.zig");

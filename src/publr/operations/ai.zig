@@ -198,6 +198,7 @@ pub const Get = struct {
         /// wherever they are; read only without `after`.
         last_page: Pointed = .{},
         removal: Pointed = .{},
+        approval: Pointed = .{},
         /// The keys of the pictures that came with the first ask.
         prompt_pictures: []const []const u8 = &.{},
         /// The words the model is writing, so far; empty between replies.
@@ -230,6 +231,7 @@ pub const Get = struct {
         .last_page = "The step with the page the agent last worked on (position, summary, " ++
             "href); without `after` only",
         .removal = "The step with the newest removal list to review; without `after` only",
+        .approval = "The step with the newest plugin permissions to approve; without `after` only",
         .prompt_pictures = "The pictures that came with the first ask: keys of images in " ++
             "the media library",
         .draft = "The words the model is writing, so far, while it writes them",

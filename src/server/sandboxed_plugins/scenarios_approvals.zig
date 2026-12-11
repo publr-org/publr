@@ -125,24 +125,13 @@ test "an agent grants what it picks at low tiers; a high one waits for its perso
 
     try std.testing.expectEqualStrings(person_id, said.decided_by);
 
-    // A device cannot take it back; its person can, and the plugin holds it no more.
-    var device_again = scenario.ctx(agent);
-
-    try std.testing.expectError(error.Failed, registry.SDK.dispatch(
-        &device_again,
-        approval.TakeBack,
-        .{
-            .id = id,
-        },
-    ));
-
+    // Its person revokes it on the plugin's page: the plugin holds it no more.
     var person_again = scenario.ctx(in_person);
-    const taken = try registry.SDK.dispatch(&person_again, approval.TakeBack, .{
-        .id = id,
-    });
 
-    try std.testing.expectEqualStrings("taken_back", taken.approval.state);
-    try std.testing.expectEqualStrings("taken_back", taken.items[0].state);
+    _ = try registry.SDK.dispatch(&person_again, plugin_operations.Revoke, .{
+        .name = "jobs",
+        .key = "users.read",
+    });
 
     var reading_again = scenario.ctx(.system);
     const revoked = try registry.SDK.dispatch(&reading_again, plugin_operations.Get, .{
@@ -150,9 +139,6 @@ test "an agent grants what it picks at low tiers; a high one waits for its perso
     });
 
     try std.testing.expect(!std.mem.eql(u8, held(revoked, "users.read"), "granted"));
-    const still = try store.approvals.granted_by(system.db, arena, "jobs", "users.read");
-
-    try std.testing.expect(still == null);
 }
 
 test "an agent updating a plugin leaves what the new version asks that is high to its person" {
@@ -214,4 +200,79 @@ test "an agent updating a plugin leaves what the new version asks that is high t
     });
 
     try std.testing.expectEqualStrings("granted", held(after, "users.read"));
+}
+
+test "a person does not allow it: refused, nothing granted" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenarios_remotes.put(&scenario, "jobs.wasm", @embedFile("sandboxed_plugin_jobs"));
+
+    const system = scenario.ctx(.system);
+    const arena = scenario.harness.fixed.allocator();
+    const person_id = try store.users.insert(system.db, std.testing.io, arena, .{
+        .email = "ada@example.com",
+        .display_name = "Ada",
+        .password_hash = null,
+        .roles = &.{"admin"},
+        .now_ms = 1_700_000_000_000,
+    });
+    var device = scenario.ctx(agent_of(person_id));
+    const enabled = try registry.SDK.dispatch(&device, plugin_operations.Enable, .{
+        .names = &.{"jobs"},
+        .grants = &.{
+            .{
+                .key = "users.read",
+                .on = true,
+            },
+        },
+    });
+    const id = enabled.plugins[0].approval["/admin/approvals/".len..];
+    var person = scenario.ctx(.{
+        .user = .{
+            .id = person_id,
+            .roles = &.{"admin"},
+        },
+    });
+    const decided = try registry.SDK.dispatch(&person, approval.Refuse, .{
+        .id = id,
+    });
+
+    try std.testing.expectEqualStrings("refused", decided.approval.state);
+    try std.testing.expectEqualStrings("refused", decided.items[0].state);
+
+    var reading = scenario.ctx(.system);
+    const after = try registry.SDK.dispatch(&reading, plugin_operations.Get, .{
+        .name = "jobs",
+    });
+
+    try std.testing.expect(!std.mem.eql(u8, held(after, "users.read"), "granted"));
+}
+
+test "an agent enabling a plugin leaves every high request it asks to its person, picked or not" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try scenarios_remotes.put(&scenario, "jobs.wasm", @embedFile("sandboxed_plugin_jobs"));
+
+    const system = scenario.ctx(.system);
+    const arena = scenario.harness.fixed.allocator();
+    const person_id = try store.users.insert(system.db, std.testing.io, arena, .{
+        .email = "ada@example.com",
+        .display_name = "Ada",
+        .password_hash = null,
+        .roles = &.{"admin"},
+        .now_ms = 1_700_000_000_000,
+    });
+    var device = scenario.ctx(agent_of(person_id));
+    const enabled = try registry.SDK.dispatch(&device, plugin_operations.Enable, .{
+        .names = &.{"jobs"},
+    });
+    const detail = enabled.plugins[0];
+
+    try std.testing.expectEqualStrings("granted", held(detail, "users.names"));
+    try std.testing.expect(!std.mem.eql(u8, held(detail, "users.read"), "granted"));
+    try std.testing.expect(std.mem.startsWith(u8, detail.approval, "/admin/approvals/"));
 }

@@ -186,6 +186,7 @@ fn pointed_of(found: ?steps.Step) Pointed {
 }
 
 const removals_prefix = "/admin/removals/";
+const approvals_prefix = "/admin/approvals/";
 
 pub const Get = struct {
     pub const shape = public.Get;
@@ -265,6 +266,10 @@ pub const Get = struct {
                 .{}
             else
                 pointed_of(try steps.latest_at(ctx.db, ctx.arena, row.id, removals_prefix)),
+            .approval = if (in.after > 0)
+                .{}
+            else
+                pointed_of(try steps.latest_at(ctx.db, ctx.arena, row.id, approvals_prefix)),
             .prompt_pictures = try pictures.keys_of(ctx.arena, attached, 0),
             .draft = try conversations.draft_of(ctx.db, ctx.arena, row.id),
             .browser_call = try browser.pending_of(ctx, row.id),

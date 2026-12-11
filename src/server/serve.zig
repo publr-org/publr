@@ -920,6 +920,12 @@ fn run_loop(
         if (project.auto_update) |updater| {
             updater.tick(sdk.context.wall_clock_ms(project.io));
         }
+
+        // Agents waiting on their person's decision are answered once it is made.
+        _ = scratch.reset(.retain_capacity);
+        const now = sdk.context.wall_clock_ms(project.io);
+
+        @import("mcp_approve.zig").tick(project, scratch.allocator(), now);
     }
 }
 

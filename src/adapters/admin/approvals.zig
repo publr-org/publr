@@ -1,12 +1,13 @@
-//! Approvals: what an agent asked plugins to be granted that only its person may grant. The
-//! person approves all of it or none, as themselves (`operations/approval.zig`), sees every
-//! one an agent asked for in Settings, and takes back what one granted.
+//! The page an outside agent opens in its person's browser when plugins it installed ask for
+//! what it may not grant itself: what each plugin needs, allowed or not at once, as the person
+//! (`operations/approval.zig`), and nothing else on the page. What was decided goes to the
+//! activity log; a grant is revoked on its plugin's page.
 const std = @import("std");
-const page_tabs = @import("page_tabs.zig");
 const admin = @import("../admin.zig");
 const registry = @import("../../server/registry.zig");
 const approval = @import("../../operations/approval.zig");
-const time = @import("../../lib/time.zig");
+const branch = @import("../../operations/branch.zig");
+const store = @import("../../store.zig");
 
 const Request = admin.Request;
 const Response = admin.Response;
@@ -15,205 +16,157 @@ const Error = admin.Error;
 const views = admin.views;
 
 pub const back = "/admin/approvals";
-pub const routes_count: u32 = 5;
-const page_size: u32 = 50;
+/// Where a failure leads: Build, where agents work.
+const leave = "/admin/build";
+pub const routes_count: u32 = 2;
+/// Requests one approval holds, at most.
+const items_max: u32 = store.approvals.items_max;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
 
-    router.get(back, &list);
     router.get(back ++ "/:id", &review);
-    router.post(back ++ "/:id/approve", &approve);
-    router.post(back ++ "/:id/refuse", &refuse);
-    router.post(back ++ "/:id/take-back", &take_back);
+    router.post(back ++ "/:id/decide", &decide);
 }
 
-/// `GET /admin/approvals`: every approval an agent asked of the signed-in person, newest
-/// first, a page at a time.
-pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
-    std.debug.assert(request.method() == .get or request.method() == .head);
-    std.debug.assert(ctx.user_data != null);
-
-    var session = try admin.require(request, response, ctx) orelse return;
-    const page = admin.pager.page_of(&session, page_size);
-    const offset = page.offset();
-    const listed = registry.SDK.dispatch(&session.ctx, approval.List, .{
-        .all = true,
-        .offset = offset,
-        .limit = page.size,
-    }) catch |err| {
-        return admin.fail(&session, err, "/admin");
-    };
-    const arena = session.arena;
-    const rows = try arena.alloc(views.Approvals.ApprovalsItem, listed.approvals.len);
-
-    for (listed.approvals, rows) |summary, *row| {
-        const decided = summary.decided_at > 0;
-
-        row.* = .{
-            .href = try std.fmt.allocPrint(arena, "{s}/{s}", .{ back, summary.id }),
-            .agent = try asker_of(&session, summary),
-            .asks = try session.translated_count(
-                "{count} permission",
-                "{count} permissions",
-                summary.items,
-            ),
-            .state = summary.state,
-            .decided_by = if (decided) try decider_of(&session, summary.decided_by) else "",
-            .decided_at = if (decided) try when_of(&session, summary.decided_at) else "",
-            .created = try when_of(&session, summary.created_at),
-        };
-    }
-
-    const pages = try admin.pager.bar(
-        views.Approvals.SizesItem,
-        views.Approvals.Page_optionsItem,
-        &session,
-        back,
-        page,
-        @intCast(rows.len),
-        listed.total,
-    );
-
-    try admin.screen(&session, .ok, views.Approvals, .{
-        .tabs = try page_tabs.of(views.Approvals.TabsItem, &page_tabs.build, &session, back),
-        .approvals = rows,
-        .range = pages.range,
-        .page = pages.page,
-        .pages = pages.pages,
-        .page_href = pages.page_href,
-        .page_options = pages.page_options,
-        .sizes = pages.sizes,
-    }, .{});
-}
-
-/// `GET /admin/approvals/:id`: one approval to decide.
+/// `GET /admin/approvals/:id`: the approval to decide, or as it was decided. With `env`, it
+/// waits in that branch: the person is taken there, signed in, to decide it.
 pub fn review(request: *Request, response: *Response, ctx: *Context) Error!void {
     std.debug.assert(request.method() == .get or request.method() == .head);
     std.debug.assert(ctx.user_data != null);
 
     var session = try admin.require(request, response, ctx) orelse return;
-    const id = try admin.param(&session, "id", "/admin") orelse return;
+    const id = try admin.param(&session, "id", leave) orelse return;
+    const env = admin.query_param(&session, "env") orelse "";
+
+    if (env.len > 0) {
+        return into_branch(&session, response, env, id);
+    }
+
     const got = registry.SDK.dispatch(&session.ctx, approval.Get, .{
         .id = id,
     }) catch |err| {
-        return admin.fail(&session, err, "/admin");
+        return admin.fail(&session, err, leave);
     };
     const arena = session.arena;
-    const items = try arena.alloc(views.Approval.ItemsItem, got.items.len);
-
-    for (got.items, items) |item, *row| {
-        row.* = .{
-            .plugin = item.plugin,
-            .sentence = item.sentence,
-            .key = item.key,
-            .state = item.state,
-            .message = item.message,
-            .tier = item.tier,
-        };
-    }
-
-    const decided = try decided_of(&session, got.approval);
 
     try admin.screen(&session, .ok, views.Approval, .{
-        .heading = try session.translated(
-            "{agent} asks you to approve these plugin permissions.",
-            .{
-                .values = try placeholders(&session, &.{.{
-                    .name = "agent",
-                    .value = try asker_of(&session, got.approval),
-                }}),
-            },
-        ),
-        .choose_mode = got.choose_mode,
-        .waiting = std.mem.eql(u8, got.approval.state, "waiting"),
-        .decided = decided,
-        .approved = std.mem.eql(u8, got.approval.state, "approved"),
-        .approve_action = try std.fmt.allocPrint(arena, "{s}/{s}/approve", .{ back, id }),
-        .refuse_action = try std.fmt.allocPrint(arena, "{s}/{s}/refuse", .{ back, id }),
-        .take_back_action = try std.fmt.allocPrint(arena, "{s}/{s}/take-back", .{ back, id }),
-        .items = items,
+        .agent = if (got.approval.device.len > 0) got.approval.device else "Your agent",
+        .state = got.approval.state,
+        .decide_action = try std.fmt.allocPrint(arena, "{s}/{s}/decide", .{ back, id }),
+        .plugins = try plugins_of(arena, got.items),
+        .approval_id = id,
+        .count = @floatFromInt(waiting_count(got.items)),
     }, .{});
 }
 
-/// The agent that asked: its device's name, or "Your agent" when it has none.
-fn asker_of(session: *admin.Session, summary: approval.Summary) Error![]const u8 {
-    std.debug.assert(session.signed_in());
+/// The branch the approval waits in, opened signed in at the approval.
+fn into_branch(
+    session: *admin.Session,
+    response: *Response,
+    env: []const u8,
+    id: []const u8,
+) Error!void {
+    std.debug.assert(env.len > 0);
+    std.debug.assert(id.len > 0);
 
-    if (summary.device.len > 0) {
-        return summary.device;
-    }
+    const path = try std.fmt.allocPrint(session.arena, "{s}/{s}", .{ back, id });
+    const moved = registry.SDK.dispatch(&session.ctx, branch.Switch, .{
+        .name = env,
+        .path = path,
+    }) catch |err| return admin.fail(session, err, leave);
 
-    return session.translated("Your agent", .{});
+    try response.redirect(.see_other, moved.url);
 }
 
-/// Who decided, for the list's column: "You" for the signed-in person, else their name.
-fn decider_of(session: *admin.Session, user_id: []const u8) Error![]const u8 {
-    std.debug.assert(session.signed_in());
+/// `POST /admin/approvals/:id/decide`: the plugins the person allowed, one by one (`allowed`,
+/// their names comma-separated; empty: none), the others refused; the agent hears at once.
+pub fn decide(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .post);
+    std.debug.assert(ctx.user_data != null);
 
-    if (session.ctx.caller.user_id()) |own| {
-        if (user_id.len > 0 and std.mem.eql(u8, own, user_id)) {
-            return session.translated("You", .{});
+    var post = try admin.accept(request, response, ctx, leave) orelse return;
+    const session = &post.session;
+    const id = try admin.param(session, "id", leave) orelse return;
+    const said = post.form.get("allowed") orelse "";
+    var allowed: std.ArrayList([]const u8) = .empty;
+    var names = std.mem.splitScalar(u8, said, ',');
+
+    while (names.next()) |name| {
+        if (name.len > 0 and allowed.items.len < items_max) {
+            allowed.append(session.arena, name) catch return error.OutOfMemory;
         }
     }
 
-    return person_of(session, user_id);
-}
-
-/// A stored moment in the viewer's time; blank when it is out of range. Running out of
-/// memory is returned.
-fn when_of(session: *admin.Session, ms: i64) Error![]const u8 {
-    std.debug.assert(session.signed_in());
-
-    // Dropped error: a stored time out of range shows blank, and the row still lists.
-    return time.datetime_text(session.arena, session.local_ms(ms)) catch |err| switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        else => "",
-    };
-}
-
-/// A message's placeholders, kept in the request's arena.
-fn placeholders(
-    session: *admin.Session,
-    values: []const admin.Placeholder,
-) Error![]const admin.Placeholder {
-    std.debug.assert(values.len > 0);
-
-    return session.arena.dupe(admin.Placeholder, values);
-}
-
-/// "Approved by Ada, 2026-12-06 14:02" once someone decided; empty while it waits.
-fn decided_of(session: *admin.Session, summary: approval.Summary) Error![]const u8 {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(summary.state.len > 0);
-
-    if (summary.decided_at == 0) {
-        return "";
+    if (allowed.items.len > 0) {
+        _ = registry.SDK.dispatch(&session.ctx, approval.Approve, .{
+            .id = id,
+            .plugins = allowed.items,
+        }) catch |err| return admin.fail(session, err, leave);
+    } else {
+        _ = registry.SDK.dispatch(&session.ctx, approval.Refuse, .{
+            .id = id,
+        }) catch |err| return admin.fail(session, err, leave);
     }
 
-    const values = try placeholders(session, &.{ .{
-        .name = "person",
-        .value = try person_of(session, summary.decided_by),
-    }, .{
-        .name = "when",
-        .value = try when_of(session, summary.decided_at),
-    } });
+    // The agent waiting on it hears now, before this answers: then the page may close.
+    @import("../../server/mcp_approve.zig").answer_now(session.project, session.arena);
 
-    if (std.mem.eql(u8, summary.state, "approved")) {
-        return session.translated("Approved by {person}, {when}", .{
-            .values = values,
-        });
+    try response.redirect(.see_other, try std.fmt.allocPrint(session.arena, "{s}/{s}", .{
+        back,
+        id,
+    }));
+}
+
+fn waiting_count(items: []const approval.Item) u32 {
+    std.debug.assert(items.len <= items_max);
+
+    var count: u32 = 0;
+
+    for (items) |item| {
+        if (std.mem.eql(u8, item.state, "waiting")) {
+            count += 1;
+        }
     }
 
-    if (std.mem.eql(u8, summary.state, "taken_back")) {
-        return session.translated("Taken back by {person}, {when}", .{
-            .values = values,
-        });
+    return count;
+}
+
+const Plugin = views.Approval.PluginsItem;
+const Ask = @typeInfo(@FieldType(Plugin, "asks")).pointer.child;
+
+/// The requests grouped by plugin, in the order they were asked.
+fn plugins_of(arena: std.mem.Allocator, items: []const approval.Item) Error![]const Plugin {
+    std.debug.assert(items.len <= items_max);
+
+    var plugins: std.ArrayList(Plugin) = .empty;
+
+    for (items) |item| {
+        const at = for (plugins.items, 0..) |plugin, index| {
+            if (std.mem.eql(u8, plugin.name, item.plugin)) {
+                break index;
+            }
+        } else plugins.items.len;
+
+        if (at == plugins.items.len) {
+            plugins.append(arena, .{
+                .name = item.plugin,
+                .asks = &.{},
+            }) catch return error.OutOfMemory;
+        }
+
+        const asks = plugins.items[at].asks;
+        const grown = std.mem.concat(arena, Ask, &.{ asks, &.{.{
+            .sentence = item.sentence,
+            .key = item.key,
+            .reason = item.reason,
+            .reaches = item.reaches,
+        }} }) catch return error.OutOfMemory;
+
+        plugins.items[at].asks = grown;
     }
 
-    return session.translated("Refused by {person}, {when}", .{
-        .values = values,
-    });
+    return plugins.items;
 }
 
 /// A person's name as the admin shows it: "you" for the signed-in one.
@@ -221,18 +174,16 @@ pub fn person_of(session: *admin.Session, user_id: []const u8) Error![]const u8 
     std.debug.assert(session.signed_in());
 
     if (user_id.len == 0) {
-        return session.translated("someone", .{});
+        return "someone";
     }
 
     if (session.ctx.caller.user_id()) |own| {
         if (std.mem.eql(u8, own, user_id)) {
-            return session.translated("you", .{});
+            return "you";
         }
     }
 
-    const store = @import("../../store.zig");
-    const found = store.users.find_by_id(session.ctx.db, session.arena, user_id) catch null;
-    const account = found orelse return session.translated("someone", .{});
+    const account = try account_of(session, user_id) orelse return "someone";
 
     if (account.user.display_name.len > 0) {
         return account.user.display_name;
@@ -241,55 +192,15 @@ pub fn person_of(session: *admin.Session, user_id: []const u8) Error![]const u8 
     return account.user.email;
 }
 
-pub fn approve(request: *Request, response: *Response, ctx: *Context) Error!void {
-    return decide(request, response, ctx, true);
-}
+/// The account named, for its name; null when it cannot be read.
+fn account_of(session: *admin.Session, user_id: []const u8) Error!?store.users.Credentials {
+    std.debug.assert(user_id.len > 0);
 
-pub fn refuse(request: *Request, response: *Response, ctx: *Context) Error!void {
-    return decide(request, response, ctx, false);
-}
+    const db = session.ctx.db;
 
-/// `POST /admin/approvals/:id/take-back`: what it granted, revoked.
-pub fn take_back(request: *Request, response: *Response, ctx: *Context) Error!void {
-    std.debug.assert(request.method() == .post);
-    std.debug.assert(ctx.user_data != null);
-
-    var post = try admin.accept(request, response, ctx, back) orelse return;
-    const session = &post.session;
-    const id = try admin.param(session, "id", back) orelse return;
-
-    _ = registry.SDK.dispatch(&session.ctx, approval.TakeBack, .{
-        .id = id,
-    }) catch |err| return admin.fail(session, err, back);
-
-    try response.redirect(.see_other, try std.fmt.allocPrint(session.arena, "{s}/{s}", .{
-        back,
-        id,
-    }));
-}
-
-fn decide(request: *Request, response: *Response, ctx: *Context, yes: bool) Error!void {
-    std.debug.assert(request.method() == .post);
-    std.debug.assert(ctx.user_data != null);
-
-    var post = try admin.accept(request, response, ctx, "/admin") orelse return;
-    const session = &post.session;
-    const id = try admin.param(session, "id", "/admin") orelse return;
-
-    if (yes) {
-        _ = registry.SDK.dispatch(&session.ctx, approval.Approve, .{
-            .id = id,
-            // The session's mode, chosen beside it the first time a session asks.
-            .mode = post.form.get("mode") orelse "",
-        }) catch |err| return admin.fail(session, err, "/admin");
-    } else {
-        _ = registry.SDK.dispatch(&session.ctx, approval.Refuse, .{
-            .id = id,
-        }) catch |err| return admin.fail(session, err, "/admin");
-    }
-
-    try response.redirect(.see_other, try std.fmt.allocPrint(session.arena, "{s}/{s}", .{
-        back,
-        id,
-    }));
+    // Dropped error: best-effort wording, a name for a line of text; memory stays an error.
+    return store.users.find_by_id(db, session.arena, user_id) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
 }

@@ -11,8 +11,6 @@ const access = @import("../../operations/access.zig");
 const secret = @import("../../operations/secret.zig");
 const provider = @import("../../operations/provider.zig");
 const user_type = @import("../../operations/user_type.zig");
-const approval = @import("../../operations/approval.zig");
-const removal = @import("../../operations/removal.zig");
 const vault_people = @import("../../operations/vault_people.zig");
 
 const Entry = struct {
@@ -113,16 +111,6 @@ pub const build = [_]Entry{
         .label = "Sessions",
         .href = "/admin/build/sessions",
         .gate_name = "merge.review",
-    },
-    .{
-        .label = "Approvals",
-        .href = "/admin/approvals",
-        .gate = approval.List,
-    },
-    .{
-        .label = "Removals",
-        .href = "/admin/removals",
-        .gate = removal.List,
     },
 };
 

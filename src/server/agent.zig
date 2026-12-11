@@ -283,7 +283,7 @@ fn take_turn(
         });
 
     const turn_tools = try tools.of(arena);
-    const outcome = try ai.run(arena, provider, turn_tools, reporter.observer(), messages, .{
+    var outcome = try ai.run(arena, provider, turn_tools, reporter.observer(), messages, .{
         .model = begun.model,
         .system = try system_of(arena, reporter.channel),
         .steps_max = steps_max,
@@ -298,6 +298,12 @@ fn take_turn(
     });
 
     history.keep(arena, init.io, kept_path, asks + 1, outcome.messages);
+
+    // What it asked plugins to be allowed waits for its person: the conversation shows it,
+    // and carries on once they decided.
+    if (tools.asked and outcome.end == .finished) {
+        outcome.end = .paused;
+    }
 
     return outcome;
 }
@@ -856,6 +862,19 @@ fn listed_of(arena: std.mem.Allocator, said: []const u8) !presented.Presented {
     };
 }
 
+/// Plugin permissions waiting for the person: the approval to show.
+fn asked_of(arena: std.mem.Allocator, said: []const u8) !presented.Presented {
+    std.debug.assert(std.mem.startsWith(u8, said, tools_module.approval_marker));
+
+    const path_start = std.mem.indexOfScalar(u8, said, '/').?;
+    const path_end = std.mem.indexOfScalarPos(u8, said, path_start, '"') orelse said.len;
+
+    return .{
+        .label = try arena.dupe(u8, "To approve: plugin permissions"),
+        .href = said[path_start..path_end],
+    };
+}
+
 /// The text among a response's parts, joined.
 fn said_in(arena: std.mem.Allocator, parts: []const ai.Part) ![]const u8 {
     std.debug.assert(parts.len <= std.math.maxInt(u32));
@@ -880,6 +899,10 @@ fn shown_of(arena: std.mem.Allocator, call: ai.Part, output: []const u8) !presen
 
     if (std.mem.indexOf(u8, output, listed_marker)) |start| {
         return listed_of(arena, output[start..]);
+    }
+
+    if (std.mem.indexOf(u8, output, tools_module.approval_marker)) |start| {
+        return asked_of(arena, output[start..]);
     }
 
     if (std.mem.eql(u8, call.name orelse "", "guide")) {

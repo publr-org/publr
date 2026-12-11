@@ -744,8 +744,6 @@ pub fn enable_among(
         return error.Invalid;
     }
 
-    try approval.hold_fresh(ctx, &decoded, held, chosen);
-
     for (chosen) |choice| {
         // What only a person may grant waits for them, as a device asked it.
         if (try approval.held_back(ctx, &decoded, choice)) {
@@ -754,6 +752,8 @@ pub fn enable_among(
 
         try grants.apply(ctx.arena, &decoded, choice);
     }
+
+    try approval.ask_high(ctx, &decoded, asked, chosen);
 
     decoded.row.enabled = true;
     try state.save(ctx, decoded);

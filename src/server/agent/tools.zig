@@ -132,8 +132,11 @@ pub const instructions =
     \\Only what is final waits for your person: removing for good (`record purge`, `term
     \\purge`, `trash remove`, `trash empty`, `snapshot prune`, `plugin erase_data`, `media
     \\destroy`) goes on a removal list and your turn pauses until they have done it; you are
-    \\then told what they removed. End with a short answer: what you did, and what waits for
-    \\them (drafts to publish, permissions to approve).
+    \\then told what they removed. A high-risk plugin permission waits for your person (an
+    \\answer says `approval`): install everything you set out to first; when you end your
+    \\turn they allow or deny each, all at once, and you are told which. For one denied, do
+    \\not do that part. End with a short answer: what you did, and what
+    \\waits for them (drafts to publish).
 ;
 
 /// The system prompt a turn starts with: the instructions, the guide, and every command the
@@ -249,6 +252,9 @@ pub const Tools = struct {
     downloads: ?*Downloads = null,
     /// A site to move, read at the start of the turn; null when the ask names none.
     crawl: ?*Crawl = null,
+    /// Some plugin permission the agent asked for waits for its person: the turn, once it
+    /// ends, waits for them too, so everything it asked is decided at once.
+    asked: bool = false,
     definitions: [7]ai.Tool = undefined,
 
     pub fn of(tools: *Tools, arena: std.mem.Allocator) !ai.Tools {
@@ -392,6 +398,8 @@ pub const Tools = struct {
         const listed = std.mem.indexOf(u8, said, "Listed for removal: ") != null;
         const failed = answer.code != 0 and !listed;
         const output = if (failed) try taught(tools, arena, args, said) else said;
+        // Plugin permissions waiting for the person: asked all at once when the turn ends.
+        tools.asked = tools.asked or (answer.code == 0 and approval_named(said));
 
         // The turn waits for the person to confirm the list once this step is done.
         return .{
@@ -651,4 +659,20 @@ test "a run call's words are a short list of strings" {
     const numbers = try schema(arena, "{\"args\":[1]}");
     try std.testing.expect(args_of(arena, numbers) == null);
     try std.testing.expect(args_of(arena, null) == null);
+}
+
+/// What a plugin's answer says when some of what the agent asked waits for its person.
+pub const approval_marker = "\"approval\": \"/admin/approvals/";
+
+/// Whether the answer names an approval waiting for the person.
+pub fn approval_named(said: []const u8) bool {
+    std.debug.assert(approval_marker.len > 0);
+
+    return std.mem.indexOf(u8, said, approval_marker) != null;
+}
+
+test "an answer naming a waiting approval pauses the turn; an empty one does not" {
+    try std.testing.expect(approval_named("{\n  \"approval\": \"/admin/approvals/0190a1\"\n}"));
+    try std.testing.expect(!approval_named("{\n  \"approval\": \"\"\n}"));
+    try std.testing.expect(!approval_named("Listed for removal: a post"));
 }

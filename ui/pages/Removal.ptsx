@@ -53,7 +53,7 @@ export function Removal({
   return (
     <IndexPage
       title={Publr.t("Removal list")}
-      parents={[{ label: Publr.t("Removals"), href: "/admin/removals" }]}
+      parents={[{ label: Publr.t("Build"), href: "/admin/build" }]}
       description={origin}
       notice={
         <div class="flex flex-col gap-3">

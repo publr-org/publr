@@ -1,0 +1,168 @@
+import { Publr } from "publr-jsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Code } from "@publr/ui/Code.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type AskingPlugin = {
+  name: string;
+  /** What it asks, each in words, why (the plugin's own reason), its key, and the domains it
+   * would reach (`http.fetch`). */
+  asks: Array<{ sentence: string; key: string; reason: string; reaches: string }>;
+};
+
+export const state = Publr.reactive({
+  /** `waiting`, `approved` or `refused`. */
+  state: "waiting",
+  agent: "",
+  decide_action: "",
+  csrf: "",
+  closes: false,
+  /** The approval, and how many requests waited when the page was drawn. */
+  approval_id: "",
+  count: 0,
+  /** How many plugins are asked about. */
+  total: 0,
+  /** The plugin being decided, from 0. */
+  step: 0,
+  /** The plugins allowed so far, by name. */
+  allowed: [] as string[],
+  sending: false,
+  problem: "",
+});
+
+/** The decisions sent without leaving the page; the server tells the agent before this
+ * returns, so a page opened only for this may then close its tab. */
+const send = async () => {
+  state.sending = true;
+  state.problem = "";
+  try {
+    const body = new URLSearchParams({ csrf: state.csrf, allowed: state.allowed.join(",") });
+    const answer = await fetch(Publr.url(state.decide_action), { method: "POST", body, redirect: "manual" });
+    if (answer.type !== "opaqueredirect" && !answer.ok) throw new Error("refused");
+    state.state = state.allowed.length > 0 ? "approved" : "refused";
+    if (state.closes) window.setTimeout(() => window.close(), 800);
+  } catch {
+    state.problem = Publr.t("Your decision could not be saved. Reload the page and try again.");
+  } finally {
+    state.sending = false;
+  }
+};
+
+/** While the page waits, what else the agent installs joins its approval: the page is drawn
+ * again with it, so nothing is decided unseen. */
+Publr.effect(() => {
+  if (!state.closes || state.state !== "waiting" || state.approval_id === "") return;
+  const timer = window.setInterval(async () => {
+    try {
+      const read: any = await Publr.send("approval.get", { id: state.approval_id });
+      const waiting = read.items.filter((item: { state: string }) => item.state === "waiting").length;
+      if (read.approval.state === "waiting" && waiting !== state.count) window.location.reload();
+    } catch {
+      // Looked at again on the next turn.
+    }
+  }, 3000);
+  return () => window.clearInterval(timer);
+});
+
+/** This plugin allowed or denied; the next one, or all of it sent after the last. */
+export const decided = async (event: MouseEvent) => {
+  if (state.sending) return;
+  const [choice, name] = (event.currentTarget as HTMLButtonElement).value.split(":");
+  if (choice === "allow" && name) {
+    state.allowed = [...state.allowed, name];
+  }
+  if (state.step + 1 < state.total) {
+    state.step = state.step + 1;
+    return;
+  }
+  await send();
+};
+
+export type ApprovalDecisionProps = {
+  state: string;
+  agent: string;
+  /** Where the decisions post (`allowed`: the plugins allowed, comma-separated). */
+  decide_action: string;
+  csrf: string;
+  plugins: AskingPlugin[];
+  /** Close the tab once decided: a page opened only for this. */
+  closes?: boolean;
+  approval_id?: string;
+  /** How many requests wait now. */
+  count?: number;
+};
+
+/** What an agent's plugins need that only the person can allow, one plugin at a time with
+ * where it stands ("2 of 3"), each allowed or denied; then what happens next. */
+export function ApprovalDecision({ state: initial, agent, decide_action, csrf, plugins, closes = false, approval_id = "", count = 0 }: ApprovalDecisionProps) {
+  state.state = initial;
+  state.agent = agent;
+  state.decide_action = decide_action;
+  state.csrf = csrf;
+  state.closes = closes;
+  state.total = plugins.length;
+  state.approval_id = approval_id;
+  state.count = count;
+  return (
+    <div class="flex flex-col gap-8" data-part="approval-decision">
+      <div class="flex flex-col gap-2">
+        {state.state === "waiting" && plugins.length > 1 && (
+          <Text as="span" variant="body-sm" tone="muted">
+            {Publr.t("Plugin {step} of {total}", { step: state.step + 1, total: plugins.length })}
+          </Text>
+        )}
+        <Heading level={1} size="md">
+          {state.state === "waiting"
+            ? Publr.t("Give {plugin} more access?", { plugin: plugins[state.step]?.name ?? "" })
+            : state.state === "approved"
+              ? Publr.t("Done")
+              : Publr.t("Access denied")}
+        </Heading>
+        {state.state !== "waiting" && (
+        <Text variant="body-md" tone="muted">
+          {state.state === "approved"
+              ? Publr.t("{agent} carries on with what you allowed.", { agent })
+              : Publr.t("{agent} carries on without it.", { agent })}
+        </Text>
+        )}
+      </div>
+      {state.state === "waiting" && (
+        <div class="flex flex-col border-t border-border pt-4">
+          {(plugins[state.step]?.asks ?? []).map((asked) => (
+            <div class="flex min-w-0 flex-col gap-1 border-b border-border py-4 last:border-b-0" data-key={asked.key}>
+              <Text as="p" variant="body-md" classes="font-medium">{asked.sentence}</Text>
+              {asked.reason !== "" && (
+                <Text as="p" variant="body-sm" tone="muted">{Publr.t("because it: “{reason}”", { reason: asked.reason })}</Text>
+              )}
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <Code>{asked.key}</Code>
+                {asked.reaches !== "" && (
+                  <Text as="span" variant="body-xs" tone="muted">{Publr.t("Reaches {domains}", { domains: asked.reaches })}</Text>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {state.problem !== "" && <Text variant="body-sm" tone="error">{state.problem}</Text>}
+      {state.state === "waiting" && (
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex gap-1.5" aria-hidden="true">
+            {plugins.length > 1 && plugins.map((plugin, index) => (
+              <span title={plugin.name} class={["size-2 rounded-full", index <= state.step ? "bg-foreground" : "bg-border"]} />
+            ))}
+          </div>
+          <div class="flex gap-3">
+            <Button type="button" hierarchy="secondary" value={`deny:${plugins[state.step]?.name ?? ""}`} onClick={decided} disabled={state.sending}>
+              {Publr.t("Deny")}
+            </Button>
+            <Button type="button" value={`allow:${plugins[state.step]?.name ?? ""}`} onClick={decided} disabled={state.sending}>
+              {Publr.t("Allow")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

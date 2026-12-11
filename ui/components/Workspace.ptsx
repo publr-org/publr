@@ -22,6 +22,8 @@ import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
 import { PictureTray, images_in, pasted_freely, pictures_max, upload_picture, type Picture } from "./PictureTray.ptsx";
 import { TalkLine, listen } from "./Talk.ptsx";
+import { Modal } from "@publr/ui/Modal.ptsx";
+import { ApprovalDecision } from "./ApprovalDecision.ptsx";
 
 type Run = { text: string; style: string };
 
@@ -78,6 +80,8 @@ type Shown = {
   trash_entry: string;
 };
 
+type Asking = { plugin: string; sentence: string; key: string; reason: string; reaches: string };
+
 export const state = Publr.reactive({
   id: "",
   conversation_state: "running",
@@ -86,6 +90,14 @@ export const state = Publr.reactive({
   waiting: false,
   /** The list to review while it waits. */
   review_path: "",
+  /** Plugin permissions the agent asks to allow, decided in a dialog here, all at once. */
+  asking_open: false,
+  asking_id: "",
+  asking_agent: "",
+  asking_items: [] as Asking[],
+  /** The same, by plugin, in the order asked. */
+  asking_plugins: [] as Array<{ name: string; asks: Asking[] }>,
+  asking_problem: "",
   /** Trash entries restored from this page. */
   undone: [] as string[],
   /** Whether any of the conversation's removals can still be undone. */
@@ -176,13 +188,56 @@ const settle = (conversation_state: string) => {
   state.conversation_state = conversation_state;
   state.live = conversation_state === "running" || conversation_state === "stopping";
   state.waiting = conversation_state === "waiting";
-  // The newest steps are always shown: a removal among them is the newest; else the one
-  // the server named stays.
-  const removal = [...state.steps].reverse().find((step) => step.destructive);
-  if (removal) state.review_path = removal.href;
+  // The newest steps are always shown: a removal or plugin permissions among them is what
+  // waits; else the one the server named stays.
+  const asked = [...state.steps].reverse().find((step) => step.destructive || asks_approval(step.href));
+  if (asked) state.review_path = asked.href;
+  // Plugin permissions the agent waits on: asked in a dialog, here in the conversation;
+  // closed once it carries on.
+  if (state.waiting && asks_approval(state.review_path)) void ask(state.review_path);
+  if (!state.waiting) state.asking_open = false;
   state.undoable = can_undo();
   state.label = labels[conversation_state] ?? conversation_state;
 };
+
+/** A step whose page is plugin permissions waiting for the person. */
+const asks_approval = (href: string) => href.startsWith("/admin/approvals/");
+
+/** The approval at `path` (`/admin/approvals/<id>`) read and shown, once per approval. */
+const ask = async (path: string) => {
+  const id = path.slice("/admin/approvals/".length);
+  if (id === "") return;
+  if (id === state.asking_id && state.asking_items.length > 0) {
+    state.asking_open = true;
+    return;
+  }
+  try {
+    const read: any = await Publr.send("approval.get", { id });
+    if (read.approval.state !== "waiting") return;
+    state.asking_id = id;
+    state.asking_agent = read.approval.device || Publr.t("Your agent");
+    state.asking_items = read.items
+      .filter((item: { state: string }) => item.state === "waiting")
+      .map((item: Asking) => ({ plugin: item.plugin, sentence: item.sentence, key: item.key, reason: item.reason, reaches: item.reaches }));
+    const names = [...new Set(state.asking_items.map((item) => item.plugin))];
+    state.asking_plugins = names.map((name) => ({ name, asks: state.asking_items.filter((item) => item.plugin === name) }));
+    state.asking_problem = "";
+    state.asking_open = state.asking_items.length > 0;
+  } catch {
+    state.asking_problem = Publr.t("What the agent asks could not be read. Reload the page to try again.");
+    state.asking_open = true;
+  }
+};
+
+/** The dialog of what the agent asks to allow, shown again. */
+export const decide_asked = () => {
+  void ask(state.review_path);
+};
+
+export const asking_closed = () => {
+  state.asking_open = false;
+};
+
 
 /** The conversation's removals still to undo: those in the trash when the page opened, and
  * the ones its steps made since. */
@@ -1051,6 +1106,7 @@ export function Workspace({
   state.earlier = earlier;
   state.earlier_label = earlier_label_of(earlier);
   state.review_path = review_path;
+  if (state.waiting && asks_approval(state.review_path)) void ask(state.review_path);
   state.live = conversation_state === "running" || conversation_state === "stopping";
   state.label = conversation_state === "running" ? Publr.t("Working") : conversation_state === "stopping" ? Publr.t("Stopping")
     : conversation_state === "finished" ? Publr.t("Done") : conversation_state === "stopped" ? Publr.t("Stopped") : Publr.t("Failed");
@@ -1386,12 +1442,20 @@ export function Workspace({
               )}
               {state.waiting && (
                 <div class="flex items-start justify-between gap-3">
-                  <Text as="p" variant="body-sm" tone="error">
-                    {Publr.t("Waiting for you: the agent listed things to remove for good. You remove them, in the preview; it carries on after, with what is left.")}
+                  <Text as="p" variant="body-sm" tone={asks_approval(state.review_path) ? "muted" : "error"}>
+                    {asks_approval(state.review_path)
+                      ? Publr.t("Waiting for you: the agent asks to allow plugin permissions; it carries on after.")
+                      : Publr.t("Waiting for you: the agent listed things to remove for good. You remove them, in the preview; it carries on after, with what is left.")}
                   </Text>
-                  <Button hierarchy="primary" intent="destructive" size="sm" value={state.review_path} onClick={open_step}>
-                    {Publr.t("Review")}
-                  </Button>
+                  {asks_approval(state.review_path) ? (
+                    <Button hierarchy="primary" size="sm" onClick={decide_asked}>
+                      {Publr.t("Decide")}
+                    </Button>
+                  ) : (
+                    <Button hierarchy="primary" intent="destructive" size="sm" value={state.review_path} onClick={open_step}>
+                      {Publr.t("Review")}
+                    </Button>
+                  )}
                 </div>
               )}
             <form
@@ -1417,6 +1481,22 @@ export function Workspace({
           )}
         </div>
       </WorkspaceAside>
+      {state.asking_open && (
+        <Modal
+          title={Publr.t("Plugin access")}
+          size="lg"
+          onClose={asking_closed}
+        >
+          {state.asking_problem !== "" && <Text variant="body-sm" tone="error">{state.asking_problem}</Text>}
+          <ApprovalDecision
+            state="waiting"
+            agent={state.asking_agent}
+            decide_action={`/admin/approvals/${state.asking_id}/decide`}
+            csrf={Publr.request.session.csrf}
+            plugins={state.asking_plugins}
+          />
+        </Modal>
+      )}
     </div>
   );
 }
