@@ -87,7 +87,7 @@ fn convert_scalar(
 
 fn coerce(arena: std.mem.Allocator, storage: kinds.Storage, value: Value) Error!Value {
     std.debug.assert(value != .null);
-    std.debug.assert(@backingInt(storage) <= 6);
+    std.debug.assert(@backingInt(storage) <= 7);
 
     if (value == .float and !std.math.isFinite(value.float)) {
         return error.DataDoesNotFit;
@@ -131,7 +131,7 @@ fn coerce(arena: std.mem.Allocator, storage: kinds.Storage, value: Value) Error!
             },
             else => error.DataDoesNotFit,
         },
-        .ref, .bool, .none => error.NotConvertible,
+        .ref, .bool, .none, .value => error.NotConvertible,
     };
 }
 

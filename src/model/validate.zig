@@ -363,6 +363,11 @@ fn validate_one(
         .real => validate_number(def, value, path, problems),
         .ref => validate_id(value, path, problems),
         .none => validate_container(known, def, value, path, now_ms, problems),
+        .value => {
+            if (value != .object) {
+                problems.add(path, "expected an object");
+            }
+        },
     }
 
     if (problems.len == before) {

@@ -62,7 +62,7 @@ fn storage_of(comptime id: []const u8, comptime Value: type) kinds.Storage {
             .int => .int,
             .float => .real,
             .bool => .bool,
-            .@"struct" => .long,
+            .@"struct" => .value,
             else => @compileError("field kind " ++ id ++ ": " ++ @typeName(Value) ++
                 " is not plain data"),
         };
@@ -174,43 +174,16 @@ pub fn manifested(comptime Definition: type, comptime Docs: type) sandboxed_plug
     }
 }
 
-/// `Stored` as core hands it over.
-/// What the kind is handed, as a value laid out for the plugin.
-const Laid = Json;
-
+/// `Stored` as core hands it over: the value laid out for the plugin, its shape coming
+/// with the data, built from the tree, no JSON written.
 const Handed = struct {
-    value: std.json.Value,
-    parsed: ?std.json.Value = null,
+    value: Json,
 
-    /// As it is laid out for an installed plugin: each part a value whose shape comes with
-    /// the data, built from the tree, no JSON written.
-    const Laid_ = struct {
-        value: Laid,
-        parsed: ?Laid = null,
-    };
-
-    fn laid(arena: std.mem.Allocator, value: std.json.Value) error{ OutOfMemory, Invalid }!Laid_ {
-        const handed = of(arena, value);
-
-        return .{
-            .value = try Laid.from_tree(arena, handed.value),
-            .parsed = if (handed.parsed) |parsed| try Laid.from_tree(arena, parsed) else null,
-        };
-    }
-
-    fn of(arena: std.mem.Allocator, value: std.json.Value) Handed {
+    fn laid(arena: std.mem.Allocator, value: std.json.Value) error{ OutOfMemory, Invalid }!Handed {
         std.debug.assert(value != .number_string);
 
-        if (value != .string) {
-            return .{
-                .value = value,
-            };
-        }
-
         return .{
-            .value = value,
-            .parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, value.string, .{}) catch
-                null,
+            .value = try Json.from_tree(arena, value),
         };
     }
 };
@@ -261,7 +234,7 @@ fn installed_check(
         ctx,
         .kind_validate,
         def.kind,
-        Handed.Laid_,
+        Handed,
         []const []const u8,
         input,
     ) catch {
@@ -282,7 +255,7 @@ fn installed_text(ctx: *anyopaque, id: []const u8, value: std.json.Value) ?[]con
 
     std.debug.assert(id.len > 0);
 
-    return sandboxed.extra(inner, .kind_text, id, Handed.Laid_, []const u8, input) catch null;
+    return sandboxed.extra(inner, .kind_text, id, Handed, []const u8, input) catch null;
 }
 
 /// An installed kind's `.editor` drawn in the sandbox with the caller's view: its document,
@@ -325,7 +298,7 @@ test "a field kind from its value's struct and words" {
 
     try std.testing.expectEqualStrings("places.location", declared.id);
     try std.testing.expectEqualStrings("Location", declared.label);
-    try std.testing.expectEqual(kinds.Storage.long, declared.storage);
+    try std.testing.expectEqual(kinds.Storage.value, declared.storage);
     try std.testing.expect(declared.check != null);
     try std.testing.expect(declared.searchable_allowed);
 
@@ -333,9 +306,12 @@ test "a field kind from its value's struct and words" {
     try harness.init();
     defer harness.deinit();
     var ctx = harness.ctx(.system);
-    const stored: std.json.Value = .{
-        .string = "{\"lat\":52.5,\"lng\":21}",
-    };
+    const stored = try std.json.parseFromSliceLeaky(
+        std.json.Value,
+        ctx.arena,
+        "{\"lat\":52.5,\"lng\":21}",
+        .{},
+    );
 
     try std.testing.expectEqualStrings("52.5, 21", declared.text.?(&ctx, declared.id, stored).?);
     try std.testing.expect(declared.text.?(&ctx, declared.id, .{

@@ -123,6 +123,8 @@ pub fn Of(comptime Domain: type) type {
                     .integer => |number| number == other.value.integer,
                     .real => |number| number == other.value.real,
                     .text => |text| std.mem.eql(u8, text, other.value.text),
+                    // Rows read back hold text only.
+                    .value => unreachable,
                 };
 
                 if (!equal) {

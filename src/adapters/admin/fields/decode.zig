@@ -133,7 +133,8 @@ fn field_value(
     const nested = prefix.len > 0;
     const as_json = kind.control == .json or (def.many and (nested or kind.storage == .bool));
 
-    // A plugin kind keeping its value as JSON text (`sampler.weight`) is posted as that text.
+    // A kind kept as text and edited as JSON (a field whose kind is gone) is posted as that
+    // text; a plugin kind's struct (`sampler.weight`) is posted as its value.
     const texted = kind.storage == .text or kind.storage == .long;
 
     if (as_json and texted and !def.many) {

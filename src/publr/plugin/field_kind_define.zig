@@ -1,8 +1,9 @@
 //! `publr.field.kind(Value, .{ .name, .validate, .text, .editor, .icon })`: a field kind a plugin
 //! brings. Its storage follows `Value` (text, a whole number, a number, yes or no, or a struct
-//! kept as JSON), its words are the `///` on `Value`, `.validate` runs on every write with
-//! the same `problems` as an operation's, and `.text` (`fn (ctx, value) Error![]const u8`)
-//! is how a value reads in list cells, search and on the site. `.editor` is a view
+//! kept as the value itself), its words are the `///` on `Value`, `.validate` runs on every
+//! write with the same `problems` as an operation's, and `.text`
+//! (`fn (ctx, value) Error![]const u8`) is how a value reads in list cells, search and on the
+//! site. `.editor` is a view
 //! (`publr.views.all.PlaceEditor`) the edit form draws in the plugin frame; its `ctx` carries
 //! the value, its problems, the field's options and `change(value)`, which hands it to the form.
 //! `.code_only = true` keeps it out of the type builder: only the plugin's code puts it on a
@@ -37,17 +38,13 @@ pub fn is_definition(comptime Type: type) bool {
     return @typeInfo(Type) == .@"struct" and @hasDecl(Type, "publr_field_kind_definition");
 }
 
-/// A stored value read back into `Value`: a struct is kept as its JSON text.
+/// A stored value read back into `Value`: a struct is the value itself.
 pub fn decoded(comptime Value: type, arena: std.mem.Allocator, value: std.json.Value) !Value {
     const options: std.json.ParseOptions = .{
         .ignore_unknown_fields = true,
     };
 
     std.debug.assert(@sizeOf(Value) <= 1 << 16);
-
-    if (value == .string and Value != []const u8) {
-        return std.json.parseFromSliceLeaky(Value, arena, value.string, options);
-    }
 
     return std.json.parseFromValueLeaky(Value, arena, value, options);
 }
@@ -78,25 +75,14 @@ pub fn definitions_of(comptime Plugin: type) []const type {
     }
 }
 
-/// What an installed kind's `validate` and `text` are handed: the stored value, and, when
-/// it is kept as text holding JSON, what that text reads as.
+/// What an installed kind's `validate` and `text` are handed: the stored value.
 pub const Stored = struct {
     value: Json,
-    parsed: ?Json = null,
 };
 
-/// A stored value read as the kind's own type, in an installed plugin's module: text
-/// holding JSON is read as what it holds, unless the kind's value is a text itself.
+/// A stored value read as the kind's own type, in an installed plugin's module.
 pub fn stored_as(comptime Value: type, arena: std.mem.Allocator, stored: Stored) !Value {
-    const held = try stored.value.read(arena);
-
     std.debug.assert(@sizeOf(Value) <= 1 << 16);
-
-    if (held.kind() == .text and Value != []const u8) {
-        const parsed = stored.parsed orelse return error.Invalid;
-
-        return parsed.as(Value, arena);
-    }
 
     return stored.value.as(Value, arena);
 }

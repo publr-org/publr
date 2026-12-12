@@ -92,7 +92,7 @@ pub fn family_of(kind: kinds.Kind) Family {
         .int => if (kind.control == .datetime) .date else .number,
         .real => .number,
         .ref => .reference,
-        .long, .none => .none,
+        .long, .none, .value => .none,
     };
 }
 

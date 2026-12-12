@@ -27,6 +27,9 @@ pub const Stored = union(enum) {
     integer: i64,
     real: f64,
     text: []const u8,
+    /// A plugin kind's struct (storage `value`), as the record holds it: the store keeps
+    /// its JSON text in a `long` row.
+    value: Value,
 };
 
 /// One stored value, typed by its storage class.
@@ -279,6 +282,9 @@ const Flattener = struct {
             .real => .{
                 .real = try expect_real(value),
             },
+            .value => .{
+                .value = try expect_object(value),
+            },
             .none => unreachable,
         };
         flattener.len += 1;
@@ -287,7 +293,7 @@ const Flattener = struct {
             .ordinal = ordinal,
             .column = kinds.column_of(kind.storage),
             .value = stored,
-            .searchable = def.searchable and value == .string,
+            .searchable = def.searchable and (value == .string or kind.storage == .value),
             .text = kind.text,
             .kind = kind.id,
         });
@@ -300,6 +306,16 @@ fn expect_string(value: Value) Error![]const u8 {
 
     return switch (value) {
         .string => |text| text,
+        else => error.Invalid,
+    };
+}
+
+fn expect_object(value: Value) Error!Value {
+    std.debug.assert(value != .null);
+    std.debug.assert(@backingInt(value) >= 0);
+
+    return switch (value) {
+        .object => value,
         else => error.Invalid,
     };
 }
@@ -413,7 +429,7 @@ fn assemble_key(
     else if (def.many)
         try assemble_many(known, arena, def, rows, path)
     else
-        assemble_leaf(known, def, rows, path, ordinal);
+        try assemble_leaf(known, arena, def, rows, path, ordinal);
 
     if (value) |present| {
         const kept = arena.dupe(u8, key) catch return error.OutOfMemory;
@@ -565,7 +581,7 @@ fn assemble_many(
 
     for (rows) |row| {
         if (std.mem.eql(u8, row.field, path)) {
-            array.append(leaf_value(storage, row)) catch return error.OutOfMemory;
+            array.append(try leaf_value(arena, storage, row)) catch return error.OutOfMemory;
         }
     }
 
@@ -580,11 +596,12 @@ fn assemble_many(
 
 fn assemble_leaf(
     known: []const Kind,
+    arena: std.mem.Allocator,
     def: Def,
     rows: []const Row,
     path: []const u8,
     ordinal: i64,
-) ?Value {
+) Error!?Value {
     std.debug.assert(field.is_leaf(def.kind));
     std.debug.assert(path.len > 0);
 
@@ -592,21 +609,22 @@ fn assemble_leaf(
 
     for (rows) |row| {
         if (row.ordinal == ordinal and std.mem.eql(u8, row.field, path)) {
-            return leaf_value(storage, row);
+            return try leaf_value(arena, storage, row);
         }
     }
 
     return null;
 }
 
-fn leaf_value(storage: kinds.Storage, row: Row) Value {
+fn leaf_value(arena: std.mem.Allocator, storage: kinds.Storage, row: Row) Error!Value {
     std.debug.assert(storage != .none);
     std.debug.assert(row.field.len > 0);
 
     return switch (row.value) {
-        .text => |text| .{
+        .text => |text| if (storage == .value) try stored_value(arena, text) else .{
             .string = text,
         },
+        .value => |value| value,
         .real => |number| .{
             .float = number,
         },
@@ -618,6 +636,23 @@ fn leaf_value(storage: kinds.Storage, row: Row) Value {
             .{
                 .integer = number,
             },
+    };
+}
+
+/// A plugin kind's struct read from its row: what is not an object (a row a seal could not
+/// open) stays the text it is.
+fn stored_value(arena: std.mem.Allocator, text: []const u8) Error!Value {
+    std.debug.assert(text.len <= 1 << 30);
+
+    // JSON at the edge: a plugin kind's struct, kept as its JSON text in its `long` row.
+    const parsed = std.json.parseFromSliceLeaky(Value, arena, text, .{}) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else .{
+            .string = text,
+        };
+    };
+
+    return if (parsed == .object) parsed else .{
+        .string = text,
     };
 }
 

@@ -25,14 +25,12 @@ export const editor_message = (event: MessageEvent) => {
     const height = Math.min(Math.max(Number(message.height) || 0, 0), 4000);
     state.heights = { ...state.heights, [frame.dataset.key ?? ""]: height };
   }
-  // The value the editor hands over goes where the form reads it, as JSON; a struct is
-  // kept as its JSON text.
+  // The value the editor hands over goes where the form reads it, as JSON.
   if (message.kind === "change") {
     const input = frame.previousElementSibling;
     if (!(input instanceof HTMLInputElement)) return;
     const value = message.value;
-    const kept = value !== null && typeof value === "object" ? JSON.stringify(value) : value;
-    input.value = kept === null || kept === undefined ? "" : JSON.stringify(kept);
+    input.value = value === null || value === undefined ? "" : JSON.stringify(value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   // Only the plugin's own operations, as the person looking.

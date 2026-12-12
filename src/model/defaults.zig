@@ -50,7 +50,7 @@ pub fn value_of(kind: Kind, def: Def, clock: Clock) ?Value {
         else
             parse_integer(text),
         .real => parse_number(text),
-        .ref, .none => null,
+        .ref, .none, .value => null,
     };
 }
 

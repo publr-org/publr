@@ -2217,8 +2217,8 @@ fn copied(comptime Target: type, arena: std.mem.Allocator, source: anytype) Erro
     return out;
 }
 
-/// The value as its editor holds it: a kind keeping JSON text (a plugin kind of a struct)
-/// holds that text, any other kind the value as JSON.
+/// The value as its editor holds it: a kind kept as text (a field whose kind is gone) holds
+/// that text, any other kind the value as JSON.
 fn edited_text(arena: std.mem.Allocator, kind: Kind, value: Value) Error![]const u8 {
     std.debug.assert(value != .null);
     std.debug.assert(kind.id.len > 0);

@@ -1936,7 +1936,7 @@ fn check(value: Location, problems: *publr.Problems(Location)) void {
 ```
 
 Named `<plugin>.<name>`; its storage follows the value (text, a whole number, a number,
-yes or no, a struct kept as JSON); `.validate` runs on every write; `.text` is how a value
+yes or no, a struct kept as the value itself); `.validate` runs on every write; `.text` is how a value
 reads in list columns, search and templates; `.icon` is optional. Structure offers the kind
 for any type's fields, installed or built in.
 

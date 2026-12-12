@@ -4,7 +4,6 @@
 1 src/server.zig
 1 src/template/overrides.zig
 2 src/template/compile.zig
-1 src/template/javascript/host.zig
 5 src/template/javascript/vm.zig
 1 src/template/components.zig
 2 src/server/remote.zig
@@ -47,7 +46,7 @@
 5 src/server/sandboxed_plugins/files.zig
 5 src/server/sandboxed_plugins/transfer_scalars.zig
 2 src/server/sandboxed_plugins/counted.zig
-4 src/server/sandboxed_plugins/drawing.zig
+3 src/server/sandboxed_plugins/drawing.zig
 5 src/server/sandboxed_plugins/host_calls.zig
 2 src/server/sandboxed_plugins/interactive.zig
 5 src/server/sandboxed_plugins/shaped_entry.zig
@@ -268,7 +267,7 @@
 3 src/adapters/admin/type_fields.zig
 1 src/adapters/admin/live.zig
 2 src/adapters/admin/ledger.zig
-10 src/adapters/admin/frame.zig
+9 src/adapters/admin/frame.zig
 2 src/adapters/admin/field_conditions.zig
 1 src/adapters/admin/updates.zig
 1 src/adapters/admin/compare/field.zig
@@ -349,7 +348,7 @@
 1 src/sdk/plugin/bootstrap_run.zig
 1 src/sdk/plugin/mod_reads_laid.zig
 8 src/sdk/plugin/wire_json.zig
-9 src/sdk/plugin/field_kinds.zig
+8 src/sdk/plugin/field_kinds.zig
 8 src/sdk/plugin/context.zig
 1 src/sdk/uploads.zig
 14 src/sdk/trail.zig
@@ -421,7 +420,7 @@
 1 src/publr/ctx.zig
 1 src/publr/account_ref.zig
 2 src/publr/dimension_input.zig
-7 src/publr/plugin/views.zig
+6 src/publr/plugin/views.zig
 4 src/publr/plugin/record_define.zig
 1 src/publr/plugin/query_define.zig
 1 src/publr/plugin/fields_api.zig

@@ -86,7 +86,7 @@ const Looking = @import("../../sdk/context.zig").View;
 const Laid = @import("../operation/json.zig").Laid;
 
 /// `Looking` as an installed plugin's module is handed it: an editor's value read where it
-/// lies, with what it reads as when it is kept as text holding JSON.
+/// lies.
 const Looked = struct {
     person: Looking.Person = .{},
     page: Looking.Page = .{},
@@ -94,7 +94,6 @@ const Looked = struct {
 
     const Editor = struct {
         value: Laid = .{},
-        parsed: ?Laid = null,
         problems: []const []const u8 = &.{},
         options: Looking.Options = .{},
     };
@@ -343,18 +342,13 @@ fn value_of(comptime Value: type, value: std.json.Value, arena: std.mem.Allocato
         };
     }
 
-    const parsed = switch (value) {
-        .null => return none,
-        // A struct kept as JSON text.
-        .string => |text| std.json.parseFromSliceLeaky(Shape, arena, text, .{
-            .ignore_unknown_fields = true,
-        }),
-        else => std.json.parseFromValueLeaky(Shape, arena, value, .{
-            .ignore_unknown_fields = true,
-        }),
-    };
+    if (value == .null) {
+        return none;
+    }
 
-    return parsed catch none;
+    return std.json.parseFromValueLeaky(Shape, arena, value, .{
+        .ignore_unknown_fields = true,
+    }) catch none;
 }
 
 /// `value_of` in an installed plugin's module: the value read where it lies.
@@ -368,15 +362,6 @@ fn value_laid(comptime Value: type, editor: Looked.Editor, arena: std.mem.Alloca
 
     if (held.is_null()) {
         return none;
-    }
-
-    // A struct kept as text holding JSON: what the text reads as.
-    if (comptime @typeInfo(Shape) == .@"struct") {
-        if (held.kind() == .text) {
-            const parsed = editor.parsed orelse return none;
-
-            return parsed.as(Shape, arena) catch none;
-        }
     }
 
     return editor.value.as(Shape, arena) catch none;
@@ -665,9 +650,12 @@ test "an editor's ctx carries its value, its problems and the field's options" {
         },
         change: ?[]const u8,
     };
-    const stored: std.json.Value = .{
-        .string = "{\"name\":\"Warsaw\",\"lat\":52.2}",
-    };
+    const stored = try std.json.parseFromSliceLeaky(
+        std.json.Value,
+        arena,
+        "{\"name\":\"Warsaw\",\"lat\":52.2}",
+        .{},
+    );
     const told = ctx_of(Ctx, .{
         .editor = .{
             .value = stored,

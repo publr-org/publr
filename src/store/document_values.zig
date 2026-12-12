@@ -257,6 +257,8 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                     .text => |text| text,
                     .integer => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
                     .real => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+                    // Spelled as its text before it reaches a row.
+                    .value => unreachable,
                 };
                 const field_path = row_flat.field;
                 const print = try sealed_value.fingerprint(arena, sealing.key, field_path, text);
@@ -273,8 +275,23 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 try insert.exec();
             }
 
-            fn store(writing: *Writing, row_flat: document.Flat) Error!void {
-                std.debug.assert(row_flat.field.len > 0);
+            fn store(writing: *Writing, given: document.Flat) Error!void {
+                std.debug.assert(given.field.len > 0);
+
+                // A plugin kind's struct is kept as its JSON text, for this row only.
+                var spelled: std.Io.Writer.Allocating = .init(std.heap.page_allocator);
+                defer spelled.deinit();
+
+                var row_flat = given;
+
+                if (given.value == .value) {
+                    std.json.Stringify.value(given.value.value, .{}, &spelled.writer) catch {
+                        return error.OutOfMemory;
+                    };
+                    row_flat.value = .{
+                        .text = spelled.written(),
+                    };
+                }
 
                 const insert = writing.insert;
 
@@ -312,6 +329,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                         .real => |number| .{
                             .real = number,
                         },
+                        .value => unreachable,
                     };
 
                     const text = try sealed_value.seal(sealing.arena, sealing.key, at, plain);
@@ -321,6 +339,7 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                     .text => |text| try insert.bind_text(7, text),
                     .integer => |number| try insert.bind_int(7, number),
                     .real => |number| try insert.bind_real(7, number),
+                    .value => unreachable,
                 }
 
                 try insert.exec();
@@ -330,24 +349,33 @@ pub fn Store(comptime tables: tables_module.Tables) type {
                 }
 
                 if (row_flat.searchable and !sealed) {
-                    const fts = writing.fts;
-
-                    // A plugin's kind is found by what its `.text` says.
-                    const text = if (row_flat.text != null and writing.reader != null)
-                        row_flat.text.?(writing.reader.?, row_flat.kind, .{
-                            .string = row_flat.value.text,
-                        }) orelse row_flat.value.text
-                    else
-                        row_flat.value.text;
-
-                    fts.reset();
-                    try fts.bind_text(1, text);
-                    try fts.bind_text(2, writing.record_id);
-                    try fts.bind_text(3, writing.slot);
-                    try fts.bind_text(4, writing.type_id);
-                    try fts.bind_text(5, row_flat.field);
-                    try fts.exec();
+                    try writing.store_search(given, row_flat.value.text);
                 }
+            }
+
+            /// The row's words in the search index: a plugin's kind is found by what its
+            /// `.text` says, a struct by nothing else.
+            fn store_search(writing: *Writing, given: document.Flat, kept: []const u8) Error!void {
+                std.debug.assert(given.searchable);
+                std.debug.assert(given.field.len > 0);
+
+                const fts = writing.fts;
+                const handed: Value = if (given.value == .value) given.value.value else .{
+                    .string = kept,
+                };
+                const said = if (given.text != null and writing.reader != null)
+                    given.text.?(writing.reader.?, given.kind, handed)
+                else
+                    null;
+                const text = said orelse if (given.value == .value) return else kept;
+
+                fts.reset();
+                try fts.bind_text(1, text);
+                try fts.bind_text(2, writing.record_id);
+                try fts.bind_text(3, writing.slot);
+                try fts.bind_text(4, writing.type_id);
+                try fts.bind_text(5, given.field);
+                try fts.exec();
             }
         };
 

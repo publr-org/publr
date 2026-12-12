@@ -40,16 +40,15 @@ fn field_named(def: model.content_type.Def, name: []const u8) ?model.field.Def {
 fn create_of(arena: std.mem.Allocator, grams: i64) ![]const u8 {
     std.debug.assert(grams > std.math.minInt(i64));
 
-    const weight = try std.json.Stringify.valueAlloc(arena, .{
-        .grams = grams,
-    }, .{});
     // JSON at the edge: the input the scenario sends as an outside caller of `record.create`.
     return std.json.Stringify.valueAlloc(arena, .{
         .type = "greeter.salutation",
         .document = .{
             .note = "Hello",
             .sampler_1 = .{
-                .weight = weight,
+                .weight = .{
+                    .grams = grams,
+                },
             },
         },
     }, .{});
@@ -87,7 +86,7 @@ test "an installed plugin's group on another's type: in the record, checked, nev
     try std.testing.expect(weight.code_only);
 
     // Its value is the record's own, published with it, checked by sampler's kind (a struct
-    // kept as JSON).
+    // kept as itself).
     const arena = scenario.harness.fixed.allocator();
     const made = try scenario.call(admin, "record.create", try create_of(arena, 1200));
     const Made = struct {

@@ -1325,7 +1325,7 @@ pub const Location = struct {
 ```
 
 The kind is named under the plugin (`places.location`); its storage follows the value (a
-struct is kept as JSON), its words are the `///` on the value, and `.validate` runs on
+struct is kept as the value itself), its words are the `///` on the value, and `.validate` runs on
 every write. Until editors reach the plugin frame, the form shows such a value as JSON.
 
 `.register_fields` puts a group of fields on users, media or any type, placed with core's

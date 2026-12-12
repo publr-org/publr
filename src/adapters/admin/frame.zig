@@ -455,14 +455,8 @@ pub fn editor_frame(request: *Request, response: *Response, ctx: *Context) Error
     const draw = kind.editor orelse return response.text(.not_found, "Not Found");
     const text = admin.query_param(&session, "value") orelse "";
     // JSON at the edge: the value the form holds, in the editor frame's address.
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, session.arena, text, .{}) catch
+    const value = std.json.parseFromSliceLeaky(std.json.Value, session.arena, text, .{}) catch
         std.json.Value.null;
-    // A struct kind's value is kept as its JSON text: the editor is told the struct.
-    const value = if (parsed == .string)
-        std.json.parseFromSliceLeaky(std.json.Value, session.arena, parsed.string, .{}) catch
-            parsed
-    else
-        parsed;
     const base = session.project.admin_path();
 
     look(&session, "");

@@ -53,6 +53,7 @@ fn stored(ctx: *sdk.Ctx, id: []const u8, field: []const u8) ![]const u8 {
             return switch (row.value) {
                 .text => |text| text,
                 .integer, .real => "a number in clear",
+                .value => "a value in clear",
             };
         }
     }

@@ -69,50 +69,8 @@ pub fn publr_frame(
     }
 
     // Who is looking and at what, laid out as the plugin's own struct.
-    const frame = Frame.of(ctx.arena, ctx.view);
-
-    return shaped_call.hold_typed(Frame, env, &frame, wanted, sizes_ptr);
+    return shaped_call.hold_typed(sdk.context.View, env, &ctx.view, wanted, sizes_ptr);
 }
-
-/// What a view is told (`sdk.context.View`), with what an editor's value reads as when it
-/// is kept as text holding JSON: the plugin reads no text.
-const Frame = struct {
-    person: sdk.context.View.Person,
-    page: sdk.context.View.Page,
-    editor: ?Editor,
-
-    const Editor = struct {
-        value: std.json.Value,
-        parsed: ?std.json.Value,
-        problems: []const []const u8,
-        options: sdk.context.View.Options,
-    };
-
-    fn of(arena: std.mem.Allocator, view: sdk.context.View) Frame {
-        const editor = view.editor orelse return .{
-            .person = view.person,
-            .page = view.page,
-            .editor = null,
-        };
-        const held = editor.value;
-
-        std.debug.assert(held != .number_string);
-
-        return .{
-            .person = view.person,
-            .page = view.page,
-            .editor = .{
-                .value = held,
-                .parsed = if (held == .string)
-                    std.json.parseFromSliceLeaky(std.json.Value, arena, held.string, .{}) catch null
-                else
-                    null,
-                .problems = editor.problems,
-                .options = editor.options,
-            },
-        };
-    }
-};
 
 /// One message a view or a call asks for: whose words, its context, id and plural.
 const Asked = struct {

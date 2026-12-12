@@ -10,9 +10,10 @@ pub const kinds_max: u32 = 64;
 pub const string_len_max: u32 = checks.string_len_max;
 
 /// How a value is kept in `record_values`: the five columns, plus `bool` (an int column
-/// holding a JSON boolean) and `none` for the two containers, which have no values of
-/// their own. Closed: a plugin kind picks one of these.
-pub const Storage = enum { text, int, real, ref, long, bool, none };
+/// holding a JSON boolean), `none` for the two containers, which have no values of their
+/// own, and `value` for a plugin kind's struct: the record holds the value itself, its
+/// `long` row its JSON text. Closed: a plugin kind picks one of these.
+pub const Storage = enum { text, int, real, ref, long, bool, none, value };
 
 /// The control the record form draws for the kind; `json` is the fallback for anything
 /// without a control of its own.
@@ -498,14 +499,14 @@ pub fn lookup(kinds: []const Kind, id: []const u8) Kind {
 
 pub fn column_of(storage: Storage) field.Column {
     std.debug.assert(storage != .none);
-    std.debug.assert(@backingInt(storage) <= 6);
+    std.debug.assert(@backingInt(storage) <= 7);
 
     return switch (storage) {
         .text => .text,
         .int, .bool => .int,
         .real => .real,
         .ref => .ref,
-        .long => .long,
+        .long, .value => .long,
         .none => unreachable,
     };
 }
