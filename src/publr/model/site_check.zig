@@ -57,6 +57,8 @@ pub const Report = struct {
     /// The release the site was compared against; empty for none.
     against: []const u8 = "",
     plugins: []const Moved = &.{},
+    /// What the site uses that still works on it and a later release will not have.
+    leaving: []const @import("site_fits.zig").Item = &.{},
     plugins_checked: u32 = 0,
     pages_checked: u32 = 0,
     /// The work to do first, as an agent takes it; empty when nothing stops the move.

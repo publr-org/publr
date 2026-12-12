@@ -329,6 +329,10 @@ fn tool(
             return try core.step_back.run(init, db_path, rest);
         }
 
+        if (core.site_fits.handles(rest)) {
+            return try core.site_fits.run(init, out, db_path, rest);
+        }
+
         if (core.site_check.handles(rest)) {
             return try core.site_check.run(init, out, db_path, rest);
         }

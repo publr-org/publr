@@ -25,6 +25,22 @@ pub const Found = struct {
     pages_checked: u32 = 0,
 };
 
+/// `found` with `problems` after its own, at most `problems_max` named in all.
+pub fn with(arena: std.mem.Allocator, found: Found, problems: []const Problem) !Found {
+    std.debug.assert(found.problems.len <= problems_max);
+
+    const room = problems_max - found.problems.len;
+    const named = problems[0..@min(problems.len, room)];
+    var whole = found;
+
+    whole.problems = try std.mem.concat(arena, Problem, &.{ found.problems, named });
+    whole.more += @intCast(problems.len - named.len);
+
+    std.debug.assert(whole.problems.len <= problems_max);
+
+    return whole;
+}
+
 /// `found` against what the release the site runs now finds on the same copy: only what is
 /// new stops the move.
 pub fn compared(arena: std.mem.Allocator, found: Found, before: ?Found) !Report {
@@ -81,8 +97,8 @@ fn prompt_of(
     else
         "";
 
-    try out.print(arena, "Prepare this Publr site for Publr {s}{s}. Opened on a copy of the " ++
-        "site, that release could not run the following, which works today:\n\n", .{ to, now });
+    try out.print(arena, "Prepare this Publr site for Publr {s}{s}. That release cannot run " ++
+        "the following, which works today:\n\n", .{ to, now });
 
     for (problems, 0..) |problem, index| {
         // One template fails on every page it draws: once is enough.

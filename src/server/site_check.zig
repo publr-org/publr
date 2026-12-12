@@ -14,6 +14,7 @@ const server = @import("../server.zig");
 const settings = @import("../store/settings.zig");
 const opened = @import("site_check/opened.zig");
 const earlier_release = @import("site_check/earlier.zig");
+const site_fits = @import("site_fits.zig");
 const plugin_refit = @import("plugin_refit.zig");
 const move = @import("update/move.zig");
 
@@ -31,8 +32,9 @@ pub const help =
     \\Usage: publr [--db <path>] site check [--against <publr>] [--with <folder>] [--json]
     \\                                    [--prepare]
     \\
-    \\Whether this site can move to this Publr: the site is copied, the copy opened with this
-    \\release, every plugin started and every page built. The site itself is only read.
+    \\Whether this site can move to this Publr. First, at once, whether this release has
+    \\everything the site uses (`publr site fits`); then the site is copied, the copy opened
+    \\with this release, every plugin started and every page built. The site is only read.
     \\Exits 0 when it can move, 1 when something stops it.
     \\
     \\  --against <publr>  The release the site runs now, a path: what is broken on it too is
@@ -132,8 +134,97 @@ fn flags_of(args: []const []const u8) ?Flags {
     return flags;
 }
 
-/// The site copied, the copy opened by each release, and the copy removed.
+/// What the site's files name against what this release has, at once; only a site it has
+/// everything for is worth a copy.
 fn checked(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !check.Report {
+    std.debug.assert(db_path.len > 0);
+
+    const arena = init.arena.allocator();
+    const own = try std.fs.path.join(arena, &.{ flags.with, move.apps });
+    const prepared = flags.with.len > 0 and server.exists(init.io, own);
+    const fits = try site_fits.look(init, db_path, if (prepared) own else "apps");
+
+    if (!fits.ok) {
+        const answer = try check.compared(arena, .{
+            .publr = version,
+            .problems = try site_fits.problems(arena, fits),
+            .more = fits.more,
+        }, try earlier_fits(init, db_path, flags.against));
+
+        if (!answer.ok) {
+            return answer;
+        }
+    }
+
+    var answer = try checked_copy(init, db_path, flags, fits.broken);
+
+    answer.leaving = fits.leaving;
+
+    return answer;
+}
+
+/// What the release the site runs lacks of it already: a name no release had stops nothing.
+/// Null when that release cannot say (one before 0.11).
+fn earlier_fits(
+    init: std.process.Init,
+    db_path: [:0]const u8,
+    against: []const u8,
+) !?check.Found {
+    std.debug.assert(db_path.len > 0);
+
+    if (against.len == 0) {
+        return null;
+    }
+
+    const arena = init.arena.allocator();
+    const ended = try std.process.run(arena, init.io, .{
+        .argv = &.{ against, "--db", db_path, "site", site_fits.command, "--json" },
+        .stdout_limit = .limited(answer_bytes_max),
+        .stderr_limit = .limited(said_bytes_max),
+    });
+
+    // JSON at the edge: what another release's `site fits --json` prints.
+    const answer = std.json.parseFromSliceLeaky(
+        model.site_fits.Report,
+        arena,
+        ended.stdout,
+        .{
+            .ignore_unknown_fields = true,
+        },
+        // Dropped error: a release with no such command prints its usage.
+    ) catch |err| return if (err == error.OutOfMemory) err else null;
+
+    return .{
+        .publr = answer.publr,
+        .problems = try site_fits.problems(arena, answer),
+        .more = answer.more,
+    };
+}
+
+/// `found` with what the plugins moved along no longer have and the site's files ask for;
+/// `before` is what they lacked as the site has them now.
+fn with_moved_plugins(
+    here: Copy,
+    found: check.Found,
+    before: []const model.site_fits.Item,
+) !check.Found {
+    std.debug.assert(found.problems.len <= check.problems_max);
+
+    const arena = here.init.arena.allocator();
+    const apps = try std.fs.path.join(arena, &.{ here.folder, move.apps });
+    const database = try arena.dupeSentinel(u8, here.database, 0);
+    const after = try site_fits.look(here.init, database, apps);
+
+    return check.with(arena, found, try site_fits.dropped(arena, before, after.broken, apps));
+}
+
+/// The site copied, the copy opened by each release, and the copy removed.
+fn checked_copy(
+    init: std.process.Init,
+    db_path: [:0]const u8,
+    flags: Flags,
+    broken: []const model.site_fits.Item,
+) !check.Report {
     std.debug.assert(db_path.len > 0);
 
     const arena = init.arena.allocator();
@@ -175,7 +266,11 @@ fn checked(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !check.R
     }
 
     const binary = try std.process.executablePathAlloc(io, arena);
-    const found = (try prepared.open(binary, version)).?;
+    const opened_copy = (try prepared.open(binary, version)).?;
+    const found = if (opened_copy.plugins.len > 0)
+        try with_moved_plugins(prepared, opened_copy, broken)
+    else
+        opened_copy;
     const answer = try check.compared(arena, found, before);
 
     if (flags.prepare) {
@@ -417,11 +512,16 @@ fn keep_plugins(here: Copy, db_path: []const u8, answer: check.Report) !void {
 fn write(out: *std.Io.Writer, answer: check.Report) !void {
     std.debug.assert(answer.publr.len > 0);
 
-    try out.print("checked    {d} plugins, {d} pages and islands, on Publr {s}\n", .{
-        answer.plugins_checked,
-        answer.pages_checked,
-        answer.publr,
-    });
+    // A site this release lacks something for is never copied.
+    if (answer.plugins_checked + answer.pages_checked > 0) {
+        try out.print("checked    {d} plugins, {d} pages and islands, on Publr {s}\n", .{
+            answer.plugins_checked,
+            answer.pages_checked,
+            answer.publr,
+        });
+    }
+
+    try site_fits.write_items(out, "leaving   ", answer.leaving);
 
     for (answer.plugins) |moved| {
         try out.print("plugin     {s} moves from {s} to {s}\n", .{

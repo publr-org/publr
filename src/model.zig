@@ -79,6 +79,7 @@ pub const sandboxed_plugin = @import("model/sandboxed_plugin.zig");
 pub const site_script = @import("model/site_script.zig");
 pub const plugin_fit = @import("model/plugin_fit.zig");
 pub const site_check = @import("model/site_check.zig");
+pub const site_fits = @import("publr/model/site_fits.zig");
 pub const catalog_version = @import("model/catalog_version.zig");
 
 test {

@@ -359,7 +359,8 @@ fn read_app(
     return spec;
 }
 
-fn read_config(
+/// The app's `app.zon`; `reason` says what this Publr does not take in it.
+pub fn read_config(
     arena: std.mem.Allocator,
     io: std.Io,
     app_dir: []const u8,

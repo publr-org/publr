@@ -73,15 +73,7 @@ pub fn refusal(arena: std.mem.Allocator, needs: Needs) error{OutOfMemory}!?Refus
     }
 
     const uses = needs.uses[0..@min(needs.uses.len, model.plugin_fit.uses_max)];
-    const missing = try model.plugin_fit.missing(arena, uses, .{
-        .namespaces = &namespace_names,
-        .operations = &operation_names,
-        .item_namespaces = &offered.namespaces,
-        .events = &offered.event_names,
-        .mods = &mod_names,
-        .mod_endings = &offered.mod_endings,
-        .hosts = &host_names,
-    });
+    const missing = try lacking(arena, uses);
 
     if (missing.len == 0) {
         return null;
@@ -95,6 +87,24 @@ pub fn refusal(arena: std.mem.Allocator, needs: Needs) error{OutOfMemory}!?Refus
             .{ needs.name, needs.version, try std.mem.join(arena, ", ", missing), running },
         ),
     };
+}
+
+/// Which of `uses` (`call:money.texts`) this Publr lacks, in a namespace it knows.
+pub fn lacking(
+    arena: std.mem.Allocator,
+    uses: []const []const u8,
+) error{OutOfMemory}![]const []const u8 {
+    std.debug.assert(uses.len <= model.plugin_fit.uses_max);
+
+    return model.plugin_fit.missing(arena, uses, .{
+        .namespaces = &namespace_names,
+        .operations = &operation_names,
+        .item_namespaces = &offered.namespaces,
+        .events = &offered.event_names,
+        .mods = &mod_names,
+        .mod_endings = &offered.mod_endings,
+        .hosts = &host_names,
+    });
 }
 
 /// `needs` with the host functions its module imports (`imported`) beside what its manifest

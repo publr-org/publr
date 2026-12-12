@@ -67,6 +67,7 @@ These open the database without the gate, so they work on one it refuses:
 | `publr db conform [--dry-run]` | Bring a database this release refuses only for its shape to this release's shape, after a backup; exit 2 when it is not one to conform. See [Updates](../updates.md) |
 | `publr db tables` | Every table, its rows, and whether it is core's |
 | `publr db draft <schema.sql>` | The next migration, drafted from what this build's schema adds to that one |
+| `publr site fits [--json]` | Whether this Publr has everything the site uses: its templates, the operations its pages and scripts ask for, its plugins. Only reads, at once; exit 1 when something is missing. See [Updates](../updates.md#does-that-release-have-everything-the-site-uses) |
 | `publr site check [--against <publr>] [--with <folder>] [--prepare] [--json]` | Whether the site can move to this Publr: a copy opened, every plugin started, every page built; exit 1 when something that works would stop. See [Updates](../updates.md#will-this-site-run-on-a-newer-publr) |
 | `publr site step-back [--to <release>]` | A stopped site left as an earlier release needs it: plugins built for a later Publr on the version they ran before, and the apps an update brought replaced by those before it. The updater and Publr Cloud run it as they go back |
 | `publr backups` | The backups taken before each update, newest first |

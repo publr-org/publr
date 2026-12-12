@@ -15,6 +15,7 @@ const plugin_state = @import("../../operations/plugin/state.zig");
 const queue_worker = @import("../queue_worker.zig");
 const routes = @import("../routes.zig");
 const pages = @import("pages.zig");
+const site_fits = @import("../site_fits.zig");
 const plugin_refit = @import("../plugin_refit.zig");
 const move = @import("../update/move.zig");
 const backup = @import("../gate/backup.zig");
@@ -75,7 +76,10 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     }
 
     const modules = if (hosted or rest.len == 1) "" else rest[1];
-    const found = look(init, db_path, modules) catch |err| switch (err) {
+    const found = (if (hosted)
+        look_whole(init, db_path, modules)
+    else
+        look(init, db_path, modules)) catch |err| switch (err) {
         error.DatabaseRefused => return refused_exit,
         else => return err,
     };
@@ -83,6 +87,33 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     try write(init, rest[0], found);
 
     return 0;
+}
+
+/// `look`, with what the site's files use that this release lacks, or that a plugin it moves
+/// no longer has: `site check` on a computer reads those itself, around the copy.
+fn look_whole(
+    init: std.process.Init,
+    db_path: [:0]const u8,
+    modules: []const u8,
+) !check.Found {
+    std.debug.assert(db_path.len > 0);
+
+    const arena = init.arena.allocator();
+    const before = try site_fits.look(init, db_path, move.apps);
+    const found = try look(init, db_path, modules);
+    const whole = try check.with(arena, found, try site_fits.problems(arena, before));
+
+    if (found.plugins.len == 0) {
+        return whole;
+    }
+
+    const after = try site_fits.look(init, db_path, move.apps);
+
+    return check.with(
+        arena,
+        whole,
+        try site_fits.dropped(arena, before.broken, after.broken, move.apps),
+    );
 }
 
 /// The release the site would move to, after the one it runs looked at the same copy.
@@ -112,7 +143,7 @@ fn answer_hosted(init: std.process.Init, db_path: [:0]const u8, answer: []const 
     }
 
     const modules = if (work) |from| try std.fs.path.join(arena, &.{ from, move.plugins }) else "";
-    const found = look(init, db_path, modules) catch |err| switch (err) {
+    const found = look_whole(init, db_path, modules) catch |err| switch (err) {
         error.DatabaseRefused => return refused_exit,
         else => return err,
     };

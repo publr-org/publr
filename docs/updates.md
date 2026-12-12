@@ -105,8 +105,10 @@ checked wherever they come from.
 ## Will this site run on a newer Publr?
 
 `publr site check`, run by the release the site would move to, answers it and changes
-nothing. It copies the site, opens the copy (the database migrated), starts every enabled
-plugin, builds every page and island of every app, and draws the pages made per visitor once.
+nothing. First it reads what the site uses of Publr and compares it with what the release has
+(`publr site fits`, below), at once: a site it lacks something for goes no further. Then it
+copies the site, opens the copy (the database migrated), starts every enabled plugin, builds
+every page and island of every app, and draws the pages made per visitor once.
 
 ```sh
 ./publr-0.11.0 --db data/publr.db site check --against /usr/local/bin/publr
@@ -130,6 +132,28 @@ The copy opens in a process of its own, stopped after ten minutes: a release tha
 crashes on a site is an answer too. Nothing in the copy reaches anyone: no email, no webhook,
 no queued work runs there. The updater, Publr Cloud, `publr upgrade` and Publr Desktop all ask
 this one check.
+
+### Does that release have everything the site uses?
+
+```sh
+./publr-0.11.0 --db data/publr.db site fits
+```
+
+Nothing is copied, started or changed, so it is safe on the live site. It reads the files in
+`apps/` and the installed plugins, and names each with its line:
+
+- **missing**: something a template calls (`Publr.build.…`, `Publr.request.…`, `set:…`), a
+  setting in `app.zon`, or an operation a page or a script asks for, that this release does not
+  have. The site would break there, so it exits 1.
+- **leaving**: something this release still has and a later one will not, with the day it goes
+  and what to write instead.
+- **plugin**: an installed plugin that does not run on this release as it is. `site check` looks
+  for a version that does.
+- **broken now**: an operation a plugin here does not have. No release changes that.
+- **not read**: an operation whose name is put together while the page runs
+  (`` `/_actions/app.${plugin}.${verb}` ``). Write the name out to have it checked.
+
+`--json` prints `{ publr, ok, lacking, leaving, plugins, broken, unread }`.
 
 ## Preparing an update on a computer
 
