@@ -10,6 +10,7 @@ pub fn build(builder: *std.Build) void {
     const target = builder.standardTargetOptions(.{});
     const optimize = builder.standardOptimizeOption(.{});
     @import("build/javascript.zig").tests(builder, target, optimize);
+    @import("build/site_tests.zig").add(builder, target, optimize);
     const from = core.sources(builder);
 
     std.debug.assert(builder.root.sub_path.len == 0);

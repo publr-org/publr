@@ -1,0 +1,2 @@
+<!doctype html><title>Frame</title><body style="margin:8px"><label>Card number <input id="card"></label><button>Pay</button>
+<script>document.querySelector("button").onclick=()=>parent.postMessage((location.search||"?card").slice(1)+" "+document.querySelector("#card").value,"*")</script>

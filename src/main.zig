@@ -329,6 +329,10 @@ fn tool(
             return try core.step_back.run(init, db_path, rest);
         }
 
+        if (std.mem.eql(u8, rest[0], "test")) {
+            return try core.site_tests.run(init, out, rest[1..]);
+        }
+
         if (core.site_fits.handles(rest)) {
             return try core.site_fits.run(init, out, db_path, rest);
         }

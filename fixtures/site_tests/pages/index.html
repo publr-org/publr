@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><title>Hard cases</title><style>
+body{font:16px sans-serif;margin:20px}.cover{position:fixed;inset:0;background:#0008}.moving{position:relative;animation:slide .8s linear}@keyframes slide{from{left:400px}to{left:0}}.bar{position:fixed;top:0;left:0;right:0;height:80px;background:#ddd}
+</style></head><body>
+<h1>Hard cases</h1><p id="said" role="status"></p>
+<button id="late" hidden>Late</button>
+<button id="moving" class="moving">Moving</button>
+<button id="disabled" disabled>Soon</button>
+<button id="covered">Covered</button>
+<div id="replaced"><button>Replaced 0</button></div>
+<button>Twin</button><button>Twin</button>
+<button aria-label="Close panel">×</button>
+<a href="/other.html">Go <b>elsewhere</b></a>
+<a href="/other.html" target="_blank">Open a tab</a>
+<a href="/slow">Slow page</a>
+<label>Email <input type="email" name="email"></label>
+<label for="note">Note</label><textarea id="note"></textarea>
+<input placeholder="Search the shop">
+<label><input type="checkbox" id="agree"> I agree</label>
+<label><input type="checkbox" id="styled" style="opacity:0;position:absolute"> <span style="display:inline-block;width:20px;height:20px;background:#ccc"></span> Newsletter</label>
+<label>Size <select id="size"><option value="s">Small</option><option value="m">Medium</option><option value="l" disabled>Large</option></select></label>
+<label>Day <input type="date" id="day"></label>
+<label>CV <input type="file" id="cv" multiple></label>
+<div contenteditable="true" aria-label="Story" role="textbox">old</div>
+<ul><li>Tea <button>Add</button></li><li>Coffee <button>Add</button></li><li>Green tea <button>Add</button></li></ul>
+<button id="ask">Ask</button>
+<form id="form"><label>Name <input id="name" required></label><button>Send</button></form>
+<shadow-box></shadow-box>
+<iframe id="inner" title="Card" src="/frame.html" style="width:300px;height:120px;border:3px solid"></iframe>
+<iframe id="cross" title="Bank" style="width:300px;height:120px;border:5px solid"></iframe>
+<div style="height:2500px"></div>
+<button id="far">Far away</button>
+<div style="height:1200px"></div>
+<script>
+const say=(t)=>document.querySelector("#said").textContent=t;
+document.addEventListener("click",(e)=>{const b=e.target.closest("button");if(b&&b.id!=="ask"&&!b.closest("form"))say("clicked "+(b.getAttribute("aria-label")??b.textContent.trim()))});
+setTimeout(()=>document.querySelector("#late").hidden=false,400);
+setTimeout(()=>document.querySelector("#disabled").disabled=false,500);
+if(location.hash==="#covered"){const c=document.createElement("div");c.className="cover";c.id="cover";document.body.append(c);if(location.search!=="?stay")setTimeout(()=>c.remove(),600)}
+let n=0;const r=document.querySelector("#replaced");if(location.hash==="#replaced"){const t=setInterval(()=>{r.innerHTML="<button>Replaced "+(++n)+"</button>";if(n===25)clearInterval(t)},30)}
+document.querySelector("#ask").onclick=()=>say("answered "+confirm("Really?"));
+document.querySelector("#form").onsubmit=(e)=>{e.preventDefault();fetch("/echo",{method:"POST",body:document.querySelector("#name").value}).then(r=>r.text()).then(t=>say("sent "+t))};
+document.querySelector("#cv").onchange=(e)=>say("files "+[...e.target.files].map(f=>f.name+":"+f.size).join(","));
+document.querySelector("#size").onchange=(e)=>say("size "+e.target.value);
+customElements.define("shadow-box",class extends HTMLElement{connectedCallback(){const s=this.attachShadow({mode:"open"});s.innerHTML='<button>In the shadow</button>';s.querySelector("button").onclick=()=>say("shadow")}});
+document.querySelector("#cross").src="http://localhost:"+location.port+"/frame.html?bank";
+addEventListener("message",e=>say("frame "+e.data));
+</script></body></html>
