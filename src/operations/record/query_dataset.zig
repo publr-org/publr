@@ -94,6 +94,7 @@ pub const Source = struct {
         .candidates = &candidates,
         .find = &find,
         .count = &count_of,
+        .window = &window_of,
     };
 
     pub fn dataset(source: *Source) groq.Dataset {
@@ -199,6 +200,259 @@ pub const Source = struct {
         std.mem.sort(Value, documents.items, {}, documents_module.by_id);
 
         return documents.items;
+    }
+
+    /// `*[_type == "<type>" …] | order(field)[start...end]`, or without an order: the kept
+    /// records at those positions, in the store's order by the field
+    /// (`records.sorts_as_query`), a record column or id, read from its index a page at a time:
+    /// only the records up to `end` are read, however many the type holds, and with a whole
+    /// filter only those from `start` are built. Null for any other read (several types, `_id`
+    /// hints, a type a `record.list` hook hears, a field the store orders otherwise than the
+    /// query, own records only, reads in several statuses), which reads every candidate and sorts
+    /// them.
+    fn window_of(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        hints: []const groq.Hint,
+        keep: ?groq.Keep,
+        asked: groq.Window,
+    ) groq.DatasetError!?[]const Value {
+        const source = of(context);
+
+        std.debug.assert(asked.start <= asked.end);
+
+        if (asked.keys.len > 1 or hints.len != 1) {
+            return null;
+        }
+
+        const types = hinted.hint_values(hints, "_type") orelse return null;
+
+        if (types.len != 1 or types[0] != .string) {
+            return null;
+        }
+
+        const readable = type_named(source.types, types[0].string) orelse return null;
+        // Without an order, records are in id order: the order they were made in.
+        const key: groq.OrderKey = if (asked.keys.len == 1) asked.keys[0] else .{
+            .attribute = "_id",
+        };
+        const ctx = source.ctx;
+
+        if (registry.SDK.hooked(ctx, records.List, readable.handle)) {
+            return null;
+        }
+
+        const column = column_of(key.attribute);
+        const sorted = column != null or records.sorts_as_query(
+            ctx,
+            readable.handle,
+            key.attribute,
+        ) catch |err| {
+            return if (err == error.OutOfMemory) error.OutOfMemory else error.DatasetFailed;
+        };
+
+        if (!sorted) {
+            return null;
+        }
+
+        const reads = try source.clauses_read(arena, readable);
+
+        if (reads.len != 1) {
+            return null;
+        }
+
+        const granted = registry.SDK.admitted(ctx, records.List, .{
+            .type = readable.handle,
+            .documents = true,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotFound, error.Denied, error.Invalid => return null,
+            else => return error.DatasetFailed,
+        };
+
+        if (granted.record_filter.flags.own_only) {
+            return null;
+        }
+
+        const sort = if (key.descending)
+            try std.fmt.allocPrint(arena, "-{s}", .{key.attribute})
+        else
+            key.attribute;
+        var read = records.list_read(ctx, .{
+            .type = readable.handle,
+            .filters = reads[0],
+            .sort = if (column == null) sort else null,
+            .documents = true,
+            .expand = source.expand,
+            .expand_fields = source.expand_fields,
+        }, &granted) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotFound, error.Denied, error.Invalid => return null,
+            else => return error.DatasetFailed,
+        };
+        defer read.release();
+
+        // The query's order: a record without the field holds null, after every value,
+        // and so first when the order is reversed.
+        if (read.query) |*query| {
+            if (column) |own| {
+                query.sort = .{
+                    .field = "",
+                    .column = own,
+                    .descending = key.descending,
+                };
+            } else {
+                query.sort.?.missing_first = key.descending;
+            }
+        }
+
+        // Every record a whole filter lists is kept: none is asked.
+        const asking = if (asked.whole) null else keep;
+
+        return try source.window_pages(arena, &read, &granted, asking, asked);
+    }
+
+    /// The pages of a window read (`window_of`): from `start` when every record listed is
+    /// kept, else from the first, `keep` asked of each until `end` are kept. Each page is
+    /// built in the request's scratch, what it keeps copied into `arena` and the page given
+    /// back; one that does not fit is read again with half as many records, down to one.
+    fn window_pages(
+        source: *Source,
+        arena: std.mem.Allocator,
+        read: *const records.ListRead,
+        granted: *const Grant,
+        keep: ?groq.Keep,
+        asked: groq.Window,
+    ) groq.DatasetError![]const Value {
+        std.debug.assert(asked.start <= asked.end);
+
+        var documents: std.ArrayList(Value) = .empty;
+        const wanted: u64 = asked.end - asked.start;
+        var offset: u64 = if (asked.whole) asked.start else 0;
+        // Kept records before the window, still to pass over when the filter decides.
+        var before: u64 = if (asked.whole) 0 else asked.start;
+        // With a filter to ask, how many records a page must read is unknown: pages grow.
+        // Whole documents stay at a size that fits the scratch, never read twice to find it.
+        const narrow = source.fields != null and !source.expand;
+        var size: u32 = page_size;
+        var ceiling: u32 = if (narrow or !asked.whole) records.list_max else page_size;
+
+        while (documents.items.len < wanted) {
+            const left = wanted - documents.items.len;
+
+            if (asked.whole) {
+                size = @intCast(@min(left, ceiling));
+            }
+
+            if (offset > std.math.maxInt(u32)) {
+                return error.TooMuchWork;
+            }
+
+            const kept_before = documents.items.len;
+            const passed_before = before;
+            const count = source.window_page(arena, read, granted, keep, .{
+                .offset = @intCast(offset),
+                .size = size,
+            }, wanted, &before, &documents) catch |err| switch (err) {
+                error.OutOfMemory => {
+                    if (size == 1) {
+                        return error.OutOfMemory;
+                    }
+
+                    documents.shrinkRetainingCapacity(kept_before);
+                    before = passed_before;
+                    ceiling = size / 2;
+                    size = ceiling;
+                    continue;
+                },
+                else => |other| return other,
+            };
+
+            source.read += count;
+
+            if (source.read > documents_max) {
+                return error.TooMuchWork;
+            }
+
+            if (count < size) {
+                break;
+            }
+
+            offset += size;
+            size = @min(size * 2, ceiling);
+        }
+
+        return documents.items;
+    }
+
+    /// One page of a window read: how many records it read. The first `before` kept ones
+    /// are passed over, then kept ones are added until `wanted`.
+    fn window_page(
+        source: *Source,
+        arena: std.mem.Allocator,
+        read: *const records.ListRead,
+        granted: *const Grant,
+        keep: ?groq.Keep,
+        page_asked: Window,
+        wanted: u64,
+        before: *u64,
+        documents: *std.ArrayList(Value),
+    ) groq.DatasetError!u32 {
+        std.debug.assert(page_asked.size > 0 and page_asked.size <= records.list_max);
+
+        const scratch = try source.ctx.scratch();
+        const begun = scratch.mark();
+        defer scratch.rewind(begun);
+
+        const page = scratch.allocator();
+        var paged = source.ctx.*;
+
+        paged.arena = page;
+        defer source.ctx.next_operation_id = paged.next_operation_id;
+
+        const shown = records.list_page(&paged, read, granted, .{
+            .offset = page_asked.offset,
+            .limit = page_asked.size,
+        }, source.fields) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotFound, error.Denied, error.Invalid => return 0,
+            else => return error.DatasetFailed,
+        };
+
+        for (shown.records, shown.documents) |record, json| {
+            // Kept whatever it holds: made once, in `arena`.
+            if (keep == null and before.* == 0) {
+                try documents.append(arena, try documents_module.document_of_value(arena, .{
+                    .id = try arena.dupe(u8, record.id),
+                    .type = try arena.dupe(u8, record.type),
+                    .created_at = record.created_at,
+                    .updated_at = record.updated_at,
+                    .status = try arena.dupe(u8, record.status),
+                }, try documents_module.value_copied(arena, json)));
+                continue;
+            }
+
+            const document = try documents_module.document_of_value(page, .{
+                .id = record.id,
+                .type = record.type,
+                .created_at = record.created_at,
+                .updated_at = record.updated_at,
+                .status = record.status,
+            }, try groq.values.from_json(page, json));
+            const kept = if (keep) |each| try each.of(document) else true;
+
+            if (!kept) {
+                continue;
+            }
+
+            if (before.* > 0) {
+                before.* -= 1;
+            } else if (documents.items.len < wanted) {
+                try documents.append(arena, try groq.values.copy(arena, document));
+            }
+        }
+
+        return @intCast(shown.records.len);
     }
 
     /// How many records the hints allow, when they are the whole filter: `_type` (record
@@ -1128,6 +1382,21 @@ fn clauses_of(
     }
 
     return clauses.items;
+}
+
+/// The record column a query's `_id`, `_createdAt` or `_updatedAt` reads; null for a field.
+fn column_of(attribute: []const u8) ?store.documents.Sort.Column {
+    std.debug.assert(attribute.len <= 64 << 10);
+
+    if (std.mem.eql(u8, attribute, "_id")) {
+        return .id;
+    }
+
+    if (std.mem.eql(u8, attribute, "_createdAt")) {
+        return .created;
+    }
+
+    return if (std.mem.eql(u8, attribute, "_updatedAt")) .updated else null;
 }
 
 fn type_named(types: []const Type, handle: []const u8) ?Type {

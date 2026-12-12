@@ -795,6 +795,58 @@ pub fn list_read(ctx: *Ctx, in: List.In, granted: *const Grant) Error!ListRead {
     return read;
 }
 
+/// Kinds whose stored values order exactly as a query orders the values it reads: text by
+/// code points (a decimal and a time are their text), numbers by value (a datetime is its
+/// milliseconds), yes before no. A query may have the store sort by them.
+const query_sorted_kinds = [_][]const u8{
+    "string",  "slug", "email",   "url",    "select",  "color",
+    "decimal", "time", "integer", "number", "boolean", "datetime",
+};
+
+/// Whether a query may have the store order `handle`'s records by its field `name`
+/// (`ListRead.sort_as_query`): a single value of a kind in `query_sorted_kinds`, the same
+/// in every dimension, kept in clear and readable by the caller. Its order is then the
+/// query's own; any other field is ordered by the query itself.
+pub fn sorts_as_query(ctx: *Ctx, handle: []const u8, name: []const u8) Error!bool {
+    std.debug.assert(handle.len > 0);
+
+    if (name.len == 0 or std.mem.indexOfScalar(u8, name, '.') != null) {
+        return false;
+    }
+
+    const found = try domain.definition.find(ctx, handle) orelse return false;
+    const def = found.def;
+
+    if (def.vault != null) {
+        return false;
+    }
+
+    for (def.fields) |field| {
+        if (!std.mem.eql(u8, field.name, name)) {
+            continue;
+        }
+
+        const single = !field.many and !field.encrypted and field.dimensions.len == 0 and
+            field.wrapped.len == 0;
+        const readable = !model.field.hidden(field.visibility) or
+            @import("document/visibility.zig").sees(ctx, field.visibility);
+
+        if (!single or !readable) {
+            return false;
+        }
+
+        for (query_sorted_kinds) |kind| {
+            if (std.mem.eql(u8, field.kind, kind)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    return false;
+}
+
 /// Where a page of a `ListRead` starts: after a record's id, in id order, or at an
 /// offset in the list's own order.
 pub const ListPage = struct {
@@ -825,8 +877,9 @@ pub fn list_page(
     query.after_id = page.after;
     query.offset = if (page.after == null) page.offset else 0;
     query.limit = page.limit;
-    // A page's records go on as documents only: their titles and slugs are never read.
-    query.named = false;
+    // A page's records go on as documents only: their titles and slugs are never read. A
+    // page in a field's order (`sort`) is read with them, as any list in that order.
+    query.named = page.after == null and query.sort != null;
 
     if (page.among) |among| {
         try narrow_among(ctx.arena, read, &query, among);

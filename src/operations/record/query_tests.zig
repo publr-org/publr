@@ -1135,3 +1135,145 @@ test "reads: a record, a list's page and a query reach their answer with no JSON
     try std.testing.expectEqual(read_before, json.counted.texts_read);
     try std.testing.expectEqual(written_before, json.counted.texts_written);
 }
+
+test "query: a page in a field's order is read from the store's index, the same as sorting all" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+
+    // Ties, a record without the field, and drafts around the page's edges.
+    _ = try create(&admin, "book", try book(&admin, "Tie", 10, library.ada), "published");
+    _ = try create(&admin, "book", try book(&admin, "Zed", 30, library.ada), "published");
+    _ = try create(&admin, "book", try book(&admin, "Draft", 15, library.ada), "draft");
+    _ = try create(&admin, "book", "{\"title\":\"Unread\"}", "published");
+    _ = try create(&admin, "book", "{\"title\":\"Unsold\"}", "draft");
+
+    var visitor = library.harness.ctx(.anonymous);
+    const readers = [_]*sdk.Ctx{ &visitor, &admin };
+    const orders = [_][]const u8{
+        "views",
+        "views asc",
+        "views desc",
+        "title",
+        "title desc",
+        "_createdAt desc",
+        "_updatedAt",
+        "_id desc",
+    };
+    const filters = [_][]const u8{
+        "_type == \"book\"",
+        // More than the store is asked: kept as each record is read.
+        "_type == \"book\" && views > 5",
+        "_type == \"book\" && title != \"Tie\"",
+        "_type == \"book\" && views > 25",
+    };
+    const windows = [_][]const u8{
+        "[0...2]", "[1...4]", "[0..20]",   "[3]",
+        "[0]",     "[5...9]", "[40...50]",
+    };
+
+    for (readers) |given| {
+        for (filters) |filter| {
+            for (orders) |order| {
+                for (windows) |window| {
+                    // Each pair of queries in memory of its own, given back after: the
+                    // harness's arena holds a few queries, not hundreds.
+                    var memory = std.heap.ArenaAllocator.init(std.testing.allocator);
+                    defer memory.deinit();
+
+                    var copy = given.*;
+                    const reader = &copy;
+
+                    reader.arena = memory.allocator();
+
+                    const arena = reader.arena;
+                    const windowed = try ask(reader, try std.fmt.allocPrint(
+                        arena,
+                        "*[{s}] | order({s}){s}{{ title, views }}",
+                        .{ filter, order, window },
+                    ));
+                    // In brackets the order is the query's own: every record read, sorted.
+                    const sorted = try ask(reader, try std.fmt.allocPrint(
+                        arena,
+                        "(*[{s}] | order({s})){s}{{ title, views }}",
+                        .{ filter, order, window },
+                    ));
+                    const page = std.heap.page_allocator;
+
+                    try std.testing.expectEqualStrings(
+                        try sorted.result.to_text(page),
+                        try windowed.result.to_text(page),
+                    );
+                }
+            }
+        }
+    }
+
+    // Without an order, a slice or an index is in id order, the same either way.
+    for (readers) |given| {
+        for (filters) |filter| {
+            for (windows) |window| {
+                var memory = std.heap.ArenaAllocator.init(std.testing.allocator);
+                defer memory.deinit();
+
+                var reader = given.*;
+
+                reader.arena = memory.allocator();
+
+                const shape = "{s}*[{s}]{s}{s}{{ title, views }}";
+                const page = memory.allocator();
+                const cut = try ask(&reader, try std.fmt.allocPrint(page, shape, .{
+                    "", filter, "", window,
+                }));
+                const read = try ask(&reader, try std.fmt.allocPrint(page, shape, .{
+                    "(", filter, ")", window,
+                }));
+
+                try std.testing.expectEqualStrings(
+                    try read.result.to_text(page),
+                    try cut.result.to_text(page),
+                );
+            }
+        }
+    }
+
+    // A record saved, published with changes, and one deleted: the kept counts move with
+    // each write, the same as counting the rows.
+    const written = try book(&admin, "Saved", 7, library.ada);
+    const saved = try create(&admin, "book", written, "published");
+
+    _ = try SDK.dispatch(&admin, record.Save, .{
+        .id = saved,
+        .document = try Json.from_text(std.heap.page_allocator, "{\"title\":\"Saved again\"}"),
+    });
+    _ = try SDK.dispatch(&admin, record.Publish, .{
+        .id = saved,
+    });
+    _ = try SDK.dispatch(&admin, record.Delete, .{
+        .id = try create(&admin, "book", "{\"title\":\"Gone\"}", "published"),
+    });
+
+    var differ = try admin.db.prepare(
+        \\SELECT COUNT(*) AS wrong FROM (
+        \\  SELECT type_id, field, n FROM record_counts WHERE n <> 0
+        \\  EXCEPT SELECT * FROM (SELECT type_id, '', COUNT(*) FROM records GROUP BY type_id
+        \\    UNION ALL SELECT type_id, field, COUNT(*) FROM record_values
+        \\    WHERE slot = 'live' AND ordinal = 0 AND kind NOT IN ('ref', 'long')
+        \\    AND instr(field, '.') = 0 GROUP BY type_id, field))
+    );
+    defer differ.finalize();
+
+    try std.testing.expect(try differ.step());
+    try std.testing.expectEqual(@as(i64, 0), (try differ.read(struct {
+        wrong: i64,
+    }, admin.arena)).wrong);
+
+    // The visitor's first page by views, written out: Second and Zed tie, by when made.
+    const first = try ask(&visitor, "*[_type == \"book\"] | order(views desc)[0...3]{ title }");
+
+    try std.testing.expectEqualStrings(
+        \\[{"title":"Unread"},{"title":"Second"},{"title":"Zed"}]
+    , try first.result.to_text(std.heap.page_allocator));
+}

@@ -389,7 +389,12 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(granted.allows());
             std.debug.assert(query.limit > 0 and query.limit <= documents.list_max);
 
-            const rows = try documents.list_kept(ctx.db, ctx.arena, query, kept);
+            // In a field's order, the page is walked from the values index (`list`), its
+            // statements made for that page.
+            const rows = if (query.sort != null and query.after_id == null)
+                try documents.list(ctx.db, ctx.arena, query)
+            else
+                try documents.list_kept(ctx.db, ctx.arena, query, kept);
 
             return visible_of(ctx, granted, rows);
         }

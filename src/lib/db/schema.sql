@@ -169,6 +169,14 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS records_list ON records(type_id, status, updated_at);
 CREATE INDEX IF NOT EXISTS records_app ON records(app, updated_at);
 CREATE INDEX IF NOT EXISTS records_changed ON records(type_id, updated_at) WHERE changed = 1;
+-- A type's records in id, created or updated order, each time as a query reads it (its
+-- text: the second, then the ones with milliseconds before the one without, then the
+-- milliseconds), so a page in that order is a walk, never a sort of every record.
+CREATE INDEX IF NOT EXISTS records_by_id ON records(type_id, id);
+CREATE INDEX IF NOT EXISTS records_by_created ON records(type_id, created_at / 1000,
+    created_at % 1000 = 0, created_at % 1000, id);
+CREATE INDEX IF NOT EXISTS records_by_updated ON records(type_id, updated_at / 1000,
+    updated_at % 1000 = 0, updated_at % 1000, id);
 
 CREATE TABLE IF NOT EXISTS access (
     id         TEXT PRIMARY KEY,
@@ -228,6 +236,52 @@ CREATE INDEX IF NOT EXISTS record_values_referrers
 -- Every reference in the order Health reads them: a page of them is a seek.
 CREATE INDEX IF NOT EXISTS record_values_links
     ON record_values(value, record, field) WHERE kind = 'ref';
+
+-- How many records each type has (field '') and how many live values each of its own
+-- fields has (ordinal 0; no references, long text or fields inside groups, which no query
+-- orders by): a list in a field's order knows no record lacks the field when the two
+-- match, without reading any. Kept by triggers on every write.
+CREATE TABLE IF NOT EXISTS record_counts (
+    type_id TEXT NOT NULL,
+    field   TEXT NOT NULL,
+    n       INTEGER NOT NULL,
+    PRIMARY KEY (type_id, field)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS record_counts_record_made AFTER INSERT ON records BEGIN
+    INSERT INTO record_counts (type_id, field, n) VALUES (NEW.type_id, '', 1)
+        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+END;
+CREATE TRIGGER IF NOT EXISTS record_counts_record_gone AFTER DELETE ON records BEGIN
+    UPDATE record_counts SET n = n - 1 WHERE type_id = OLD.type_id AND field = '';
+END;
+CREATE TRIGGER IF NOT EXISTS record_counts_record_retyped
+AFTER UPDATE OF type_id ON records WHEN OLD.type_id <> NEW.type_id BEGIN
+    UPDATE record_counts SET n = n - 1 WHERE type_id = OLD.type_id AND field = '';
+    INSERT INTO record_counts (type_id, field, n) VALUES (NEW.type_id, '', 1)
+        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+END;
+CREATE TRIGGER IF NOT EXISTS record_counts_value_made AFTER INSERT ON record_values
+WHEN NEW.slot = 'live' AND NEW.ordinal = 0 AND NEW.kind NOT IN ('ref', 'long')
+    AND instr(NEW.field, '.') = 0 BEGIN
+    INSERT INTO record_counts (type_id, field, n) VALUES (NEW.type_id, NEW.field, 1)
+        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+END;
+CREATE TRIGGER IF NOT EXISTS record_counts_value_gone AFTER DELETE ON record_values
+WHEN OLD.slot = 'live' AND OLD.ordinal = 0 AND OLD.kind NOT IN ('ref', 'long')
+    AND instr(OLD.field, '.') = 0 BEGIN
+    UPDATE record_counts SET n = n - 1 WHERE type_id = OLD.type_id AND field = OLD.field;
+END;
+CREATE TRIGGER IF NOT EXISTS record_counts_value_moved AFTER UPDATE ON record_values
+WHEN (OLD.slot = 'live' AND OLD.ordinal = 0)
+    OR (NEW.slot = 'live' AND NEW.ordinal = 0) BEGIN
+    UPDATE record_counts SET n = n - 1 WHERE OLD.slot = 'live' AND OLD.ordinal = 0
+        AND OLD.kind NOT IN ('ref', 'long') AND instr(OLD.field, '.') = 0
+        AND type_id = OLD.type_id AND field = OLD.field;
+    INSERT INTO record_counts (type_id, field, n)
+        SELECT NEW.type_id, NEW.field, 1 WHERE NEW.slot = 'live' AND NEW.ordinal = 0
+        AND NEW.kind NOT IN ('ref', 'long') AND instr(NEW.field, '.') = 0
+        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+END;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS record_search USING fts5(
     text,

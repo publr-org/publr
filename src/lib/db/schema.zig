@@ -23,6 +23,7 @@ pub const tables = [_][]const u8{
     "type_access",
     "access_answers",
     "record_values",
+    "record_counts",
     "record_search",
     "taxonomies",
     "terms",

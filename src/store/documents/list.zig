@@ -123,10 +123,22 @@ pub const Operator = list_filters.Operator;
 pub const filters_max = list_filters.filters_max;
 
 /// An order by one of the record's own fields, by its indexed value; records without one
-/// come last, ties by id.
+/// come last (`missing_first`: first), ties by id.
 pub const Sort = struct {
+    /// The field, for `column == .field`; empty for a record column.
     field: []const u8,
+    /// A record's own column instead of a field: its id, or when made or last saved, in the
+    /// order a query reads them (`records_by_id`, `records_by_created`, `records_by_updated`).
+    column: Column = .field,
     descending: bool = false,
+    missing_first: bool = false,
+    /// Which records one statement reads: every one, sorted (`all`), or, on one type's live
+    /// values, those holding a value in the values index's order (`valued`) or those without
+    /// one by id (`missing`). Set by `list`, which reads the parts one after the other.
+    part: Part = .all,
+
+    pub const Part = enum { all, valued, missing };
+    pub const Column = enum { field, id, created, updated };
 };
 
 /// Who created or last saved a document: this user, or (`exclude`) anyone but this user.
@@ -274,6 +286,27 @@ pub fn List(comptime tables: tables_module.Tables) type {
             named_joins;
         const select_named_latest = "SELECT " ++ record_columns ++ " FROM " ++ table ++ " r" ++
             named_latest_joins;
+        /// The same, each record reached from its value `o` in the field a list is ordered by:
+        /// the values index named and `CROSS JOIN` keeping it outermost, so the page is the
+        /// first rows read whatever the planner would guess.
+        const select_values = "SELECT " ++ record_columns ++ " FROM " ++ values ++
+            " o INDEXED BY record_values_lookup CROSS JOIN " ++ table ++
+            " r ON r.id = o.record" ++ named_joins;
+        const select_values_latest = "SELECT " ++ record_columns ++ " FROM " ++ values ++
+            " o INDEXED BY record_values_lookup CROSS JOIN " ++ table ++
+            " r ON r.id = o.record" ++ named_latest_joins;
+
+        /// A list in a record column's order: its records walked in `index`, outermost, the
+        /// type's field names and each record's title and slug joined after.
+        fn select_in_order(comptime index: []const u8, comptime latest: bool) []const u8 {
+            comptime std.debug.assert(index.len > 0);
+
+            const slot = if (latest) latest_slot else live_slot;
+
+            return "SELECT " ++ record_columns ++ " FROM " ++ table ++ " r INDEXED BY " ++ index ++
+                " CROSS JOIN named n ON n.id = r.type_id " ++
+                joins(slot, "n.title_field", "n.slug_field");
+        }
 
         /// The joins bring one row per document, so a list ordered by a row column picks
         /// its page from the table alone and joins the page; a list ordered by title needs
@@ -342,11 +375,160 @@ pub fn List(comptime tables: tables_module.Tables) type {
             std.debug.assert(query.type_ids.len > 0 and query.type_ids.len <= type_ids_max);
             std.debug.assert(query.limit <= list_max);
 
+            if (try walks_index(connection, query)) {
+                return list_walked(connection, arena, query);
+            }
+
             const text = try build_list_sql(arena, query);
             var select = try connection.prepare_dynamic(text);
             defer select.finalize();
 
             return rows_of(&select, arena, query);
+        }
+
+        /// Whether a list ordered by a field reads its page from the values index in order
+        /// (`list_walked`), never sorting every record: one record type, read live, or read
+        /// latest while none of its records has pending changes (each record's latest copy
+        /// is then its live one).
+        fn walks_index(connection: *db.Db, query: Query) Error!bool {
+            std.debug.assert(query.type_ids.len > 0);
+
+            const sort = query.sort orelse return false;
+            const record_values = comptime std.mem.eql(u8, values, "record_values");
+
+            if (!record_values or query.type_ids.len != 1 or query.after_id != null) {
+                return false;
+            }
+
+            std.debug.assert(sort.part == .all);
+            std.debug.assert(sort.field.len > 0 or sort.column != .field);
+
+            // A record's own column is the same in every copy.
+            if (!query.latest or sort.column != .field) {
+                return true;
+            }
+
+            var changed = try connection.prepare("SELECT 1 FROM " ++ table ++
+                " WHERE type_id = ?1 AND changed = 1 LIMIT 1");
+            defer changed.finalize();
+
+            try changed.bind_text(1, query.type_ids[0]);
+
+            return !try changed.step();
+        }
+
+        /// A page of a list ordered by a field, read in two parts, each from its own
+        /// statement: the records holding a value, walked in the values index's order, and
+        /// those without one, by id; `missing_first` puts the second before the first. Each
+        /// reads only up to the page's end, however many records the type has; a part is
+        /// counted only when the page starts past its end.
+        fn list_walked(connection: *db.Db, arena: std.mem.Allocator, query: Query) Error![]Record {
+            std.debug.assert(query.sort != null and query.type_ids.len == 1);
+            std.debug.assert(query.limit <= list_max);
+
+            const sort = query.sort.?;
+            // A record column is never missing; nor is a field every record holds.
+            const whole = sort.column != .field or try none_missing(connection, query);
+            const parts: []const Sort.Part = if (whole)
+                &.{.valued}
+            else if (sort.missing_first)
+                &.{ .missing, .valued }
+            else
+                &.{ .valued, .missing };
+            var records: std.ArrayList(Record) = .empty;
+            var offset = query.offset;
+
+            for (parts, 0..) |part, index| {
+                const wanted = query.limit - @as(u32, @intCast(records.items.len));
+
+                if (wanted == 0) {
+                    break;
+                }
+
+                var asked = query;
+
+                asked.sort.?.part = part;
+                asked.offset = offset;
+                asked.limit = wanted;
+
+                const text = try build_list_sql(arena, asked);
+                var select = try connection.prepare_dynamic(text);
+                defer select.finalize();
+
+                const rows = try rows_of(&select, arena, asked);
+
+                records.appendSlice(arena, rows) catch return error.OutOfMemory;
+
+                if (rows.len == wanted or index + 1 == parts.len) {
+                    break;
+                }
+
+                // The page goes on into the next part: from its start when this part gave
+                // rows, else past as many of its records as this part holds.
+                const passed = if (rows.len > 0)
+                    offset
+                else
+                    try count_part(connection, arena, asked);
+
+                offset -|= passed;
+            }
+
+            return records.items;
+        }
+
+        /// Whether every record of the list's type holds the field it is ordered by, from
+        /// the kept counts (`record_counts`): its records and its live values, as many.
+        fn none_missing(connection: *db.Db, query: Query) Error!bool {
+            std.debug.assert(query.type_ids.len == 1);
+
+            var counted = try connection.prepare("SELECT " ++
+                "COALESCE((SELECT n FROM record_counts WHERE type_id = ?1 AND field = ''), 0) " ++
+                "= COALESCE((SELECT n FROM record_counts WHERE type_id = ?1 AND field = ?2), 0)");
+            defer counted.finalize();
+
+            try counted.bind_text(1, query.type_ids[0]);
+            try counted.bind_text(2, query.sort.?.field);
+
+            if (!try counted.step()) {
+                return false;
+            }
+
+            const same = try counted.read(struct {
+                same: i64,
+            }, std.heap.page_allocator);
+
+            return same.same != 0;
+        }
+
+        /// How many records one part of a walked list (`list_walked`) holds.
+        fn count_part(connection: *db.Db, arena: std.mem.Allocator, query: Query) Error!u32 {
+            std.debug.assert(query.sort != null and query.sort.?.part != .all);
+
+            var counting = query;
+
+            counting.limit = 0;
+
+            const text = try build_list_sql(arena, counting);
+            var sql: std.Io.Writer.Allocating = .init(arena);
+
+            sql.writer.print("SELECT COUNT(*) AS count FROM ({s})", .{text}) catch {
+                return error.OutOfMemory;
+            };
+
+            var select = try connection.prepare_dynamic(sql.written());
+            defer select.finalize();
+
+            _ = try rows_bound(&select, counting);
+
+            if (!try select.step()) {
+                return 0;
+            }
+
+            const counted = try select.read(struct {
+                count: i64,
+            }, arena);
+
+            return @intCast(@max(0, counted.count));
         }
 
         /// `list` with the statement `kept` for the reader's next page, rewound after.
@@ -371,11 +553,7 @@ pub fn List(comptime tables: tables_module.Tables) type {
             std.debug.assert(query.limit <= list_max);
             std.debug.assert(query.type_ids.len > 0);
 
-            const next = try bind_query(select, query);
-
-            if (query.sort != null and query.after_id == null) {
-                try select.bind_text(next, query.sort.?.field);
-            }
+            _ = try rows_bound(select, query);
 
             var records: std.ArrayList(Record) = .empty;
 
@@ -386,6 +564,21 @@ pub fn List(comptime tables: tables_module.Tables) type {
             }
 
             return records.items;
+        }
+
+        /// The list statement's values bound (`bind_query`), and the field it is ordered by.
+        fn rows_bound(select: *db.Statement, query: Query) Error!u31 {
+            std.debug.assert(query.type_ids.len > 0);
+
+            const next = try bind_query(select, query);
+
+            if (query.sort != null and query.after_id == null and query.sort.?.column == .field) {
+                try select.bind_text(next, query.sort.?.field);
+
+                return next + 1;
+            }
+
+            return next;
         }
 
         /// Every document the conditions keep, gathered into a temporary table of this
@@ -568,7 +761,7 @@ pub fn List(comptime tables: tables_module.Tables) type {
             query: Query,
             sort: Sort,
         ) Error!void {
-            std.debug.assert(sort.field.len > 0);
+            std.debug.assert(sort.field.len > 0 or sort.column != .field);
             std.debug.assert(query.limit <= list_max);
 
             var conditions: std.Io.Writer.Allocating = .init(arena);
@@ -576,19 +769,94 @@ pub fn List(comptime tables: tables_module.Tables) type {
             const head = if (query.latest) select_named_latest else select_named;
             const slot = if (query.latest) latest_slot else live_slot;
             const direction = if (sort.descending) " DESC" else "";
+            const missing = if (sort.missing_first) " DESC" else "";
+            // A count of a part (`count_part`) reads it whole.
+            var window_buffer: [64]u8 = undefined;
+            const counted = sort.part != .all and query.limit == 0;
+            const window = if (counted) "" else std.fmt.bufPrint(
+                &window_buffer,
+                " LIMIT {d} OFFSET {d}",
+                .{ @min(query.limit, list_max), query.offset },
+            ) catch unreachable;
 
-            writer.print("{s} LEFT JOIN {s} o ON o.record = r.id AND o.ordinal = 0 " ++
-                "AND o.field = ?{d} AND o.slot = {s} WHERE {s} ORDER BY o.value IS NULL, " ++
-                "o.value{s}, r.id LIMIT {d} OFFSET {d}", .{
-                head,
-                values,
-                field,
-                slot,
-                conditions.written(),
-                direction,
-                @min(query.limit, list_max),
-                query.offset,
-            }) catch return error.OutOfMemory;
+            if (sort.column != .field) {
+                const keys: []const u8 = switch (sort.column) {
+                    .field => unreachable,
+                    .id => "r.id",
+                    .created => if (sort.descending)
+                        "r.created_at / 1000 DESC, r.created_at % 1000 = 0 DESC, " ++
+                            "r.created_at % 1000 DESC"
+                    else
+                        "r.created_at / 1000, r.created_at % 1000 = 0, r.created_at % 1000",
+                    .updated => if (sort.descending)
+                        "r.updated_at / 1000 DESC, r.updated_at % 1000 = 0 DESC, " ++
+                            "r.updated_at % 1000 DESC"
+                    else
+                        "r.updated_at / 1000, r.updated_at % 1000 = 0, r.updated_at % 1000",
+                };
+                const by_id_descending = sort.column == .id and sort.descending;
+                const from = switch (sort.column) {
+                    .field => unreachable,
+                    .id => if (query.latest)
+                        comptime select_in_order("records_by_id", true)
+                    else
+                        comptime select_in_order("records_by_id", false),
+                    .created => if (query.latest)
+                        comptime select_in_order("records_by_created", true)
+                    else
+                        comptime select_in_order("records_by_created", false),
+                    .updated => if (query.latest)
+                        comptime select_in_order("records_by_updated", true)
+                    else
+                        comptime select_in_order("records_by_updated", false),
+                };
+
+                writer.print("{s} WHERE {s} ORDER BY {s}{s}{s}", .{
+                    from,
+                    conditions.written(),
+                    keys,
+                    if (by_id_descending) " DESC" else if (sort.column == .id) "" else ", r.id",
+                    window,
+                }) catch return error.OutOfMemory;
+
+                return;
+            }
+
+            switch (sort.part) {
+                .all => writer.print("{s} LEFT JOIN {s} o ON o.record = r.id AND o.ordinal = 0 " ++
+                    "AND o.field = ?{d} AND o.slot = {s} WHERE {s} ORDER BY o.value IS NULL{s}, " ++
+                    "o.value{s}, r.id{s}", .{
+                    head,
+                    values,
+                    field,
+                    slot,
+                    conditions.written(),
+                    missing,
+                    direction,
+                    window,
+                }) catch return error.OutOfMemory,
+                // From the values index (`record_values_lookup`: type, field, value, record,
+                // live values but long text), in its order: the page's rows are the first
+                // ones read. `CROSS JOIN` keeps the values the outer loop.
+                .valued => writer.print("{s} WHERE o.type_id = ?1 AND o.field = ?{d} " ++
+                    "AND o.slot = 'live' AND o.kind <> 'long' AND o.ordinal = 0 AND {s} " ++
+                    "ORDER BY o.value{s}, o.record{s}", .{
+                    if (query.latest) select_values_latest else select_values,
+                    field,
+                    conditions.written(),
+                    direction,
+                    window,
+                }) catch return error.OutOfMemory,
+                .missing => writer.print("{s} WHERE {s} AND NOT EXISTS (SELECT 1 FROM {s} o " ++
+                    "WHERE o.record = r.id AND o.slot = 'live' AND o.field = ?{d} " ++
+                    "AND o.ordinal = 0) ORDER BY r.id{s}", .{
+                    head,
+                    conditions.written(),
+                    values,
+                    field,
+                    window,
+                }) catch return error.OutOfMemory,
+            }
         }
 
         /// One field's filter on the copy the list reads.
@@ -701,11 +969,14 @@ pub fn List(comptime tables: tables_module.Tables) type {
 }
 
 /// Whether a filter finds its records through the values index: one type's records holding
-/// a value, or one of a few, in a field.
+/// a value, or one of a few, in a field. Never when the list walks a record column's own
+/// index (`select_in_order`).
 fn looked_up(query: Query) bool {
     std.debug.assert(query.filters.len <= filters_max);
 
-    if (query.type_ids.len != 1) {
+    const walks_records = query.sort != null and query.sort.?.column != .field;
+
+    if (query.type_ids.len != 1 or walks_records) {
         return false;
     }
 

@@ -4,7 +4,9 @@ const db = @import("../../db.zig");
 pub const one_way = false;
 
 /// Types' default access as rows, a generation raised on every schema write, activity units
-/// as rows and an index on references: reads that never parse JSON per row.
+/// as rows and an index on references: reads that never parse JSON per row. Each type's
+/// records and live values counted, and its records indexed in id, created and updated
+/// order: a page in any order costs the same however many records the type has.
 pub fn up(connection: *db.Db) db.Error!void {
     std.debug.assert(connection.transaction_depth <= 8);
 
@@ -12,6 +14,8 @@ pub fn up(connection: *db.Db) db.Error!void {
     try schema_generation(connection);
     try activity_units(connection);
     try record_links(connection);
+    try record_counts(connection);
+    try records_in_order(connection);
     std.debug.assert(try db.schema.has_column(connection, "type_access", "who"));
 }
 
@@ -147,4 +151,87 @@ fn record_links(connection: *db.Db) db.Error!void {
 
     try connection.exec("CREATE INDEX IF NOT EXISTS record_values_links " ++
         "ON record_values(value, record, field) WHERE kind = 'ref'");
+}
+
+/// How many records each type has and how many live values each field has, kept by
+/// triggers (`schema.sql`), counted once from the rows already there.
+fn record_counts(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    const counted = try db.schema.has_table(connection, "record_counts");
+
+    try connection.exec(
+        \\-- How many records each type has (field '') and how many live values each of its own
+        \\-- fields has (ordinal 0; no references, long text or fields inside groups, which no query
+        \\-- orders by): a list in a field's order knows no record lacks the field when the two
+        \\-- match, without reading any. Kept by triggers on every write.
+        \\CREATE TABLE IF NOT EXISTS record_counts (
+        \\    type_id TEXT NOT NULL,
+        \\    field   TEXT NOT NULL,
+        \\    n       INTEGER NOT NULL,
+        \\    PRIMARY KEY (type_id, field)
+        \\) STRICT, WITHOUT ROWID;
+        \\CREATE TRIGGER IF NOT EXISTS record_counts_record_made AFTER INSERT ON records BEGIN
+        \\    INSERT INTO record_counts (type_id, field, n) VALUES (NEW.type_id, '', 1)
+        \\        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+        \\END;
+        \\CREATE TRIGGER IF NOT EXISTS record_counts_record_gone AFTER DELETE ON records BEGIN
+        \\    UPDATE record_counts SET n = n - 1 WHERE type_id = OLD.type_id AND field = '';
+        \\END;
+        \\CREATE TRIGGER IF NOT EXISTS record_counts_record_retyped
+        \\AFTER UPDATE OF type_id ON records WHEN OLD.type_id <> NEW.type_id BEGIN
+        \\    UPDATE record_counts SET n = n - 1 WHERE type_id = OLD.type_id AND field = '';
+        \\    INSERT INTO record_counts (type_id, field, n) VALUES (NEW.type_id, '', 1)
+        \\        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+        \\END;
+        \\CREATE TRIGGER IF NOT EXISTS record_counts_value_made AFTER INSERT ON record_values
+        \\WHEN NEW.slot = 'live' AND NEW.ordinal = 0 AND NEW.kind NOT IN ('ref', 'long')
+        \\    AND instr(NEW.field, '.') = 0 BEGIN
+        \\    INSERT INTO record_counts (type_id, field, n) VALUES (NEW.type_id, NEW.field, 1)
+        \\        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+        \\END;
+        \\CREATE TRIGGER IF NOT EXISTS record_counts_value_gone AFTER DELETE ON record_values
+        \\WHEN OLD.slot = 'live' AND OLD.ordinal = 0 AND OLD.kind NOT IN ('ref', 'long')
+        \\    AND instr(OLD.field, '.') = 0 BEGIN
+        \\    UPDATE record_counts SET n = n - 1 WHERE type_id = OLD.type_id AND field = OLD.field;
+        \\END;
+        \\CREATE TRIGGER IF NOT EXISTS record_counts_value_moved AFTER UPDATE ON record_values
+        \\WHEN (OLD.slot = 'live' AND OLD.ordinal = 0)
+        \\    OR (NEW.slot = 'live' AND NEW.ordinal = 0) BEGIN
+        \\    UPDATE record_counts SET n = n - 1 WHERE OLD.slot = 'live' AND OLD.ordinal = 0
+        \\        AND OLD.kind NOT IN ('ref', 'long') AND instr(OLD.field, '.') = 0
+        \\        AND type_id = OLD.type_id AND field = OLD.field;
+        \\    INSERT INTO record_counts (type_id, field, n)
+        \\        SELECT NEW.type_id, NEW.field, 1 WHERE NEW.slot = 'live' AND NEW.ordinal = 0
+        \\        AND NEW.kind NOT IN ('ref', 'long') AND instr(NEW.field, '.') = 0
+        \\        ON CONFLICT (type_id, field) DO UPDATE SET n = n + 1;
+        \\END;
+    );
+
+    if (counted) {
+        return;
+    }
+
+    try connection.exec("INSERT INTO record_counts (type_id, field, n) " ++
+        "SELECT type_id, '', COUNT(*) FROM records GROUP BY type_id");
+    try connection.exec("INSERT INTO record_counts (type_id, field, n) " ++
+        "SELECT type_id, field, COUNT(*) FROM record_values " ++
+        "WHERE slot = 'live' AND ordinal = 0 AND kind NOT IN ('ref', 'long') " ++
+        "AND instr(field, '.') = 0 GROUP BY type_id, field");
+}
+
+/// A type's records in id, created and updated order, as a query reads each.
+fn records_in_order(connection: *db.Db) db.Error!void {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    try connection.exec(
+        \\-- A type's records in id, created or updated order, each time as a query reads it (its
+        \\-- text: the second, then the ones with milliseconds before the one without, then the
+        \\-- milliseconds), so a page in that order is a walk, never a sort of every record.
+        \\CREATE INDEX IF NOT EXISTS records_by_id ON records(type_id, id);
+        \\CREATE INDEX IF NOT EXISTS records_by_created ON records(type_id, created_at / 1000,
+        \\    created_at % 1000 = 0, created_at % 1000, id);
+        \\CREATE INDEX IF NOT EXISTS records_by_updated ON records(type_id, updated_at / 1000,
+        \\    updated_at % 1000 = 0, updated_at % 1000, id);
+    );
 }

@@ -965,7 +965,10 @@ archive and delete leave `changed` and the pending copy alone.
 | `requested` | text | A transition asked for by someone who may not publish (`publish`, `archive`, `destroy`), waiting for someone who may; empty otherwise. Cleared when the status changes, the changes are published or discarded, or it is declined |
 | `requested_by` | text, nullable | The user who asked |
 
-Indexes: `records_list (type_id, status, updated_at)`; `records_changed
+Indexes: `records_by_id (type_id, id)`, and `records_by_created` and
+`records_by_updated` on each timestamp as a query orders its text (the second, the ones with
+milliseconds before the one without, the milliseconds, then id), so a page in id, created or
+updated order is a walk; `records_list (type_id, status, updated_at)`; `records_changed
 (type_id, updated_at) WHERE changed = 1`; `records_app (app, updated_at)`.
 
 ## `access`
@@ -1052,6 +1055,22 @@ fingerprint, and a record sealed in its sender's browser keeps `~sealed` (its se
 base64, `long`) and `~holder` (the key it needs, hex, `text`, so the lookup index finds a
 key's records) beside its title (`store/sealed_records.zig`). Writing such a record again
 keeps both as they came.
+
+## `record_counts`
+
+How many records each type has, and how many live values each of its fields has: kept by
+triggers on `records` and `record_values`, never written by Zig. A list in a field's order
+reads it to know whether any record lacks the field: when the type's count (`field = ''`) and
+the field's count are the same, none does, and the page is read from the values index alone,
+however many records the type has (`store/documents/list.zig`, `list_walked`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `type_id` | text | The type |
+| `field` | text | `''` for the type's records; a field's name for its live values (ordinal 0). References, long text and fields inside groups are not counted: no query orders by them |
+| `n` | integer | How many |
+
+Primary key `(type_id, field)`, without rowid.
 
 ## `record_search`
 
