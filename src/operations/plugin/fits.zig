@@ -40,7 +40,7 @@ pub const Fits = struct {
         const plugins = try ctx.arena.alloc(Plugin, rows.len);
 
         for (rows, plugins) |row, *plugin| {
-            plugin.* = try fit_of(ctx, row.manifest);
+            plugin.* = try fit_of(ctx, row);
         }
 
         return .{
@@ -52,7 +52,9 @@ pub const Fits = struct {
 };
 
 /// What a plugin's manifest says of how it fits.
-fn fit_of(ctx: *Ctx, manifest: []const u8) Error!Plugin {
+fn fit_of(ctx: *Ctx, row: store.sandboxed_plugins.Row) Error!Plugin {
+    const manifest = row.manifest;
+
     std.debug.assert(manifest.len > 0);
 
     // JSON at the edge: an installed plugin's manifest as its row stores it.
@@ -74,6 +76,18 @@ fn fit_of(ctx: *Ctx, manifest: []const u8) Error!Plugin {
     if (try fit.refusal(ctx.arena, needs)) |refused| {
         found.state = .blocked;
         found.reason = refused.message;
+        return found;
+    }
+
+    // Loading it read its module too, which says more than an old manifest does.
+    const not_running = if (ctx.sandboxed_plugins) |sandboxed|
+        sandboxed.problem(needs.name)
+    else
+        "";
+
+    if (row.enabled and not_running.len > 0) {
+        found.state = .blocked;
+        found.reason = not_running;
         return found;
     }
 

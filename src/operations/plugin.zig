@@ -81,7 +81,7 @@ pub const List = struct {
             for (rows) |row| {
                 const decoded = try state.decode(ctx.arena, row);
 
-                try out.append(ctx.arena, try views.summary_of(ctx.arena, decoded));
+                try out.append(ctx.arena, try views.summary_of(ctx, decoded));
             }
         }
 

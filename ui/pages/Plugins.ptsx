@@ -49,6 +49,8 @@ export type PluginsProps = {
     version: string;
     summary: string;
     enabled: boolean;
+    /** Enabled and not running all the same, why; empty when it runs. */
+    problem: string;
     /** How many requests wait for an administrator, as text; empty for none. */
     pending: string;
     /** The version of a newer module waiting to be applied; empty for none. */
@@ -230,10 +232,17 @@ export function Plugins({ tabs, tab, translated, languages, built_in, off, plugi
                 </TableCell>
                 <TableCell>
                   <div class="flex flex-col items-start gap-1">
-                    {row.enabled ? (
+                    {row.problem !== "" ? (
+                      <Status tone="error">{Publr.t("Not running")}</Status>
+                    ) : row.enabled ? (
                       <Status tone="success">{Publr.t("Enabled")}</Status>
                     ) : (
                       <Status tone="neutral">{Publr.t("Disabled")}</Status>
+                    )}
+                    {row.problem !== "" && (
+                      <Text as="p" variant="body-sm" tone="muted">
+                        {row.problem}
+                      </Text>
                     )}
                     {row.update !== "" && <Status tone="review">{Publr.t("Update to {version} available", { version: row.update })}</Status>}
                     {row.enabled && row.pending !== "" && (

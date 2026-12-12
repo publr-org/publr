@@ -24,6 +24,7 @@ pub const vtable: sdk.sandboxed_plugins.SandboxedPlugins.VTable = .{
     .consume = &installing.consume,
     .stage = &installing.stage,
     .module = &installing.read_module,
+    .problem = &problem_of,
     .statuses = &statuses_of,
     .kinds = &kinds_of,
     .stores = &stores_of,
@@ -59,6 +60,21 @@ pub const vtable: sdk.sandboxed_plugins.SandboxedPlugins.VTable = .{
     .request_end = &request_end,
     .counted = &counted,
 };
+
+/// Why the enabled plugin `name` was left out of the last load; empty when it runs.
+fn problem_of(context: *anyopaque, name: []const u8) []const u8 {
+    const host = host_of(context);
+
+    std.debug.assert(name.len > 0);
+
+    for (host.not_loaded.items) |one| {
+        if (std.mem.eql(u8, one.name, name)) {
+            return one.why;
+        }
+    }
+
+    return "";
+}
 
 fn counted(context: *anyopaque, told: sdk.sandboxed_plugins.Counted) void {
     const host = host_of(context);

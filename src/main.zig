@@ -325,6 +325,14 @@ fn tool(
             return try core.update.run(init, db_path, rest[1..]);
         }
 
+        if (core.step_back.handles(rest)) {
+            return try core.step_back.run(init, db_path, rest);
+        }
+
+        if (core.site_check.handles(rest)) {
+            return try core.site_check.run(init, out, db_path, rest);
+        }
+
         if (core.bundle.handles(rest) and !has_flag(rest, "--help")) {
             return try core.bundle.run(init, out, db_path, rest);
         }

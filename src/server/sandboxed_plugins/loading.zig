@@ -37,6 +37,7 @@ pub fn load_all(host: *Host, connection: *@import("../../lib/db.zig").Db) !void 
     host.stores = .empty;
     host.components = .empty;
     host.interactive = .empty;
+    host.not_loaded = .empty;
 
     var arena_state = std.heap.ArenaAllocator.init(host.gpa);
     defer arena_state.deinit();
@@ -60,10 +61,12 @@ pub fn load_all(host: *Host, connection: *@import("../../lib/db.zig").Db) !void 
             continue;
         }
 
+        const failed_before = host.not_loaded.items.len;
+
         load_one(host, row) catch |err| {
             // One that does not fit said why already.
-            if (err != error.DoesNotFit) {
-                std.log.err("plugin {s} did not load: {t}", .{ row.name, err });
+            if (host.not_loaded.items.len == failed_before) {
+                try say_not_loaded(host, row.name, "{s}", .{try reason_of(host, row, err)});
             }
         };
     }
@@ -179,16 +182,61 @@ fn load_one(host: *Host, row: store.sandboxed_plugins.Row) !void {
     std.debug.assert(row.name.len > 0);
     std.debug.assert(files_module.valid_hash(row.hash));
 
-    try fits_here(host, row);
+    const bytes = try host.files.read(host.gpa, row.hash);
+
+    fits_here(host, row, bytes) catch |err| {
+        host.gpa.free(bytes);
+        return err;
+    };
     try load_bytes(host, .{
         .stored = row,
-    }, try host.files.read(host.gpa, row.hash));
+    }, bytes);
 }
 
-/// Refuses to load a plugin this Publr cannot run (Publr was stepped back, or the item it
-/// calls is gone), saying why; it stays installed, and loads again once it fits.
-fn fits_here(host: *Host, row: store.sandboxed_plugins.Row) !void {
+/// What an administrator reads for a module that did not load at all.
+fn reason_of(host: *Host, row: store.sandboxed_plugins.Row, err: anyerror) ![]const u8 {
+    std.debug.assert(row.name.len > 0);
+
+    const arena = host.translations_arena.allocator();
+
+    return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.FileNotFound => std.fmt.allocPrint(arena, "{s} {s}'s module is not on this " ++
+            "computer. Install it again.", .{ row.name, row.version }),
+        else => std.fmt.allocPrint(arena, "{s} {s} did not load: {t}.", .{
+            row.name,
+            row.version,
+            err,
+        }),
+    };
+}
+
+/// Why an enabled plugin is not running, kept for `plugin.list` and the plugin's page, and
+/// logged.
+fn say_not_loaded(
+    host: *Host,
+    name: []const u8,
+    comptime format: []const u8,
+    args: anytype,
+) !void {
+    std.debug.assert(name.len > 0);
+
+    const arena = host.translations_arena.allocator();
+    const why = try std.fmt.allocPrint(arena, format, args);
+
+    try host.not_loaded.append(arena, .{
+        .name = try arena.dupe(u8, name),
+        .why = why,
+    });
+    std.log.err("plugin {s} did not load: {s}", .{ name, why });
+}
+
+/// Refuses to load a plugin this Publr cannot run (Publr was stepped back, or an item it
+/// calls or a host function its module imports is gone), saying why; it stays installed, and
+/// loads again once it fits.
+fn fits_here(host: *Host, row: store.sandboxed_plugins.Row, bytes: []const u8) !void {
     std.debug.assert(row.manifest.len > 0);
+    std.debug.assert(bytes.len > 0);
 
     var arena_state = std.heap.ArenaAllocator.init(host.gpa);
     defer arena_state.deinit();
@@ -198,10 +246,12 @@ fn fits_here(host: *Host, row: store.sandboxed_plugins.Row) !void {
     const needs = std.json.parseFromSliceLeaky(fit.Needs, arena_state.allocator(), row.manifest, .{
         .ignore_unknown_fields = true,
     }) catch return error.Invalid;
-    const refused = try fit.refusal(arena_state.allocator(), needs) orelse return;
+    const imported = try wasm.names.imported_functions(arena_state.allocator(), bytes, "env");
+    const whole = try fit.with_imports(arena_state.allocator(), needs, imported);
+    const refused = try fit.refusal(arena_state.allocator(), whole) orelse return;
 
     std.debug.assert(refused.message.len > 0);
-    std.log.err("plugin {s} did not load: {s}", .{ row.name, refused.message });
+    try say_not_loaded(host, row.name, "{s}", .{refused.message});
 
     return error.DoesNotFit;
 }

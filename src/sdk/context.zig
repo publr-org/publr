@@ -69,7 +69,8 @@ pub const Releases = struct {
     problem: []const u8 = "",
 };
 
-pub const UpdateAction = enum { apply, rollback };
+/// `apply_anyway`: the owner read what the check found and moves all the same.
+pub const UpdateAction = enum { apply, apply_anyway, rollback };
 
 pub const UpdateStatus = struct {
     /// `idle`, or the step an update is on: `downloading`, `verifying`, `rehearsing`,
@@ -81,11 +82,16 @@ pub const UpdateStatus = struct {
     message: []const u8 = "",
     /// The release this one replaced, when its binary is kept to roll back to.
     previous: ?[]const u8 = null,
+    /// What the release's check of a copy of the site said, when it stopped the update.
+    check: ?@import("../publr/model/site_check.zig").Report = null,
+    /// Work a computer prepared for a newer release, waiting for the update.
+    prepared: ?UpdatePrepared = null,
     /// The backups taken before updates, newest first.
     backups: []const UpdateBackup = &.{},
 };
 
 pub const UpdateBackup = @import("../publr/model/release.zig").UpdateBackup;
+pub const UpdatePrepared = @import("../publr/model/site_check.zig").Prepared;
 
 /// The installed translations, built once when the server started (and again when plugins
 /// or apps bring others): what `ctx.t` says and Health counts.

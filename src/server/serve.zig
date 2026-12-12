@@ -156,6 +156,30 @@ fn inject(init: std.process.Init, application: *server.Server, flags: *const Fla
     try application.sandboxed_plugins.load_all(&application.connection);
 }
 
+/// What an update brought with this release, before the apps load: their pages draw the
+/// plugins' parts. When it cannot be taken in, the release before runs on; a start that
+/// follows no update serves the site as it is.
+fn bring(
+    init: std.process.Init,
+    application: *server.Server,
+    project: *const routes.Project,
+    serves_site: bool,
+) !void {
+    if (!serves_site) {
+        return;
+    }
+
+    std.debug.assert(project.db_path.len > 0);
+
+    const refit = @import("plugin_refit.zig");
+
+    // Dropped error: said, and answered by going back where there is a release to go back to.
+    refit.at_start(application, project, init.gpa, project.db_path) catch |err| {
+        std.log.err("the site was not brought to this Publr: {t}", .{err});
+        update.go_back(init, project.db_path, err);
+    };
+}
+
 /// Serves until stopped; `restart` when an update asked for it.
 fn serve_project(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !Ended {
     std.debug.assert(db_path.len > 0);
@@ -175,6 +199,7 @@ fn serve_project(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !E
     var project = project_of(init.io, &application, browser_dir, base, db_path);
 
     try name_cookies(init.arena.allocator(), &project);
+    try bring(init, &application, &project, browser_dir == null);
     const first_port = flags.port orelse default_port(browser_dir != null);
     const search_span: u16 = if (flags.port == null) port_search_max else 0;
     var options = server_options(first_port, browser_dir != null);
@@ -192,7 +217,6 @@ fn serve_project(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !E
     attach(&listener, &project);
 
     const bound = try listener.bound_port();
-
     var apps: apps_host.AppsHost = .{
         .gpa = init.gpa,
         .index = &application.index,

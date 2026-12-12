@@ -68,8 +68,9 @@ pub const List = struct {
     pub const details =
         \\Every plugin: the built-in ones (`mode` native: built into this binary, always
         \\enabled), then the installed ones (`mode` sandboxed), by name, each with its version,
-        \\whether it runs, how many of its requests wait for an administrator, and the
-        \\version of an update waiting, if any.
+        \\whether it is enabled and why it is not running all the same (`problem`: this Publr
+        \\lacks something it uses), how many of its requests wait for an administrator, and
+        \\the version of an update waiting, if any.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {

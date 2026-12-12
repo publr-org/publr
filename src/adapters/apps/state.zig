@@ -19,6 +19,43 @@ pub const apps_dir_default = spec_module.public_dir;
 pub const base_url_default = "http://127.0.0.1:8080";
 pub const url_len_max: u32 = 2048;
 
+/// The pages and islands a build could not draw, each with why (`publr site check`).
+pub const Undrawn = struct {
+    arena: std.mem.Allocator,
+    list: std.ArrayList(Item) = .empty,
+    /// Those past `undrawn_max`, only counted.
+    more: u32 = 0,
+
+    pub const Item = struct {
+        app: []const u8,
+        /// The page's address in the app, or the island's name.
+        place: []const u8,
+        template: []const u8,
+        why: []const u8,
+    };
+
+    pub fn add(undrawn: *Undrawn, item: Item) error{OutOfMemory}!void {
+        std.debug.assert(item.app.len > 0);
+        std.debug.assert(item.why.len > 0);
+
+        if (undrawn.list.items.len == undrawn_max) {
+            undrawn.more += 1;
+            return;
+        }
+
+        const arena = undrawn.arena;
+
+        try undrawn.list.append(arena, .{
+            .app = try arena.dupe(u8, item.app),
+            .place = try arena.dupe(u8, item.place),
+            .template = try arena.dupe(u8, item.template),
+            .why = try arena.dupe(u8, item.why),
+        });
+    }
+};
+
+pub const undrawn_max: u32 = 200;
+
 pub const Options = struct {
     /// Where every app's build goes, one folder each: `output/<app>/`.
     output_dir: []const u8 = output_dir_default,
@@ -44,6 +81,9 @@ pub const Options = struct {
     /// The apps whoever runs the site gave an address of their own (`addresses.zon`, this
     /// site's entries): each answers on its host alone, at its root.
     addresses: []const model_app.addresses.Entry = &.{},
+    /// Where a build keeps the pages and islands it cannot draw, going on with the rest;
+    /// null: the first one ends the app's build.
+    undrawn: ?*Undrawn = null,
     /// Caller-owned storage for the cause, including across failed startup cleanup.
     diagnostic: ?*report.Reason = null,
 };

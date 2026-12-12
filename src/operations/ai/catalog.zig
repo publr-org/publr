@@ -124,8 +124,16 @@ pub fn chosen(ctx: *Ctx, entry: Entry, wanted: []const u8) Error!Entry {
     std.debug.assert(entry.name.len > 0);
     std.debug.assert(wanted.len <= 64);
 
+    return resolved(entry, try versions_of(ctx, entry), wanted);
+}
+
+/// Every version the marketplace ever published of `entry`, from its `history`; none in a
+/// catalog from before versions were kept. From the web, queued work only.
+fn versions_of(ctx: *Ctx, entry: Entry) Error![]const catalog_version.Version {
+    std.debug.assert(entry.name.len > 0);
+
     if (entry.history.len == 0) {
-        return resolved(entry, &.{}, wanted);
+        return &.{};
     }
 
     if (!inside(entry.history)) {
@@ -159,7 +167,66 @@ pub fn chosen(ctx: *Ctx, entry: Entry, wanted: []const u8) Error!Entry {
         return ctx.fail(no_module);
     }
 
-    return resolved(entry, history.versions, wanted);
+    return history.versions;
+}
+
+/// The catalog's entry of that name; null when it has none.
+pub fn entry_of(file: File, name: []const u8) ?Entry {
+    std.debug.assert(name.len > 0);
+
+    for (file.plugins) |entry| {
+        if (std.mem.eql(u8, entry.name, name)) {
+            return entry;
+        }
+    }
+
+    return null;
+}
+
+/// Whether the module `hash` is the marketplace's own `version` of `entry`, as that version's
+/// manifest names it: a plugin a site built itself may carry the same name. A folder is the
+/// administrator's own, and everything in it theirs. From the web, queued work only.
+pub fn published(ctx: *Ctx, entry: Entry, version: []const u8, hash: []const u8) Error!bool {
+    std.debug.assert(entry.name.len > 0);
+    std.debug.assert(hash.len == 64);
+
+    const from = source();
+
+    if (!on_the_web(from)) {
+        return true;
+    }
+
+    // Dropped error: parsing allocates nothing; a version that is no number was never
+    // published.
+    _ = std.SemanticVersion.parse(version) catch return false;
+
+    const url = try std.fmt.allocPrint(ctx.arena, "{s}/dist/{s}/{s}.json", .{
+        from,
+        entry.name,
+        version,
+    });
+    const allocator = std.heap.page_allocator;
+    const downloaded = try http.download(ctx, allocator, url, manifest_bytes_max);
+    defer allocator.free(downloaded.buffer);
+
+    if (downloaded.status == 404) {
+        return false;
+    }
+
+    if (downloaded.status != 200) {
+        return ctx.fail(unreachable_failure);
+    }
+
+    const text = try ctx.arena.dupe(u8, downloaded.bytes);
+    // JSON at the edge: the signed manifest from the plugins server.
+    const signed = std.json.parseFromSliceLeaky(Signed, ctx.arena, text, .{
+        .ignore_unknown_fields = true,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return ctx.fail(unreachable_failure),
+    };
+
+    return std.mem.eql(u8, signed.sha256, hash);
 }
 
 pub const File = struct {

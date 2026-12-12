@@ -48,6 +48,8 @@ pub const Status = struct {
             .target = status.target,
             .message = status.message,
             .previous = status.previous,
+            .check = status.check,
+            .prepared = status.prepared,
             .backups = status.backups,
         };
     }
@@ -114,7 +116,11 @@ pub const Apply = struct {
             return ctx.fail(managed_failure);
         }
 
-        if (updater.start(updater.context, .apply, in.version)) |why| {
+        if (updater.start(
+            updater.context,
+            if (in.anyway) .apply_anyway else .apply,
+            in.version,
+        )) |why| {
             std.log.warn("update to {s}: {s}", .{ in.version, why });
             return ctx.fail(not_started);
         }

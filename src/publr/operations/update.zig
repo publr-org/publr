@@ -2,6 +2,7 @@
 //! the releases there are, starting one and rolling back.
 const operation = @import("../operation.zig");
 const release = @import("../model/release.zig");
+const site_check = @import("../model/site_check.zig");
 const heartbeat = @import("heartbeat.zig");
 
 pub const namespace: operation.Namespace = .{
@@ -11,9 +12,10 @@ pub const namespace: operation.Namespace = .{
     .summary = "Updating this site's Publr to a newer release, and stepping back",
     .details =
     \\Administrators only, on a running server. An update downloads the release for this
-    \\machine, checks it against the checksums Publr signed, rehearses it on a copy of the
-    \\database, backs the whole site up, swaps the binary and restarts in place; if the new
-    \\release cannot start, the old one comes back by itself. A patch only swaps the binary,
+    \\machine, checks it against the checksums Publr signed, has it check a copy of the site
+    \\(database, plugins, pages), moves the plugins that need it, backs the whole site up,
+    \\swaps the binary and restarts in place; if the new release cannot start, the old one
+    \\comes back by itself. A patch only swaps the binary,
     \\a minor runs a migration that only adds, a major may change what plugins and apps
     \\rely on: read its notes first. Where Publr Cloud runs the site, it keeps Publr up to
     \\date and nothing here starts an update.
@@ -55,6 +57,8 @@ pub const Status = struct {
         target: []const u8,
         message: []const u8,
         previous: ?[]const u8,
+        check: ?site_check.Report = null,
+        prepared: ?site_check.Prepared = null,
         backups: []const release.UpdateBackup,
     };
     pub const example: In = .{};
@@ -74,6 +78,12 @@ pub const Status = struct {
         .target = "The release the last update went to",
         .message = "What the last update did, or why it failed",
         .previous = "The release kept to roll back to; null when there is none",
+        .check = "What the release's check of a copy of the site found, when that stopped the " ++
+            "update: `problems` (kind, where, file, why), `plugins` it would move, and " ++
+            "`prompt`, the work to hand an agent; null otherwise",
+        .prepared = "Work a computer prepared for a newer release (`publr push` from a copy " ++
+            "already on it), taken in with that update: its release, who sent it and when; " ++
+            "null when none waits",
         .backups = "The backups taken before updates, newest first: name, from, to, at_ms; " ++
             "`publr restore <name>` puts one back",
     };
@@ -122,14 +132,18 @@ pub const Apply = struct {
     pub const name = "update.apply";
     pub const description = "Update this site's Publr to a newer release";
     pub const details =
-        \\Starts the update and answers at once; `update status` follows it. The site is
-        \\backed up first, and if the new release cannot start, this one comes back. A
+        \\Starts the update and answers at once; `update status` follows it. The release first
+        \\checks a copy of the site: its database, every plugin, every page. Anything that
+        \\works today and would stop ends the update with nothing changed, listed in `update
+        \\status` (`anyway` moves all the same). The site is backed up before the swap, and if
+        \\the new release cannot start, this one comes back. A
         \\major release may change what plugins and apps rely on: read its notes first.
     ;
     pub const kind: operation.Kind = .write;
     pub const failures = [_]operation.Failure{ managed_failure, not_started };
     pub const In = struct {
         version: []const u8,
+        anyway: bool = false,
     };
     pub const Out = struct {
         started: bool,
@@ -144,6 +158,8 @@ pub const Apply = struct {
     };
     pub const field_docs: operation.Docs(In) = .{
         .version = "The release to update to, newer than this one (`update check` lists them)",
+        .anyway = "Update although the check found plugins, apps or pages that stop working; " ++
+            "a database it refuses still stops it",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .started = "The update is on its way",

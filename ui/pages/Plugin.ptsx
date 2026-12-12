@@ -23,6 +23,8 @@ export type PluginProps = {
   about?: JSX.Element;
   /** The version of a newer module waiting to be applied; empty for none. */
   update: string;
+  /** Enabled and not running all the same, why; empty when it runs. */
+  problem: string;
   /** Why it can't be enabled: each plugin it needs that does not fit, in plain words. */
   blocked: Array<{ code: string; text: string }>;
   /** Each remote of a plugin it works with that is off, and why. */
@@ -89,6 +91,7 @@ export function Plugin({
   kept,
   about,
   update,
+  problem,
   blocked,
   off,
   warnings,
@@ -106,7 +109,7 @@ export function Plugin({
   data_href,
   answers,
 }: PluginProps) {
-  const noticed = update !== "" || blocked.length > 0 || off.length > 0 || warnings.length > 0 || missing !== "";
+  const noticed = update !== "" || problem !== "" || blocked.length > 0 || off.length > 0 || warnings.length > 0 || missing !== "";
 
   return (
     <IndexPage
@@ -122,6 +125,11 @@ export function Plugin({
             {update !== "" && (
               <Callout title={Publr.t("Version {version} is available", { version: update })}>
                 {Publr.t("This version keeps running until you review and apply it.")}
+              </Callout>
+            )}
+            {problem !== "" && (
+              <Callout tone="error" title={Publr.t("Not running")}>
+                {problem}
               </Callout>
             )}
             {blocked.length > 0 && (

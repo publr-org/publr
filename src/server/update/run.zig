@@ -1,9 +1,11 @@
 //! `publr update-run`: one update, in a process of its own beside the server, so the server
 //! keeps answering while a release downloads. It fetches the release for this machine, checks
-//! it against the checksums Publr signed, rehearses it on a copy of the database, swaps the
-//! binary, and asks the server to restart in place. Every step goes into the state file.
+//! it against the checksums Publr signed, has it check a copy of the site (`site_check.zig`:
+//! the database, every plugin, every page), swaps the binary, and asks the server to restart
+//! in place. Every step goes into the state file.
 //!
-//!   publr update-run --to 0.4.0        update to that release
+//!   publr update-run --to 0.4.0        update to that release, when its check passes
+//!   publr update-run --to-anyway 0.4.0 the same, with plugins or pages that stop working
 //!   publr update-run --rollback 0.3.2  go back to the binary kept from that release
 //!   publr update-run --auto patch      the newest patch of this minor, if there is one
 //!   publr update-run --look releases   the releases newer than this one, for `update.check`
@@ -13,6 +15,8 @@ const release = @import("../../model/release.zig");
 const db = @import("../../lib/db.zig");
 const report = @import("../../lib/report.zig");
 const state_module = @import("state.zig");
+const Report = @import("../../model/site_check.zig").Report;
+const move = @import("move.zig");
 const fetch = @import("fetch.zig");
 const operator = @import("../operator.zig");
 const backup = @import("../gate/backup.zig");
@@ -27,6 +31,10 @@ const Run = struct {
     work_dir: []const u8,
     target: []const u8,
     started_ms: i64,
+    /// The owner read what the check found and moves all the same.
+    anyway: bool = false,
+    /// What the check found, when it stops the update.
+    check: ?Report = null,
 
     fn arena(context: *Run) std.mem.Allocator {
         return context.init.arena.allocator();
@@ -44,6 +52,7 @@ const Run = struct {
             .message = message,
             .previous = previous,
             .started_ms = context.started_ms,
+            .check = context.check,
         }) catch |err| std.log.warn("update state: {t}", .{err});
         std.debug.print("publr update: {s} {s}\n", .{ name, message });
     }
@@ -62,7 +71,8 @@ pub fn run(init: std.process.Init, db_path: []const u8, args: []const []const u8
     std.debug.assert(version.len > 0);
 
     if (args.len != 2) {
-        report.err("publr update-run: --to <version>, --rollback <version>, --auto patch " ++
+        report.err("publr update-run: --to <version>, --to-anyway <version>, " ++
+            "--rollback <version>, --auto patch " ++
             "or --look releases", .{});
         return 2;
     }
@@ -77,7 +87,9 @@ pub fn run(init: std.process.Init, db_path: []const u8, args: []const []const u8
         .started_ms = @import("../../sdk.zig").context.wall_clock_ms(init.io),
     };
 
-    const action = if (std.mem.eql(u8, args[0], "--to"))
+    context.anyway = std.mem.eql(u8, args[0], "--to-anyway");
+
+    const action = if (std.mem.eql(u8, args[0], "--to") or context.anyway)
         &apply
     else if (std.mem.eql(u8, args[0], "--rollback"))
         &rollback
@@ -101,7 +113,7 @@ fn absolute(init: std.process.Init, path: []const u8) ![]const u8 {
     return cwd.realPathFileAlloc(init.io, path, init.arena.allocator());
 }
 
-fn apply(context: *Run) !u8 {
+fn apply(context: *Run) anyerror!u8 {
     std.debug.assert(context.target.len > 0);
 
     if (!release.newer(version, context.target)) {
@@ -115,8 +127,15 @@ fn apply(context: *Run) !u8 {
     context.step("downloading", release.asset_name());
     const source = fetch.Source.of(context.init.environ_map);
 
-    fetch.release_files(context.init.io, arena, source, context.target, folder) catch |err|
-        return context.fail("could not download {s}: {t}", .{ context.target, err });
+    fetch.release_files(context.init.io, arena, source, context.target, folder) catch |err| {
+        const why = switch (err) {
+            error.NotFound => ": there is no such release for this machine",
+            else => " from where Publr publishes its releases",
+        };
+        const words = "could not download {s}{s}. Try again in a few minutes.";
+
+        return context.fail(words, .{ context.target, why });
+    };
 
     context.step("verifying", "the signed checksums");
 
@@ -124,10 +143,10 @@ fn apply(context: *Run) !u8 {
         return context.fail("{s} is not the release Publr signed: {s}", .{ context.target, why });
     }
 
-    context.step("rehearsing", "on a copy of the database");
+    context.step("rehearsing", "on a copy of the site");
 
-    if (try rehearse(context, binary)) |why| {
-        return context.fail("{s} refused a copy of this site: {s}", .{ context.target, why });
+    if (try stopped_by(context, binary)) |why| {
+        return context.fail("{s} {s}", .{ context.target, why });
     }
 
     return swap_and_restart(context, binary, null);
@@ -136,7 +155,7 @@ fn apply(context: *Run) !u8 {
 /// The binary kept from the release before put back. If that release cannot run on the
 /// data as it is (this one's migration was one-way), the backup taken before this update
 /// goes back too, at the restart.
-fn rollback(context: *Run) !u8 {
+fn rollback(context: *Run) anyerror!u8 {
     std.debug.assert(context.target.len > 0);
 
     const arena = context.arena();
@@ -159,7 +178,7 @@ fn rollback(context: *Run) !u8 {
 
 /// The releases newer than this one, kept for `update.check` to answer: a request never
 /// waits on Publr's releases.
-fn look(context: *Run) !u8 {
+fn look(context: *Run) anyerror!u8 {
     std.debug.assert(version.len > 0);
 
     const arena = context.arena();
@@ -180,7 +199,7 @@ fn look(context: *Run) !u8 {
 
 /// The newest patch of this minor, when one is newer: what `serve --auto-update patch` runs
 /// once a day.
-fn auto_patch(context: *Run) !u8 {
+fn auto_patch(context: *Run) anyerror!u8 {
     std.debug.assert(version.len > 0);
 
     const arena = context.arena();
@@ -195,6 +214,110 @@ fn auto_patch(context: *Run) !u8 {
     }
 
     return 0;
+}
+
+/// Why the release at `binary` may not take this site over, by its own check of a copy
+/// against the release running now; null when nothing stops it, or the owner chose to move
+/// with what it would break. The plugin versions it needs are kept for its first start.
+fn stopped_by(context: *Run, binary: []const u8) !?[]const u8 {
+    std.debug.assert(binary.len > 0);
+
+    const arena = context.arena();
+    const db_path = context.db_path;
+    const own = context.executable;
+    var argv: std.ArrayList([]const u8) = .empty;
+
+    try argv.appendSlice(arena, &.{
+        binary, "--db", db_path, "site", "check", "--json", "--prepare", "--against", own,
+    });
+
+    const work = try prepared(context);
+
+    if (work) |found| {
+        if (!found.current) {
+            return "was prepared for on apps this site no longer has: pull them into that copy, " ++
+                "and push it again";
+        }
+
+        try argv.appendSlice(arena, &.{ "--with", found.folder });
+    }
+
+    const ended = try std.process.run(arena, context.init.io, .{
+        .argv = argv.items,
+        .stdout_limit = .limited(4 << 20),
+        .stderr_limit = .limited(4 << 20),
+    });
+    // JSON at the edge: what the release's own `site check` printed.
+    const report_found = std.json.parseFromSliceLeaky(Report, arena, ended.stdout, .{
+        .ignore_unknown_fields = true,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return try std.fmt.allocPrint(arena, "could not check a copy of this site: {s}", .{
+            try errors_of(arena, ended.stderr),
+        }),
+    };
+
+    if (report_found.ok or (context.anyway and passable(report_found))) {
+        if (work != null) {
+            try move.ready(context.init.io, arena, db_path, context.target);
+        }
+
+        return null;
+    }
+
+    context.check = report_found;
+
+    if (report_found.problems.len == 0) {
+        return "has more problems than a check can name";
+    }
+
+    return try std.fmt.allocPrint(arena, "would break {d} thing(s) that work today. The " ++
+        "first: {t} {s}: {s}", .{
+        report_found.problems.len + report_found.more,
+        report_found.problems[0].kind,
+        report_found.problems[0].where,
+        report_found.problems[0].why,
+    });
+}
+
+const Prepared = struct {
+    folder: []const u8,
+    /// The site's apps are still the ones the work was made on.
+    current: bool,
+};
+
+/// Work a computer prepared for this release or one before it; null when none waits.
+fn prepared(context: *Run) !?Prepared {
+    std.debug.assert(context.target.len > 0);
+
+    const arena = context.arena();
+    const io = context.init.io;
+    const about = try move.waiting(io, arena, context.db_path) orelse return null;
+
+    if (release.newer(context.target, about.publr)) {
+        return null;
+    }
+
+    const site = try backup.Site.of(io, arena, context.db_path, null);
+    const now = try move.digest_of(io, arena, try move.apps_of(arena, site));
+
+    return .{
+        .folder = try move.folder(arena, context.db_path),
+        .current = std.mem.eql(u8, now, about.apps_were),
+    };
+}
+
+/// Whether the site still opens and serves with every problem the check found.
+fn passable(found: Report) bool {
+    std.debug.assert(!found.ok);
+
+    for (found.problems) |problem| {
+        if (!problem.kind.passable()) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /// The release at `binary` opened on a copy of this database, in a folder of its own: the

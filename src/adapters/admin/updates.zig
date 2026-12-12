@@ -133,7 +133,7 @@ fn label_of(session: *const admin.Session, step: []const u8) Error![]const u8 {
     }
 
     if (std.mem.eql(u8, step, "rehearsing")) {
-        return session.translated("Rehearsing on a copy of this site", .{});
+        return session.translated("Checking every plugin and page on a copy of this site", .{});
     }
 
     if (std.mem.eql(u8, step, "swapping")) {

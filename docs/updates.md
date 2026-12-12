@@ -78,16 +78,21 @@ kind and what it means. Update starts it; the page follows it to the restart:
 2. **Verifying**: `SHA256SUMS` must carry Publr's signature (Ed25519; the public key is in
    the binary) and list the binary's SHA-256. A checksum from the same page alone proves
    nothing.
-3. **Rehearsing**: the new release opens a copy of the database, migrations and checks
-   included. A refusal ends the update; the site never changed.
+3. **Checking**: the new release [checks a copy of the site](#will-this-site-run-on-a-newer-publr):
+   its database, every plugin, every page. Anything that works today and would stop ends the
+   update; the site never changed, and the page lists what to fix, with a prompt for an agent.
+   *Update anyway* moves with it all the same, except when the database itself is refused.
 4. **Swapping**: the binary goes in place of this one, which is kept beside it as
    `publr.previous`.
 5. **Restarting**: `serve` stops, lets go of everything, and becomes the new binary with the
-   same arguments. Its gate backs the site up and migrates it.
+   same arguments. Its gate backs the site up and migrates it, and the plugins that need
+   another version take the one the check found.
 
 If the new release cannot open the site, it puts the one it replaced back and runs that
 instead; the page says it failed and why. Go back to the previous release from the same
-page, or `publr --as-admin update rollback`. The same steps run from the CLI:
+page, or `publr --as-admin update rollback`: plugins built for the later release return to the
+version they ran before, and apps that came with the update give way to the ones before them.
+The same steps run from the CLI:
 `publr --as-admin update check`, `update apply --version 0.4.0`, `update status`
 ([`update`](cli/update.md)). `serve --auto-update patch` looks once a day for a newer patch
 of the running minor and applies it the same way; minor and major releases are a person's
@@ -97,9 +102,51 @@ The binary must be writable by the user `serve` runs as. `PUBLR_RELEASES_URL` an
 `PUBLR_RELEASES_API` point the downloads and the release list at a mirror; the signature is
 checked wherever they come from.
 
+## Will this site run on a newer Publr?
+
+`publr site check`, run by the release the site would move to, answers it and changes
+nothing. It copies the site, opens the copy (the database migrated), starts every enabled
+plugin, builds every page and island of every app, and draws the pages made per visitor once.
+
+```sh
+./publr-0.11.0 --db data/publr.db site check --against /usr/local/bin/publr
+```
+
+- **Plugins** that do not run on that release take the newest version the marketplace has that
+  does, when the installed one is the marketplace's too; `plugin` lines name them, and what a
+  new version asks that only an administrator may grant waits on its page. A plugin the site
+  builds itself has to be built again: `publr upgrade` does it on a computer that has its
+  source.
+- **`--against <publr>`**, the release the site runs now, looks at the copy first: what is
+  broken there already is listed apart and stops nothing.
+- **`--with <folder>`** tries work prepared for that release: its `apps/` in place of the
+  site's, its `plugins/<name>.wasm` in place of those installed.
+- **`--prepare`** keeps the plugin versions it found in `<data>/updates/plugins/<release>/`,
+  which that release takes in as it first starts.
+- **`--json`** prints `{ publr, ok, problems: [{ kind, where, file, why }], already, plugins,
+  prompt }`. It exits 0 when the site can move, 1 when something stops it.
+
+The copy opens in a process of its own, stopped after ten minutes: a release that hangs or
+crashes on a site is an answer too. Nothing in the copy reaches anyone: no email, no webhook,
+no queued work runs there. The updater, Publr Cloud, `publr upgrade` and Publr Desktop all ask
+this one check.
+
+## Preparing an update on a computer
+
+Nobody needs a computer to update a site. With one, a copy of the site (`publr clone`) can move
+first: `publr upgrade` checks it, builds its own plugins again and moves it; whatever has to
+change is changed there. `publr push` from a copy that is ahead of its site then sends its
+apps and its own plugins as work prepared for that release
+(`POST /api/updates/prepared`). The site stays as it is until its administrator presses Update
+in Settings › Updates: the release checks a copy of the live site with that work in it, and
+Publr, the apps and the plugins switch together, or nothing does. Going back brings all three
+back. Content goes up as a branch, as ever, once both run the same release. If the site's apps
+changed after the work was sent, the update says so and waits: `publr pull`, then push again.
+
 ## On Publr Cloud
 
 `PUBLR_UPDATES=managed`: Publr Cloud keeps the site's Publr up to date, and Settings ›
-Updates says so instead of offering updates. Cloud rehearses each release, backs each
-project's data up before moving it, moves projects one at a time, and holds any that fail
-on the release before.
+Updates says so instead of offering updates. Cloud has each new release check a copy of the
+project while it runs, and moves it only when nothing would break, its plugins with it; the
+others stay on their release, fully working, and the dashboard says what has to change. Work
+sent with `publr push` is tried the same way, and the project moves when it passes.

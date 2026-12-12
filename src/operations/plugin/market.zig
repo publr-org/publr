@@ -10,6 +10,7 @@ const sdk = @import("../../sdk.zig");
 const store = @import("../../store.zig");
 const catalog = @import("../ai/catalog.zig");
 const lifecycle = @import("lifecycle.zig");
+const entry_of = catalog.entry_of;
 const timed = @import("../http_timed.zig");
 const jobs = @import("../job.zig");
 const setup = @import("../ai/setup.zig");
@@ -324,18 +325,6 @@ fn visit(
     }
 
     order.append(ctx.arena, entry.name) catch return error.OutOfMemory;
-}
-
-fn entry_of(file: catalog.File, name: []const u8) ?catalog.Entry {
-    std.debug.assert(name.len > 0);
-
-    for (file.plugins) |entry| {
-        if (std.mem.eql(u8, entry.name, name)) {
-            return entry;
-        }
-    }
-
-    return null;
 }
 
 fn installed_names(ctx: *Ctx) Error![]const []const u8 {

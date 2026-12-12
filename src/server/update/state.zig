@@ -5,6 +5,7 @@
 const std = @import("std");
 const context = @import("../../sdk/context.zig");
 const release = @import("../../model/release.zig");
+const Report = @import("../../model/site_check.zig").Report;
 
 /// A state file read whole: the releases a look found, notes and all, fit.
 const file_bytes_max: u32 = 1 << 20;
@@ -15,6 +16,8 @@ pub const State = struct {
     message: []const u8 = "",
     previous: ?[]const u8 = null,
     started_ms: i64 = 0,
+    /// What the release's check of a copy of the site said, when it stopped the update.
+    check: ?Report = null,
 
     pub fn status(state: State) context.UpdateStatus {
         std.debug.assert(state.step.len > 0);
@@ -24,6 +27,7 @@ pub const State = struct {
             .target = state.target,
             .message = state.message,
             .previous = state.previous,
+            .check = state.check,
         };
     }
 

@@ -11,9 +11,11 @@ Back to the [CLI reference](../cli.md).
 The release running, what the last update did, the release kept to go back to, and the
 backups taken before updates.
 
-Output: `{ "version", "managed", "step", "target", "message", "previous", "backups" }`.
-`step` is `idle`, the step an update is on (`downloading`, `verifying`, `rehearsing`,
-`swapping`, `restarting`), then `done` or `failed`.
+Output: `{ "version", "managed", "step", "target", "message", "previous", "check", "prepared",
+"backups" }`. `check` is what the release found on a copy of the site when that stopped the
+update (`problems`, `plugins`, `prompt`); `prepared` the work a computer sent for a newer
+release, waiting for the update. `step` is `idle`, the step an update is on (`downloading`,
+`verifying`, `rehearsing`, `swapping`, `restarting`), then `done` or `failed`.
 
 ```
 $ publr --as-admin update status
@@ -38,10 +40,14 @@ The releases newer than this one, newest first, each with its kind against this 
 | Field | Type | Default |
 |---|---|---|
 | `--version` | text | required |
+| `--anyway` | true, false | false |
 
 Starts the update and answers at once (`{ "started", "kind" }`); `update status` follows it.
-The release is downloaded, checked against the checksums Publr signed, rehearsed on a copy
-of the database, swapped in, and the server restarts as it. If it cannot open the site, the
+The release is downloaded, checked against the checksums Publr signed, and checks a copy
+of the site: the database, every plugin, every page. What works today and would stop ends the
+update with nothing changed, listed under `check` in `update status`; `--anyway true` moves with
+it, unless the database itself is refused. Then the release is swapped in and the server
+restarts as it, the plugins that need another version with it. If it cannot open the site, the
 release before comes back by itself.
 
 ## `update rollback`
@@ -61,5 +67,7 @@ These open the database without the gate, so they work on one it refuses:
 | `publr db conform [--dry-run]` | Bring a database this release refuses only for its shape to this release's shape, after a backup; exit 2 when it is not one to conform. See [Updates](../updates.md) |
 | `publr db tables` | Every table, its rows, and whether it is core's |
 | `publr db draft <schema.sql>` | The next migration, drafted from what this build's schema adds to that one |
+| `publr site check [--against <publr>] [--with <folder>] [--prepare] [--json]` | Whether the site can move to this Publr: a copy opened, every plugin started, every page built; exit 1 when something that works would stop. See [Updates](../updates.md#will-this-site-run-on-a-newer-publr) |
+| `publr site step-back [--to <release>]` | A stopped site left as an earlier release needs it: plugins built for a later Publr on the version they ran before, and the apps an update brought replaced by those before it. The updater and Publr Cloud run it as they go back |
 | `publr backups` | The backups taken before each update, newest first |
 | `publr restore <name>` | Put the site back as a backup holds it; stop `serve` first |

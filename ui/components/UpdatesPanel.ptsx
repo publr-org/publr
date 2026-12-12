@@ -22,6 +22,9 @@ type Release = {
   /** The button's words: a major asks twice. */
   button: string;
 };
+type Problem = { kind: string; where: string; file: string; why: string };
+type Check = { problems: Problem[]; more: number; prompt: string };
+type Prepared = { publr: string; by: string };
 type Found = {
   version: string;
   managed: boolean;
@@ -29,7 +32,11 @@ type Found = {
   target: string;
   message: string;
   previous: string | null;
+  check: Check | null;
+  prepared: Prepared | null;
 };
+/** One thing the new release would break, as a line: what it is in, and why. */
+type Stop = { key: string; place: string; why: string };
 
 export const state = Publr.reactive({
   version: "",
@@ -50,6 +57,19 @@ export const state = Publr.reactive({
   checking: false,
   /** The major release whose Update was pressed once: the second press starts it. */
   confirming: "",
+  /** What the release's check of a copy of the site found, when that stopped the update. */
+  stops: [] as Stop[],
+  /** Every one of them leaves a site that opens: the owner may move all the same. */
+  passable: false,
+  prompt: "",
+  copied: false,
+  /** The release a computer prepared this site for, and who sent it; empty when none waits. */
+  prepared: "",
+  prepared_by: "",
+  /** The server was asked what the last update did: the page came with its outcome only. */
+  looked: false,
+  /** "Update anyway" was pressed once: the second press starts it. */
+  sure: false,
   note: "",
   csrf: "",
 });
@@ -58,7 +78,7 @@ const steps: Record<string, string> = {
   starting: Publr.t("Starting"),
   downloading: Publr.t("Downloading the release"),
   verifying: Publr.t("Checking it is the release Publr signed"),
-  rehearsing: Publr.t("Rehearsing on a copy of this site"),
+  rehearsing: Publr.t("Checking every plugin and page on a copy of this site"),
   swapping: Publr.t("Backing up and swapping it in"),
   restarting: Publr.t("Restarting"),
 };
@@ -85,6 +105,27 @@ const labelled = (release: Release): Release => ({
       : Publr.t("Update to {version}", { version: release.version }),
 });
 
+/** One template fails on every page it draws: said once, with how many. */
+const stops_of = (problems: Problem[]): Stop[] => {
+  const groups = new Map<string, { first: Problem; count: number }>();
+  for (const problem of problems) {
+    const key = problem.file === "" ? `${problem.kind}:${problem.where}` : `${problem.file}:${problem.why}`;
+    const group = groups.get(key);
+    if (group) group.count += 1;
+    else groups.set(key, { first: problem, count: 1 });
+  }
+  return [...groups.entries()].map(([key, { first, count }]) => ({
+    key,
+    place:
+      count > 1
+        ? Publr.t("{place} and {count} more pages, from {file}", { place: first.where, count: String(count - 1), file: first.file })
+        : first.file !== ""
+          ? Publr.t("{place}, from {file}", { place: first.where, file: first.file })
+          : first.where,
+    why: first.why.split("\n")[0],
+  }));
+};
+
 const settle = (found: Found) => {
   state.version = found.version;
   state.managed = found.managed;
@@ -97,6 +138,13 @@ const settle = (found: Found) => {
   state.target = found.target;
   state.message = found.message;
   state.previous = found.previous ?? "";
+  const problems = found.check?.problems ?? [];
+  state.stops = stops_of(problems);
+  state.passable = problems.length > 0 && problems.every((problem) => problem.kind !== "database" && problem.kind !== "opening");
+  state.prompt = found.check?.prompt ?? "";
+  state.prepared = found.prepared?.publr ?? "";
+  state.prepared_by = found.prepared?.by ?? "";
+  state.looked = true;
 };
 
 const current = (): Found => ({
@@ -106,6 +154,8 @@ const current = (): Found => ({
   target: state.target,
   message: state.message,
   previous: state.previous === "" ? null : state.previous,
+  check: null,
+  prepared: state.prepared === "" ? null : { publr: state.prepared, by: state.prepared_by },
 });
 
 const call = (operation: string, _method: string, body?: unknown): Promise<any> =>
@@ -116,16 +166,23 @@ const call = (operation: string, _method: string, body?: unknown): Promise<any> 
 export const refresh = async () => {
   try {
     settle(await call("status", "GET"));
-  } catch {
-    // The server is restarting: the next refresh finds the new one.
+  } catch (error) {
+    // No answer while the server restarts: the next refresh finds it. One that answers and
+    // refuses is the new release, which knows this page by nothing yet: loaded again.
+    if (state.busy && (error as Error).name === "Refused") window.location.reload();
   }
 };
 
+/** What an update's check found, and work sent for one, are asked for once the page is open. */
+Publr.effect(() => {
+  if (state.managed || state.busy || state.looked) return;
+  void refresh();
+});
+
 Publr.effect(() => {
   if (!state.busy) return;
-  void state.step;
-  const timer = window.setTimeout(refresh, 1500);
-  return () => window.clearTimeout(timer);
+  const timer = window.setInterval(refresh, 1500);
+  return () => window.clearInterval(timer);
 });
 
 /** Publr's releases are looked at in the background: while a look is on its way, what it
@@ -161,6 +218,38 @@ export const apply = async (event: MouseEvent) => {
     settle({ ...current(), step: "starting", target: version });
     state.releases = [];
     state.checked = false;
+  } catch (error) {
+    state.note = Publr.t("The update did not start: {reason}", { reason: (error as Error).message });
+  }
+};
+
+export const copy_prompt = async () => {
+  await navigator.clipboard.writeText(state.prompt);
+  state.copied = true;
+};
+
+export const apply_anyway = async () => {
+  if (!state.sure) {
+    state.sure = true;
+    return;
+  }
+  state.sure = false;
+  state.note = "";
+  const version = state.target;
+  try {
+    await call("apply", "POST", { version, anyway: true });
+    settle({ ...current(), step: "starting", target: version });
+  } catch (error) {
+    state.note = Publr.t("The update did not start: {reason}", { reason: (error as Error).message });
+  }
+};
+
+export const apply_prepared = async () => {
+  state.note = "";
+  const version = state.prepared;
+  try {
+    await call("apply", "POST", { version });
+    settle({ ...current(), step: "starting", target: version });
   } catch (error) {
     state.note = Publr.t("The update did not start: {reason}", { reason: (error as Error).message });
   }
@@ -240,10 +329,55 @@ export function UpdatesPanel({
           {state.previous !== "" && <Text variant="body-sm">{Publr.t("The release before is kept, should you need to go back.")}</Text>}
         </Callout>
       )}
-      {!state.managed && state.step === "failed" && (
+      {!state.managed && state.step === "failed" && state.stops.length > 0 && (
+        <div class="flex flex-col gap-3" data-part="update-stops">
+          <Callout tone="warning" title={Publr.t("Not updated: Publr {version} would break parts of this site", { version: state.target })}>
+            {Publr.t("It was tried on a copy. Your site is unchanged and keeps working. Fix these first, or give the prompt to the agent that builds your site.")}
+          </Callout>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{Publr.t("What would stop working")}</TableHead>
+                <TableHead>{Publr.t("Why")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {state.stops.map((stop) => (
+                <TableRow key={stop.key}>
+                  <TableCell>
+                    <Text as="span" variant="body-sm">{stop.place}</Text>
+                  </TableCell>
+                  <TableCell>
+                    <Text as="span" variant="body-sm" tone="muted">{stop.why}</Text>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <div class="flex flex-wrap items-center gap-3">
+            <Button onClick={copy_prompt}>{state.copied ? Publr.t("Copied") : Publr.t("Copy prompt")}</Button>
+            {state.passable && (
+              <Button hierarchy="secondary" onClick={apply_anyway}>
+                {state.sure ? Publr.t("Yes, update and let these stop working") : Publr.t("Update anyway")}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {!state.managed && state.step === "failed" && state.stops.length === 0 && (
         <Callout tone="error" title={state.headline}>
           {state.message} {Publr.t("Nothing on the site changed.")}
         </Callout>
+      )}
+      {!state.managed && !state.busy && state.prepared !== "" && (
+        <div class="flex flex-col items-start gap-3" data-part="update-prepared">
+          <Callout tone="info" title={Publr.t("This site is prepared for Publr {version}", { version: state.prepared })}>
+            {state.prepared_by !== ""
+              ? Publr.t("{name} sent its templates and plugins for that release. They are tried on a copy of this site first, then switched together.", { name: state.prepared_by })
+              : Publr.t("Its templates and plugins for that release are here. They are tried on a copy of this site first, then switched together.")}
+          </Callout>
+          <Button onClick={apply_prepared}>{Publr.t("Update to {version}", { version: state.prepared })}</Button>
+        </div>
       )}
       {!state.managed && !state.busy && (
         <div class="flex flex-wrap items-center gap-3">

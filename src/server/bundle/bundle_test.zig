@@ -197,6 +197,7 @@ test "a clone goes without other people, secrets, logs and the site's copies" {
         \\CREATE TABLE user_roles (user_id TEXT REFERENCES users(id) ON DELETE CASCADE, role TEXT,
         \\  PRIMARY KEY (user_id, role));
         \\CREATE TABLE activity (id INTEGER PRIMARY KEY);
+        \\CREATE TABLE activity_units (unit TEXT, activity INTEGER REFERENCES activity(id));
         \\CREATE TABLE errors (id INTEGER PRIMARY KEY);
         \\CREATE TABLE plugin_log (id INTEGER PRIMARY KEY);
         \\CREATE TABLE secrets (name TEXT PRIMARY KEY);
@@ -204,6 +205,7 @@ test "a clone goes without other people, secrets, logs and the site's copies" {
         \\CREATE TABLE internal_records (id TEXT PRIMARY KEY);
         \\INSERT INTO users VALUES ('ada'), ('bob');
         \\INSERT INTO activity VALUES (1);
+        \\INSERT INTO activity_units VALUES ('plugin:shop', 1);
         \\INSERT INTO secrets VALUES ('key');
         \\INSERT INTO connections VALUES ('booking', 'google');
         \\INSERT INTO internal_records VALUES ('order');

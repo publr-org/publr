@@ -191,6 +191,8 @@ pub const SandboxedPlugins = struct {
             arena: std.mem.Allocator,
             hash: []const u8,
         ) Error![]const u8,
+        /// Why the enabled plugin `name` is not running; empty when it is.
+        problem: *const fn (context: *anyopaque, name: []const u8) []const u8,
         find: *const fn (context: *anyopaque, name: []const u8) ?Operation,
         /// Every loaded plugin's manifest: its namespaces and operations, for help.
         manifests: *const fn (context: *anyopaque) []const Manifest,
@@ -483,6 +485,13 @@ pub const SandboxedPlugins = struct {
         std.debug.assert(hash.len <= 128);
 
         return sandboxed.vtable.module(sandboxed.context, arena, hash);
+    }
+
+    /// Why the enabled plugin `name` is not running here; empty when it is.
+    pub fn problem(sandboxed: *const SandboxedPlugins, name: []const u8) []const u8 {
+        std.debug.assert(name.len > 0);
+
+        return sandboxed.vtable.problem(sandboxed.context, name);
     }
 
     pub fn manifests(sandboxed: *const SandboxedPlugins) []const Manifest {

@@ -28,7 +28,8 @@ pub const before_command = @import("branches/command.zig").before_command;
 pub const hooks = @import("branches/hooks.zig").hooks;
 pub const vouch_path = process.vouch_path;
 
-/// The routes core answers for branches: the push target. None in the browser build.
+/// The streams a clone sends its work to: a branch (`branches/push.zig`), and what it prepared
+/// for a newer Publr (`update/arriving.zig`). None in the browser build.
 pub const routes_count: u32 = 0;
 
 pub fn register(router: *http.Router) void {
@@ -40,6 +41,10 @@ pub fn register(router: *http.Router) void {
 
     // A stream is kept apart from the routes it counts.
     router.stream(.post, push.path, plugin_routes.public.streamed(&push.stream));
+
+    const arriving = @import("update/arriving.zig");
+
+    router.stream(.post, arriving.path, plugin_routes.public.streamed(&arriving.stream));
 }
 
 /// `serve` listening: this copy's own session cookie, its port noted, and where the site is

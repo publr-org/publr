@@ -6,6 +6,8 @@ const time = @import("../../lib/time.zig");
 pub const kept_max: u32 = 3;
 pub const backups_max: u32 = 256;
 pub const folder_name = "backups";
+/// Where an update keeps the release it downloads and the copy it checks (`update/state.zig`).
+const updates_name = "updates";
 const about_name = "backup.json";
 const about_bytes_max: u32 = 64 << 10;
 /// What the project folder holds besides the data folder: the site as its owner made it.
@@ -20,6 +22,8 @@ pub const Site = struct {
     database: []const u8,
     data_dir: []const u8,
     project_dir: []const u8,
+    /// Items of the data folder a copy leaves out, besides what every backup does.
+    without: []const []const u8 = &.{},
 
     /// The site whose database is at `db_path`, in `project_dir` (the folder `publr` runs
     /// in when null).
@@ -97,18 +101,11 @@ pub fn make(
     const root = try std.fs.path.join(arena, &.{ try site.backups_dir(arena), name });
     const cwd = std.Io.Dir.cwd();
 
-    try cwd.createDirPath(site.io, try std.fs.path.join(arena, &.{ root, "data" }));
     errdefer cwd.deleteTree(site.io, root) catch |err| {
         std.log.warn("removing the unfinished backup {s}: {t}", .{ root, err });
     };
 
-    try db.copy_to(connection, try std.fs.path.join(arena, &.{ root, "data", site.database }));
-    try copy_tree(site, arena, site.data_dir, try std.fs.path.join(arena, &.{ root, "data" }));
-
-    if (site.project_apart()) {
-        try copy_project(site, arena, try std.fs.path.join(arena, &.{ root, "site" }));
-    }
-
+    try copy_to(site, connection, arena, root);
     try write_about(site, arena, root, about);
 
     if (options.prune) {
@@ -116,6 +113,29 @@ pub fn make(
     }
 
     return root;
+}
+
+/// The whole site in `root`, as a backup holds it: `data/` with the database, the media
+/// library and the installed plugins, and `site/` with the project folder's own when it is
+/// apart from the data folder.
+pub fn copy_to(
+    site: Site,
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    root: []const u8,
+) !void {
+    std.debug.assert(root.len > 0);
+    std.debug.assert(connection.transaction_depth == 0);
+
+    const data = try std.fs.path.join(arena, &.{ root, "data" });
+
+    try std.Io.Dir.cwd().createDirPath(site.io, data);
+    try db.copy_to(connection, try std.fs.path.join(arena, &.{ data, site.database }));
+    try copy_tree(site, arena, site.data_dir, data);
+
+    if (site.project_apart()) {
+        try copy_project(site, arena, try std.fs.path.join(arena, &.{ root, "site" }));
+    }
 }
 
 /// Every backup beside the site, newest first.
@@ -202,8 +222,8 @@ fn name_of(arena: std.mem.Allocator, about: About) ![]const u8 {
 }
 
 /// Whether `relative` (inside the data folder) is something a backup leaves out: the
-/// database and its journal (copied whole by `VACUUM INTO`), the server's key file, and
-/// the backups themselves.
+/// database and its journal (copied whole by `VACUUM INTO`), the server's key file, the
+/// backups themselves, and what an update downloads and checks the site in.
 fn left_out(site: Site, relative: []const u8) bool {
     std.debug.assert(relative.len > 0);
     std.debug.assert(site.database.len > 0);
@@ -211,8 +231,14 @@ fn left_out(site: Site, relative: []const u8) bool {
     const top = relative[0 .. std.mem.indexOfScalar(u8, relative, std.fs.path.sep) orelse
         relative.len];
 
-    if (std.mem.eql(u8, top, folder_name)) {
+    if (std.mem.eql(u8, top, folder_name) or std.mem.eql(u8, top, updates_name)) {
         return true;
+    }
+
+    for (site.without) |item| {
+        if (std.mem.eql(u8, top, item)) {
+            return true;
+        }
     }
 
     return std.mem.startsWith(u8, top, site.database);

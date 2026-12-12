@@ -85,6 +85,22 @@ pub const Server = struct {
 
     pub fn init(server: *Server, process: std.process.Init, db_path: [:0]const u8) !void {
         std.debug.assert(db_path.len > 0);
+
+        return server.init_with(process, db_path, .{});
+    }
+
+    pub const InitOptions = struct {
+        /// Back the site up before an update; off for a copy made to be thrown away.
+        backup: bool = true,
+    };
+
+    pub fn init_with(
+        server: *Server,
+        process: std.process.Init,
+        db_path: [:0]const u8,
+        options: InitOptions,
+    ) !void {
+        std.debug.assert(db_path.len > 0);
         std.debug.assert(db_heap_bytes >= db.heap_bytes_min);
 
         try ensure_parent_dir(process.io, db_path);
@@ -124,7 +140,7 @@ pub const Server = struct {
         server.limits = .{};
         @memcpy(&server.limits.secret, server.auth.secret[0..server.limits.secret.len]);
 
-        try server.open_gate(process, db_path);
+        try server.open_gate(process, db_path, options);
 
         if (first) {
             _ = try @import("server/starter.zig").set_up(process.io, process.arena.allocator());
@@ -173,7 +189,12 @@ pub const Server = struct {
 
     /// The database brought up to this release, or refused (`gate.zig`); the browser build
     /// has no files to back up, so its database is only brought up to date.
-    fn open_gate(server: *Server, process: std.process.Init, db_path: [:0]const u8) !void {
+    fn open_gate(
+        server: *Server,
+        process: std.process.Init,
+        db_path: [:0]const u8,
+        options: InitOptions,
+    ) !void {
         std.debug.assert(server.connection.transaction_depth == 0);
         std.debug.assert(db_path.len > 0);
 
@@ -192,7 +213,9 @@ pub const Server = struct {
             db_path,
             @import("publr/version.zig").version,
             sdk.context.wall_clock_ms(process.io),
-            .{},
+            .{
+                .backup = options.backup,
+            },
         );
     }
 

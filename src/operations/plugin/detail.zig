@@ -27,10 +27,10 @@ pub const example_rolled_back = public.example_rolled_back;
 pub const example_disabled = public.example_disabled;
 pub const example_enabled = public.example_enabled;
 
-pub fn summary_of(arena: std.mem.Allocator, decoded: state.Decoded) Error!Summary {
+pub fn summary_of(ctx: *Ctx, decoded: state.Decoded) Error!Summary {
     std.debug.assert(decoded.row.name.len > 0);
 
-    const shown = try shown_requests(arena, decoded);
+    const shown = try shown_requests(ctx.arena, decoded);
     var pending: u32 = 0;
 
     for (shown) |request| {
@@ -45,7 +45,20 @@ pub fn summary_of(arena: std.mem.Allocator, decoded: state.Decoded) Error!Summar
         .enabled = decoded.row.enabled,
         .pending = pending,
         .update = decoded.row.next_version,
+        .problem = problem_of(ctx, decoded),
     };
+}
+
+/// Why an enabled plugin is not running here; empty when it runs, or is not enabled.
+fn problem_of(ctx: *Ctx, decoded: state.Decoded) []const u8 {
+    std.debug.assert(decoded.row.name.len > 0);
+
+    const sandboxed = ctx.sandboxed_plugins orelse return "";
+
+    return if (decoded.row.enabled and decoded.mode == .sandboxed)
+        sandboxed.problem(decoded.row.name)
+    else
+        "";
 }
 
 /// Its requests as they stand, or (disabled) as enabling it would leave them.
@@ -101,6 +114,7 @@ pub fn detail_among(
         .operations = names,
         .update = try next_of(ctx, decoded),
         .previous = decoded.row.previous_version,
+        .problem = problem_of(ctx, decoded),
         .left_out = manifest.left_out,
         .warnings = try warnings_of(ctx, manifest),
         .blocked = remotes.blocked,

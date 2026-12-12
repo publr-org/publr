@@ -208,6 +208,10 @@ development build made) to this release's shape; `--dry-run` lists what it would
 taken before each update and `publr restore <name>` puts one back, once `serve` is stopped.
 They open the database without the gate. See [Updates](updates.md) and [`update`](cli/update.md).
 
+`publr site check` says whether this site can move to this Publr: it opens a copy of it, starts
+every plugin and builds every page, and exits 1 when something that works would stop. See
+[Updates](updates.md#will-this-site-run-on-a-newer-publr).
+
 ## A site's data, moved
 
 `publr site export --to <folder>` writes the site into a new or empty folder, for the

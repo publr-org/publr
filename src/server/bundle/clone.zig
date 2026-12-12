@@ -14,6 +14,7 @@ const rows = [_][:0]const u8{
     "DROP TRIGGER IF EXISTS errors_never_removed",
     "DROP TRIGGER IF EXISTS plugin_log_kept",
     "DROP TRIGGER IF EXISTS plugin_log_never_removed",
+    "DELETE FROM activity_units",
     "DELETE FROM activity",
     "DELETE FROM errors",
     "DELETE FROM plugin_log",
@@ -112,4 +113,23 @@ test "a clone leaves its copies, its key, and media it was asked to leave" {
     try std.testing.expect(leaves(with_placeholders, "media/2026/11/cake-ab12.webp"));
     try std.testing.expect(!leaves(with_placeholders, "media/2026/11/other-cd34.webp"));
     try std.testing.expect(!leaves(with_placeholders, "plugins"));
+}
+
+test "a clone leaves the logs of a database as this release makes it" {
+    var runtime = try db.Runtime.init(.{});
+    defer runtime.deinit();
+    var connection = try db.open(&runtime, ":memory:");
+    defer connection.close();
+
+    try db.schema.apply(&connection);
+    // Its units are rows of their own, which refer to it.
+    try connection.exec("INSERT INTO activity (at, actor, app, operation, input, units, calls) " ++
+        "VALUES (1, 'system', '', 'plugin.add', '{}', '[\"plugin:shop\"]', '[]')");
+    try clear(&connection, .{});
+
+    var left = try connection.prepare("SELECT count(*) FROM activity_units");
+    defer left.finalize();
+
+    _ = try left.step();
+    try std.testing.expectEqual(0, left.read_int());
 }

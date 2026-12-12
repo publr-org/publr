@@ -155,7 +155,7 @@ pub fn plan(ctx: *Ctx, plugins: []const []const u8, locale: []const u8) Error!Pl
     std.debug.assert(locale.len > 0);
     std.debug.assert(plugins.len <= 1024);
 
-    const index = try catalog.read_translations(ctx, locale);
+    const index = try runnable(ctx, try catalog.read_translations(ctx, locale), plugins);
     const held = try held_of(ctx);
     const core_entry = entry_for(index, core);
     const core_here = holds(held, core, locale);
@@ -194,6 +194,49 @@ pub fn plan(ctx: *Ctx, plugins: []const []const u8, locale: []const u8) Error!Pl
         .entries = entries.items,
         .lacking = lacking.items,
     };
+}
+
+/// Core's translation and those of `plugins` in the index, each in the newest version this
+/// Publr runs; one with none is left out, as if it were not translated yet.
+fn runnable(
+    ctx: *Ctx,
+    index: catalog.Index,
+    plugins: []const []const u8,
+) Error!catalog.Index {
+    std.debug.assert(index.translations.len <= 1024);
+
+    var kept: std.ArrayList(catalog.Entry) = .empty;
+
+    for (index.translations) |entry| {
+        const wanted = std.mem.eql(u8, entry.translates, core) or
+            named(plugins, entry.translates);
+
+        if (entry.name.len == 0 or !wanted) {
+            continue;
+        }
+
+        const version = try catalog.chosen(ctx, entry, "");
+
+        if (version.module.len > 0) {
+            kept.append(ctx.arena, version) catch return error.OutOfMemory;
+        }
+    }
+
+    return .{
+        .translations = kept.items,
+    };
+}
+
+fn named(names: []const []const u8, name: []const u8) bool {
+    std.debug.assert(names.len <= 1024);
+
+    for (names) |one| {
+        if (std.mem.eql(u8, one, name)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 fn entry_for(index: catalog.Index, translates: []const u8) ?catalog.Entry {

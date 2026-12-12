@@ -46,6 +46,9 @@ pub const Summary = struct {
     pending: u32,
     /// The version of a newer module waiting to be applied.
     update: ?[]const u8,
+    /// Why it is not running although it is enabled: this Publr lacks something it uses, or
+    /// its module does not load. Empty when it runs, or is disabled.
+    problem: []const u8 = "",
 };
 
 /// A plugin with everything its page shows.
@@ -68,6 +71,8 @@ pub const Detail = struct {
     previous: ?[]const u8 = null,
     /// What the plugin brings that its sandboxed build left out, each with why.
     left_out: []const []const u8 = &.{},
+    /// Why it is not running although it is enabled; empty when it runs, or is disabled.
+    problem: []const u8 = "",
     /// What the plugin checks warned of, each `file:line: why`: never a stop.
     warnings: []const []const u8 = &.{},
     /// Why it can't be enabled: each remote it needs (`depends_on`) that does not fit what

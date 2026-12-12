@@ -84,6 +84,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
             .version = summary.version,
             .summary = try session.declared_by(summary.name, summary.summary),
             .enabled = summary.enabled,
+            .problem = summary.problem,
             .pending = if (summary.pending == 0) "" else try std.fmt.allocPrint(arena, "{d}", .{
                 summary.pending,
             }),

@@ -163,14 +163,22 @@ pub fn build_pages(app: *App, project: *const Project, page_build: Pages) !Summa
     }
 
     if (program.error_404) |index| {
-        summary.bytes += try render_404(app, project, index);
-        summary.pages += 1;
+        if (render_404(app, project, index)) |bytes| {
+            summary.bytes += bytes;
+            summary.pages += 1;
+        } else |err| {
+            try leave_undrawn(app, "/404", index, err);
+        }
     }
 
     for (program.islands) |*island| {
         if (!island.dynamic and !app.options.on_demand) {
-            summary.bytes += (try render_island(app, project, island, .always)).bytes;
-            summary.islands += 1;
+            if (render_island(app, project, island, .always)) |rendered| {
+                summary.bytes += rendered.bytes;
+                summary.islands += 1;
+            } else |err| {
+                try leave_undrawn(app, "", island.template, err);
+            }
         }
     }
 
@@ -206,7 +214,8 @@ fn build_route(
     switch (route.kind) {
         .static => {
             const url = try model_dimension.under(arena, place.address, route.pattern);
-            const rendered = try render_url(app, project, route, url, .{}, place, .always);
+            const rendered = render_url(app, project, route, url, .{}, place, .always) catch |err|
+                return leave_undrawn(app, url, route.template, err);
 
             summary.bytes += rendered.bytes;
             summary.pages += 1;
@@ -225,7 +234,11 @@ fn build_route(
 
                 report_progress(url, @intCast(done), @intCast(slugs.len));
 
-                const rendered = try render_url(app, project, route, url, params, place, .always);
+                const drawn = render_url(app, project, route, url, params, place, .always);
+                const rendered = drawn catch |err| {
+                    try leave_undrawn(app, url, route.template, err);
+                    continue;
+                };
 
                 summary.bytes += rendered.bytes;
                 summary.pages += 1;
@@ -237,6 +250,28 @@ fn build_route(
         },
         .catch_all => {},
     }
+}
+
+/// A page or an island that could not be drawn kept in `Options.undrawn`, the build going on;
+/// without it, or out of memory, the build ends with `err`.
+pub fn leave_undrawn(app: *const App, place: []const u8, template: u32, err: anyerror) !void {
+    std.debug.assert(template < app.pages().templates.len);
+
+    const undrawn = app.options.undrawn orelse return err;
+
+    if (err == error.OutOfMemory) {
+        return err;
+    }
+
+    const said = if (app.options.diagnostic) |reason| reason.text() else "";
+    const rel = app.pages().templates[template].rel;
+
+    try undrawn.add(.{
+        .app = app.spec.name,
+        .place = if (place.len > 0) place else rel,
+        .template = rel,
+        .why = if (said.len > 0) said else @errorName(err),
+    });
 }
 
 /// What the build is on: the page about to render, one line per route rewritten as it

@@ -9,6 +9,7 @@ const report = @import("../lib/report.zig");
 const state_module = @import("update/state.zig");
 const fetch_module = @import("update/fetch.zig");
 const backup = @import("gate/backup.zig");
+const move = @import("update/move.zig");
 const http = @import("../lib/http.zig");
 const operator = @import("operator.zig");
 const Project = @import("project.zig").Project;
@@ -78,6 +79,7 @@ pub const Updater = struct {
 
         const flag = switch (action) {
             .apply => "--to",
+            .apply_anyway => "--to-anyway",
             .rollback => "--rollback",
         };
 
@@ -137,7 +139,8 @@ pub const Updater = struct {
 
         // A daily look for a patch says nothing until it finds one to apply; a look for
         // releases keeps what it finds apart.
-        const updating = std.mem.eql(u8, flag, "--to") or std.mem.eql(u8, flag, "--rollback");
+        const updating = std.mem.startsWith(u8, flag, "--to") or
+            std.mem.eql(u8, flag, "--rollback");
 
         if (updating) {
             try state_module.write(updater.io, arena, updater.db_path, .{
@@ -173,8 +176,25 @@ pub const Updater = struct {
         var status_out = found.status();
 
         status_out.backups = backups_of(updater, arena) catch &.{};
+        // Dropped error: said; the rest of the status stands without it.
+        status_out.prepared = prepared_of(updater, arena) catch |err| blk: {
+            std.log.warn("update: the work sent for it could not be read: {t}", .{err});
+            break :blk null;
+        };
 
         return status_out;
+    }
+
+    fn prepared_of(updater: *Updater, arena: std.mem.Allocator) !?sdk_context.UpdatePrepared {
+        std.debug.assert(updater.db_path.len > 0);
+
+        const about = try move.waiting(updater.io, arena, updater.db_path) orelse return null;
+
+        return .{
+            .publr = about.publr,
+            .by = about.by,
+            .at_ms = about.at_ms,
+        };
     }
 
     fn backups_of(updater: *Updater, arena: std.mem.Allocator) ![]const sdk_context.UpdateBackup {
@@ -336,6 +356,11 @@ pub fn restart(init: std.process.Init, db_path: []const u8) void {
             restore(init, db_path, name) catch |err| {
                 report.err("publr: putting back backup {s}: {t}", .{ name, err });
             };
+        } else if (release.newer(marker.to, marker.previous_version)) {
+            // Dropped error: said; the release before starts on the site as it is.
+            leave_for(init, db_path, marker.previous_binary, marker.to) catch |err| {
+                report.err("publr: leaving the site for {s}: {t}", .{ marker.to, err });
+            };
         }
     }
 
@@ -345,16 +370,42 @@ pub fn restart(init: std.process.Init, db_path: []const u8) void {
     replace(init, installed);
 }
 
+/// The release this process still runs, its file kept as `executable`, leaves the stopped
+/// site as `to` needs it (`step_back.zig`), in a process of its own.
+fn leave_for(
+    init: std.process.Init,
+    db_path: []const u8,
+    executable: []const u8,
+    to: []const u8,
+) !void {
+    std.debug.assert(to.len > 0);
+
+    const ended = try std.process.run(init.arena.allocator(), init.io, .{
+        .argv = &.{ executable, "--db", db_path, "site", "step-back", "--to", to },
+        .stdout_limit = .limited(1 << 20),
+        .stderr_limit = .limited(1 << 20),
+    });
+
+    if (ended.term != .exited or ended.term.exited != 0) {
+        report.err("publr: the site was not left for {s}: {s}", .{ to, ended.stderr });
+    }
+}
+
 fn restore(init: std.process.Init, db_path: []const u8, name: []const u8) !void {
     std.debug.assert(name.len > 0);
 
     const arena = init.arena.allocator();
     const site = try backup.Site.of(init.io, arena, db_path, null);
 
+    return backup.restore(site, arena, try entry_named(site, arena, name));
+}
+
+fn entry_named(site: backup.Site, arena: std.mem.Allocator, name: []const u8) !backup.Entry {
+    std.debug.assert(name.len > 0);
+
     for (try backup.list(site, arena)) |entry| {
         if (std.mem.eql(u8, entry.name, name)) {
-            try backup.restore(site, arena, entry);
-            return;
+            return entry;
         }
     }
 

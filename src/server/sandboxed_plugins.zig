@@ -55,6 +55,12 @@ pub const Stores = struct {
     code: []const u8,
 };
 
+/// An enabled plugin that is not running, and why.
+pub const NotLoaded = struct {
+    name: []const u8,
+    why: []const u8,
+};
+
 pub const Target = struct {
     sandboxed_plugin: u32,
     entry: u32,
@@ -123,6 +129,8 @@ pub const Host = struct {
     components: std.ArrayList(sdk.sandboxed_plugins.Component) = .empty,
     /// Each loaded plugin's interactive components, read beside its translations.
     interactive: std.ArrayList(sdk.sandboxed_plugins.Interactive) = .empty,
+    /// Each enabled plugin left out of the last load, with why.
+    not_loaded: std.ArrayList(NotLoaded) = .empty,
     /// The catalogues they join, told after every load; none in a process without them.
     languages: ?*Languages = null,
     /// The plugins this server was started with (`serve --plugin`), loaded after the
@@ -155,6 +163,7 @@ pub const Host = struct {
         host.index_arena = std.heap.ArenaAllocator.init(gpa);
         host.translations_arena = std.heap.ArenaAllocator.init(gpa);
         host.translations = .empty;
+        host.not_loaded = .empty;
         host.languages = null;
         host.transient = null;
         host.requests = 0;

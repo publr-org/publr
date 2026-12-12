@@ -30,13 +30,15 @@ pub const Known = struct {
     mods: []const []const u8 = &.{},
     /// How the names of the mods core applies to every record type end (`.title`).
     mod_endings: []const []const u8 = &.{},
+    /// The host functions a module may import.
+    hosts: []const []const u8 = &.{},
 };
 
 /// What `uses` names in a namespace this Publr knows that it lacks, as `uses` names it: an
 /// operation called (`call:`), an event emitted or hooked (`emit:`, `hook:`, either an
-/// event or an operation, which is an event too), a mod read or modified (`mod:`). What
-/// another plugin owns is checked with it; a transition event (`…transitioned`) follows its
-/// record type.
+/// event or an operation, which is an event too), a mod read or modified (`mod:`), a host
+/// function imported (`host:`). What another plugin owns is checked with it; a transition
+/// event (`…transitioned`) follows its record type.
 pub fn missing(
     arena: std.mem.Allocator,
     uses: []const []const u8,
@@ -50,6 +52,16 @@ pub fn missing(
         const colon = std.mem.indexOfScalar(u8, used, ':') orelse continue;
         const kind = used[0..colon];
         const name = used[colon + 1 ..];
+
+        // Every host function is core's: one it does not give stops the module from loading.
+        if (std.mem.eql(u8, kind, "host")) {
+            if (name.len > 0 and !contains(known.hosts, name)) {
+                try found.append(arena, used);
+            }
+
+            continue;
+        }
+
         const dot = std.mem.indexOfScalar(u8, name, '.') orelse continue;
 
         if (dot == 0) {
@@ -122,6 +134,7 @@ test "only what a namespace this Publr knows lacks is missing, whatever kind of 
         "hook:role.vanished",   "hook:orders.placed", "hook:shop.product_transitioned",
         "mod:media.base",       "mod:media.gone",     "mod:user.title",
         "mod:orders.price",     "host:publr_call",    "call:.nameless",
+        "host:publr_gone",
     };
     const known: Known = .{
         .namespaces = &.{ "money", "media", "record", "user" },
@@ -130,12 +143,14 @@ test "only what a namespace this Publr knows lacks is missing, whatever kind of 
         .events = &.{ "messaging.email", "role.created" },
         .mods = &.{"media.base"},
         .mod_endings = &.{".title"},
+        .hosts = &.{"publr_call"},
     };
     const found = try missing(arena_state.allocator(), &uses, known);
 
-    try std.testing.expectEqual(@as(usize, 4), found.len);
+    try std.testing.expectEqual(@as(usize, 5), found.len);
     try std.testing.expectEqualStrings("call:money.gone", found[0]);
     try std.testing.expectEqualStrings("emit:messaging.fax", found[1]);
     try std.testing.expectEqualStrings("hook:role.vanished", found[2]);
     try std.testing.expectEqualStrings("mod:media.gone", found[3]);
+    try std.testing.expectEqualStrings("host:publr_gone", found[4]);
 }

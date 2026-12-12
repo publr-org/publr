@@ -66,7 +66,7 @@ pub fn open(
     std.debug.assert(release.len > 0);
     std.debug.assert(connection.transaction_depth == 0);
 
-    return pass(connection, .{
+    const opening: Opening = .{
         .io = io,
         .gpa = gpa,
         .runtime = runtime,
@@ -76,6 +76,62 @@ pub fn open(
         .auth = auth_state,
         .backup = options.backup,
         .project_dir = options.project_dir,
+    };
+
+    if (try settled(connection, opening)) {
+        return .unchanged;
+    }
+
+    // One process at a time makes or updates a database: a command run while `serve`
+    // restarts into a new release waits for it, then finds it done.
+    const lock = try lock_of(opening);
+    defer if (lock) |held| held.close(io);
+
+    return pass(connection, opening);
+}
+
+/// Whether this release opened the database last and has nothing to change in it.
+fn settled(connection: *db.Db, opening: Opening) !bool {
+    std.debug.assert(connection.transaction_depth == 0);
+    std.debug.assert(opening.release.len > 0);
+
+    var arena_state = std.heap.ArenaAllocator.init(opening.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    if (!try db.schema.has_table(connection, "settings")) {
+        return false;
+    }
+
+    const before = try settings.get(connection, arena, release_key) orelse return false;
+    const recorded = try recorded_migrations(connection, arena);
+    const plan = try db.migration.plan_of(arena, registry.SDK.migrations, recorded);
+
+    if (!std.mem.eql(u8, before, opening.release) or plan.changes() or plan.unknown.len > 0) {
+        return false;
+    }
+
+    var expected = try expected_database(opening.runtime);
+    defer expected.close();
+
+    return !try lacks_schema(connection, &expected, arena);
+}
+
+/// `<db>.opening`, held by whoever makes or updates the database; let go when it closes, or
+/// its process ends. None for a database that is no file.
+fn lock_of(opening: Opening) !?std.Io.File {
+    std.debug.assert(opening.db_path.len > 0);
+
+    if (opening.db_path[0] == ':') {
+        return null;
+    }
+
+    const path = try std.fmt.allocPrint(opening.gpa, "{s}.opening", .{opening.db_path});
+    defer opening.gpa.free(path);
+
+    return try std.Io.Dir.cwd().createFile(opening.io, path, .{
+        .truncate = false,
+        .lock = .exclusive,
     });
 }
 

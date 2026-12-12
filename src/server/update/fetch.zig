@@ -70,18 +70,55 @@ pub fn release_files(
     for ([_][]const u8{ release.asset_name(), sums_name, signature_name }) |name| {
         const url = try std.fmt.allocPrint(arena, "{s}/v{s}/{s}", .{ base, target, name });
         const path = try std.fs.path.join(arena, &.{ folder, name });
-        // The binary is run straight from here, for the rehearsal.
+        // The binary is run straight from here, for the check.
         const executable = std.mem.eql(u8, name, release.asset_name());
-        var file = try cwd.createFile(io, path, .{
-            .permissions = if (executable) .executable_file else .default_file,
+
+        try get_file(io, url, path, if (executable) .executable_file else .default_file);
+    }
+}
+
+/// How often a file is asked for, and how long is waited before each time: a connection is
+/// lost now and then.
+const waits_s = [_]i64{ 0, 2, 10 };
+
+fn get_file(
+    io: std.Io,
+    url: []const u8,
+    path: []const u8,
+    permissions: std.Io.File.Permissions,
+) !void {
+    std.debug.assert(url.len > 0);
+    std.debug.assert(path.len > 0);
+
+    var last: anyerror = error.Unreachable;
+
+    for (waits_s) |wait_s| {
+        if (wait_s > 0) {
+            try std.Io.sleep(io, .fromSeconds(wait_s), .awake);
+        }
+
+        var file = try std.Io.Dir.cwd().createFile(io, path, .{
+            .permissions = permissions,
         });
         defer file.close(io);
         var buffer: [64 << 10]u8 = undefined;
         var writer = file.writer(io, &buffer);
 
-        try get(io, url, &writer.interface);
-        try writer.interface.flush();
+        // Dropped error: kept, and answered once every try failed.
+        get(io, url, &writer.interface) catch |err| {
+            last = err;
+
+            if (err == error.NotFound) {
+                return err;
+            }
+
+            continue;
+        };
+
+        return writer.interface.flush();
     }
+
+    return last;
 }
 
 /// Null when the files in `folder` are what Publr published: the checksums signed with its
@@ -121,7 +158,43 @@ fn read(io: std.Io, arena: std.mem.Allocator, folder: []const u8, name: []const 
     return std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(512 << 20)) catch null;
 }
 
+/// The longest address a release's file may move to: GitHub's signed ones are ~900 bytes.
+const address_bytes_max = 16 << 10;
+/// GitHub sends a release's file on to a signed address on another host.
+const redirects_max: u32 = 4;
+
+/// `url`'s body into `out`. Redirects are followed here, each as a request of its own: Zig's
+/// client, following them itself, sends the next request damaged now and then (GitHub's file
+/// host answers it 400) and cuts long bodies short.
 fn get(io: std.Io, url: []const u8, out: *std.Io.Writer) !void {
+    std.debug.assert(url.len > 0);
+    std.debug.assert(url.len < address_bytes_max);
+
+    var location_buffer: [address_bytes_max]u8 = undefined;
+    var next: []const u8 = url;
+    var hops: u32 = 0;
+
+    while (hops <= redirects_max) : (hops += 1) {
+        const moved = try get_once(io, next, out, &location_buffer) orelse return;
+
+        if (!std.mem.startsWith(u8, moved, "https://")) {
+            return error.Refused;
+        }
+
+        next = moved;
+    }
+
+    return error.Refused;
+}
+
+/// One request: its body into `out` when it answers, or the address it moved to, in
+/// `location_buffer`.
+fn get_once(
+    io: std.Io,
+    url: []const u8,
+    out: *std.Io.Writer,
+    location_buffer: *[address_bytes_max]u8,
+) !?[]const u8 {
     std.debug.assert(url.len > 0);
 
     // Its own memory: TLS loads the system's certificates, more than a request holds.
@@ -130,30 +203,53 @@ fn get(io: std.Io, url: []const u8, out: *std.Io.Writer) !void {
     var client: std.http.Client = .{
         .allocator = client_arena.allocator(),
         .io = io,
+        // A whole request head in one buffer, a signed address in it.
+        .write_buffer_size = address_bytes_max,
     };
     defer client.deinit();
 
-    const result = try client.fetch(.{
-        .location = .{
-            .url = url,
-        },
-        .method = .GET,
+    var request = try client.request(.GET, try std.Uri.parse(url), .{
         .keep_alive = false,
-        .extra_headers = &.{
-            .{
-                .name = "User-Agent",
-                .value = "publr/" ++ version,
+        .redirect_behavior = .unhandled,
+        .headers = .{
+            .user_agent = .{
+                .override = "publr/" ++ version,
             },
-            .{
-                .name = "Accept",
-                .value = "application/vnd.github+json",
-            },
+            .accept_encoding = .omit,
         },
-        .response_writer = out,
+        .extra_headers = &.{.{
+            .name = "Accept",
+            .value = "application/vnd.github+json",
+        }},
     });
+    defer request.deinit();
 
-    if (result.status != .ok) {
-        std.log.warn("GET {s}: {d}", .{ url, @backingInt(result.status) });
-        return error.NotFound;
+    try request.sendBodiless();
+
+    var response = try request.receiveHead(&.{});
+    const status = response.head.status;
+
+    if (status.class() == .redirect) {
+        const location = response.head.location orelse return error.Refused;
+
+        if (location.len > location_buffer.len) {
+            return error.Refused;
+        }
+
+        @memcpy(location_buffer[0..location.len], location);
+
+        return location_buffer[0..location.len];
     }
+
+    if (status != .ok) {
+        std.log.warn("GET {s}: {d}", .{ url[0..@min(url.len, 200)], @backingInt(status) });
+        return if (status == .not_found) error.NotFound else error.Refused;
+    }
+
+    _ = response.reader(&.{}).streamRemaining(out) catch |err| switch (err) {
+        error.ReadFailed => return response.bodyErr() orelse err,
+        else => |other| return other,
+    };
+
+    return null;
 }

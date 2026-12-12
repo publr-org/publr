@@ -80,6 +80,7 @@ pub fn refusal(arena: std.mem.Allocator, needs: Needs) error{OutOfMemory}!?Refus
         .events = &offered.event_names,
         .mods = &mod_names,
         .mod_endings = &offered.mod_endings,
+        .hosts = &host_names,
     });
 
     if (missing.len == 0) {
@@ -94,6 +95,62 @@ pub fn refusal(arena: std.mem.Allocator, needs: Needs) error{OutOfMemory}!?Refus
             .{ needs.name, needs.version, try std.mem.join(arena, ", ", missing), running },
         ),
     };
+}
+
+/// `needs` with the host functions its module imports (`imported`) beside what its manifest
+/// says it uses: a manifest from before plugins said what they use names none of them.
+pub fn with_imports(
+    arena: std.mem.Allocator,
+    needs: Needs,
+    imported: []const []const u8,
+) error{OutOfMemory}!Needs {
+    std.debug.assert(needs.name.len > 0);
+    std.debug.assert(imported.len <= 1 << 14);
+
+    var uses: std.ArrayList([]const u8) = .empty;
+
+    for (imported) |name| {
+        const used = try std.fmt.allocPrint(arena, "host:{s}", .{name});
+
+        try uses.append(arena, used);
+    }
+
+    for (needs.uses[0..@min(needs.uses.len, model.plugin_fit.uses_max - uses.items.len)]) |used| {
+        if (!std.mem.startsWith(u8, used, "host:")) {
+            try uses.append(arena, used);
+        }
+    }
+
+    var whole = needs;
+
+    whole.uses = uses.items;
+
+    return whole;
+}
+
+test "a module importing a host function this Publr lacks does not fit, whatever its age" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    // From before plugins said what they use: only its module tells.
+    const old: Needs = .{
+        .name = "smtp",
+        .version = "0.1.1",
+    };
+
+    try std.testing.expect(try refusal(arena, old) == null);
+
+    const gone = try with_imports(arena, old, &.{ "publr_log", "publr_enqueue" });
+    const refused = (try refusal(arena, gone)).?;
+
+    try std.testing.expectEqualStrings("UsesWhatPublrLacks", refused.name);
+    try std.testing.expect(std.mem.indexOf(u8, refused.message, "publr_enqueue") != null);
+    try std.testing.expect(std.mem.indexOf(u8, refused.message, "publr_log") == null);
+
+    const there = try with_imports(arena, old, &.{"publr_log"});
+
+    try std.testing.expect(try refusal(arena, there) == null);
 }
 
 /// Refuses `manifest` when it does not fit this Publr, saying why.

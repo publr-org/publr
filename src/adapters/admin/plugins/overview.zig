@@ -35,6 +35,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .kept = try head.kept_of([]Page.KeptItem, &session, detail.name),
         .about = try about_of(&session, detail.name),
         .update = if (detail.update) |next| next.version else "",
+        .problem = detail.problem,
         .blocked = try plugins.lines_of(Page.BlockedItem, arena, detail.blocked),
         .off = try plugins.off_of(Page.OffItem, arena, detail.off),
         .warnings = try plugins.lines_of(

@@ -15,6 +15,7 @@ const std = @import("std");
 const http = @import("../../lib/http.zig");
 const App = @import("state.zig").App;
 const Project = @import("../../server/project.zig").Project;
+const update_move = @import("../../server/update/move.zig");
 const artifacts = @import("artifacts.zig");
 
 pub const published_route = "/_publr/published";
@@ -71,6 +72,7 @@ pub fn published(request: *http.Request, response: *http.Response, ctx: *http.Co
             .revision = 0,
             .reset = false,
             .tags = &[_][]const u8{},
+            .prepared = try prepared_at(project, arena),
         });
     }
 
@@ -83,6 +85,7 @@ pub fn published(request: *http.Request, response: *http.Response, ctx: *http.Co
             .revision = try index.published_revision(),
             .reset = false,
             .tags = &[_][]const u8{},
+            .prepared = try prepared_at(project, arena),
         });
     }
 
@@ -100,7 +103,22 @@ pub fn published(request: *http.Request, response: *http.Response, ctx: *http.Co
         .revision = found.revision,
         .reset = found.reset,
         .tags = tags,
+        .prepared = try prepared_at(project, arena),
     });
+}
+
+/// When work for a newer Publr was last sent here and still waits; 0 for none. The host that
+/// moves this site between releases (Publr Cloud) tries it then.
+fn prepared_at(project: *const Project, arena: std.mem.Allocator) !i64 {
+    if (project.db_path.len == 0) {
+        return 0;
+    }
+
+    std.debug.assert(project.db_path.len > 0);
+
+    const about = try update_move.waiting(project.io, arena, project.db_path) orelse return 0;
+
+    return about.at_ms;
 }
 
 /// Every app of the project published whole: its files changed (templates, assets, public
