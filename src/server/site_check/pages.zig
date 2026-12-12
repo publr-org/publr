@@ -10,6 +10,7 @@ const apps_adapter = @import("../../adapters/apps.zig");
 const apps_interactive = @import("../apps_interactive.zig");
 const build = @import("../../adapters/apps/build.zig");
 const draw = @import("../../adapters/apps/pages.zig");
+const http = @import("../../lib/http.zig");
 const context_module = @import("../../adapters/apps/context.zig");
 const state = @import("../../adapters/apps/state.zig");
 const routes = @import("../routes.zig");
@@ -164,6 +165,28 @@ fn draw_apps(
     return drawn;
 }
 
+/// What a visitor who is not signed in sends for `path`: pages drawn per visitor read who is
+/// signed in, the cookies and the address from it.
+fn visit(arena: std.mem.Allocator, path: []const u8) !*http.Request {
+    std.debug.assert(path.len > 0 and path[0] == '/');
+
+    const head = try std.fmt.allocPrint(
+        arena,
+        "GET {s} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        .{path},
+    );
+    const wire = try arena.create(std.meta.Child(@FieldType(http.Request, "inner")));
+    const request = try arena.create(http.Request);
+
+    wire.* = (try http.parse(head)).complete;
+    request.* = .{
+        .inner = wire,
+        .body = "",
+    };
+
+    return request;
+}
+
 /// The pages and islands no build draws: each once, for nobody signed in. One that sends its
 /// visitor elsewhere, or has nothing to show at that address, is fine.
 fn per_visitor(app: *App, project: *const routes.Project) !u32 {
@@ -185,6 +208,7 @@ fn per_visitor(app: *App, project: *const routes.Project) !u32 {
             .arena = arena_state.allocator(),
             .project = project,
             .app = app,
+            .request = try visit(arena_state.allocator(), route.pattern),
             .live = true,
             .route = route,
             .redirect_to = &redirect_to,
@@ -210,6 +234,7 @@ fn per_visitor(app: *App, project: *const routes.Project) !u32 {
             .arena = arena_state.allocator(),
             .project = project,
             .app = app,
+            .request = try visit(arena_state.allocator(), "/"),
             .live = true,
         };
 
