@@ -81,7 +81,9 @@ pub const From = struct {
 };
 
 fn refitted(ctx: *Ctx, from: From) Error!Refitted {
-    std.debug.assert(ctx.db.transaction_depth == 0);
+    // A job runs in a write of its own, kept before anything outside is asked
+    // (`sdk/job_write.zig`).
+    std.debug.assert(ctx.db.transaction_depth == 0 or ctx.job_write != null);
     std.debug.assert(ctx.now_ms >= 0);
 
     var unfit: std.ArrayList(Unfit) = .empty;
@@ -477,4 +479,26 @@ pub fn refit_job(ctx: *Ctx, in: struct {}) Error!void {
     for (found.unfit) |one| {
         std.log.warn("plugin {s} stays off: {s}", .{ one.name, one.why });
     }
+}
+
+test "the job runs in the write the worker opens around it" {
+    const SDK = @import("../../server/registry.zig").SDK;
+    const JobWrite = @import("../../sdk/job_write.zig").JobWrite;
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var ctx = harness.ctx(.system);
+    try SDK.bootstrap(&ctx);
+
+    ctx.job = "core.plugin_refit";
+
+    var write = try JobWrite.open(&ctx, &SDK.emit_event);
+
+    ctx.job_write = &write;
+    defer ctx.job_write = null;
+
+    try std.testing.expectEqual(1, ctx.db.transaction_depth);
+    try refit_job(&ctx, .{});
+    try std.testing.expectEqual(null, write.close(&ctx, true));
 }
