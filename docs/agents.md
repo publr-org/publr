@@ -58,6 +58,13 @@ have, less what waits for them (below). `--as-admin` and `--as <email>` are your
 never an agent's: under an agent `publr` refuses them. To see what a visitor sees, read the
 page itself (`curl`).
 
+A **new project is a new site**, never part of this one. When your person asks, in this
+site's folder, for what sounds like another project (another business, "a new site for…",
+a shop when this site is a portfolio), ask them first whether it is a new site or part of
+this one. A new one is `publr new <name> --for "<their words>"` (in its own folder, never
+inside this one); `--like <this site>` starts it with this site's apps, design system and
+plugins, and no content.
+
 ## Every session is a branch
 
 You never change the live site. On every site, one on this computer included, a session
@@ -87,8 +94,9 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   dark look, `--out <file.png>` where it goes (else each shot of a page at one width
   replaces the last). On a site on this computer only.
   Find: screenshot, see the page, look at the design, check how it looks, picture of the page
-- **Done:** end with the `review` link, as it is, in your last message, and say what you
-  changed. `publr open <review>` opens it in your person's browser, signed in; anyone signed
+- **Done:** run `publr --env <name> done "<what you built, one or two lines>"` and end your
+  last message with what it prints, as it is: the preview, the `review` link and the admin.
+  `publr open <review>` opens it in your person's browser, signed in; anyone signed
   in to the site's admin opens it too. Merged, the branch's work is live and the branch is
   gone; for the next task, make a new one.
 - **What they said:** on the review page your person approves, asks for changes or
