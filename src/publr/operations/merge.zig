@@ -335,17 +335,17 @@ pub const Review = struct {
         .branch = "add-courses",
         .into = "production",
         .totals = .{
-            .changes = 0,
-            .content = 0,
+            .changes = 1,
+            .content = 1,
             .structure = 0,
             .added = 0,
-            .changed = 0,
+            .changed = 1,
             .removed = 0,
             .conflicts = 0,
             .settled = 0,
             .unchanged = 0,
         },
-        .changes = &.{},
+        .changes = &.{example_change},
         .settled = &.{},
     };
     pub const field_docs: operation.Docs(In) = .{
@@ -623,13 +623,47 @@ pub const Inspect = struct {
     };
 };
 
+const example_change: Change = .{
+    .unit = example_unit,
+    .label = "post · Yoga for beginners",
+    .kind = "content",
+    .group = "post",
+    .change = "changed",
+    .base = example_hash,
+    .theirs = "77de0c3e9f2c4a1b",
+    .ours = example_hash,
+    .merged = "77de0c3e9f2c4a1b",
+};
 const example_inspected: Inspected = .{
     .unit = example_unit,
     .label = "post · Hello",
     .base = example_hash,
     .ours = example_hash,
     .theirs = "77de0c3e9f2c4a1b",
-    .parts = &.{},
+    .parts = &.{.{
+        .part = "record_values#live.title",
+        .label = "Title",
+        .mode = "text",
+        .kind = "string",
+        .state = "theirs",
+        .values = &.{
+            .{
+                .side = "base",
+                .json = "\"Hello\"",
+                .text = "Hello",
+            },
+            .{
+                .side = "ours",
+                .json = "\"Hello\"",
+                .text = "Hello",
+            },
+            .{
+                .side = "theirs",
+                .json = "\"Yoga for beginners\"",
+                .text = "Yoga for beginners",
+            },
+        },
+    }},
 };
 
 pub const Settle = struct {
@@ -708,7 +742,7 @@ pub const Changes = struct {
         .to = "add-courses",
     };
     pub const example_out: Out = .{
-        .changes = &.{},
+        .changes = &.{example_change},
     };
     pub const field_docs: operation.Docs(In) = .{
         .from = "The base: " ++ side_doc,

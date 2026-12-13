@@ -21,7 +21,7 @@ pub const Vault = struct {
     name: []const u8,
     encrypted: Encrypted = .at_rest,
     /// End to end: the roles let into each such vault besides its members, as a field's
-    /// `.visibility` names who sees it (`publr.visibility.role("jobs.recruiter")`), and
+    /// `.visibility` names who sees it (`publr.visibility.role("jobs_recruiter")`), and
     /// administrators with them. Each role has a key pair of its own, its private half
     /// wrapped for each person holding the role; the vault's key is wrapped for the role.
     visibility: Visibility = .{},

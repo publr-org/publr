@@ -132,7 +132,15 @@ pub const Transition = struct {
         .to = "active",
     };
     pub const example_out: Out = .{
-        .access = example_row,
+        .access = .{
+            .id = example_row.id,
+            .record = example_row.record,
+            .who = example_row.who,
+            .status = "active",
+            .live = true,
+            .created_at = example_row.created_at,
+            .updated_at = example_row.updated_at,
+        },
     };
     pub const field_docs: operation.Docs(In) = .{
         .id = "The row's id",
@@ -348,7 +356,7 @@ pub const RuleChanged = struct {
         forgotten: u32,
     };
     pub const example: In = .{
-        .rule = "catalog.in_stock",
+        .rule = "restock.in_stock",
     };
     pub const example_out: Out = .{
         .forgotten = 12,

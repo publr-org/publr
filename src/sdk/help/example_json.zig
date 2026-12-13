@@ -4,9 +4,10 @@ const std = @import("std");
 
 pub const Error = error{WriteFailed};
 
-/// A value as JSON with only what it sets: a field holding its default, a null or an empty
-/// list is left out, as the caller may leave it out, so an example stays short enough to
-/// read. A type that writes its own JSON is written as it says.
+/// A value as JSON with only what it sets: a field holding its default (a null or an empty
+/// list with it) is left out, as the caller may leave it out, so an example stays short
+/// enough to read. A field with no default is always written: the caller has to. A type that
+/// writes its own JSON is written as it says.
 pub fn write_set(comptime value: anytype, json: *std.json.Stringify) Error!void {
     const Value = @TypeOf(value);
     const info = @typeInfo(Value);
@@ -39,8 +40,8 @@ pub fn write_set(comptime value: anytype, json: *std.json.Stringify) Error!void 
         const field = @field(value, field_name);
         const FieldType = fields.field_types[index];
         const default = comptime fields.field_attrs[index].defaultValue(FieldType);
-        const left_out = comptime unset(field) or
-            (default != null and same_value(default.?, field));
+        const left_out = comptime default != null and
+            (same_value(default.?, field) or (unset(default.?) and unset(field)));
 
         if (!left_out) {
             json.objectField(field_name) catch return error.WriteFailed;
@@ -65,7 +66,7 @@ fn same_value(comptime left: anytype, comptime right: @TypeOf(left)) bool {
     return std.meta.eql(left, right);
 }
 
-/// A null or an empty list: what the caller types by leaving the field out.
+/// A null or an empty list, wherever the list is.
 fn unset(comptime value: anytype) bool {
     const Value = @TypeOf(value);
 
@@ -133,6 +134,27 @@ test "an example keeps a value set to something other than its default" {
 
     try std.testing.expectEqualStrings(
         "{\"handle\":\"\",\"public\":true,\"note\":\"\",\"tags\":[\"a\"]}",
+        try written(value, &buffer),
+    );
+}
+
+test "a field with no default is written though its list is empty or its value null" {
+    const Definition = struct {
+        fields: []const Row,
+        kind: ?[]const u8,
+        tags: []const []const u8 = &.{"kept"},
+        note: ?[]const u8 = "kept",
+    };
+    var buffer: [256]u8 = undefined;
+    const value: Definition = .{
+        .fields = &.{},
+        .kind = null,
+        .tags = &.{},
+        .note = null,
+    };
+
+    try std.testing.expectEqualStrings(
+        "{\"fields\":[],\"kind\":null,\"tags\":[],\"note\":null}",
         try written(value, &buffer),
     );
 }

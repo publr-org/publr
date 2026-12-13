@@ -27,6 +27,8 @@ pub const guest_root_source =
 /// Every plugin under a folder, built for the sandbox by `publr plugin build` exactly as
 /// its users build it: the same source a native plugin has, its manifest in the module.
 pub const SandboxedPlugins = struct {
+    /// The Publr they are built with, for a folder of more.
+    publr: *std.Build.Step.Compile,
     names: []const []const u8,
     files: []const std.Build.LazyPath,
 
@@ -141,6 +143,7 @@ fn add_built(
     }
 
     return .{
+        .publr = publr,
         .names = names,
         .files = files,
     };

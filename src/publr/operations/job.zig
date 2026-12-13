@@ -170,8 +170,9 @@ pub const Run = struct {
     };
     pub const Out = struct {};
     pub const example: In = .{
-        .job = "weather.refresh",
-        .fetched = "forecast.json",
+        .job = "courier.deliver",
+        .input = .example_of("{\"url\":\"https://api.example.com/orders\"}"),
+        .fetched = "answers.json",
     };
     pub const example_out: Out = .{};
     pub const field_docs: operation.Docs(In) = .{

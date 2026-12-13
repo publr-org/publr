@@ -3,11 +3,13 @@ const core = @import("p");
 const command = @import("parity/command.zig");
 const shape = core.sdk.testing.shape;
 const world = @import("parity/world.zig");
+const needs = @import("parity/needs.zig");
+const copies = @import("parity/copies.zig");
 
 const SDK = core.registry.SDK;
 const operation = core.sdk.operation;
 
-const output_bytes_max: u32 = 256 << 10;
+const output_bytes_max: u32 = 1 << 20;
 const argv_max: u32 = command.args_max + 1;
 
 /// Runs the example every `--help` prints, against a database holding what it names, and
@@ -20,11 +22,15 @@ pub fn main(init: std.process.Init) !u8 {
 
     const binary_arg = iterator.next() orelse return error.MissingBinaryPath;
     const work_dir = iterator.next() orelse return error.MissingWorkDir;
+    // `zig build parity -- merge.`: only the operations whose names hold it.
+    const wanted = iterator.next() orelse "";
     const arena = init.arena.allocator();
     const binary = try std.Io.Dir.cwd().realPathFileAlloc(init.io, binary_arg, arena);
 
     std.debug.assert(std.fs.path.isAbsolute(binary));
     std.debug.assert(std.fs.path.isAbsolute(work_dir));
+
+    try check_skips();
 
     try std.Io.Dir.cwd().deleteTree(init.io, work_dir);
     try std.Io.Dir.cwd().createDirPath(init.io, work_dir);
@@ -33,7 +39,7 @@ pub fn main(init: std.process.Init) !u8 {
     var failed: u32 = 0;
 
     // Each operation's name is compared with each skip at comptime, a byte at a time.
-    @setEvalBranchQuota(SDK.operations.len * (skips.len + examples_unchecked.len + 2) * 64 * 2);
+    @setEvalBranchQuota(SDK.operations.len * (skips.len + 2) * 64 * 2);
 
     inline for (SDK.operations) |Operation| {
         // Building a plugin needs the compiler, which the fixture binary does not carry;
@@ -49,22 +55,25 @@ pub fn main(init: std.process.Init) !u8 {
             continue;
         }
 
-        // Every operation is checked, so one run names every example that does not hold.
-        const checking = check(init, binary, work_dir, Operation);
-        const held = if (checking) |_| true else |err| switch (err) {
-            error.ParityFailed => false,
-            else => return err,
-        };
-
-        if (held) {
-            checked += 1;
-        } else {
-            failed += 1;
+        if (std.mem.indexOf(u8, Operation.name, wanted) != null) {
+            // Every one is checked, so one run names every example that does not hold.
+            if (check(init, binary, work_dir, Operation)) |_| {
+                checked += 1;
+            } else |err| switch (err) {
+                error.ParityFailed => failed += 1,
+                else => return err,
+            }
         }
     }
 
     if (failed > 0) {
         std.debug.print("parity: {d} examples did not hold\n", .{failed});
+
+        return error.ParityFailed;
+    }
+
+    if (checked == 0) {
+        std.debug.print("parity: no operation's name holds {s}\n", .{wanted});
 
         return error.ParityFailed;
     }
@@ -160,93 +169,29 @@ const skips = [_][]const u8{
     "money.read",
 };
 
-/// Examples whose answer parity's world cannot give yet, unchecked since the 0.10.0 release
-/// (2026-12-11): most name a branch, merge, approval, vault, work item, access row, connection
-/// or setting the world does not create, and the rest drifted from their `example_out` or
-/// input. Each needs the world to hold what it names, or its example corrected; then it comes
-/// off this list.
-const examples_unchecked = [_][]const u8{
-    "access.list",
-    "access.remove",
-    "access.rule_changed",
-    "access.transition",
-    "approval.approve",
-    "approval.get",
-    "approval.list",
-    "approval.refuse",
-    "approval.sessions",
-    "approval.set_mode",
-    "approval.take_back",
-    "apps.load",
-    "branch.delete",
-    "branch.locate",
-    "branch.open",
-    "branch.stop",
-    "branch.switch",
-    "branch.update",
-    "connection.finish",
-    "connection.list",
-    "connection.remove",
-    "connection.start",
-    "content_type.validate",
-    "custom_fields.create",
-    "encryption.decrypt",
-    "encryption.encrypt",
-    "identity.ask",
-    "identity.sign_in_link",
-    "identity.use_link",
-    "job.run",
-    "media.take",
-    "merge.accept",
-    "merge.affected",
-    "merge.changes",
-    "merge.compare",
-    "merge.inspect",
-    "merge.inspect_unit",
-    "merge.mark",
-    "merge.pull",
-    "merge.resolve_unit",
-    "merge.review",
-    "merge.settle",
-    "merge.status",
-    "merge.write",
-    "notification.now",
-    "plugin.module",
-    "plugin.translations",
-    "preset.apply",
-    "record.take_sealed",
-    "settings.get",
-    "settings.list",
-    "settings.remove",
-    "settings.save",
-    "site_script.approve",
-    "site_script.list",
-    "site_script.pages",
-    "site_script.set",
-    "taxonomy.validate",
-    "vault.forget_my_key",
-    "vault.let_in",
-    "vault.let_in_role",
-    "vault.list",
-    "vault.members",
-    "vault.my_key",
-    "vault.public_keys",
-    "vault.remove_member",
-    "vault.role_keys",
-    "vault.role_vaults",
-    "vault.rotate_role",
-    "vault.set_role_key",
-    "work.fail",
-    "work.finish",
-    "work.get",
-    "work.list",
-    "work.step",
-};
+/// Refuses a skip naming an operation that is gone.
+fn check_skips() !void {
+    comptime std.debug.assert(SDK.operations.len > 0);
+
+    for (skips) |skip| {
+        const known = inline for (SDK.operations) |Operation| {
+            if (std.mem.eql(u8, Operation.name, skip)) {
+                break true;
+            }
+        } else false;
+
+        if (!known) {
+            std.debug.print("parity: no operation {s}: take it off the skips\n", .{skip});
+
+            return error.ParityFailed;
+        }
+    }
+}
 
 fn skipped(comptime name: []const u8) bool {
     comptime std.debug.assert(name.len > 0);
 
-    for (skips ++ examples_unchecked) |skip| {
+    for (skips) |skip| {
         if (std.mem.eql(u8, skip, name)) {
             return true;
         }
@@ -269,9 +214,24 @@ fn check(
 
     try std.Io.Dir.cwd().createDirPath(init.io, dir);
 
+    const site: copies.Site = .{
+        .init = init,
+        .binary = binary,
+        .dir = dir,
+    };
+
     if (comptime !std.mem.eql(u8, Operation.name, "project.init")) {
-        try seed(init, dir);
+        make_site(site, Operation.name) catch |err| {
+            return fail(Operation, "its site could not be made", @errorName(err));
+        };
     }
+
+    defer copies.stop(site, Operation.name) catch |err| {
+        std.debug.print("parity: {s}: its branch still runs: {t}\n", .{ Operation.name, err });
+    };
+
+    var serving = try copies.serve(site, Operation.name);
+    defer if (serving) |*child| child.kill(init.io);
 
     const namespace = comptime operation.namespace(Operation.name);
     const verb = comptime operation.verb(Operation.name);
@@ -279,7 +239,8 @@ fn check(
 
     var storage: [command.args_max][]const u8 = undefined;
     const printed = try command.parse(help, &storage);
-    const printed_answer = try run_example(init, binary, dir, printed, Operation);
+    const folder_run = try std.fs.path.join(arena, &.{ dir, copies.folder_of(Operation.name) });
+    const printed_answer = try run_example(init, binary, folder_run, printed, Operation);
     // An operation answering a page at a time prints each page the command walked as its
     // own object: the first is compared.
     const page_end = std.mem.indexOf(u8, printed_answer, "\n}\n{");
@@ -317,7 +278,52 @@ fn run_example(
     return capture(init, binary, dir, arguments, Operation);
 }
 
-fn seed(init: std.process.Init, dir: []const u8) !void {
+/// One operation's site: the world, what its example names beside it, and the branches and
+/// merge states of its own.
+fn make_site(site: copies.Site, name: []const u8) !void {
+    std.debug.assert(name.len > 0);
+
+    try in_site(site.init, site.dir, Fill{
+        .name = name,
+    });
+
+    const renamed = try copies.prepare(site, name);
+
+    if (renamed.len > 0) {
+        try in_site(site.init, site.dir, Rename{
+            .states = renamed,
+        });
+    }
+}
+
+/// The whole world, then what one operation's example needs beside it.
+const Fill = struct {
+    name: []const u8,
+
+    fn run(filling: Fill, ctx: *core.sdk.Ctx, dir: []const u8) !void {
+        std.debug.assert(filling.name.len > 0);
+
+        try world.upload_plugins(ctx.io, dir);
+        try world.fill(ctx, dir);
+        try needs.fill(ctx, dir, filling.name);
+    }
+};
+
+/// Merge states kept under the hashes the examples print.
+const Rename = struct {
+    states: []const copies.Renamed,
+
+    fn run(renaming: Rename, ctx: *core.sdk.Ctx, _: []const u8) !void {
+        std.debug.assert(renaming.states.len > 0);
+
+        for (renaming.states) |state| {
+            try needs.rename_state(ctx, state.printed, state.made);
+        }
+    }
+};
+
+/// Runs `stage` on one operation's site, its database opened in this process.
+fn in_site(init: std.process.Init, dir: []const u8, stage: anytype) !void {
     const db_path = try std.fs.path.joinZ(init.arena.allocator(), &.{ dir, "data", "publr.db" });
 
     std.debug.assert(std.fs.path.isAbsolute(db_path));
@@ -344,8 +350,7 @@ fn seed(init: std.process.Init, dir: []const u8) !void {
     ctx.sandboxed_plugins = application.sandboxed();
     ctx.files = application.files_of();
 
-    try world.upload_plugins(init.io, dir);
-    try world.fill(&ctx, dir);
+    try stage.run(&ctx, dir);
 }
 
 fn capture(
@@ -425,6 +430,8 @@ fn folder(comptime name: []const u8) []const u8 {
 }
 
 test {
+    std.testing.refAllDecls(needs);
+    std.testing.refAllDecls(copies);
     std.testing.refAllDecls(command);
     std.testing.refAllDecls(shape);
 }

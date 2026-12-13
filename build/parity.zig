@@ -3,6 +3,8 @@ const repository = @import("repository.zig");
 const core = @import("core.zig");
 const sandboxed_plugins = @import("sandboxed_plugins.zig");
 
+const own_dir = "scripts/parity/plugins";
+
 /// Parity over the fixture build: core's operations, whatever the project compiles in.
 pub fn add_check(
     builder: *std.Build,
@@ -24,6 +26,7 @@ pub fn add_check(
 
     run.addArtifactArg(exe);
     run.addArg(repository.path(builder, ".zig-cache/parity"));
+    run.addPassthruArgs();
     run.has_side_effects = true;
     // The official plugins listed from a fixture, never the plugin server: no network.
     run.setEnvironmentVariable(
@@ -31,7 +34,7 @@ pub fn add_check(
         repository.path(builder, "scripts/parity/catalog"),
     );
 
-    std.debug.assert(run.argv.items.len == 3);
+    std.debug.assert(run.argv.items.len >= 3);
 
     return &run.step;
 }
@@ -61,11 +64,15 @@ fn entry(
     std.debug.assert(fixture_plugins.names.len == fixture_plugins.files.len);
 
     const module = core.add_entry(builder, "scripts/parity.zig", library);
+    // What only an example names, kept from every other check that installs the fixtures.
+    const own = sandboxed_plugins.add(builder, fixture_plugins.publr, own_dir);
 
-    for (fixture_plugins.names, fixture_plugins.files) |name, file| {
-        module.addAnonymousImport(builder.fmt("sandboxed_plugin_{s}", .{name}), .{
-            .root_source_file = file,
-        });
+    for ([_]sandboxed_plugins.SandboxedPlugins{ fixture_plugins, own }) |built| {
+        for (built.names, built.files) |name, file| {
+            module.addAnonymousImport(builder.fmt("sandboxed_plugin_{s}", .{name}), .{
+                .root_source_file = file,
+            });
+        }
     }
 
     return module;

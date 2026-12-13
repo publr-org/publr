@@ -3,6 +3,7 @@
 //! A second plugin only ever installed that sends to the supplier supplier does: a secret
 //! is named under its plugin, so it declares RESTOCK_SUPPLIER_KEY of its own, set apart
 //! from supplier's SUPPLIER_API_KEY.
+//! Its access rule opens what it has in stock, whoever reads.
 const std = @import("std");
 const publr = @import("publr");
 
@@ -72,6 +73,27 @@ fn send(ctx: *publr.QueueCtx, in: AskIn) publr.Error!void {
     ctx.log(.info, "Answered: {d}", .{answer.status});
 }
 
+/// Opens the records in stock
+///
+/// The answer to the rule `restock.in_stock`: everything asked about is in stock here.
+///
+/// Example:
+///   in: { "rule": "restock.in_stock", "ids": ["a1b2c3d4e5f60718293a4b5c"] }
+///   out: { "open": ["a1b2c3d4e5f60718293a4b5c"] }
+pub const InStock = publr.operation.define(publr.access.Asked, publr.access.Opened, .{
+    .name = "in_stock",
+    .kind = .read,
+    .run = in_stock,
+});
+
+fn in_stock(ctx: *publr.Ctx, in: publr.access.Asked) publr.Error!publr.access.Opened {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    return .{
+        .open = in.ids,
+    };
+}
+
 /// Secrets this plugin uses; an administrator fills them in.
 const Secrets = struct {
     /// Supplier API key
@@ -81,7 +103,12 @@ const Secrets = struct {
 };
 
 pub const plugin = publr.plugin.define(manifest, .{
-    .operations = &.{Ask},
+    .operations = &.{ Ask, InStock },
+    .access_rules = .{.{
+        .name = "in_stock",
+        .kind = .static,
+        .operation = "in_stock",
+    }},
     .jobs = &.{Send},
     .secrets = Secrets,
     .permissions = &.{.{

@@ -30,11 +30,11 @@ pub const Module = struct {
         more: bool = false,
     };
     pub const example: In = .{
-        .name = "orders",
+        .name = "greeter",
     };
     pub const example_out: Out = .{
-        .name = "orders",
-        .version = "1.2.0",
+        .name = "greeter",
+        .version = "0.1.0",
         .size = 4,
         .offset = 0,
         .data = "AGFzbQ==",

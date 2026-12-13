@@ -409,11 +409,11 @@ pub const RoleKeys = struct {
         waiting: []const Waiting,
     };
     pub const example: In = .{
-        .vault = "jobs.applications",
+        .vault = "recruiting.applications",
     };
     pub const example_out: Out = .{
         .roles = &.{.{
-            .role = "jobs.recruiter",
+            .role = "recruiting_recruiter",
             .public_key = "BEx3…",
             .wrapped = "BBq9…",
             .holds = true,
@@ -453,7 +453,7 @@ pub const SetRoleKey = struct {
         made: bool,
     };
     pub const example: In = .{
-        .role = "jobs.recruiter",
+        .role = "recruiting_recruiter",
         .public_key = "BEx3…",
         .wrapped = "BBq9…",
         .key = "5f1c0a9e2b7d4c3a8e6f1b2c3d4e5f60",
@@ -491,7 +491,7 @@ pub const LetInRole = struct {
         given: u32,
     };
     pub const example: In = .{
-        .role = "jobs.recruiter",
+        .role = "recruiting_recruiter",
         .wraps = &.{.{
             .user = "0190a1b2c3d40001a1b2c3d4",
             .key = "5f1c0a9e2b7d4c3a8e6f1b2c3d4e5f60",
@@ -543,11 +543,11 @@ pub const RoleVaults = struct {
         next_public_key: []const u8 = "",
     };
     pub const example: In = .{
-        .role = "jobs.recruiter",
+        .role = "recruiting_recruiter",
     };
     pub const example_out: Out = .{
         .vaults = &.{.{
-            .vault = "jobs.applications",
+            .vault = "recruiting.applications",
             .instance = "0190a1b2c3d40002a1b2c3d4",
             .wrapped = "BBq9…",
         }},
@@ -597,7 +597,7 @@ pub const RotateRole = struct {
         done: bool,
     };
     pub const example: In = .{
-        .role = "jobs.recruiter",
+        .role = "recruiting_recruiter",
         .public_key = "BEx3…",
         .copies = &.{.{
             .user = "0190a1b2c3d40001a1b2c3d4",
@@ -605,7 +605,7 @@ pub const RotateRole = struct {
             .wrapped = "BBq9…",
         }},
         .vaults = &.{.{
-            .vault = "jobs.applications",
+            .vault = "recruiting.applications",
             .instance = "0190a1b2c3d40002a1b2c3d4",
             .wrapped = "BBq9…",
         }},

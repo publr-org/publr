@@ -26,7 +26,7 @@ pub const Ask = struct {
         value: []const u8,
     };
     pub const example: In = .{
-        .provider = "magic_link",
+        .provider = "doorman_link",
         .value = "ada@example.com",
         .origin = "https://example.com",
         .next = "/account",
@@ -67,12 +67,12 @@ pub const SignInLink = struct {
         expires_at: i64,
     };
     pub const example: In = .{
-        .provider = "environments",
+        .provider = "doorman_link",
         .value = "ada@example.com",
     };
     pub const example_out: Out = .{
         .code = "Xb3k9Qe0v1sR7mPq2LzT5yNw8HcJd4FgA6oUiE_K-Rs",
-        .path = "/auth/environments/callback?code=Xb3k9Qe0v1sR7mPq2LzT5yNw8HcJd4FgA6oUiE_K-Rs",
+        .path = "/auth/doorman_link/callback?code=Xb3k9Qe0v1sR7mPq2LzT5yNw8HcJd4FgA6oUiE_K-Rs",
         .expires_at = 1792232000000,
     };
     pub const field_docs: operation.Docs(In) = .{
@@ -104,7 +104,7 @@ pub const UseLink = struct {
         asked: bool,
     };
     pub const example: In = .{
-        .provider = "magic_link",
+        .provider = "doorman_link",
         .code = "Xb3k9Qe0v1sR7mPq2LzT5yNw8HcJd4FgA6oUiE_K-Rs",
     };
     pub const example_out: Out = .{

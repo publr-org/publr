@@ -5,14 +5,14 @@ const operation = @import("../operation.zig");
 pub const Listed = @import("../model/connection.zig").Listed;
 
 const example_listed: Listed = .{
-    .plugin = "booking",
-    .name = "google",
-    .secret = "GOOGLE_TOKEN",
-    .label = "Google Calendar",
+    .plugin = "calendar",
+    .name = "calendar",
+    .secret = "CALENDAR_TOKEN",
+    .label = "Calendar",
     .status = "connected",
-    .start = "/auth/booking/google",
-    .return_path = "/auth/booking/google/back",
-    .client_id = "GOOGLE_CLIENT_ID",
+    .start = "/auth/calendar/calendar",
+    .return_path = "/auth/calendar/calendar/back",
+    .client_id = "CALENDAR_CLIENT_ID",
     .ready = true,
     .updated_at = 1789650000000,
 };
@@ -50,7 +50,7 @@ pub const List = struct {
         connections: []const Listed,
     };
     pub const example: In = .{
-        .plugin = "booking",
+        .plugin = "calendar",
     };
     pub const example_out: Out = .{
         .connections = &.{example_listed},
@@ -81,14 +81,14 @@ pub const Start = struct {
         url: []const u8,
     };
     pub const example: In = .{
-        .plugin = "booking",
-        .name = "google",
-        .return_url = "https://admin.example.com/auth/booking/google/back",
+        .plugin = "calendar",
+        .name = "calendar",
+        .return_url = "https://admin.example.com/auth/calendar/calendar/back",
         .state = "0123456789abcdef01234567",
         .code_challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
     };
     pub const example_out: Out = .{
-        .url = "https://accounts.google.com/o/oauth2/v2/auth?response_type=code",
+        .url = "http://localhost:47613/authorize?response_type=code",
     };
     pub const field_docs: operation.Docs(In) = .{
         .plugin = "The plugin that declares the connection",
@@ -117,11 +117,11 @@ pub const Finish = struct {
     };
     pub const Out = Listed;
     pub const example: In = .{
-        .plugin = "booking",
-        .name = "google",
+        .plugin = "calendar",
+        .name = "calendar",
         .code = "4/0AbC",
         .verifier = "0123456789abcdef0123456789abcdef0123456789abcdef",
-        .return_url = "https://admin.example.com/auth/booking/google/back",
+        .return_url = "https://admin.example.com/auth/calendar/calendar/back",
     };
     pub const example_out: Out = example_listed;
     pub const field_docs: operation.Docs(In) = .{
@@ -149,8 +149,8 @@ pub const Remove = struct {
         removed: bool,
     };
     pub const example: In = .{
-        .plugin = "booking",
-        .name = "google",
+        .plugin = "calendar",
+        .name = "calendar",
     };
     pub const example_out: Out = .{
         .removed = true,

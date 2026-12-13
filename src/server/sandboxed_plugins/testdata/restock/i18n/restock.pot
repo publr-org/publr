@@ -13,7 +13,7 @@ msgid "Restocks from the same supplier, with a key of its own."
 msgstr ""
 
 #: main.zig
-msgid "A second plugin only ever installed that sends to the supplier supplier does: a secret\nis named under its plugin, so it declares RESTOCK_SUPPLIER_KEY of its own, set apart\nfrom supplier's SUPPLIER_API_KEY."
+msgid "A second plugin only ever installed that sends to the supplier supplier does: a secret\nis named under its plugin, so it declares RESTOCK_SUPPLIER_KEY of its own, set apart\nfrom supplier's SUPPLIER_API_KEY.\nIts access rule opens what it has in stock, whoever reads."
 msgstr ""
 
 #: main.zig
@@ -30,6 +30,10 @@ msgstr ""
 
 #: main.zig
 msgid "Sends the GET with the key; what it answered, or why it did not go, is logged."
+msgstr ""
+
+#: main.zig
+msgid "Opens the records in stock"
 msgstr ""
 
 #: main.zig

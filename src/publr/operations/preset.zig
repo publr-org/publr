@@ -137,8 +137,8 @@ pub const Apply = struct {
     pub const example_out: Out = .{
         .app = "www",
         .path = "/",
-        .plugins = &.{},
-        .asked = "",
+        .plugins = &.{"pages"},
+        .asked = "5f1c0a9e2b7d4c3a8e6f1b2c",
         .steps = &.{"Open your site and look at the starting page"},
         .message = "This Publr project was just set up as a website: …",
     };

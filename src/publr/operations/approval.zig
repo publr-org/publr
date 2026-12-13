@@ -2,6 +2,7 @@
 //! device (an agent) grants a plugin's low and medium requests it picks; a high one (reading
 //! sensitive data, managing users, private files...) goes on the device's waiting approval
 //! for its person, who allows all of it or none, as themselves.
+const std = @import("std");
 const operation = @import("../operation.zig");
 
 pub const namespace: operation.Namespace = .{
@@ -59,11 +60,34 @@ pub const example_summary: Summary = .{
 
 pub const example_item: Item = .{
     .position = 1,
-    .plugin = "clinic_reports",
-    .key = "users.read",
-    .sentence = "Read every account: names, emails, roles",
+    .plugin = "courier",
+    .key = "http.fetch",
+    .sentence = "Send requests to api.example.com",
     .state = "waiting",
+    .reason = "Sends the requests it is asked to",
+    .reaches = "api.example.com",
 };
+
+/// The example approval once Ada decided it: `state`, with its one item `item_state`.
+fn decided(comptime state: []const u8, comptime item_state: []const u8) Get.Out {
+    comptime std.debug.assert(state.len > 0);
+
+    comptime var summary = example_summary;
+    comptime var item = example_item;
+
+    summary.state = state;
+    summary.decided_by = "0190a1b2c3d40002a1b2c3d4";
+    summary.decided_at = 1789650060000;
+    item.state = item_state;
+
+    const items = [_]Item{item};
+
+    return .{
+        .approval = summary,
+        .items = &items,
+        .path = Get.example_out.path,
+    };
+}
 
 pub const List = struct {
     pub const name = "approval.list";
@@ -156,7 +180,7 @@ pub const Approve = struct {
     pub const example: In = .{
         .id = example_summary.id,
     };
-    pub const example_out: Out = Get.example_out;
+    pub const example_out: Out = decided("approved", "granted");
     pub const field_docs: operation.Docs(In) = .{
         .id = "The approval's id",
         .plugins = "The plugins allowed, by name; the others' requests are refused. " ++
@@ -180,7 +204,7 @@ pub const Refuse = struct {
     pub const example: In = .{
         .id = example_summary.id,
     };
-    pub const example_out: Out = Get.example_out;
+    pub const example_out: Out = decided("refused", "refused");
     pub const field_docs: operation.Docs(In) = .{
         .id = "The approval's id",
     };

@@ -64,15 +64,23 @@ pub const List = struct {
         scripts: []const Shown,
     };
     pub const example: In = .{
-        .plugin = "pixels",
+        .plugin = "sampler",
     };
     pub const example_out: Out = .{
         .scripts = &.{.{
             .name = "pixel",
             .reason = "Counts page views for ads",
-            .src = "https://connect.example.net/pixel.js",
+            .src = "https://cdn.sampler.example/pixel.js?account={account}",
             .file_bytes = 0,
             .approved = false,
+            .ready = false,
+            .settings = &.{.{
+                .name = "account",
+                .label = "Account ID",
+                .help = "",
+                .required = true,
+                .value = "",
+            }},
         }},
     };
     pub const field_docs: operation.Docs(In) = .{
@@ -111,11 +119,11 @@ pub const Set = struct {
         ready: bool,
     };
     pub const example: In = .{
-        .plugin = "gtm",
-        .script = "gtm",
+        .plugin = "sampler",
+        .script = "pixel",
         .values = &.{.{
-            .name = "container",
-            .value = "GTM-ABC123",
+            .name = "account",
+            .value = "AC-1234",
         }},
     };
     pub const example_out: Out = .{
@@ -160,7 +168,7 @@ pub const Pages = struct {
         next: []const u8,
     };
     pub const example: In = .{
-        .plugin = "pixels",
+        .plugin = "sampler",
         .script = "pixel",
     };
     pub const example_out: Out = .{
@@ -199,7 +207,7 @@ pub const Approve = struct {
         approved: bool,
     };
     pub const example: In = .{
-        .plugin = "pixels",
+        .plugin = "sampler",
         .script = "pixel",
     };
     pub const example_out: Out = .{
@@ -225,7 +233,7 @@ pub const Revoke = struct {
     pub const In = Approve.In;
     pub const Out = Approve.Out;
     pub const example: In = .{
-        .plugin = "pixels",
+        .plugin = "sampler",
         .script = "pixel",
     };
     pub const example_out: Out = .{
