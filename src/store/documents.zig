@@ -21,6 +21,8 @@ pub const Order = list_module.Order;
 pub const Filter = list_module.Filter;
 pub const Operator = list_module.Operator;
 pub const Sort = list_module.Sort;
+pub const then_max = list_module.then_max;
+pub const filters_max = list_module.filters_max;
 pub const Author = list_module.Author;
 pub const Query = list_module.Query;
 pub const SearchLookup = list_module.SearchLookup;
@@ -61,6 +63,8 @@ pub fn Store(comptime tables: tables_module.Tables) type {
         pub const list = List.list;
         pub const list_kept = List.list_kept;
         pub const count = List.count;
+        pub const ids_of = List.ids_of;
+        pub const count_at_once = List.count_at_once;
         pub const gather = List.gather;
         pub const gathered = List.gathered;
         pub const release = List.release;
@@ -419,9 +423,11 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             std.debug.assert(type_id.len > 0);
             std.debug.assert(connection.transaction_depth <= 8);
 
-            var select = try connection.prepare(
-                "SELECT count(*) FROM " ++ table ++ " WHERE type_id = ?1",
-            );
+            var select = if (comptime std.mem.eql(u8, table, "records"))
+                try connection.prepare("SELECT coalesce(sum(n), 0) FROM record_statuses " ++
+                    "WHERE type_id = ?1")
+            else
+                try connection.prepare("SELECT count(*) FROM " ++ table ++ " WHERE type_id = ?1");
             defer select.finalize();
 
             try select.bind_text(1, type_id);
@@ -436,10 +442,12 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             std.debug.assert(type_id.len > 0);
             std.debug.assert(connection.transaction_depth <= 8);
 
-            var select = try connection.prepare(
-                "SELECT count(*) FROM " ++ table ++
-                    " WHERE type_id = ?1 AND status != 'trashed'",
-            );
+            var select = if (comptime std.mem.eql(u8, table, "records"))
+                try connection.prepare("SELECT coalesce(sum(n), 0) FROM record_statuses " ++
+                    "WHERE type_id = ?1 AND status != 'trashed'")
+            else
+                try connection.prepare("SELECT count(*) FROM " ++ table ++
+                    " WHERE type_id = ?1 AND status != 'trashed'");
             defer select.finalize();
 
             try select.bind_text(1, type_id);

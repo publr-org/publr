@@ -82,6 +82,28 @@ pub fn in_clear(ctx: *Ctx, def: Def, field: model.field.Def) bool {
     return kind.storage == .ref;
 }
 
+/// Whether the values of a type's field are sealed, all or some of them: what nothing is ever
+/// put in order by. Not a reference, nor what a type in a vault keeps plain.
+pub fn seals(ctx: *Ctx, def: Def, field: model.field.Def) bool {
+    std.debug.assert(def.handle.len > 0);
+    std.debug.assert(field.name.len > 0);
+
+    if (def.kind == .media) {
+        return false;
+    }
+
+    const kind = @import("../../model/kinds.zig").find(registry.kinds(ctx), field.kind);
+
+    if (kind != null and kind.?.storage == .ref) {
+        return false;
+    }
+
+    const plain = std.mem.eql(u8, field.name, def.title_field) or
+        std.mem.eql(u8, field.name, "slug");
+
+    return field.encrypted or (!plain and (def.vault != null or ruled(def)));
+}
+
 /// The vault a type's values are sealed in at rest; null for a type in clear, and for a media
 /// type, whose files are what its vault seals (`operations/media`), not its record's values.
 fn vault_of(def: Def) ?@import("../../publr/model/vault.zig").Vault {

@@ -1161,6 +1161,9 @@ test "query: a page in a field's order is read from the store's index, the same 
         "_createdAt desc",
         "_updatedAt",
         "_id desc",
+        "views desc, title",
+        "views, _createdAt desc",
+        "status, title desc",
     };
     const filters = [_][]const u8{
         "_type == \"book\"",
@@ -1168,6 +1171,13 @@ test "query: a page in a field's order is read from the store's index, the same 
         "_type == \"book\" && views > 5",
         "_type == \"book\" && title != \"Tie\"",
         "_type == \"book\" && views > 25",
+        "_type == \"book\" && views == 10",
+        "_type == \"book\" && 11 >= views && title >= \"T\"",
+        "_type == \"book\" && title in [\"Tie\", \"Zed\", \"None\"]",
+        "_type == \"book\" && (title == \"Zed\" || views < 11)",
+        "_type == \"book\" && _createdAt > \"2001-01-01\" && _createdAt <= now()",
+        "_type in [\"book\", \"author\"]",
+        "defined(title)",
     };
     const windows = [_][]const u8{
         "[0...2]", "[1...4]", "[0..20]",   "[3]",
@@ -1276,4 +1286,45 @@ test "query: a page in a field's order is read from the store's index, the same 
     try std.testing.expectEqualStrings(
         \\[{"title":"Unread"},{"title":"Second"},{"title":"Zed"}]
     , try first.result.to_text(std.heap.page_allocator));
+}
+
+test "query: a field that varies by language is ordered by its main value, as sorting all" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+
+    _ = try SDK.dispatch(&admin, types.Create, .{
+        .definition = .{
+            .handle = "poster",
+            .name = "Poster",
+            .public = true,
+            .fields = &.{.{
+                .name = "title",
+                .label = "Title",
+                .kind = "string",
+                .dimensions = &.{"language"},
+            }},
+        },
+    });
+
+    for ([_][]const u8{
+        "{\"title\":\"Cup\",\"title@language=pl\":\"Ala\"}",
+        "{\"title\":\"Ant\",\"title@language=pl\":\"Zoo\"}",
+        "{\"title\":\"Bee\",\"title@language=pl\":\"Kot\"}",
+    }) |document| {
+        _ = try create(&admin, "poster", document, "published");
+    }
+
+    var visitor = library.harness.ctx(.anonymous);
+    const windowed = try ask(&visitor, "*[_type == \"poster\"] | order(title)[0...2].title");
+    const sorted = try ask(&visitor, "(*[_type == \"poster\"] | order(title))[0...2].title");
+    const page = std.heap.page_allocator;
+
+    try std.testing.expectEqualStrings("[\"Ant\",\"Bee\"]", try windowed.result.to_text(page));
+    try std.testing.expectEqualStrings(
+        try sorted.result.to_text(page),
+        try windowed.result.to_text(page),
+    );
 }

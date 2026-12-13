@@ -235,6 +235,21 @@ fn check(ctx: *Ctx, manifest: *const sandboxed_plugin.Manifest) Error!void {
     }
 
     try queries_read(ctx, name, manifest.queries);
+
+    // A plugin that slows a site down as it grows is not added to one.
+    for (manifest.queries) |query| {
+        if (query.text.len == 0 or query.grows.len > 0) {
+            continue;
+        }
+
+        const grows = try groq.growth.problem_of(ctx.arena, query.text) orelse continue;
+
+        return refuse_manifest(ctx, name, try std.fmt.allocPrint(
+            ctx.arena,
+            "the query at {s}:{d}: {s}",
+            .{ query.path, query.line, grows },
+        ));
+    }
 }
 
 /// The module is refused, `why` in plain words.

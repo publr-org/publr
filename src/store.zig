@@ -3,6 +3,7 @@
 //! `records`/`terms`, `values`/`term_values` and `content_types`/`taxonomies` name the
 //! tables.
 
+pub const filled_site = @import("store/filled_site.zig");
 pub const field_groups = @import("store/field_groups.zig");
 pub const tables = @import("store/tables.zig");
 pub const definitions = @import("store/definitions.zig");
@@ -50,11 +51,13 @@ pub const removals = @import("store/removals.zig");
 pub const trash_copy = @import("store/trash_copy.zig");
 pub const stored_rows = @import("store/stored_rows.zig");
 pub const trash = @import("store/trash.zig");
+pub const health_cases = @import("store/health_cases.zig");
 pub const health_kept = @import("store/health_kept.zig");
 pub const secrets = @import("store/secrets.zig");
 pub const vaults = @import("store/vaults.zig");
 pub const approvals = @import("store/approvals.zig");
 pub const connections = @import("store/connections.zig");
+pub const internal_fields = @import("store/internal_fields.zig");
 pub const internal_records = @import("store/internal_records.zig");
 pub const activity = @import("store/activity.zig");
 pub const errors = @import("store/errors.zig");

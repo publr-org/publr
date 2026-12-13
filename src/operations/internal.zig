@@ -1389,6 +1389,148 @@ test "internal records in GROQ: the plugin's own, in its app, and nobody else's"
     try std.testing.expectError(error.Denied, person);
 }
 
+test "a query over internal records found by their values answers as reading every one does" {
+    var project: Project = undefined;
+    try project.init();
+    defer project.deinit();
+
+    const Query = @import("record.zig").Query;
+    const scope: records.Scope = .{
+        .plugin = "greeter",
+        .app = "",
+        .kind = "visit",
+    };
+    var greeter = project.ctx(.anonymous);
+
+    greeter.plugin = "greeter";
+
+    // Ties, kinds mixed in one field, values missing, null or no single value, and a text
+    // too long to be kept in order.
+    const long: [300]u8 = @splat('x');
+    const extras = [_][]const u8{
+        "\"seen\":true",  "\"seen\":false", "\"seen\":null", "\"seen\":[1]",
+        "\"seen\":\"a\"", "\"seen\":7",     "\"other\":1",
+    };
+
+    for (0..90) |made| {
+        var id_buffer: [24]u8 = undefined;
+        var document_buffer: [512]u8 = undefined;
+        const id = try std.fmt.bufPrint(&id_buffer, "{x:0>24}", .{(made * 37) % 90 + 1});
+        const document = try std.fmt.bufPrint(
+            &document_buffer,
+            "{{\"name\":\"Guest no.{d} {s}\",\"count\":{d}.5,{s},\"note\":\"{s}\"}}",
+            .{
+                made % 12,                      if (made % 3 == 0) "Ada" else "bob",
+                made % 7,                       extras[made % extras.len],
+                if (made == 40) &long else "n",
+            },
+        );
+
+        try records.insert_as(project.harness.ctx(.system).db, scope, id, document, @intCast(
+            1_000 * (made % 4) + 500 * (made % 2),
+        ));
+    }
+
+    // One changed and one deleted: what is found moves with them.
+    const connection = project.harness.ctx(.system).db;
+
+    const rewritten = "000000000000000000000005";
+
+    _ = try records.update(connection, scope, rewritten, "{\"count\":99}", null, 9);
+    _ = try records.delete(connection, scope, "000000000000000000000006");
+
+    const filters = [_][]const u8{
+        "",
+        " && count == 3.5",
+        " && count > 4",
+        " && 2 >= count && seen == true",
+        " && count in [1.5, 2.5]",
+        " && seen == \"a\"",
+        " && name match \"no1* ada\"",
+        " && (count == 99 || name match \"ada\")",
+        " && (\"\" == \"\" || name match \"ada\")",
+        " && (\"a\" == \"\" || count == 0.5)",
+        " && _createdAt > \"1970-01-01T00:00:02Z\"",
+        " && defined(seen)",
+        " && note == \"n\"",
+    };
+    const orders = [_][]const u8{
+        "",
+        " | order(count)",
+        " | order(count desc)",
+        " | order(seen)",
+        " | order(seen desc)",
+        " | order(seen desc, count)",
+        " | order(name, _createdAt desc)",
+        " | order(_createdAt desc)",
+        " | order(note, _id desc)",
+        " | order(_id desc)",
+    };
+    const windows = [_][]const u8{ "[0...5]", "[7...20]", "[80...100]", "[3]" };
+
+    for (filters) |filter| {
+        for (orders) |order| {
+            for (windows) |window| {
+                try expect_same(&greeter, Query, .{ filter, order, window });
+            }
+        }
+
+        var memory = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer memory.deinit();
+
+        var reader = greeter;
+
+        reader.arena = memory.allocator();
+
+        const counted = try SDK.dispatch(&reader, Query, .{
+            .query = try std.fmt.allocPrint(reader.arena, "[count(*[_type == " ++
+                "\"greeter.visit\"{s}]), count((*[_type == \"greeter.visit\"])[true{s}])]", .{
+                filter, filter,
+            }),
+        });
+        const text = try counted.result.to_text(reader.arena);
+        const comma = std.mem.indexOfScalar(u8, text, ',').?;
+
+        try std.testing.expectEqualStrings(text[1..comma], text[comma + 1 .. text.len - 1]);
+    }
+}
+
+/// One query as its store answers it, and with the filter, the order and the window the
+/// query's own, over every record read.
+fn expect_same(given: *Ctx, comptime Query: type, parts: [3][]const u8) !void {
+    std.debug.assert(given.plugin.len > 0);
+
+    var memory = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer memory.deinit();
+
+    var reader = given.*;
+
+    reader.arena = memory.allocator();
+
+    const arena = reader.arena;
+    const found = try SDK.dispatch(&reader, Query, .{
+        .query = try std.fmt.allocPrint(
+            arena,
+            "*[_type == \"greeter.visit\"{s}]{s}{s}{{ _id, count, seen }}",
+            .{ parts[0], parts[1], parts[2] },
+        ),
+    });
+    const every = try SDK.dispatch(&reader, Query, .{
+        .query = try std.fmt.allocPrint(
+            arena,
+            "((*[_type == \"greeter.visit\"])[true{s}]{s}){s}{{ _id, count, seen }}",
+            .{ parts[0], parts[1], parts[2] },
+        ),
+    });
+
+    errdefer std.debug.print("{s}{s}{s}\n", .{ parts[0], parts[1], parts[2] });
+
+    try std.testing.expectEqualStrings(
+        try every.result.to_text(arena),
+        try found.result.to_text(arena),
+    );
+}
+
 test "references in an installed plugin: the relay reads the record before it runs" {
     var project: Project = undefined;
     try project.init();

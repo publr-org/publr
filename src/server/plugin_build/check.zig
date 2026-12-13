@@ -41,7 +41,22 @@ pub fn problems_of(arena: std.mem.Allocator, read: doc_reader.Source) ![]const d
     try problems.appendSlice(arena, read.problems);
 
     for (read.queries) |query| {
-        const problem = try groq.problem_of(arena, query.text) orelse continue;
+        const problem = try groq.problem_of(arena, query.text) orelse {
+            if (query.grows.len > 0) {
+                continue;
+            }
+
+            const grows = try groq.growth.problem_of(arena, query.text) orelse continue;
+
+            try problems.append(arena, .{
+                .path = query.path,
+                .problem = .{
+                    .line = query.line,
+                    .message = try std.fmt.allocPrint(arena, "the query: {s}", .{grows}),
+                },
+            });
+            continue;
+        };
 
         try problems.append(arena, .{
             .path = query.path,

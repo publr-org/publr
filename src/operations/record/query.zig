@@ -445,4 +445,5 @@ fn live_statuses(ctx: *Ctx, granted: *const Grant) Error![]const []const u8 {
 
 test {
     _ = @import("query_tests.zig");
+    _ = @import("../flat_tests.zig");
 }

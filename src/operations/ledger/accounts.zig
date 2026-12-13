@@ -170,6 +170,7 @@ pub const Check = struct {
     pub const example_out = shape.example_out;
     pub const field_docs = shape.field_docs;
     pub const output_docs = shape.output_docs;
+    pub const reads_everything = shape.reads_everything;
 
     pub fn run(ctx: *Ctx, _: In, _: *const Grant) Error!Out {
         const units = try unit_lines(ctx);

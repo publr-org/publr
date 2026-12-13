@@ -35,41 +35,12 @@ pub const operations = [_]type{
 const page_default = public.page_default;
 const page_max: u32 = 200;
 
-/// A page of cases: the ones after `after`, up to `limit`, with titles. The walk stops once
-/// the page is full.
-const Paging = struct {
-    in: List.In,
-    shown: std.ArrayList(Case) = .empty,
-    next: []const u8 = "",
-    /// The target of the last case shown: a target's cases stay on one page.
-    last: []const u8 = "",
+/// The cases open and kept, as the database counts them.
+fn counts(ctx: *Ctx) Error!store.health_cases.Counts {
+    std.debug.assert(ctx.now_ms >= 0);
 
-    fn visit(paging: *Paging, ctx: *Ctx, case: Case) Error!bool {
-        std.debug.assert(case.target.len > 0);
-
-        const listed = !case.kept or paging.in.kept;
-        const past = paging.in.after.len == 0 or
-            std.mem.order(u8, case.target, paging.in.after) == .gt;
-
-        if (!listed or !past or paging.next.len > 0) {
-            return true;
-        }
-
-        const full = paging.shown.items.len >= paging.in.limit;
-
-        if (full and !std.mem.eql(u8, case.target, paging.last)) {
-            paging.next = paging.last;
-            return false;
-        }
-
-        const shown = try cases_module.titled(ctx, case);
-
-        try paging.shown.append(ctx.arena, shown);
-        paging.last = shown.target;
-
-        return true;
-    }
-};
+    return store.health_cases.counts(ctx.db) catch |err| cases_module.failed(err);
+}
 
 pub const List = struct {
     pub const shape = public.List;
@@ -97,18 +68,12 @@ pub const List = struct {
             return error.Invalid;
         }
 
-        var paging: Paging = .{
-            .in = in,
-        };
-
-        try cases_module.walk(ctx, .count, .{
-            .after = in.after,
-        }, &paging, Paging.visit);
+        const page = try cases_module.page(ctx, in.after, in.kept, in.limit);
 
         return .{
-            .cases = paging.shown.items,
-            .kept = (try cases_module.counts(ctx)).kept,
-            .next = paging.next,
+            .cases = page.cases,
+            .kept = (try counts(ctx)).kept,
+            .next = page.next,
         };
     }
 };
@@ -129,7 +94,7 @@ pub const Count = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.now_ms >= 0);
 
-        const counted = try cases_module.counts(ctx);
+        const counted = try counts(ctx);
 
         return .{
             .count = counted.open,
@@ -159,9 +124,9 @@ pub const Keep = struct {
         store.health_kept.put(ctx.db, .{
             .target = case.target,
             .app = case.app,
-            .reason = @tagName(case.reason),
-            .holders = case.holders_total,
-        }, ctx.now_ms) catch return error.Failed;
+            .reason = case.reason,
+            .holders = case.holders,
+        }, ctx.now_ms) catch |err| return cases_module.failed(err);
 
         return .{
             .kept = true,
@@ -198,14 +163,14 @@ pub const Unlink = struct {
                     inner.db,
                     holder,
                     unlinking.target,
-                ) catch return error.Failed;
+                ) catch |err| return cases_module.failed(err);
             }
         };
         var unlinking: Unlinking = .{
             .target = case.target,
         };
 
-        try cases_module.each_holder(ctx, case.target, case.app, &unlinking, Unlinking.visit);
+        try cases_module.each_holder(ctx, case, &unlinking, Unlinking.visit);
 
         return .{
             .removed = unlinking.removed,

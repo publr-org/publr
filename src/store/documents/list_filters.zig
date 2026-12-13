@@ -13,6 +13,8 @@ pub const Operator = enum {
     contains,
     not_contains,
     starts_with,
+    /// Contains, dots left out of the text: what a query's `match` needs of it.
+    holds,
     less,
     more,
     at_most,
@@ -62,7 +64,7 @@ pub fn valid(filter: Filter) bool {
     const ranged = filter.int_high != null or filter.real_high != null or
         filter.text_high != null;
     const textual = switch (filter.operator) {
-        .contains, .not_contains, .starts_with => true,
+        .contains, .not_contains, .starts_with, .holds => true,
         else => false,
     };
 
@@ -161,12 +163,52 @@ pub fn Writer(
                     "AND v.kind <> 'long' AND ", .{ not, values, field, slot });
             } else {
                 try print(writer, " AND {s}EXISTS (SELECT 1 FROM {s} v WHERE v.record = r.id " ++
-                    "AND v.type_id = r.type_id AND v.field = ?{d} AND v.slot = {s} " ++
+                    "AND +v.type_id = r.type_id AND v.field = ?{d} AND v.slot = {s} " ++
                     "AND v.kind <> 'long' AND ", .{ not, values, field, slot });
             }
 
             try write_test(writer, positive_of(filter.operator), column, field + 1, list);
             try print(writer, ")", .{});
+        }
+
+        /// Whether an index finds a filter's records by what they hold: a value, one of a
+        /// few, a range of them, or a term.
+        pub fn indexed(filter: Filter) bool {
+            std.debug.assert(valid(filter));
+
+            return switch (filter.operator) {
+                .is, .any_of, .less, .more, .at_most, .at_least, .between, .within => true,
+                // Every value of the field is gone through, in its index: none of the records.
+                .contains, .holds, .starts_with => true,
+                else => false,
+            };
+        }
+
+        /// The records one type's filter may keep, from the index of live values or of
+        /// terms, and every one with pending changes, whose latest copy may hold another:
+        /// as ` AND r.id IN (…)`, beside the filter itself. What a list starts from when few
+        /// records match; the type is `?1`, the field `?{field}`.
+        pub fn write_found(writer: *std.Io.Writer, filter: Filter, field: u32) Error!void {
+            std.debug.assert(indexed(filter));
+            std.debug.assert(field > 1);
+
+            const list = list_function(filter);
+
+            if (filter.membership) {
+                const from = assignments orelse unreachable;
+
+                try print(writer, " AND r.id IN (SELECT m.record FROM {s} m WHERE " ++
+                    "m.slot = 'live' AND m.field = ?{d} AND ", .{ from, field });
+                try write_test(writer, filter.operator, "m.term", field + 1, list);
+            } else {
+                try print(writer, " AND r.id IN (SELECT v.record FROM {s} v WHERE " ++
+                    "v.type_id = ?1 AND v.field = ?{d} AND v.slot = 'live' " ++
+                    "AND v.kind <> 'long' AND ", .{ values, field });
+                try write_test(writer, filter.operator, "v.value", field + 1, list);
+            }
+
+            try print(writer, " UNION ALL SELECT c.id FROM {s} c WHERE c.type_id = ?1 " ++
+                "AND c.changed = 1)", .{documents});
         }
 
         /// Every one of the listed values held: as many distinct matches as values listed.
@@ -224,6 +266,11 @@ fn write_test(
     switch (operator) {
         .is => try print(writer, "{s} = ?{d}", args),
         .contains => try print(writer, "instr(lower({s}), lower(?{d})) > 0", args),
+        .holds => try print(
+            writer,
+            "instr(replace(lower({s}), '.', ''), lower(?{d})) > 0",
+            args,
+        ),
         .starts_with => try print(writer, "lower(substr({s}, 1, length(?{d}))) = lower(?{d})", .{
             column, value, value,
         }),

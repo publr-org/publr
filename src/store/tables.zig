@@ -10,7 +10,8 @@ pub const Tables = struct {
     documents: []const u8,
     /// The typed field values per slot.
     values: []const u8,
-    /// The FTS5 index over searchable values.
+    /// The text of searchable values, found by owner. Its FTS5 index, `<search>_index`, is
+    /// kept by triggers and only ever matched against.
     search: []const u8,
     /// The membership index of `terms` fields, when the domain's documents are assigned
     /// to terms: `record_terms` for records, nothing for terms.

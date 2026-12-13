@@ -27,6 +27,9 @@ the functions: `count`, `coalesce`, `select`, `defined`, `length`, `references`,
 `string`, `lower`, `upper`, `dateTime`, `now`, `boost`, and the `array::`, `string::`,
 `math::` and `dateTime::` namespaces.
 
+`order(...)` by an encrypted field, or by a field of a record in a vault, is refused
+(`SealedField`): what is sealed is never sorted by. Its title, slug and references can be.
+
 Not supported, on purpose: the extensions (Portable Text, geo, documents), custom
 functions, delta mode with `diff::` and `delta::`, and the vendor functions `identity()`
 and `path()`. A query using them is refused, saying so.

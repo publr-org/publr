@@ -300,42 +300,127 @@ fn walked(
     return rows.items;
 }
 
-/// How many records the scope holds; with `match`, how many whose indexed field holds that
-/// text. Counted from the index: no record is read.
+/// Past this many records, their sum is kept (`internal_sums`) from the first time one is
+/// asked for: every later one reads a row.
+pub const sum_added_max: u32 = 200;
+/// Sums kept of one collection at most: each is a little more work in every write. A plugin
+/// asking for more of them has the rest added up each time.
+const sums_kept_max: u32 = 16;
+
 /// The records' whole numbers at `path` (`$.size.tallies`) added up; a record without one,
-/// or with something else there, adds nothing.
-pub fn sum(connection: *db.Db, scope: Scope, match: ?Match, path: []const u8) Error!i64 {
+/// or with something else there, adds nothing. Null when the sum does not fit 64 bits.
+pub fn sum(connection: *db.Db, scope: Scope, match: ?Match, path: []const u8) Error!?i64 {
     assert_scope(scope);
     std.debug.assert(std.mem.startsWith(u8, path, "$."));
 
-    const added = "SELECT COALESCE(SUM(CASE WHEN json_type(r.document, ?6) = 'integer' " ++
-        "THEN json_extract(r.document, ?6) ELSE 0 END), 0) ";
+    const field = if (match) |held| held.field else "";
+    const many = try count(connection, scope, match) > sum_added_max;
+
+    if (many and try keep_sum(connection, scope, field, path)) {
+        return sum_kept(connection, scope, match, path);
+    }
+
+    const added = "SELECT SUM(number >> 32) AS high, SUM(number & 4294967295) AS low FROM (" ++
+        "SELECT json_extract(r.document, ?6) AS number ";
+    const whole = " AND json_type(r.document, ?6) = 'integer')";
     var select = if (match == null)
-        try connection.prepare(added ++ from_every)
+        try connection.prepare(added ++ from_every ++ whole)
     else
-        try connection.prepare(added ++ from_matched);
+        try connection.prepare(added ++ from_matched ++ whole);
     defer select.finalize();
 
     try bind_match(&select, scope, match);
     try select.bind_text(6, path);
 
+    return total_of(&select);
+}
+
+/// Whether the collection's sum of `path`, by `field`'s values or of every record, is kept:
+/// added up here the first time, by triggers (`schema.sql`) from then on.
+fn keep_sum(connection: *db.Db, scope: Scope, field: []const u8, path: []const u8) Error!bool {
+    assert_scope(scope);
+    std.debug.assert(path.len > 2);
+
+    var find = try connection.prepare("SELECT 1 FROM internal_sums WHERE plugin = ?1 " ++
+        "AND app = ?2 AND kind = ?3 AND field = ?4 AND path = ?5");
+    defer find.finalize();
+
+    try bind_scope(&find, scope);
+    try find.bind_text(4, field);
+    try find.bind_text(5, path);
+
+    if (try find.step()) {
+        return true;
+    }
+
+    var keep = try connection.prepare("INSERT INTO internal_sums " ++
+        "(plugin, app, kind, field, path) SELECT ?1, ?2, ?3, ?4, ?5 " ++
+        "WHERE (SELECT COUNT(*) FROM internal_sums WHERE plugin = ?1 AND app = ?2 " ++
+        "AND kind = ?3) < ?6");
+    defer keep.finalize();
+
+    try bind_scope(&keep, scope);
+    try keep.bind_text(4, field);
+    try keep.bind_text(5, path);
+    try keep.bind_int(6, sums_kept_max);
+    keep.exec() catch |err| switch (err) {
+        // Another process is writing, or this one may not: added up this time.
+        error.Busy, error.ReadOnly => return false,
+        else => return err,
+    };
+
+    return connection.changes() > 0;
+}
+
+fn sum_kept(connection: *db.Db, scope: Scope, match: ?Match, path: []const u8) Error!?i64 {
+    assert_scope(scope);
+    std.debug.assert(path.len > 2);
+
+    var select = try connection.prepare("SELECT high, low FROM internal_sum_totals " ++
+        "WHERE plugin = ?1 AND app = ?2 AND kind = ?3 AND field = ?4 AND value = ?5 " ++
+        "AND path = ?6");
+    defer select.finalize();
+
+    try bind_match(&select, scope, match orelse .{
+        .field = "",
+        .value = "",
+    });
+    try select.bind_text(6, path);
+
+    return total_of(&select);
+}
+
+/// The sum a row's two parts make (`internal_sum_totals`); 0 without a row.
+fn total_of(select: *db.Statement) Error!?i64 {
+    std.debug.assert(sum_added_max > 0);
+
     if (!try select.step()) {
         return 0;
     }
 
-    return select.read_int();
+    const parts = try select.read(struct {
+        high: ?i64,
+        low: ?i64,
+    }, std.heap.page_allocator);
+    const high: i128 = parts.high orelse 0;
+    const low: i128 = parts.low orelse 0;
+
+    return std.math.cast(i64, (high << 32) + low);
 }
 
+/// How many records the scope holds; with `match`, how many whose indexed field holds that
+/// text: the kept number (`internal_record_counts`), no record counted.
 pub fn count(connection: *db.Db, scope: Scope, match: ?Match) Error!u64 {
     assert_scope(scope);
 
-    var select = if (match == null)
-        try connection.prepare("SELECT COUNT(*) " ++ from_every)
-    else
-        try connection.prepare("SELECT COUNT(*) " ++ from_matched);
+    var select = try connection.prepare("SELECT n FROM internal_record_counts WHERE " ++
+        "plugin = ?1 AND app = ?2 AND kind = ?3 AND field = ?4 AND value = ?5");
     defer select.finalize();
 
-    try bind_match(&select, scope, match);
+    try bind_match(&select, scope, match orelse .{
+        .field = "",
+        .value = "",
+    });
 
     if (!try select.step()) {
         return 0;
@@ -354,8 +439,6 @@ fn bind_match(statement: *db.Statement, scope: Scope, match: ?Match) Error!void 
     try bind_scope(statement, scope);
 
     if (match) |wanted| {
-        std.debug.assert(wanted.field.len > 0);
-
         try statement.bind_text(4, wanted.field);
         try statement.bind_text(5, wanted.value);
     } else {
@@ -394,8 +477,8 @@ pub fn collections_of(
     std.debug.assert(collections_max > 0);
 
     var select = try connection.prepare(
-        "SELECT kind, COUNT(*) AS count FROM internal_records WHERE plugin = ?1 " ++
-            "GROUP BY kind ORDER BY kind LIMIT ?2",
+        "SELECT kind, sum(n) AS count FROM internal_record_counts WHERE plugin = ?1 " ++
+            "AND field = '' GROUP BY kind ORDER BY kind LIMIT ?2",
     );
     defer select.finalize();
 
@@ -417,7 +500,8 @@ pub fn plugins(connection: *db.Db, arena: std.mem.Allocator) Error![]const []con
     std.debug.assert(collections_max > 0);
 
     var select = try connection.prepare(
-        "SELECT DISTINCT plugin FROM internal_records ORDER BY plugin LIMIT ?1",
+        "SELECT DISTINCT plugin FROM internal_record_counts WHERE field = '' " ++
+            "ORDER BY plugin LIMIT ?1",
     );
     defer select.finalize();
 
@@ -712,4 +796,105 @@ test "a walk goes page after page by id, from either end, with or without a matc
     try std.testing.expectEqualStrings(made[1], newest[3].id);
     try std.testing.expectEqual(@as(usize, 1), older.len);
     try std.testing.expectEqualStrings(made[0], older[0].id);
+}
+
+test "sums and the records without a field are kept right through every write" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const connection = &fixture.connection;
+    const values = @import("internal_record_values.zig");
+    const scope: Scope = .{
+        .plugin = "shop",
+        .app = "",
+        .kind = "line",
+    };
+    const documents = [_][]const u8{
+        "{\"n\":5,\"in\":{\"n\":-7}}",
+        "{\"n\":-3000000000,\"late\":1}",
+        "{\"n\":9007199254740991,\"in\":{\"n\":2}}",
+        "{\"n\":\"text\",\"late\":null}",
+        "{\"n\":1.5,\"in\":3}",
+        "{\"note\":\"none\"}",
+    };
+    const states = [_][]const u8{ "open", "paid", "paid", "paid" };
+    var prng = std.Random.DefaultPrng.init(0x5a1);
+    const random = prng.random();
+
+    for (0..1_500) |step| {
+        _ = arena_state.reset(.retain_capacity);
+
+        const arena = arena_state.allocator();
+        const number = random.uintLessThan(u32, 600);
+        const id = try std.fmt.allocPrint(arena, "r{d:0>3}", .{number});
+        const document = documents[random.uintLessThan(usize, documents.len)];
+        const there = try get(connection, arena, scope, id) != null;
+
+        if (there and random.uintLessThan(u32, 4) == 0) {
+            try std.testing.expect(try delete(connection, scope, id));
+        } else {
+            if (there) {
+                _ = try update(connection, scope, id, document, null, 2);
+            } else {
+                try insert_as(connection, scope, id, document, 1);
+            }
+
+            try values.replace(connection, id, &.{.{
+                .field = "state",
+                .value = states[random.uintLessThan(usize, states.len)],
+            }});
+        }
+
+        // Asked for part-way, once there are enough to be kept.
+        if (step >= 900) {
+            for ([_][]const u8{ "$.n", "$.in.n" }) |path| {
+                try expect_sum(connection, scope, null, path);
+                try expect_sum(connection, scope, .{
+                    .field = "state",
+                    .value = "paid",
+                }, path);
+            }
+        }
+
+        var wrong = try connection.prepare("SELECT COUNT(*) FROM (SELECT * FROM (" ++
+            "SELECT c.field, r.id FROM (SELECT DISTINCT field FROM internal_field_counts) c " ++
+            "CROSS JOIN internal_records r WHERE NOT EXISTS (SELECT 1 FROM " ++
+            "json_each(r.document) j WHERE j.key = c.field AND j.type <> 'null' " ++
+            "AND j.type <> 'object') EXCEPT SELECT field, record FROM internal_record_empties) " ++
+            "UNION ALL SELECT * FROM (SELECT field, record FROM internal_record_empties e " ++
+            "WHERE EXISTS (SELECT 1 FROM internal_records r, json_each(r.document) j " ++
+            "WHERE r.id = e.record AND j.key = e.field AND j.type NOT IN ('null', 'object')) " ++
+            "OR NOT EXISTS (SELECT 1 FROM internal_records r WHERE r.id = e.record)))");
+        defer wrong.finalize();
+
+        try std.testing.expect(try wrong.step());
+        try std.testing.expectEqual(0, wrong.read_int());
+    }
+
+    var kept = try connection.prepare("SELECT COUNT(*) FROM internal_sums");
+    defer kept.finalize();
+
+    try std.testing.expect(try kept.step());
+    try std.testing.expectEqual(4, kept.read_int());
+}
+
+/// The sum asked for is what adding the records up one by one gives.
+fn expect_sum(connection: *db.Db, scope: Scope, match: ?Match, path: []const u8) !void {
+    std.debug.assert(path.len > 0);
+    assert_scope(scope);
+
+    var select = try connection.prepare("SELECT COALESCE(SUM(CASE WHEN " ++
+        "json_type(r.document, ?1) = 'integer' THEN json_extract(r.document, ?1) ELSE 0 END), " ++
+        "0) FROM internal_records r WHERE ?2 = '' OR EXISTS (SELECT 1 FROM " ++
+        "internal_record_values v WHERE v.record = r.id AND v.value = ?2)");
+    defer select.finalize();
+
+    try select.bind_text(1, path);
+    try select.bind_text(2, if (match) |held| held.value else "");
+    try std.testing.expect(try select.step());
+    try std.testing.expectEqual(select.read_int(), (try sum(connection, scope, match, path)).?);
 }

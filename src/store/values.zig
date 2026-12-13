@@ -29,12 +29,6 @@ pub const find_by_text = Store.find_by_text;
 pub const find_by_integer = Store.find_by_integer;
 pub const read_integer = Store.read_integer;
 pub const delete_references = Store.delete_references;
-pub const Link = document_values.Link;
-pub const links_max = document_values.links_max;
-pub const LinkKey = document_values.LinkKey;
-pub const suspect_links = Store.suspect_links;
-pub const HealthCounts = document_values.HealthCounts;
-pub const health_counts = Store.health_counts;
 pub const delete_reference = Store.delete_reference;
 pub const read_text = Store.read_text;
 pub const delete_field = Store.delete_field;
@@ -323,7 +317,7 @@ test "write then assemble round-trips every kind, groups, repeaters and many ref
     try std.testing.expect(nope == null);
 
     var fts = try connection.prepare(
-        "SELECT count(*) FROM record_search WHERE record_search MATCH 'hello'",
+        "SELECT count(*) FROM record_search_index WHERE record_search_index MATCH 'hello'",
     );
     defer fts.finalize();
     try std.testing.expect(try fts.step());

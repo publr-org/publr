@@ -67,12 +67,51 @@ pub fn read(
             .path = file.path,
             .line = line,
             .text = text,
+            .grows = try reason(arena, tokenizer, file),
         });
     }
 }
 
 fn eql(file: File, token: std.zig.Token, word: []const u8) bool {
     return std.mem.eql(u8, file.text[token.loc.start..token.loc.end], word);
+}
+
+/// What the options after the text give as `.grows`; empty without it. `tokenizer` is a
+/// copy just after the text: the caller goes on from its own.
+fn reason(
+    arena: std.mem.Allocator,
+    after_text: std.zig.Tokenizer,
+    file: File,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(file.text.len > 0);
+
+    var tokenizer = after_text;
+    var depth: u32 = 0;
+    var named = false;
+
+    while (true) {
+        const token = tokenizer.next();
+
+        switch (token.tag) {
+            .eof => return "",
+            .l_paren, .l_brace => depth += 1,
+            .r_paren, .r_brace => {
+                if (depth == 0) {
+                    return "";
+                }
+
+                depth -= 1;
+            },
+            .identifier => named = eql(file, token, "grows"),
+            .equal => {},
+            .string_literal => {
+                if (named) {
+                    return try literal(arena, file, token) orelse "";
+                }
+            },
+            else => named = false,
+        }
+    }
 }
 
 /// Whether `token` closes the first argument: text joined to more (`++`) or worked out
@@ -220,6 +259,7 @@ pub fn of(comptime Docs: type) []const Query {
                 .path = query.path,
                 .line = query.line,
                 .text = query.text,
+                .grows = if (@hasField(@TypeOf(query), "grows")) query.grows else "",
             }};
         }
 
@@ -238,10 +278,12 @@ pub fn source(arena: std.mem.Allocator, queries: []const Query) error{OutOfMemor
     try out.appendSlice(arena, "\npub const queries = .{\n");
 
     for (queries) |query| {
-        try out.print(arena, "    .{{ .path = \"{f}\", .line = {d}, .text = \"{f}\" }},\n", .{
+        try out.print(arena, "    .{{ .path = \"{f}\", .line = {d}, .text = \"{f}\", " ++
+            ".grows = \"{f}\" }},\n", .{
             std.zig.fmtString(query.path),
             query.line,
             std.zig.fmtString(query.text),
+            std.zig.fmtString(query.grows),
         });
     }
 

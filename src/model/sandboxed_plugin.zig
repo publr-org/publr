@@ -191,6 +191,8 @@ pub const Query = struct {
     path: []const u8,
     line: u32,
     text: []const u8,
+    /// Why it may read more as the site grows (`prepare`'s `.grows`); empty: it must not.
+    grows: []const u8 = "",
 };
 
 /// An operation a plugin brings; its entry in the module is its position here.

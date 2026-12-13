@@ -86,6 +86,9 @@ pub const Scratch = scratch.Scratch;
 pub const DefinitionCache = definition_cache.DefinitionCache;
 
 pub const operations_max = @import("publr/operation.zig").operations_max;
+/// SQLite steps one statement of a read takes at most: about a second's work, hundreds of
+/// times what a page of anything takes.
+pub const read_steps_max: u32 = 100_000_000;
 pub const in_bytes_max: u32 = @import("model/limits.zig").input_bytes_max;
 
 const AuthState = @import("lib/auth.zig").State;
@@ -478,6 +481,10 @@ pub fn SDK(comptime registry: Registry) type {
 
                 pub fn kind(_: Self) operation.Kind {
                     return Operation.kind;
+                }
+
+                pub fn reads_everything(_: Self) bool {
+                    return @hasDecl(Operation, "reads_everything") and Operation.reads_everything;
                 }
 
                 pub fn owner(_: Self) []const u8 {
@@ -1538,7 +1545,9 @@ pub fn SDK(comptime registry: Registry) type {
                 ctx.reading = true;
                 defer ctx.reading = was_reading;
 
-                const answer = try run_body(ctx, Body, body, granted);
+                const answer = run_body_bounded(ctx, Body, body, granted) catch |err| {
+                    return too_much_work(ctx, err);
+                };
 
                 if (ctx.event_refusal) |refused| {
                     return refused;
@@ -1590,6 +1599,48 @@ pub fn SDK(comptime registry: Registry) type {
             }
 
             return out;
+        }
+
+        /// A read's body, each of its statements held to `read_steps_max`: one that would
+        /// hold the server up for seconds is stopped and refused, never left to run. A read
+        /// meant to go through everything (`reads_everything`) is not held.
+        fn run_body_bounded(
+            ctx: *Ctx,
+            comptime Body: type,
+            body: Body,
+            granted: *const Grant,
+        ) Error!Body.Out {
+            std.debug.assert(ctx.reading);
+
+            const standing = ctx.db.work_standing;
+            const whole = body.reads_everything();
+
+            _ = ctx.db.limit_work_standing(if (whole) null else standing orelse read_steps_max);
+            defer _ = ctx.db.limit_work_standing(standing);
+
+            if (standing == null) {
+                ctx.db.work_stopped = false;
+            }
+
+            return run_body(ctx, Body, body, granted);
+        }
+
+        /// What a read answers when one of its statements was stopped: why, and what to do.
+        fn too_much_work(ctx: *Ctx, err: Error) Error {
+            std.debug.assert(ctx.reading);
+
+            if (err != error.Failed or !ctx.db.work_stopped or ctx.failure != null) {
+                return err;
+            }
+
+            ctx.db.work_stopped = false;
+
+            return ctx.fail(.{
+                .name = "TooMuchWork",
+                .status = 422,
+                .message = "this reads more than one call may: ask for less at a time, or " ++
+                    "narrow it by a type, a status or a field's value",
+            });
         }
 
         /// What runs inside, marked on the trail where it starts.

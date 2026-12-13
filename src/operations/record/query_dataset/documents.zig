@@ -15,6 +15,45 @@ pub fn by_id(_: void, left: Value, right: Value) bool {
     return std.mem.order(u8, left_id, right_id) == .lt;
 }
 
+/// Whether `left` comes before `right` by a query's order keys, by id where they are the
+/// same: the order `order()` gives documents read in id order.
+pub fn in_order(keys: []const groq.OrderKey, left: Value, right: Value) bool {
+    std.debug.assert(left == .object and right == .object);
+
+    for (keys) |key| {
+        const compared = groq.values.total_compare(
+            left.object.get(key.attribute) orelse .null,
+            right.object.get(key.attribute) orelse .null,
+        );
+
+        if (compared != .equal) {
+            return (compared == .greater) == key.descending;
+        }
+    }
+
+    return by_id({}, left, right);
+}
+
+/// Sorted documents with each kept once: the same one stands next to itself.
+pub fn each_once(documents: []Value) []Value {
+    std.debug.assert(documents.len <= 1 << 24);
+
+    var kept: usize = 0;
+
+    for (documents) |document| {
+        const id = document.object.get("_id").?.string;
+        const same = kept > 0 and
+            std.mem.eql(u8, documents[kept - 1].object.get("_id").?.string, id);
+
+        if (!same) {
+            documents[kept] = document;
+            kept += 1;
+        }
+    }
+
+    return documents[0..kept];
+}
+
 /// The columns a query sees as `_` attributes.
 pub const Columns = struct {
     id: []const u8,

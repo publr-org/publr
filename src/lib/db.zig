@@ -22,6 +22,11 @@ pub const heap_bytes_min = sqlite.heap_bytes_min;
 /// The most SQLite held at once since the last reset, in bytes.
 pub const memory_peak = sqlite.memory_peak;
 
+/// The SQLite steps every finished statement took, all together, in test builds only.
+pub fn work_done() u64 {
+    return sqlite.work_done;
+}
+
 /// How long a statement waits for another process (the CLI next to a running server)
 /// to release the write lock before the caller hears `error.Busy`.
 pub const busy_timeout_ms: u32 = 5_000;

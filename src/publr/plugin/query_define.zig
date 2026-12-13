@@ -24,6 +24,10 @@ pub const params_max: u32 = 32;
 pub const Options = struct {
     /// Read trashed records too; every other query leaves them out.
     trashed: bool = false,
+    /// Why this query reads every record its filter lets through, when it has to: "a shop has
+    /// a few carriers". A query that reads more as the site grows is refused without it, by
+    /// `publr plugin check` and when the plugin is added.
+    grows: []const u8 = "",
 };
 
 pub fn prepare(comptime text: []const u8, comptime options: Options) type {

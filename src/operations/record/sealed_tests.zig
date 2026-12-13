@@ -419,3 +419,93 @@ test "a change scheduled for a sealed record is kept sealed, and published opene
     );
     try std.testing.expect(sealed_value.is_sealed(try stored(&system, made.id, "diagnosis")));
 }
+
+/// One visit per patient, beside the patients and applicants.
+const visit: model.content_type.Def = .{
+    .handle = "visit",
+    .name = "Visit",
+    .fields = &.{
+        .{
+            .name = "title",
+            .label = "Title",
+            .kind = "string",
+        },
+        .{
+            .name = "applicant",
+            .label = "Applicant",
+            .kind = "reference",
+            .options = .{
+                .to = &.{"applicant"},
+            },
+        },
+    },
+};
+
+test "no query is put in order by a sealed field, however it is reached" {
+    const key_hex = "77777777777777777777777777777777" ++ "77777777777777777777777777777777";
+    const key_set = Environment.setenv("PUBLR_SECRET_KEY", key_hex, 1);
+
+    try std.testing.expectEqual(@as(c_int, 0), key_set);
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+
+    for ([_]model.content_type.Def{ applicant, visit }) |def| {
+        _ = try SDK.dispatch(&system, types.Create, .{
+            .definition = def,
+        });
+    }
+
+    _ = try SDK.dispatch(&system, record.Create, .{
+        .type = "applicant",
+        .document = .example_of("{\"title\":\"Ann\",\"pesel\":\"90010112345\"}"),
+    });
+
+    const refused = [_][]const u8{
+        "*[_type == \"applicant\"] | order(pesel)[0...5]",
+        "*[_type == \"applicant\"] | order(pesel desc)",
+        "*[_type == \"applicant\"] | order(title, lower(pesel))[0...5]",
+        "(*[_type == \"applicant\"] | order(title)) | order(pesel)",
+        "*[_type == \"applicant\"]{ \"number\": pesel } | order(number)",
+        "*[_type == \"visit\"] | order(applicant->pesel)[0...5]",
+        "*[_type == \"visit\"].applicant-> | order(pesel)",
+        "*[_type == \"visit\"]{ \"who\": applicant-> } | order(who.pesel)",
+        "*[_type == \"visit\"]{ \"who\": applicant->{ \"number\": pesel } } | order(who.number)",
+        "*[_type == \"applicant\"]{ \"who\": { \"number\": pesel } } | order(who.number)",
+        "* | order(pesel)",
+    };
+
+    for (refused) |text| {
+        errdefer std.debug.print("{s}\n", .{text});
+
+        system.failure = null;
+        try std.testing.expectError(error.Failed, SDK.dispatch(&system, record.Query, .{
+            .query = text,
+        }));
+        try std.testing.expectEqualStrings("SealedField", system.failure.?.name);
+    }
+
+    const fine = [_][]const u8{
+        "*[_type == \"applicant\"] | order(city)[0...5]{ pesel }",
+        "*[_type == \"applicant\"]{ \"pesel\": title } | order(pesel)",
+        "*[_type == \"visit\"] | order(pesel)",
+        "*[_type == \"visit\"]{ \"who\": applicant->{ title, pesel } } | order(who.title)",
+        "*[_type == \"applicant\"] | order(1)",
+        "*[_type == \"visit\"] | order(applicant->title)[0...5]",
+        "*[_type == \"applicant\"] | order(_createdAt desc)",
+    };
+
+    for (fine) |text| {
+        errdefer std.debug.print("{s}\n", .{text});
+
+        _ = try SDK.dispatch(&system, record.Query, .{
+            .query = text,
+        });
+    }
+}

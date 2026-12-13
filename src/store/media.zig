@@ -207,8 +207,8 @@ pub fn own_types(
 
     var select = try connection.prepare(
         "SELECT c.id, c.handle, c.name, " ++
-            "(SELECT COUNT(*) FROM media m JOIN records r ON r.id = m.record " ++
-            "WHERE r.type_id = c.id) AS count FROM content_types c " ++
+            "(SELECT coalesce(sum(n), 0) FROM record_statuses WHERE type_id = c.id) AS count " ++
+            "FROM content_types c " ++
             "WHERE json_extract(c.definition, '$.kind') = 'media' AND c.handle != ?1 " ++
             "ORDER BY c.name LIMIT 64",
     );
@@ -231,8 +231,9 @@ pub fn of_type(connection: *db.Db, arena: std.mem.Allocator, type_id: []const u8
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT " ++ prefixed ++ " FROM media m JOIN records r ON r.id = m.record " ++
-            "WHERE r.type_id = ?1 ORDER BY m.created_at DESC LIMIT 200",
+        "SELECT " ++ prefixed ++ " FROM records r INDEXED BY records_by_id " ++
+            "CROSS JOIN media m ON m.record = r.id " ++
+            "WHERE r.type_id = ?1 ORDER BY r.id DESC LIMIT 200",
     );
     defer select.finalize();
 

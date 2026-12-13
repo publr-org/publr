@@ -32,31 +32,6 @@ pub const Referrer = struct {
     field: []const u8,
 };
 pub const Slots = enum { live, editing };
-/// A pointer a document holds (live or pending) at one that is gone, in the trash, or of
-/// another type: what Health works through.
-pub const Link = struct {
-    holder: []const u8,
-    holder_type: []const u8,
-    field: []const u8,
-    target: []const u8,
-    /// Empty when the target is gone for good.
-    target_type: []const u8,
-    target_status: []const u8,
-};
-pub const links_max: u32 = 10_000;
-
-/// Health's cases: open, and kept as they are.
-pub const HealthCounts = struct {
-    open: u32,
-    kept: u32,
-};
-/// Where a reading of the suspect links stands: after this target, holder and field. The
-/// empty key is before every link.
-pub const LinkKey = struct {
-    target: []const u8 = "",
-    holder: []const u8 = "",
-    field: []const u8 = "",
-};
 /// A type in a vault: every value it writes sealed with `key`, but for the fields kept plain
 /// (its title, its slug) and references (ids, which links between records need). Sealed
 /// values are not in the search index.
@@ -817,124 +792,6 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return (try select.read(Found, arena)).value;
         }
 
-        /// The broken pointers, in the order of their target, holder and field: the next
-        /// `limit` after `after`, for a reading that goes through them in pages. A pointer is
-        /// broken when its target is in the trash or gone for good, or when a record of its
-        /// holder's type may not reach its target's: `unshared` lists those pairs, as
-        /// `"<holder type id> <target type id>"`. Holders in the trash and pointers at users
-        /// are left out.
-        pub fn suspect_links(
-            connection: *db.Db,
-            arena: std.mem.Allocator,
-            after: LinkKey,
-            unshared: []const []const u8,
-            limit: u32,
-        ) db.Error![]Link {
-            std.debug.assert(limit > 0 and limit <= links_max);
-            std.debug.assert(connection.transaction_depth <= 8);
-
-            const documents = tables.documents;
-            // A reference may point at a term (a media file's folder): one not trashed is
-            // never suspect, a trashed one reads as trashed.
-            const terms = tables_module.terms.documents;
-            var select = try connection.prepare(
-                "SELECT DISTINCT v.record, v.type_id, v.field, v.value, " ++
-                    "coalesce(t.type_id, m.type_id, ''), coalesce(t.status, m.status, '') " ++
-                    "FROM " ++ table ++ " v " ++
-                    "JOIN " ++ documents ++ " h ON h.id = v.record " ++
-                    "LEFT JOIN " ++ documents ++ " t ON t.id = v.value " ++
-                    "LEFT JOIN " ++ terms ++ " m ON m.id = v.value " ++
-                    "WHERE v.slot IN ('live', 'pending') AND v.kind = 'ref' " ++
-                    "AND (m.id IS NULL OR m.status = 'trashed') " ++
-                    "AND h.status <> 'trashed' AND v.value NOT IN (SELECT id FROM users) " ++
-                    "AND (t.id IS NULL OR t.status = 'trashed' " ++
-                    "OR v.type_id || ' ' || t.type_id IN carray(?5)) " ++
-                    "AND (v.value, v.record, v.field) > (?1, ?2, ?3) " ++
-                    "ORDER BY v.value, v.record, v.field LIMIT ?4",
-            );
-            defer select.finalize();
-
-            try select.bind_text(1, after.target);
-            try select.bind_text(2, after.holder);
-            try select.bind_text(3, after.field);
-            try select.bind_int(4, limit);
-            try select.bind_texts(5, unshared);
-
-            var found: std.ArrayList(Link) = .empty;
-
-            while (try select.step()) {
-                std.debug.assert(found.items.len < limit);
-
-                const link = try select.read(Link, arena);
-
-                found.append(arena, link) catch return error.OutOfMemory;
-            }
-
-            return found.items;
-        }
-
-        /// What Health counts: its cases (the broken pointers at one target, by the app of
-        /// their holders when that decides it), those kept as they are and the rest; one
-        /// statement. `unshared` as for `suspect_links`; `apps` each type in an app, as
-        /// `"<type id> <app>"`. A kept case counts as kept while its reason and its number of
-        /// holders are the ones it was kept with.
-        pub fn health_counts(
-            connection: *db.Db,
-            arena: std.mem.Allocator,
-            unshared: []const []const u8,
-            apps: []const []const u8,
-        ) db.Error!HealthCounts {
-            std.debug.assert(connection.transaction_depth <= 8);
-            std.debug.assert(apps.len <= unshared.len + apps.len);
-
-            const documents = tables.documents;
-            const terms = tables_module.terms.documents;
-            var select = try connection.prepare(
-                "WITH links AS (SELECT DISTINCT v.value AS target, v.record AS holder, " ++
-                    "CASE WHEN t.id IS NULL AND m.id IS NULL THEN 'gone' " ++
-                    "WHEN coalesce(t.status, m.status) = 'trashed' THEN 'deleted' " ++
-                    "ELSE 'not_shared' END AS reason, " ++
-                    "CASE WHEN t.status <> 'trashed' THEN coalesce((SELECT " ++
-                    "substr(a.value, length(v.type_id) + 2) FROM carray(?2) a " ++
-                    "WHERE substr(a.value, 1, length(v.type_id) + 1) = v.type_id || ' '), " ++
-                    "'') ELSE '' END AS app " ++
-                    "FROM " ++ table ++ " v " ++
-                    "JOIN " ++ documents ++ " h ON h.id = v.record " ++
-                    "LEFT JOIN " ++ documents ++ " t ON t.id = v.value " ++
-                    "LEFT JOIN " ++ terms ++ " m ON m.id = v.value " ++
-                    "WHERE v.slot IN ('live', 'pending') AND v.kind = 'ref' " ++
-                    "AND (m.id IS NULL OR m.status = 'trashed') " ++
-                    "AND h.status <> 'trashed' AND v.value NOT IN (SELECT id FROM users) " ++
-                    "AND h.type_id IN (SELECT id FROM content_types) " ++
-                    "AND (t.id IS NULL OR t.status = 'trashed' " ++
-                    "OR v.type_id || ' ' || t.type_id IN carray(?1))) " ++
-                    "SELECT count(*) FILTER (WHERE k.target IS NULL), count(k.target) " ++
-                    "FROM (SELECT target, app, min(reason) AS reason, " ++
-                    "count(DISTINCT holder) AS holders FROM links GROUP BY target, app) c " ++
-                    "LEFT JOIN health_kept k ON k.target = c.target AND k.app = c.app " ++
-                    "AND k.reason = c.reason AND k.holders = c.holders",
-            );
-            defer select.finalize();
-
-            try select.bind_texts(1, unshared);
-            try select.bind_texts(2, apps);
-
-            const stepped = try select.step();
-
-            std.debug.assert(stepped);
-
-            const Counted = struct {
-                open: i64,
-                kept: i64,
-            };
-            const row = try select.read(Counted, arena);
-
-            return .{
-                .open = @intCast(row.open),
-                .kept = @intCast(row.kept),
-            };
-        }
-
         /// One document's pointers at a target removed, in every slot: how many.
         pub fn delete_reference(
             connection: *db.Db,
@@ -1012,6 +869,21 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             std.debug.assert(path.len > 0);
 
             var removed: u32 = 0;
+
+            // The kept numbers first: no record is kept as one without a field that is gone.
+            if (comptime std.mem.eql(u8, table, "record_values")) {
+                inline for (.{ "record_empties", "record_counts" }) |kept| {
+                    var forget = try connection.prepare(
+                        "DELETE FROM " ++ kept ++ " WHERE type_id = ?1 AND field = ?2",
+                    );
+                    defer forget.finalize();
+
+                    try forget.bind_text(1, type_id);
+                    try forget.bind_text(2, path);
+                    try forget.exec();
+                }
+            }
+
             const statements = [_][:0]const u8{
                 "DELETE FROM " ++ table ++ " WHERE " ++ field_scope,
                 "DELETE FROM " ++ search ++ " WHERE " ++ field_scope,

@@ -478,6 +478,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `store/content_types.zig`, `store/records.zig`, `store/values.zig` | 60, 230, 350 | The record domain's instantiations, with their tests; `values.zig` also writes the assignments of `terms` fields |
 | `store/taxonomies.zig`, `store/terms.zig`, `store/term_values.zig` | 50, 250, 60 | The term domain's instantiations; `terms.zig` adds the parent: `parent_of`, `set_parent`, `ancestors`, `nodes` |
 | `store/record_terms.zig` | 380 | `record_terms`: a record's membership per slot and field, ancestors included; promote, rebuild after a move |
+| `store/health_cases.zig` | 180 | `health_cases`: the broken references, how many, and the records of one; kept by triggers (`schema.sql`) |
 | `store/snapshots.zig` | 182 | `snapshots` table: take/get/list/prune |
 | `store/views.zig` | 226 | `views` table: a user's saved views, insert/get/list/update/delete |
 | `store/next_id.zig` | 49 | A table's next time-ordered id, after the greatest one it holds for the same millisecond |
@@ -504,7 +505,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `operations/record.zig` | 900 | The record domain (`document.Domain`), `record create/get/save/list/referrers/validate` declared over it, the record rules (kinds, `terms` fields name a taxonomy, assigned terms exist) + the tests |
 | `operations/record/lifecycle.zig` | 227 | `record transition/publish/discard_changes/delete/purge`, declared |
 | `operations/record/reach.zig` | 366 | `record reach`: why a record is out of the caller's reach (`access`, `not_shared`, `deleted`) and the payload that stands in its place; tests of what an app reaches |
-| `operations/health.zig` + `health/cases.zig` | 350 + 270 | `health list/count/keep/unlink`: Health's broken references, worked out from the references (`store.values.suspect_links`), kept ones in `health_kept` |
+| `operations/health.zig` + `health/cases.zig` | 350 + 270 | `health list/count/keep/unlink`: Health's broken references, read a page at a time from the rows the database keeps (`store/health_cases.zig`), the ones left as they are in `health_kept` |
 | `operations/health/translations.zig` | 380 | `health missing_translations`: a language's untranslated messages in one domain, as a `.pot` |
 | `operations/health/coverage.zig` | 80 | `health coverage`: how much of each domain's messages each language translates, a page at a time |
 | `operations/taxonomy.zig` | 330 | `taxonomy create/update/get/list/delete/validate`, declared over the term domain |

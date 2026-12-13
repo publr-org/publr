@@ -194,6 +194,24 @@ Deleting a user removes their rows.
 Primary key `(user_id, user_type)`. Index `user_types_user_type (user_type, user_id)`: each
 type's list.
 
+## `user_type_counts`
+
+How many accounts each type of user has. Kept by triggers on `user_types`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `user_type` | text, primary key | The type, as in `user_types` |
+| `n` | integer | How many |
+
+## `users_of_no_type`
+
+The accounts of no type: staff, with the accounts holding a role no type gives. Kept by
+triggers on `users` and `user_types`, so a page of staff never goes through every customer.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `user_id` | text, primary key | The account |
+
 ## `user_roles`
 
 The roles an account holds, one row each, at most 16 per account. A name with
@@ -535,9 +553,9 @@ Index: `(removed_at)`.
 
 ## `health_kept`
 
-Health's "Keep as is": a broken reference someone chose to leave. Everything else
-Health lists is worked out from the references themselves. A row keeps its case out
-of the list until something about it changes (the reason, or how many records point).
+Health's "Keep as is": a broken reference someone chose to leave. A row keeps its case
+(`health_cases`) out of the list until something about it changes (the reason, or how many
+records point).
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -548,6 +566,64 @@ of the list until something about it changes (the reason, or how many records po
 | `kept_at` | integer | When |
 
 Primary key `(target, app)`.
+
+## `record_pointers`
+
+How many records of each type point at each target (a record, a term, a person), in a live
+or pending value, those in the trash left out. Kept by triggers on `record_values` and
+`records`, never written by Zig: whether a target is broken, and for how many, is known
+without reading who points at it.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `target` | text | What is pointed at, by id |
+| `type_id` | text | The type of the records pointing |
+| `holders` | integer | How many of them; a row without any is removed |
+
+Primary key `(target, type_id)`, without rowid. `record_pointers_type (type_id)`: one type's.
+
+## `type_unshared`
+
+The types whose records may not point at another type's, because it is not shared with
+their app. Kept by triggers on `content_types` when a definition's app, kind or sharing
+changes; media is open to every app and never a target here.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `holder` | text | The type pointing |
+| `target` | text | The type it may not point at |
+| `app` | text | The app the holder lives in; `''` for a Global type |
+
+Primary key `(holder, target)`, without rowid. `type_unshared_target (target, app)`: whose
+records a case is about.
+
+## `health_cases`
+
+Health's broken references, one row per target and, when its type is not shared, per app
+whose records point at it. Kept by triggers, never written by Zig: whatever changes about a
+target (who points at it, the target itself, its type's sharing, a keep), its rows are worked
+out again by `health_cases_again`, the one place that says what is broken. Health reads a
+page of them, however many records and links the site holds.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `target` | text | What is pointed at, by id |
+| `app` | text | For a type not shared, the app whose records point at it; empty otherwise |
+| `reason` | text | `deleted`, `gone` or `not_shared` |
+| `holders` | integer | How many records point at it |
+| `kept` | integer | 1: someone left it as it is and nothing changed since (`health_kept`) |
+
+Primary key `(target, app)`, without rowid. `health_cases_open (target, app)`: those not kept.
+
+## `health_totals`
+
+How many of Health's cases are open and how many are kept: what the Settings menu shows,
+two rows read. Kept by triggers on `health_cases`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `kept` | integer, primary key | 0: open; 1: kept |
+| `n` | integer | How many |
 
 ## `secrets`
 
@@ -571,6 +647,35 @@ it leaves.
 | `name` | text, primary key | `STOCKS_API_KEY`: capitals, digits and underscores |
 | `sealed` | blob | The nonce, the encrypted value and its tag |
 | `updated_at` | integer | When it was last set |
+
+## `media_facets`
+
+What the media library counts each file under, one row each: `all`, the `month` it was made
+in (`2026-12`), `unsorted` (in no folder), `unreviewed`, each of its `media_folders` (the ones
+above too) and `media_tags`. A file in the trash has none. Kept by triggers, never written by
+Zig: whatever changes about a file, its rows are worked out again by `media_facets_again`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `record` | text | The file |
+| `part` | text | What it is counted under |
+| `value` | text | The month, the folder or the tag; empty otherwise |
+| `type_id` | text | Its media type |
+| `private` | integer | Whether only signed-in people open it |
+
+Primary key `(record, part, value)`, without rowid.
+
+## `media_counts`
+
+How many files each part of the library holds, from `media_facets` by triggers: what the
+library shows beside its folders, tags and months when nothing else narrows it.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `type_id`, `part`, `value`, `private` | | As in `media_facets` |
+| `n` | integer | How many; a row without any is removed |
+
+Primary key `(type_id, part, value, private)`, without rowid.
 
 ## `vaults`
 
@@ -968,8 +1073,9 @@ archive and delete leave `changed` and the pending copy alone.
 Indexes: `records_by_id (type_id, id)`, and `records_by_created` and
 `records_by_updated` on each timestamp as a query orders its text (the second, the ones with
 milliseconds before the one without, the milliseconds, then id), so a page in id, created or
-updated order is a walk; `records_list (type_id, status, updated_at)`; `records_changed
-(type_id, updated_at) WHERE changed = 1`; `records_app (app, updated_at)`.
+updated order is a walk; `records_list (type_id, status, updated_at, id)` and `records_made
+(type_id, status, created_at, id)`, which lists walk; `records_changed (type_id, updated_at)
+WHERE changed = 1`; `records_app (app, updated_at)`.
 
 ## `access`
 
@@ -1001,6 +1107,20 @@ here, by index, instead of reading the definition for each record.
 |---|---|---|
 | `type_id` | text, references `content_types` | The type; cascades on delete |
 | `who` | text | One entry of its `access` list (`role:member`, `field:owner`, `rule:<name>`) |
+
+## `access_by_type`
+
+Who the records of each type name in rows of their own (`access`), and how many rows name
+each: whether any record of a type has its own, and who they are, known without reading
+them. Kept by triggers on `access` and `records`, never written by Zig.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `type_id` | text | The type |
+| `who` | text | Who the rows name, as in `access` |
+| `n` | integer | How many rows; one without any is removed |
+
+Primary key `(type_id, who)`, without rowid.
 
 ## `access_answers`
 
@@ -1072,15 +1192,139 @@ however many records the type has (`store/documents/list.zig`, `list_walked`).
 
 Primary key `(type_id, field)`, without rowid.
 
+## `record_empties`
+
+The records without a live value in a field some record of their type has had one in: a list
+in a field's order reads the ones without it here, however few they are among the rest
+(`store/documents/list.zig`, `list_missing`). Kept by the triggers of `record_counts`, never
+written by Zig; a field removed from its type is forgotten in both.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `type_id` | text | The type |
+| `field` | text | The field, as in `record_counts`; not one of a language or another dimension |
+| `status` | text | The record's status |
+| `record` | text | The record |
+
+Primary key `(type_id, field, status, record)`, without rowid.
+
+## `record_statuses`
+
+How many records each type has in each status: kept by triggers on `records`, never written
+by Zig. A list without any other condition is counted from it, and a list across types walks
+only the statuses some record is in (`store/documents/list.zig`, `times_first`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `type_id` | text | The type |
+| `status` | text | The status |
+| `n` | integer | How many; a status no record is in any more stays, at 0 |
+
+Primary key `(type_id, status)`, without rowid.
+
 ## `record_search`
 
-FTS5 index over the values of fields marked `searchable`, one row per value,
-rebuilt for a record on every save; `record list --search` joins it.
+The text of fields marked `searchable`, one row per value, replaced for a record on
+every save and found by its record (`record_search_record`). Triggers keep
+`record_search_index`, the FTS5 index over it, which `record list --search` matches
+against. Replacing one record's text costs the same however much text the site holds.
 
 | Column | Meaning |
 |---|---|
+| `id` | What the full-text index knows the text by; never used twice |
 | `text` | The indexed text |
 | `record`, `slot`, `type_id`, `field` | Unindexed identifiers; delivery search matches `slot = 'live'` |
+
+## `record_search_index`
+
+The FTS5 index over `record_search.text`, which holds no copy of the text itself
+(`content='record_search'`). Triggers on `record_search` keep it; nothing writes to it directly.
+
+## `internal_record_counts`
+
+How many internal records each collection holds (`field = ''`), and how many hold each value
+of each indexed field: what `plugin_data`'s counts read, one row each. Kept by triggers on
+`internal_records` and `internal_record_values`, never written by Zig.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin`, `app`, `kind` | text | The collection, as in `internal_records` |
+| `field` | text | `''` for the whole collection; an indexed field |
+| `value` | text | The value held; `''` for the whole collection |
+| `n` | integer | How many; a row without any is removed |
+
+Primary key `(field, plugin, app, kind, value)`, without rowid: the collections stand first.
+
+## `internal_record_fields`
+
+Every single value an internal record holds at the top of its document (a number, a text up
+to 256 characters, a yes or no), in the order a query gives them: what a plugin's query finds
+and orders its records by, so it reads only the ones it asks for. Kept by triggers on
+`internal_records`, never written by Zig.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin`, `app`, `kind` | text | The collection, as in `internal_records` |
+| `field` | text | The field |
+| `rank` | integer | 0 a number, 1 a text, 2 a yes or no: the order a query puts kinds in |
+| `value` | any | The value |
+| `record` | text | The record |
+
+Primary key `(plugin, app, kind, field, rank, value, record)`, without rowid.
+
+## `internal_field_counts`
+
+How many records of a collection hold a single value of each field, and how many one too long
+to be kept in order (`long`): whether any lacks it, known without reading them. Kept by the
+same triggers.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin`, `app`, `kind`, `field` | text | The field, as above |
+| `long` | integer | 1: texts over 256 characters |
+| `n` | integer | How many |
+
+Primary key `(plugin, app, kind, field, long)`, without rowid.
+
+## `internal_record_empties`
+
+The internal records without a single value in a field some record of their collection has had
+one in: where an order by the field reads them. Kept by the triggers of
+`internal_record_fields`, never written by Zig.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin`, `app`, `kind`, `field` | text | The field, as above |
+| `record` | text | The record |
+
+Primary key `(plugin, app, kind, field, record)`, without rowid.
+
+## `internal_sums`
+
+The sums kept of a collection's whole numbers (`internal.sum`, a plugin's `.sum("path")`): a
+row is added the first time one is asked for over more than 200 records
+(`store/internal_records.zig`, `sum`), at most 16 a collection. A trigger adds its totals up
+then; the ones on `internal_records` and `internal_record_values` keep them.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin`, `app`, `kind` | text | The collection, as in `internal_records` |
+| `field` | text | `''` for every record; an indexed field, for a total of each value |
+| `path` | text | Which number, `$.priced.total` |
+
+Primary key `(plugin, app, kind, field, path)`, without rowid.
+
+## `internal_sum_totals`
+
+The totals of `internal_sums`, in two parts so that no number added runs over 64 bits.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `plugin`, `app`, `kind`, `field`, `path` | text | The sum, as above |
+| `value` | text | The indexed field's value; `''` for every record |
+| `high`, `low` | integer | The total is `high` times 2^32 and `low` |
+
+Primary key `(plugin, app, kind, field, path, value)`, without rowid.
 
 ## `snapshots`
 
@@ -1225,7 +1469,12 @@ id; the names are those of the shared store.
 
 ## `term_search`
 
-`record_search` for terms: the FTS5 index over searchable term values.
+`record_search` for terms: the text of searchable term values.
+
+## `term_search_index`
+
+The FTS5 index over `term_search.text`, which holds no copy of the text itself
+(`content='term_search'`). Triggers on `term_search` keep it; nothing writes to it directly.
 
 ## `user_values`
 
@@ -1238,7 +1487,12 @@ the account cascades to its rows.
 
 ## `user_search`
 
-`record_search` for users: the FTS5 index over searchable user values.
+`record_search` for users: the text of searchable user values.
+
+## `user_search_index`
+
+The FTS5 index over `user_search.text`, which holds no copy of the text itself
+(`content='user_search'`). Triggers on `user_search` keep it; nothing writes to it directly.
 
 ## `record_terms`
 

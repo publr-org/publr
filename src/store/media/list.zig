@@ -120,8 +120,13 @@ fn families_clause(arena: std.mem.Allocator, families: []const []const u8) ![]co
     return clause.items;
 }
 
-const from = " FROM media m JOIN records r ON r.id = m.record WHERE r.status <> 'trashed'";
+// The files outermost: a site has far fewer of them than records.
+const from = " FROM media m CROSS JOIN records r ON r.id = m.record " ++
+    "WHERE r.status <> 'trashed'";
+const from_newest = " FROM media m INDEXED BY media_created CROSS JOIN records r " ++
+    "ON r.id = m.record WHERE r.status <> 'trashed'";
 const in_term = " SELECT 1 FROM record_terms t WHERE t.record = m.record AND t.slot = 'live'";
+const filed_under = "SELECT t.record FROM record_terms t WHERE t.slot = 'live'";
 const title_value = "SELECT v.value FROM record_values v WHERE v.record = m.record " ++
     "AND v.slot = 'live' AND v.field = 'title' AND v.ordinal = 0";
 
@@ -132,7 +137,8 @@ fn where_of(arena: std.mem.Allocator, filter: Filter, leave: Leave) !Where {
     var where: Where = .{};
 
     if (filter.type_id.len > 0) {
-        try where.add(arena, "r.type_id = ?N", .{
+        // `+`: a file's record is found by its id, never among all of the type.
+        try where.add(arena, "+r.type_id = ?N", .{
             .text = filter.type_id,
         });
     }
@@ -143,7 +149,7 @@ fn where_of(arena: std.mem.Allocator, filter: Filter, leave: Leave) !Where {
             .unsorted => try where.add(arena, "NOT EXISTS (" ++ in_term ++
                 " AND t.field = 'media_folders')", null),
             .unreviewed => try where.add(arena, "m.unreviewed = 1", null),
-            .term => |term| try where.add(arena, "EXISTS (" ++ in_term ++
+            .term => |term| try where.add(arena, "m.record IN (" ++ filed_under ++
                 " AND t.field = 'media_folders' AND t.term = ?N)", .{
                 .text = term,
             }),
@@ -151,7 +157,7 @@ fn where_of(arena: std.mem.Allocator, filter: Filter, leave: Leave) !Where {
     }
 
     for (filter.tags) |tag| {
-        try where.add(arena, "EXISTS (" ++ in_term ++ " AND t.field = 'media_tags' AND " ++
+        try where.add(arena, "m.record IN (" ++ filed_under ++ " AND t.field = 'media_tags' AND " ++
             "t.term = ?N)", .{
             .text = tag,
         });
@@ -319,13 +325,17 @@ pub fn items(
     std.debug.assert(filter.tags.len <= tags_max);
 
     const where = try where_of(arena, filter, .nothing);
+    // In the order files are listed in, as many as the page ends at; a folder's or a tag's
+    // few are found by it instead.
+    const filed = filter.folder == .term or filter.tags.len > 0;
+    const read_from = if (filed) from else from_newest;
     const sql = try std.fmt.allocPrint(
         arena,
         "SELECT m.record, m.filename, m.mime_type, m.size, m.width, m.height, " ++
             "m.storage_key, m.private, m.created_at, m.unreviewed, m.missing, m.pending, " ++
             "COALESCE((" ++ title_value ++
             "), m.filename){s}{s} ORDER BY m.created_at DESC, m.record DESC LIMIT {d} OFFSET {d}",
-        .{ from, where.sql.items, limit, offset },
+        .{ read_from, where.sql.items, limit, offset },
     );
     var select = try connection.prepare_dynamic(sql);
     defer select.finalize();
@@ -343,9 +353,59 @@ pub fn items(
     return found.items;
 }
 
+/// Whether the filter keeps a type's files by nothing but a folder and who may open them:
+/// how many there are is then kept (`media_counts`), no file read.
+fn counted_by(filter: Filter) bool {
+    std.debug.assert(filter.tags.len <= tags_max);
+
+    return filter.type_id.len > 0 and filter.tags.len == 0 and filter.search.len == 0 and
+        filter.year == null and filter.month == null and filter.kind == null and
+        filter.families.len == 0 and filter.size == null;
+}
+
+/// The kept number of a type's files under one part of the library.
+fn kept_count(connection: *db.Db, filter: Filter, part: []const u8, value: []const u8) !u32 {
+    std.debug.assert(counted_by(filter));
+    std.debug.assert(part.len > 0);
+
+    var select = try connection.prepare("SELECT coalesce(sum(n), 0) FROM media_counts " ++
+        "WHERE type_id = ?1 AND part = ?2 AND value = ?3 AND (?4 IS NULL OR private = ?4)");
+    defer select.finalize();
+
+    try select.bind_text(1, filter.type_id);
+    try select.bind_text(2, part);
+    try select.bind_text(3, value);
+    try bind_private(&select, 4, filter);
+
+    const stepped = try select.step();
+
+    std.debug.assert(stepped);
+
+    return @intCast(select.read_int());
+}
+
+fn bind_private(select: *db.Statement, index: u31, filter: Filter) !void {
+    std.debug.assert(index > 0);
+
+    if (filter.private) |private| {
+        try select.bind_int(index, @intFromBool(private));
+    } else {
+        try select.bind_null(index);
+    }
+}
+
 pub fn count(connection: *db.Db, arena: std.mem.Allocator, filter: Filter) !u32 {
     std.debug.assert(filter.tags.len <= tags_max);
     std.debug.assert(filter.search.len <= search_len_max);
+
+    if (counted_by(filter)) {
+        return switch (filter.folder) {
+            .any => kept_count(connection, filter, "all", ""),
+            .unsorted => kept_count(connection, filter, "unsorted", ""),
+            .unreviewed => kept_count(connection, filter, "unreviewed", ""),
+            .term => |term| kept_count(connection, filter, "media_folders", term),
+        };
+    }
 
     const where = try where_of(arena, filter, .nothing);
 
@@ -424,6 +484,24 @@ pub fn term_counts(
 
     const leave: Leave = if (classification == .folders) .folder else .nothing;
     const field = if (classification == .folders) "media_folders" else "media_tags";
+
+    if (counted_by(filter) and (leave == .folder or filter.folder == .any)) {
+        var found: std.ArrayList(TermCount) = .empty;
+
+        for (terms) |term| {
+            const held = try kept_count(connection, filter, field, term);
+
+            if (held > 0) {
+                try found.append(arena, .{
+                    .term = term,
+                    .count = held,
+                });
+            }
+        }
+
+        return found.items;
+    }
+
     var where = try where_of(arena, filter, leave);
 
     try where.add(arena, "c.term IN carray(?N)", .{
@@ -431,7 +509,7 @@ pub fn term_counts(
     });
     const sql = try std.fmt.allocPrint(
         arena,
-        "SELECT c.term, COUNT(*) FROM media m JOIN records r ON r.id = m.record " ++
+        "SELECT c.term, COUNT(*) FROM media m CROSS JOIN records r ON r.id = m.record " ++
             "JOIN record_terms c ON c.record = m.record AND c.slot = 'live' " ++
             "AND c.field = '{s}' WHERE r.status <> 'trashed'{s} GROUP BY c.term",
         .{ field, where.sql.items },
@@ -456,10 +534,52 @@ pub const Period = struct {
     count: i64,
 };
 
+fn undated(filter: Filter) Filter {
+    std.debug.assert(filter.tags.len <= tags_max);
+
+    var any = filter;
+
+    any.year = null;
+    any.month = null;
+
+    return any;
+}
+
+/// `periods` of a type's files narrowed by nothing but who may open them: a row a month.
+fn kept_periods(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    filter: Filter,
+) ![]const Period {
+    std.debug.assert(filter.type_id.len > 0);
+    std.debug.assert(filter.folder == .any);
+
+    var select = try connection.prepare("SELECT CAST(substr(value, 1, 4) AS INTEGER) AS year, " ++
+        "CAST(substr(value, 6) AS INTEGER) AS month, sum(n) AS count FROM media_counts " ++
+        "WHERE type_id = ?1 AND part = 'month' AND (?2 IS NULL OR private = ?2) " ++
+        "GROUP BY value ORDER BY value DESC LIMIT 240");
+    defer select.finalize();
+
+    try select.bind_text(1, filter.type_id);
+    try bind_private(&select, 2, filter);
+
+    var found: std.ArrayList(Period) = .empty;
+
+    while (try select.step()) {
+        try found.append(arena, try select.read(Period, arena));
+    }
+
+    return found.items;
+}
+
 /// The months the filter's files were uploaded in, newest first, ignoring its date.
 pub fn periods(connection: *db.Db, arena: std.mem.Allocator, filter: Filter) ![]const Period {
     std.debug.assert(filter.tags.len <= tags_max);
     std.debug.assert(filter.search.len <= search_len_max);
+
+    if (counted_by(undated(filter)) and filter.folder == .any) {
+        return kept_periods(connection, arena, filter);
+    }
 
     const where = try where_of(arena, filter, .date);
     const moment = "m.created_at / 1000, 'unixepoch'";

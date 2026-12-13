@@ -545,7 +545,7 @@ fn priced(ctx: *publr.Ctx, line: *const Line) publr.Error!Priced { ... }
 | `create`, `save` | work the values out in the same write, after it; a value the caller sends is ignored | both |
 | `ctx.holds_until(time)` | inside the function: the answer holds until `time`, the earliest said | both |
 | `publr.modify("<record>.<field>", run)` | changes the value as it is worked out, before it is stored; `run` takes `*publr.Computed(Doc, Field)`: `.id`, `.record`, `.value` | both |
-| `.sum("path")` on a walk | `Lines.where(ctx, .cart, id).sum("priced.total")`: a whole number added up by the database, the values worked out first where stale; the path is checked against the type | both |
+| `.sum("path")` on a walk | `Lines.where(ctx, .cart, id).sum("priced.total")`: a whole number added up by the database, the values worked out first where stale; the path is checked against the type. Over 200 rows the total is kept from the first time it is asked for, so it costs the same however many there are (a computed field's values are still checked one by one) | both |
 
 The function and its modifiers only read, and get no reader: the caller is the system, no
 person, visitor, cookie or page, the main language, live records. Installed, they reach

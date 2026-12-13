@@ -52,7 +52,7 @@ pub const Sum = struct {
         }
 
         return .{
-            .sum = try records.sum(ctx.db, target.scope, match, path),
+            .sum = try records.sum(ctx.db, target.scope, match, path) orelse return error.Invalid,
         };
     }
 };

@@ -94,7 +94,7 @@ pub fn named_rules(
 fn named_sql(comptime which: []const u8) []const u8 {
     comptime std.debug.assert(which.len > 0);
 
-    return "SELECT substr(a.who, 6) AS rule, r.id AS id FROM access a JOIN records r " ++
+    return "SELECT substr(a.who, 6) AS rule, r.id AS id FROM access a CROSS JOIN records r " ++
         "ON r.id = a.target WHERE a.who LIKE 'rule:%' " ++
         "AND a.status IN (SELECT value FROM carray(?2)) AND " ++ which ++
         " UNION SELECT substr(e.who, 6), r.id FROM records r JOIN content_types d " ++
@@ -397,8 +397,43 @@ pub fn type_has_rows(connection: *db.Db, type_id: []const u8) db.Error!bool {
     std.debug.assert(type_id.len > 0);
     std.debug.assert(type_id.len <= 128);
 
-    var select = try connection.prepare("SELECT 1 FROM access a JOIN records r " ++
-        "ON r.id = a.target WHERE r.type_id = ?1 LIMIT 1");
+    var select = try connection.prepare("SELECT 1 FROM access_by_type WHERE type_id = ?1 LIMIT 1");
+    defer select.finalize();
+
+    try select.bind_text(1, type_id);
+
+    return try select.step();
+}
+
+/// Whether a record of the type without rows of its own is open to the reader with `keys`:
+/// to everyone, or to one of them.
+pub fn type_opens(
+    connection: *db.Db,
+    type_id: []const u8,
+    keys: []const []const u8,
+) db.Error!bool {
+    std.debug.assert(type_id.len > 0);
+    std.debug.assert(type_id.len <= 128);
+
+    var select = try connection.prepare("SELECT 1 FROM content_types d WHERE d.id = ?1 " ++
+        "AND (d.public = 1 OR EXISTS (SELECT 1 FROM type_access e WHERE e.type_id = d.id " ++
+        "AND e.who IN (SELECT value FROM carray(?2))))");
+    defer select.finalize();
+
+    try select.bind_text(1, type_id);
+    try select.bind_texts(2, keys);
+
+    return try select.step();
+}
+
+/// Whether any record of the type may be open to a reader for what it holds (`field:`) or
+/// for a plugin's answer about it (`rule:`): its default alone does not say.
+pub fn type_asks_each(connection: *db.Db, type_id: []const u8) db.Error!bool {
+    std.debug.assert(type_id.len > 0);
+    std.debug.assert(type_id.len <= 128);
+
+    var select = try connection.prepare("SELECT 1 FROM type_access WHERE type_id = ?1 " ++
+        "AND (who LIKE 'field:%' OR who LIKE 'rule:%') LIMIT 1");
     defer select.finalize();
 
     try select.bind_text(1, type_id);
@@ -419,8 +454,7 @@ pub fn named_by_type(
 
     var select = try connection.prepare(
         "SELECT e.who AS who FROM type_access e " ++
-            "WHERE e.type_id = ?1 UNION SELECT a.who FROM access a JOIN records r " ++
-            "ON r.id = a.target WHERE r.type_id = ?1",
+            "WHERE e.type_id = ?1 UNION SELECT who FROM access_by_type WHERE type_id = ?1",
     );
     defer select.finalize();
 

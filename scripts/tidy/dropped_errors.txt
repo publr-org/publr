@@ -144,10 +144,8 @@
 17 src/operations/mail/smtp.zig
 18 src/operations/mail/conversation.zig
 1 src/operations/mail.zig
-5 src/operations/health/cases.zig
 1 src/operations/health/translations.zig
 6 src/operations/link.zig
-2 src/operations/health.zig
 1 src/operations/plugin/dependents.zig
 1 src/operations/plugin/native.zig
 1 src/operations/plugin/scaffold.zig

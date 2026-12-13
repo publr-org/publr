@@ -166,6 +166,8 @@ pub const Check = struct {
         \\answers what differs: nothing, unless there is a bug. Changes nothing.
     ;
     pub const kind: operation.Kind = .read;
+    /// Every transfer added up again: a check asked for by hand, never a page's read.
+    pub const reads_everything = true;
     pub const In = struct {};
     pub const Out = struct {
         in_balance: bool,

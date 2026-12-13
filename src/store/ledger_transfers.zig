@@ -332,14 +332,22 @@ pub fn balance_at(connection: *db.Db, account: []const u8, at_ms: i64) db.Error!
     std.debug.assert(account.len > 0);
     std.debug.assert(at_ms >= 0);
 
-    var select = try connection.prepare("SELECT CASE WHEN debit = ?1 THEN debit_after " ++
-        "ELSE credit_after END FROM ledger_transfers WHERE id IN (SELECT id FROM " ++
-        "ledger_transfers WHERE debit = ?1 UNION ALL SELECT id FROM ledger_transfers WHERE " ++
-        "credit = ?1) AND posted_at <= ?2 ORDER BY id DESC LIMIT 1");
+    // A transfer's id begins with the moment it was posted, so the last one by then is a
+    // step into each side's index, however many the account has.
+    var select = try connection.prepare("SELECT balance FROM (" ++
+        "SELECT * FROM (SELECT id, debit_after AS balance FROM ledger_transfers " ++
+        "WHERE debit = ?1 AND id <= ?2 ORDER BY id DESC LIMIT 1) UNION ALL " ++
+        "SELECT * FROM (SELECT id, credit_after FROM ledger_transfers " ++
+        "WHERE credit = ?1 AND id <= ?2 ORDER BY id DESC LIMIT 1)) ORDER BY id DESC LIMIT 1");
     defer select.finalize();
 
+    var low: [ids.len]u8 = undefined;
+    var high: [ids.len]u8 = undefined;
+
+    ids.millisecond_range(at_ms, &low, &high);
+
     try select.bind_text(1, account);
-    try select.bind_int(2, at_ms);
+    try select.bind_text(2, &high);
 
     if (!try select.step()) {
         return null;

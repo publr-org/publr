@@ -280,6 +280,21 @@ const matching = " WHERE (CASE WHEN ?5 = '' AND ?7 <> '' THEN 1 WHEN ?5 = '' THE
     " ELSE " ++ of_type ++ " END) AND (?7 = '' OR " ++ holding ++ ") AND (?1 = '' OR " ++
     "instr(lower(display_name), lower(?1)) > 0 OR instr(lower(email), lower(?1)) > 0)";
 
+/// The accounts staff are among: of no type, or holding a role (or the one asked for) that no
+/// type of user gives. Found by them, staff cost the same however many customers there are.
+const staff_found = "users.id IN (SELECT user_id FROM users_of_no_type WHERE ?7 = '' " ++
+    "UNION ALL SELECT user_id FROM user_roles WHERE role IN (WITH RECURSIVE held(role) AS " ++
+    "(SELECT min(role) FROM user_roles UNION ALL SELECT (SELECT min(u.role) FROM user_roles u " ++
+    "WHERE u.role > held.role) FROM held WHERE held.role IS NOT NULL) SELECT role FROM held " ++
+    "WHERE CASE WHEN ?7 = '' THEN role NOT IN carray(?6) ELSE role = ?7 END))";
+
+/// Whether a window reads staff, or one role's holders, rather than a type's accounts.
+fn few(window: Window) bool {
+    std.debug.assert(window.limit <= list_max);
+
+    return window.user_type.len == 0;
+}
+
 pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Error![]User {
     std.debug.assert(window.limit > 0 and window.limit <= list_max);
     std.debug.assert(window.query.len <= 256);
@@ -291,8 +306,12 @@ pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Err
     const order = " ORDER BY " ++ by_field ++ " IS NULL, ";
     const select_page = "SELECT " ++ select_columns ++ matching;
     const limited = "created_at, email LIMIT ?2 OFFSET ?3";
-    var select = if (sort.len == 0)
-        try connection.prepare(select_page ++ " ORDER BY " ++ limited)
+    var select = if (sort.len == 0 and few(window))
+        try connection.prepare(select_page ++ " AND " ++ staff_found ++ " ORDER BY " ++ limited)
+    else if (sort.len == 0)
+        // In the index's order, as many as the page ends at.
+        try connection.prepare("SELECT " ++ select_columns ++ " INDEXED BY users_created" ++
+            matching ++ " ORDER BY " ++ limited)
     else if (descending)
         try connection.prepare(select_page ++ order ++ by_field ++ " DESC, " ++ limited)
     else
@@ -323,7 +342,20 @@ pub fn count_matching(connection: *db.Db, window: Window) db.Error!u32 {
     std.debug.assert(window.query.len <= 256);
     std.debug.assert(connection.transaction_depth <= 8);
 
-    var select = try connection.prepare("SELECT count(*) FROM users" ++ matching);
+    // One type's accounts, not narrowed: their number is kept.
+    if (window.user_type.len > 0 and window.role.len == 0 and window.query.len == 0) {
+        var kept = try connection.prepare("SELECT n FROM user_type_counts WHERE user_type = ?1");
+        defer kept.finalize();
+
+        try kept.bind_text(1, window.user_type);
+
+        return if (try kept.step()) @intCast(kept.read_int()) else 0;
+    }
+
+    var select = if (few(window))
+        try connection.prepare("SELECT count(*) FROM users" ++ matching ++ " AND " ++ staff_found)
+    else
+        try connection.prepare("SELECT count(*) FROM users" ++ matching);
     defer select.finalize();
 
     try select.bind_text(1, window.query);

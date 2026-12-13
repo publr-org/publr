@@ -30,36 +30,6 @@ pub fn put(connection: *db.Db, kept: Kept, now_ms: i64) db.Error!void {
     try statement.exec();
 }
 
-/// The keep of the case at `target` for `app`; null when it was not kept.
-pub fn find(
-    connection: *db.Db,
-    arena: std.mem.Allocator,
-    target: []const u8,
-    app: []const u8,
-) db.Error!?Kept {
-    // A caller's text: no row is kept under an empty key.
-    if (target.len == 0) {
-        return null;
-    }
-
-    std.debug.assert(target.len > 0);
-    std.debug.assert(connection.transaction_depth <= 8);
-
-    var select = try connection.prepare(
-        "SELECT target, app, reason, holders FROM health_kept WHERE target = ?1 AND app = ?2",
-    );
-    defer select.finalize();
-
-    try select.bind_text(1, target);
-    try select.bind_text(2, app);
-
-    if (!try select.step()) {
-        return null;
-    }
-
-    return try select.read(Kept, arena);
-}
-
 test "a kept case is stored once, the latest keep over the earlier one" {
     var fixture: db.testing.Fixture = undefined;
     try fixture.init();
@@ -83,8 +53,13 @@ test "a kept case is stored once, the latest keep over the earlier one" {
         .holders = 3,
     }, 2_000);
 
-    const row = (try find(connection, arena, "a1", "www")).?;
+    var select = try connection.prepare("SELECT target, app, reason, holders FROM health_kept");
+    defer select.finalize();
+
+    try std.testing.expect(try select.step());
+
+    const row = try select.read(Kept, arena);
     try std.testing.expectEqualStrings("deleted", row.reason);
     try std.testing.expectEqual(3, row.holders);
-    try std.testing.expectEqual(null, try find(connection, arena, "a1", "shop"));
+    try std.testing.expect(!try select.step());
 }

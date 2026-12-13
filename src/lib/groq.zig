@@ -16,12 +16,14 @@ pub const Hint = groq.Hint;
 pub const Keep = groq.Keep;
 pub const Found = groq.Found;
 pub const OrderKey = groq.OrderKey;
+pub const OrderedBy = groq.OrderedBy;
 pub const Window = groq.Window;
 pub const values = groq.values;
 pub const evaluation = groq.evaluation;
 pub const datetimes = groq.datetimes;
 pub const parse = groq.parse;
 pub const tree = groq.tree;
+pub const growth = @import("groq_growth.zig");
 
 /// Why a prepared query is refused, read before any parameter has a value: its syntax and
 /// the rules GROQ checks before a query runs (functions known, `asc` inside `order()`);
@@ -106,3 +108,7 @@ pub const Prepared = struct {
         kept.deinit();
     }
 };
+
+test {
+    _ = growth;
+}

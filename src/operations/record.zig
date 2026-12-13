@@ -804,21 +804,41 @@ const query_sorted_kinds = [_][]const u8{
 };
 
 /// Whether a query may have the store order `handle`'s records by its field `name`
-/// (`ListRead.sort_as_query`): a single value of a kind in `query_sorted_kinds`, the same
-/// in every dimension, kept in clear and readable by the caller. Its order is then the
+/// (`ListRead.sort_as_query`): a single value of a kind in `query_sorted_kinds`, kept in
+/// clear and readable by the caller. Its order is then the
 /// query's own; any other field is ordered by the query itself.
 pub fn sorts_as_query(ctx: *Ctx, handle: []const u8, name: []const u8) Error!bool {
+    return try query_kind(ctx, handle, name) != null;
+}
+
+/// The kind of a field `sorts_as_query`; null for any other.
+pub fn query_kind(ctx: *Ctx, handle: []const u8, name: []const u8) Error!?[]const u8 {
+    return kind_among(ctx, handle, name, &query_sorted_kinds);
+}
+
+/// Whether a query may have the store find `handle`'s records by the ids its field `name`
+/// points at: a reference, kept in clear and readable.
+pub fn finds_by_reference(ctx: *Ctx, handle: []const u8, name: []const u8) Error!bool {
+    return try kind_among(ctx, handle, name, &.{"reference"}) != null;
+}
+
+fn kind_among(
+    ctx: *Ctx,
+    handle: []const u8,
+    name: []const u8,
+    kinds: []const []const u8,
+) Error!?[]const u8 {
     std.debug.assert(handle.len > 0);
 
     if (name.len == 0 or std.mem.indexOfScalar(u8, name, '.') != null) {
-        return false;
+        return null;
     }
 
-    const found = try domain.definition.find(ctx, handle) orelse return false;
+    const found = try domain.definition.find(ctx, handle) orelse return null;
     const def = found.def;
 
     if (def.vault != null) {
-        return false;
+        return null;
     }
 
     for (def.fields) |field| {
@@ -826,25 +846,26 @@ pub fn sorts_as_query(ctx: *Ctx, handle: []const u8, name: []const u8) Error!boo
             continue;
         }
 
-        const single = !field.many and !field.encrypted and field.dimensions.len == 0 and
-            field.wrapped.len == 0;
+        // One that varies (by language) keeps its main value under its own name, which is
+        // the one a query reads.
+        const single = !field.many and !field.encrypted and field.wrapped.len == 0;
         const readable = !model.field.hidden(field.visibility) or
             @import("document/visibility.zig").sees(ctx, field.visibility);
 
         if (!single or !readable) {
-            return false;
+            return null;
         }
 
-        for (query_sorted_kinds) |kind| {
+        for (kinds) |kind| {
             if (std.mem.eql(u8, field.kind, kind)) {
-                return true;
+                return kind;
             }
         }
 
-        return false;
+        return null;
     }
 
-    return false;
+    return null;
 }
 
 /// Where a page of a `ListRead` starts: after a record's id, in id order, or at an
@@ -854,6 +875,8 @@ pub const ListPage = struct {
     /// Of a list by a field's values (`filter_values`), the records holding one of these
     /// instead: the list read for some values at a time.
     among: ?[]const []const u8 = null,
+    /// Only these of the list's records, found before (`store.records.ids_of`).
+    ids: ?[]const []const u8 = null,
     offset: u32 = 0,
     limit: u32,
 };
@@ -877,6 +900,13 @@ pub fn list_page(
     query.after_id = page.after;
     query.offset = if (page.after == null) page.offset else 0;
     query.limit = page.limit;
+
+    if (page.ids) |ids| {
+        query.ids = ids;
+        // Each is asked the conditions itself: they were gone through to find it.
+        query.way = .walk;
+    }
+
     // A page's records go on as documents only: their titles and slugs are never read. A
     // page in a field's order (`sort`) is read with them, as any list in that order.
     query.named = page.after == null and query.sort != null;

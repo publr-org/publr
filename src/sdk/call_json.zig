@@ -597,6 +597,10 @@ fn Installed(comptime SDK: type) type {
             return self.found.name;
         }
 
+        pub fn reads_everything(_: Self) bool {
+            return false;
+        }
+
         pub fn kind(self: Self) operation.Kind {
             return self.found.kind;
         }

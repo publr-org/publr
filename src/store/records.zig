@@ -21,7 +21,8 @@ pub fn count_in_status(connection: *db.Db, status: []const u8) db.Error!u32 {
     std.debug.assert(status.len > 0);
     std.debug.assert(connection.transaction_depth <= 8);
 
-    var select = try connection.prepare("SELECT count(*) FROM records WHERE status = ?1");
+    var select = try connection.prepare("SELECT coalesce(sum(n), 0) FROM " ++
+        "record_statuses WHERE status = ?1");
     defer select.finalize();
 
     try select.bind_text(1, status);
@@ -64,6 +65,8 @@ pub const count_kept_by_type = Store.count_kept_by_type;
 pub const list = Store.list;
 pub const list_kept = Store.list_kept;
 pub const count = Store.count;
+pub const ids_of = Store.ids_of;
+pub const count_at_once = Store.count_at_once;
 pub const gather = Store.gather;
 pub const gathered = Store.gathered;
 pub const release = Store.release;
