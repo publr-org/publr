@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests</title>
+<style>
+  :root { color-scheme: light dark; --page: #fff; --side: #f7f7f8; --ink: #17181a; --soft: #6b6f76; --line: #e4e5e8; --on: #e8f0fb; --mark: #2563eb; --odd: #b45309; --ok: #15803d; --bad: #c5221f; --badsoft: #fdecea; --shade: #ededf0; }
+  @media (prefers-color-scheme: dark) { :root { --page: #17181a; --side: #1d1f22; --ink: #ececee; --soft: #9a9ea6; --line: #2e3136; --on: #22324d; --mark: #6ea0ff; --odd: #f0b35e; --ok: #5cc98a; --bad: #ff8a80; --badsoft: #3a2321; --shade: #101113; } }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px/1.45 Inter, ui-sans-serif, system-ui, sans-serif; color: var(--ink); background: var(--page); height: 100dvh; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+  header { display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; font-weight: 600; }
+  header .site { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .sum { margin-left: auto; white-space: nowrap; }
+  main { display: grid; grid-template-columns: 260px 380px minmax(0, 1fr); min-height: 0; }
+  nav, .steps { overflow-y: auto; border-right: 1px solid var(--line); }
+  nav { background: var(--side); padding: 12px 8px; }
+  nav h2 { font-size: 11px; font-weight: 600; color: var(--soft); padding: 12px 12px 6px; overflow-wrap: anywhere; }
+  nav button, .steps button { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; width: 100%; padding: 7px 12px; border-radius: 6px; align-items: start; }
+  nav button:hover, .steps button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  [aria-current="true"] { background: var(--on) !important; }
+  .ms { color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 20px; }
+  .state { width: 16px; height: 20px; display: grid; place-items: center; color: var(--ok); }
+  .state svg { width: 14px; height: 14px; }
+  .failed .state { color: var(--bad); } .changed .state { color: var(--odd); } .skipped .state { color: var(--soft); }
+  .steps { padding: 12px 8px 40px; }
+  .steps .words { overflow-wrap: anywhere; }
+  .steps .inner { padding-left: 20px; }
+  .why { margin: 2px 12px 8px 36px; padding: 10px 12px; border-radius: 6px; background: var(--badsoft); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  .tries { color: var(--soft); }
+  .shown { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; background: var(--shade); }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--page); border-bottom: 1px solid var(--line); }
+  .bar .url { flex: 1; min-width: 0; padding: 5px 12px; border-radius: 6px; background: var(--side); color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .bar button { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 6px; padding: 0 8px; }
+  .bar button:hover { background: var(--side); } .bar button:disabled { opacity: .35; cursor: default; }
+  .bar svg { width: 16px; height: 16px; }
+  .view { min-height: 0; padding: 24px; display: grid; place-items: center; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; container-type: size; }
+  .shot { position: relative; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); background: var(--page); box-shadow: 0 1px 2px #0002, 0 8px 30px #0001; }
+  .shot img { display: block; width: 100%; height: 100%; }
+  .shot.part { overflow: hidden; } .shot.part img { position: absolute; height: auto; top: var(--shift); }
+  .mark.odd { border-color: var(--odd); background: color-mix(in srgb, var(--odd) 12%, transparent); } .mark.odd span { background: var(--odd); }
+  .mark { position: absolute; border: 2px solid var(--mark); border-radius: 4px; background: color-mix(in srgb, var(--mark) 14%, transparent); box-shadow: 0 0 0 3px #fff8; }
+  .mark.wide, .bad .mark.wide { background: none; }
+  .earlier img { opacity: .4; }
+  .mark.gone { border-style: dashed; border-color: var(--bad); background: none; }
+  .mark.line { border: 0; border-top: 3px solid var(--bad); border-radius: 0; background: none; box-shadow: none; min-height: 3px; } .mark.line.down { border-top: 0; border-left: 3px solid var(--bad); } .mark.out span { background: var(--bad); } .mark.line:not(.down) span { left: auto; right: 0; }
+  .mark.found { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .mark span { position: absolute; left: -2px; bottom: 100%; margin-bottom: 4px; padding: 1px 7px; border-radius: 4px; background: var(--bad); color: #fff; font-size: 12px; white-space: nowrap; }
+  .mark.right span { left: auto; right: -2px; } .mark.high span { bottom: auto; top: 100%; margin: 4px 0 0; }
+  .found span { background: var(--ok); } :root { --dark: #17181a; }
+  @media (prefers-color-scheme: dark) { .mark span { color: var(--dark); } }
+  .modes { display: flex; padding: 2px; border-radius: 8px; background: var(--side); } .modes[hidden] { display: none; }
+  .bar .modes button { height: 28px; padding: 0 10px; font-size: 13px; white-space: nowrap; color: var(--soft); } .bar .modes [aria-pressed="true"] { background: var(--page); color: var(--ink); box-shadow: 0 1px 2px #0003; }
+  .pair { display: grid; gap: 16px; align-content: center; justify-content: center; width: 100%; height: 100%; }
+  .pair.across { grid-template-columns: auto auto; }
+  figure { display: grid; gap: 8px; } figcaption { font-size: 13px; color: var(--soft); } figcaption b { color: var(--ink); font-weight: 600; }
+  .pair .shot { width: var(--wide); }
+  .mark.out { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, transparent); box-shadow: none; } .mark.in { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); box-shadow: none; } .mark.look { background: none; box-shadow: none; }
+  .key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 13px; color: var(--soft); padding-top: 12px; } .key b { font-weight: 600; } .key .out { color: var(--bad); } .key .in { color: var(--ok); } .key .look { color: var(--mark); }
+  .note { font-size: 13px; color: var(--soft); padding: 0 16px 14px; text-align: center; }
+  .diff { margin: 2px 12px 8px 36px; font-size: 13px; display: grid; gap: 6px; } .diff p { overflow-wrap: anywhere; } .diff b { font-weight: 600; } .diff .out { color: var(--bad); } .diff .in { color: var(--ok); }
+  details.why summary { cursor: pointer; color: var(--soft); } details.why[open] summary { margin-bottom: 6px; }
+  .bad .mark { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+  .none { color: var(--soft); text-align: center; max-width: 40ch; }
+  .code { margin: 0; padding: 12px 16px; background: var(--page); border-top: 1px solid var(--line); font: 12px/1.6 ui-monospace, "JetBrains Mono", Menlo, monospace; overflow-x: auto; max-height: 30cqh; }
+  .code:empty { display: none; }
+  .code .where { color: var(--soft); } .code .now { background: var(--on); } .code div { white-space: pre; }
+  @media (max-width: 1000px) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); } nav, .steps { border-right: 0; } nav { max-height: 22dvh; border-bottom: 1px solid var(--line); }
+    .shown { grid-row: 1; border-bottom: 1px solid var(--line); } .view { height: 34dvh; padding: 12px; } .code, header .site { display: none; }
+  }
+</style>
+<header><h1>Tests</h1><span class="site"></span><span class="sum" role="status"></span></header>
+<main>
+  <nav aria-label="Tests"></nav>
+  <section class="steps" aria-label="Steps"></section>
+  <section class="shown" aria-label="The page at this step">
+    <div class="bar">
+      <button id="back" aria-label="Step before" title="Step before (↑)"></button>
+      <button id="next" aria-label="Next step" title="Next step (↓)"></button>
+      <button id="play" aria-label="Play the steps" title="Play the steps (space)"></button>
+      <span class="url"></span>
+      <span class="modes" role="group" aria-label="Compare with the last time it passed" hidden><button data-mode="now">Now</button><button data-mode="pair">Side by side</button><button data-mode="differences">Differences</button></span>
+      <span class="ms" id="place"></span>
+    </div>
+    <div class="view"></div>
+    <div class="code"></div>
+  </section>
+</main>
+<script type="application/json" id="run">/*RUN*/</script>
+<script>
+/*DIFFERENCES*/
+  const run = JSON.parse(document.getElementById("run").textContent);
+  const $ = (selector) => document.querySelector(selector);
+  const icon = (path) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  const icons = { passed: icon("M3 8.5l3.2 3.2L13 5"), failed: icon("M4 4l8 8M12 4l-8 8"), changed: icon("M3 6.2c1.7-1.6 3.3-1.6 5 0s3.3 1.6 5 0M3 10.6c1.7-1.6 3.3-1.6 5 0s3.3 1.6 5 0"), skipped: icon("M4 8h8"), back: icon("M4 10l4-4 4 4"), next: icon("M4 6l4 4 4-4"), play: icon("M5 3.5l7 4.5-7 4.5z"), pause: icon("M5.5 4v8M10.5 4v8") };
+  const said = { passed: "Passed", failed: "Failed", skipped: "Skipped", changed: "Changed" };
+  // Two sites compared page by page, not tests: each step is one difference, with its place in
+  // both pictures.
+  const sides = run.compare;
+  const time = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const make = (tag, name, text) => Object.assign(document.createElement(tag), { className: name ?? "", textContent: text ?? "" });
+  // Every step in the order it ran, with how deep it is and which it belongs to.
+  const flat = (steps, depth = 0) => (steps ?? []).flatMap((step) => [{ step, depth }, ...flat(step.steps, depth + 1)]);
+  const stepsOf = (test) => {
+    const all = flat(test.steps);
+    // What ended the test and was no step of its own.
+    if (test.error && !all.some(({ step }) => step.status === "failed")) all.push({ depth: 0, step: { words: "The test stopped", status: "failed", why: test.error.message, file: test.error.file, line: test.error.line, ms: 0 } });
+    return all;
+  };
+  // The same step the last time its test passed: found by its line, and which of that line's it is.
+  const earlierOf = (one, step) => {
+    if (sides) return step?.earlier ?? null;
+    if (!one?.before || !step) return null;
+    const same = (list) => list.map((each) => each.step).filter((each) => each.line === step.line);
+    const index = same(flat(one.steps)).indexOf(step);
+    const found = index < 0 ? null : same(flat(one.before.steps))[index];
+    return found?.picture ? { ...found, picture: one.before.folder + found.picture, pieces: one.before.pieces?.[found.picture] } : null;
+  };
+  // What went out of a text and what came in, word by word.
+  const changed = (before, after) => {
+    const [a, b] = [before, after].map((text) => text.split(" ").slice(0, 1500));
+    const rows = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) rows[i][j] = a[i] === b[j] ? rows[i + 1][j + 1] + 1 : Math.max(rows[i + 1][j], rows[i][j + 1]);
+    const [out, into] = [[], []];
+    let [i, j, joined] = [0, 0, false];
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; joined = false; continue; }
+      if (!joined) { out.push([]); into.push([]); joined = true; }
+      if (j >= b.length || (i < a.length && rows[i + 1][j] >= rows[i][j + 1])) out.at(-1).push(a[i++]);
+      else into.at(-1).push(b[j++]);
+    }
+    const words = (parts) => parts.map((part) => part.join(" ")).filter(Boolean);
+    return { gone: words(out), come: words(into) };
+  };
+  // At most 160 letters of a text, around the words that matter.
+  const around = (text, wanted) => {
+    if (text.length <= 160) return text;
+    const from = Math.max(0, Math.min(text.length - 160, (wanted ? text.indexOf(wanted) : 0) - 40));
+    const cut = text.slice(from, from + 160);
+    return `${from > 0 ? "…" : ""}${cut.slice(from > 0 ? cut.indexOf(" ") + 1 : 0, from + 160 < text.length ? cut.lastIndexOf(" ") : undefined)}${from + 160 < text.length ? "…" : ""}`;
+  };
+  const { compared, gapOf, boxOf } = differences;
+  const directions = (x, y) => [y ? `${Math.abs(y)} px ${y < 0 ? "up" : "down"}` : "", x ? `${Math.abs(x)} px to the ${x < 0 ? "left" : "right"}` : ""].filter(Boolean).join(" and ");
+  const day = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  let mode = null; // chosen by the person; else side by side for what failed
+  let [test, at] = [0, 0];
+  let playing = null;
+
+  const row = (item, words, now, act) => {
+    const button = make("button", item.status);
+    const state = make("span", "state");
+    state.innerHTML = icons[item.status] ?? icons.passed;
+    state.setAttribute("role", "img");
+    state.setAttribute("aria-label", said[item.status] ?? "Passed");
+    const text = make("span", "words", words);
+    if (item.tries > 1) text.append(make("span", "tries", ` (${item.tries} tries)`));
+    button.append(state, text, make("span", "ms", item.status === "skipped" || (sides && !item.steps) ? "" : time(item.ms)));
+    button.setAttribute("aria-current", String(now));
+    button.onclick = act;
+    return button;
+  };
+
+  const draw = () => {
+    const tests = $("nav");
+    const steps = $(".steps");
+    const now = run.tests[test];
+    const all = now ? stepsOf(now) : [];
+    at = Math.max(0, Math.min(at, all.length - 1));
+    tests.replaceChildren();
+    let file = null;
+    run.tests.forEach((one, index) => {
+      if (one.file !== file) tests.append(make("h2", "", (file = one.file)));
+      tests.append(row(one, one.title, index === test, () => go(index, first(index))));
+    });
+    steps.replaceChildren();
+    all.forEach(({ step, depth }, index) => {
+      const button = row(step, step.words, index === at, () => go(test, index));
+      button.style.paddingLeft = `${12 + depth * 20}px`;
+      steps.append(button);
+      const inner = step.steps?.some((one) => one.status === "failed");
+      if (step.why && !inner) steps.append(...whyOf(step, earlierOf(now, step)));
+    });
+    if (now && all.length === 0) steps.append(make("p", "none", now.status === "skipped" ? "This test was skipped." : "This test took no steps."));
+    steps.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    show(all, all[at]?.step);
+    history.replaceState(null, "", `#${test + 1}/${at + 1}`);
+  };
+
+  const whyOf = (step, earlier) => {
+    const shown = [];
+    if (earlier?.text !== undefined && step.text !== undefined && earlier.text !== step.text) {
+      const { gone, come } = changed(earlier.text, step.text);
+      // The words it looked for come first.
+      const wanted = /"([^"]+)"$/.exec(step.words)?.[1];
+      if (wanted) gone.sort((a, b) => b.includes(wanted) - a.includes(wanted));
+      const list = make("div", "diff");
+      for (const [words, name, parts] of [["Gone since it passed: ", "out", gone], ["New since then: ", "in", come]]) {
+        if (parts.length === 0) continue;
+        const line = make("p");
+        line.append(make("b", "", words), ...parts.slice(0, 6).flatMap((part, index) => [index ? ", " : "", make("span", name, `“${around(part, wanted)}”`)]), parts.length > 6 ? ` and ${parts.length - 6} more` : "");
+        list.append(line);
+      }
+      const all = make("details", "why");
+      all.append(make("summary", "", "What was expected, in full"), step.why);
+      shown.push(list, all);
+    } else shown.push(make("p", "why", step.why));
+    return shown;
+  };
+
+  // A picture with its element marked; `from` a picture whose own element is marked here too.
+  const shotOf = (picture, words, marks, name = "") => {
+    const { width, height } = picture.size ?? { width: 1280, height: 720 };
+    // Of a whole page, the part a window tall that has the place in it.
+    const shot = make("div", `shot ${name}${picture.shift === undefined ? "" : " part"}`);
+    shot.style.setProperty("--ratio", width / height);
+    shot.style.setProperty("--shift", `${(-(picture.shift ?? 0) / height) * 100}%`);
+    shot.append(Object.assign(new Image(), { src: picture.picture, alt: words }));
+    for (const { box, kind, label } of marks) {
+      if (!box) continue;
+      // What is outside the window is outside the picture.
+      const pad = /line/.test(kind) ? 0 : 4;
+      const [left, right] = [box.x - pad, box.x + box.width + pad].map((one) => Math.max(0, Math.min(width, one)));
+      const [top, bottom] = [box.y - pad, box.y + box.height + pad].map((one) => Math.max(0, Math.min(height, one)));
+      if (right < left || bottom < top || (right === left && bottom === top)) continue;
+      const wide = (right - left) * (bottom - top) > width * height * 0.5;
+      const mark = make("div", `mark ${kind ?? ""}${wide ? " wide" : ""}${left > width / 2 ? " right" : ""}${top < height * 0.1 ? " high" : ""}`);
+      Object.assign(mark.style, { left: `${(left / width) * 100}%`, top: `${(top / height) * 100}%`, width: `${((right - left) / width) * 100}%`, height: `${((bottom - top) / height) * 100}%` });
+      if (label) mark.append(make("span", "", label));
+      shot.append(mark);
+    }
+    return shot;
+  };
+  const figure = (title, when, shot) => {
+    const made = make("figure");
+    const words = make("figcaption");
+    words.append(make("b", "", title), when ? ` · ${when}` : "");
+    made.append(words, shot);
+    return made;
+  };
+  // Beside each other or one over the other: whichever makes the pictures larger.
+  const fit = () => {
+    const pair = $(".pair");
+    if (!pair) return;
+    const ratio = Number(pair.querySelector(".shot").style.getPropertyValue("--ratio"));
+    const around = getComputedStyle($(".view"));
+    const below = $(".key")?.offsetHeight ?? 0;
+    const [width, height] = [$(".view").clientWidth - parseFloat(around.paddingLeft) * 2, $(".view").clientHeight - parseFloat(around.paddingTop) * 2 - below];
+    const across = Math.min((width - 16) / 2, (height - 30) * ratio);
+    const down = Math.min(width, ((height - 16) / 2 - 30) * ratio);
+    pair.classList.toggle("across", across >= down);
+    pair.style.setProperty("--wide", `${Math.max(120, across, down)}px`);
+  };
+  addEventListener("resize", fit);
+
+  const show = (all, step) => {
+    // A step with no page of its own is shown on the page it was read from.
+    const own = step?.picture ? step : flat(step?.steps).map((one) => one.step).findLast((one) => one.picture);
+    const pictured = own ?? all.slice(0, at).map((one) => one.step).findLast((one) => one.picture);
+    const view = $(".view");
+    view.replaceChildren();
+    const failed = step?.status === "failed";
+    const earlier = step?.picture ? earlierOf(run.tests[test], step) : null;
+    const look = sides && earlier ? "pair" : earlier ? mode ?? (failed ? "pair" : "now") : "now";
+    $(".modes").hidden = !earlier || Boolean(sides);
+    for (const one of document.querySelectorAll("[data-mode]")) one.setAttribute("aria-pressed", String(one.dataset.mode === look));
+    if (!pictured) view.append(make("p", "none", step ? "No page was open yet." : "Choose a test on the left."));
+    else if (look === "now") view.append(shotOf(pictured, `The page: ${step.words}`, own === step ? [{ box: step.box }] : [], `${failed ? "bad" : ""} ${own ? "" : "earlier"}`));
+    else if (look === "differences") {
+      const pair = make("div", "pair");
+      const empty = { list: [], boxes: [] };
+      const found = compared(earlier.pieces ?? empty, run.tests[test].pieces?.[step.picture] ?? empty, step.size ?? { width: 1280, height: 720 });
+      pair.append(
+        figure("Last time it passed", day(run.tests[test].before.when), shotOf(earlier, "The page when it passed", [...found.gone.map((one) => ({ box: boxOf(one), kind: "out" })), ...found.look.map(([was]) => ({ box: boxOf(was), kind: "look" }))])),
+        figure("Now", "", shotOf(step, "The page now", [...found.come.map((one) => ({ box: boxOf(one), kind: "in" })), ...found.look.map(([, is]) => ({ box: boxOf(is), kind: "look" }))])),
+      );
+      const key = make("div", "key");
+      const say = (kind, count, words) => {
+        if (count === 0) return;
+        const line = make("span");
+        line.append(make("b", kind, `${count} `), words);
+        key.append(line);
+      };
+      const named = (list) => {
+        const sections = list.filter((one) => one.count > 1 && one[1]).map((one) => `“${one[1]}”`);
+        return sections.length ? `: ${sections.slice(0, 3).join(", ")}` : "";
+      };
+      say("out", found.gone.length, `gone${named(found.gone)}`);
+      say("in", found.come.length, `new${named(found.come)}`);
+      say("look", found.look.length, "look different");
+      for (const [x, y, count] of found.moved.slice(0, 2)) say("", count, `moved ${directions(x, y)}`);
+      const rest = found.moved.slice(2).reduce((sum, one) => sum + one[2], 0);
+      say("", rest, "moved elsewhere");
+      if (!key.childNodes.length) key.append("Nothing on the page is different.");
+      view.append(pair, key);
+    } else if (sides) {
+      const pair = make("div", "pair");
+      const kind = step.kind ?? "";
+      const name = /^“.*” is (gone|new)$/.test(step.words) ? step.words.replace(/ is (gone|new)$/, "") : "";
+      const line = (box) => (box.width ? "line" : "line down");
+      const [was, is] = [step.earlier.box, step.box];
+      const marks = /gone/.test(kind) ? [[{ box: was, kind: "out", label: "Gone" }], is ? [{ box: is, kind: line(is), label: `${name} was here` }] : []]
+        : /new/.test(kind) ? [was ? [{ box: was, kind: line(was), label: "" }] : [], [{ box: is, kind: "in", label: "New" }]]
+        : [[{ box: was, kind: "odd" }], [{ box: is, kind: "odd" }]];
+      pair.append(figure(sides.before, "", shotOf(earlier, `${sides.before}: ${step.words}`, marks[0])), figure(sides.after, "", shotOf(step, `${sides.after}: ${step.words}`, marks[1])));
+      view.append(pair);
+    } else {
+      const pair = make("div", "pair");
+      const past = [{ box: earlier.box, kind: failed ? "found" : "", label: failed ? "What it looks for" : "" }];
+      const here = [];
+      const now = run.tests[test].pieces?.[step.picture];
+      if (!failed) here.push({ box: step.box });
+      else if (earlier.box && earlier.pieces?.list && now?.list) {
+        const found = compared(earlier.pieces, now, step.size ?? { width: 1280, height: 720 });
+        const holds = (one) => one[2] <= earlier.box.x + 4 && one[3] <= earlier.box.y + 4 && one[2] + one[4] >= earlier.box.x + earlier.box.width - 4 && one[3] + one[5] >= earlier.box.y + earlier.box.height - 4;
+        const gone = found.gone.find(holds);
+        // All around it went too: say so of the whole, its own place inside still marked.
+        if (gone && gone.count > 1) past.unshift({ box: boxOf(gone), kind: "out", label: `Gone with all of “${gone[1]}”` }), (past[1].label = "");
+        const gap = gone && gapOf(boxOf(gone), found.pairs);
+        if (gap) here.push({ box: gap, kind: gap.width ? "line" : "line down", label: gone.count > 1 ? `“${gone[1]}” was here` : "It was here" });
+        // Still there, in other words or another place.
+        else if (!gone) here.push({ box: step.box, kind: "gone", label: "" });
+      } else if (earlier.box) here.push({ box: { ...earlier.box, y: earlier.box.y + (earlier.top ?? 0) - (step.top ?? 0) }, kind: "gone", label: "It was here" });
+      pair.append(
+        figure("Last time it passed", day(run.tests[test].before.when), shotOf(earlier, `The page when it passed: ${step.words}`, past)),
+        figure("Now", "", shotOf(step, `The page now: ${step.words}`, here)),
+      );
+      view.append(pair);
+    }
+    const never = failed && !sides && step.picture && !run.tests[test].before;
+    if (never) view.append(make("p", "note", "Nothing to compare with yet: this test has not passed in a run with --report."));
+    $(".url").textContent = pictured?.url ?? "";
+    $("#place").textContent = all.length ? `${at + 1} of ${all.length}` : "";
+    $("#back").disabled = at === 0;
+    $("#next").disabled = at >= all.length - 1;
+    const code = $(".code");
+    code.replaceChildren();
+    const source = run.files[step?.file];
+    if (source) {
+      code.append(make("div", "where", `${step.file}:${step.line}`));
+      source.split("\n").slice(Math.max(0, step.line - 2), step.line + 1).forEach((text, index) => code.append(make("div", Math.max(0, step.line - 2) + index + 1 === step.line ? "now" : "", text || " ")));
+    }
+    // Last: the code below takes its room first.
+    fit();
+  };
+
+  // A test opens where it failed, else at its first step.
+  const first = (index) => Math.max(0, sides ? 0 : stepsOf(run.tests[index]).findLastIndex(({ step }) => step.status === "failed"));
+  const go = (index, step) => {
+    [test, at] = [Math.max(0, Math.min(index, run.tests.length - 1)), step];
+    draw();
+  };
+  const play = (on) => {
+    clearInterval(playing);
+    playing = on ? setInterval(() => ($("#next").disabled ? play(false) : go(test, at + 1)), 900) : null;
+    $("#play").innerHTML = playing ? icons.pause : icons.play;
+    $("#play").setAttribute("aria-label", playing ? "Pause" : "Play the steps");
+  };
+  $("#back").innerHTML = icons.back;
+  $("#next").innerHTML = icons.next;
+  $("#back").onclick = () => go(test, at - 1);
+  $("#next").onclick = () => go(test, at + 1);
+  $("#play").onclick = () => play(!playing);
+  for (const one of document.querySelectorAll("[data-mode]")) one.onclick = () => {
+    mode = one.dataset.mode;
+    draw();
+  };
+  addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    // Space presses the button it is on.
+    if (event.key === " " && event.target.closest("button, summary")) return;
+    const moves = { ArrowDown: [test, at + 1], ArrowUp: [test, at - 1] };
+    if (moves[event.key]) go(...moves[event.key]);
+    else if (event.key === "ArrowRight" && test < run.tests.length - 1) go(test + 1, first(test + 1));
+    else if (event.key === "ArrowLeft" && test > 0) go(test - 1, first(test - 1));
+    else if (event.key === " ") play(!playing);
+    else return;
+    event.preventDefault();
+  });
+
+  const count = (status) => run.tests.filter((one) => one.status === status).length;
+  if (sides) {
+    document.title = document.querySelector("h1").textContent = "Pages";
+    $("nav").setAttribute("aria-label", "Pages");
+    $(".steps").setAttribute("aria-label", "Differences");
+    // What needs a look first: broken, then changed, then the same.
+    const order = ["failed", "changed", "passed"];
+    run.tests.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+    for (const one of run.tests) one.file = { failed: "Broken", changed: "Changed", passed: "The same" }[one.status];
+  }
+  const parts = sides ? [`${count("passed")} the same`, `${count("changed")} changed`, `${count("failed")} broken`, ...(sides.left ? [`${sides.left} not looked at`] : [])] : [`${count("passed")} passed`, `${count("failed")} failed`, ...(count("skipped") ? [`${count("skipped")} skipped`] : []), time(run.tests.reduce((sum, one) => sum + one.ms, 0))];
+  $(".sum").textContent = parts.join(" · ");
+  $(".site").textContent = `${sides ? `${sides.before} and ${sides.after}` : run.site} · ${new Date(run.at).toLocaleString()}`;
+  play(false);
+  const asked = /^#(\d+)\/(\d+)$/.exec(location.hash);
+  const failed = run.tests.findIndex((one) => one.status === "failed");
+  if (asked) go(asked[1] - 1, asked[2] - 1);
+  else go(Math.max(0, failed), run.tests.length ? first(Math.max(0, failed)) : 0);
+</script>

@@ -6,19 +6,35 @@ const std = @import("std");
 const builtin = @import("builtin");
 const browser_module = @import("browser.zig");
 const Engine = @import("engine.zig").Engine;
+const report_page = @import("report.zig");
+const Past = @import("past.zig").Past;
 
 const usage =
-    \\Usage: publr test [<file or folder>...] --url <site> [--only <words>] [--repeat <times>]
-    \\                  [--timeout <ms>] [--results <folder>]
+    \\Usage: publr test [<file or folder>...] [--url <site>] [--only <words>] [--report] [--headed]
+    \\                  [--json] [--repeat <times>] [--timeout <ms>] [--slow <ms>]
+    \\                  [--results <folder>]
     \\
     \\Runs the files ending in .test.ts, .test.js, .spec.ts or .spec.js, in `tests` when none
-    \\are named. --only runs the tests whose name has the words.
+    \\are named, against the site here when it runs.
+    \\
+    \\  --url <site>        Another site to test
+    \\  --only <words>      Only the tests whose name has the words
+    \\  --report            Every step with a picture of the page, opened in your browser after
+    \\                      the run: <results>/report/index.html
+    \\  --headed            In a browser window you can watch, slowed down
+    \\  --slow <ms>         How long to wait before each action (500 with --headed)
+    \\  --json              What happened as JSON
+    \\  --repeat <times>    Run them this many times
+    \\  --timeout <ms>      How long one test may take (30000)
+    \\  --results <folder>  Where pictures go (test-results)
     \\
 ;
 
 const files_max: u32 = 4096;
 const source_bytes_max: u32 = 4 << 20;
 const default_timeout_ms: u32 = 30_000;
+/// How long a window to watch waits before each action.
+const headed_slow_ms: u32 = 500;
 
 const Asked = struct {
     url: []const u8 = "",
@@ -26,6 +42,11 @@ const Asked = struct {
     repeat: u32 = 1,
     timeout: u32 = default_timeout_ms,
     results: []const u8 = "test-results",
+    report: bool = false,
+    headed: bool = false,
+    json: bool = false,
+    help: bool = false,
+    slow: ?u32 = null,
     places: []const []const u8 = &.{},
 };
 
@@ -50,6 +71,10 @@ const Tally = struct {
     arena: std.mem.Allocator,
     out: *std.Io.Writer,
     results_dir: []const u8,
+    /// Only kept, for `--json`: nothing is printed as it goes.
+    quiet: bool,
+    /// What each test reported, as the script wrote it.
+    reports: std.ArrayList([]const u8) = .empty,
     passed: u32 = 0,
     failed: u32 = 0,
     skipped: u32 = 0,
@@ -64,17 +89,22 @@ const Tally = struct {
         });
         const out = tally.out;
 
+        try tally.reports.append(tally.arena, try tally.arena.dupe(u8, text));
+
         switch (result.status) {
-            .passed => {
-                tally.passed += 1;
-                try out.print("  ok    {s} ({d:.0} ms)\n", .{ result.title, result.ms });
-            },
-            .skipped => {
-                tally.skipped += 1;
-                try out.print("  skip  {s}\n", .{result.title});
-            },
+            .passed => tally.passed += 1,
+            .skipped => tally.skipped += 1,
+            .failed => tally.failed += 1,
+        }
+
+        if (tally.quiet) {
+            return;
+        }
+
+        switch (result.status) {
+            .passed => try out.print("  ok    {s} ({d:.0} ms)\n", .{ result.title, result.ms }),
+            .skipped => try out.print("  skip  {s}\n", .{result.title}),
             .failed => {
-                tally.failed += 1;
                 try out.print("  FAIL  {s} ({d:.0} ms)\n", .{ result.title, result.ms });
                 try tally.explain(result);
             },
@@ -143,10 +173,16 @@ const Tally = struct {
     }
 };
 
-/// `args` after `test`.
-pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8) !u8 {
+/// `args` after `test`; `here` the address of the site in this folder, empty when it does not
+/// run.
+pub fn run(
+    init: std.process.Init,
+    out: *std.Io.Writer,
+    args: []const []const u8,
+    here: []const u8,
+) !u8 {
     const arena = init.arena.allocator();
-    const asked = parse(arena, args) catch |err| switch (err) {
+    var asked = parse(arena, args) catch |err| switch (err) {
         error.Usage => {
             try out.writeAll(usage);
             try out.flush();
@@ -154,6 +190,23 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8
         },
         else => return err,
     };
+
+    if (asked.help) {
+        try out.writeAll(usage);
+        try out.flush();
+        return 0;
+    }
+
+    if (asked.url.len == 0) {
+        asked.url = here;
+    }
+
+    if (asked.url.len == 0) {
+        std.log.err("the site here does not run: start it (`publr start`), or name one with " ++
+            "--url", .{});
+        return 2;
+    }
+
     const files = try files_of(init.io, arena, asked.places);
 
     std.debug.assert(files.len <= files_max);
@@ -163,10 +216,10 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8
         return 2;
     }
 
-    const program = browser_module.find(init) catch |err| switch (err) {
+    const program = browser_module.find(init, asked.headed) catch |err| switch (err) {
         error.NoBrowser => {
-            std.log.err("no browser here. Install Chrome or Chromium, or name one in " ++
-                "PUBLR_BROWSER", .{});
+            std.log.err("no browser here{s}. Install Chrome or Chromium, or name one in " ++
+                "PUBLR_BROWSER", .{if (asked.headed) " that has a window" else ""});
             return 2;
         },
         else => return err,
@@ -177,7 +230,7 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8
         std.Io.Timestamp.now(init.io, .real).toNanoseconds(),
     });
     // Dropped error: said, and the run ends with it.
-    var browser = browser_module.Browser.start(init, program, profile) catch |err| {
+    var browser = browser_module.Browser.start(init, program, profile, asked.headed) catch |err| {
         std.log.err("the browser did not start ({s}): {t}", .{ program, err });
         return 2;
     };
@@ -188,12 +241,26 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8
         .arena = arena,
         .out = out,
         .results_dir = asked.results,
+        .quiet = asked.json,
     };
     var engine: Engine = undefined;
+    const report_dir = try std.fs.path.join(arena, &.{ asked.results, report_page.folder });
+
+    var past: Past = .{
+        .io = init.io,
+        .arena = arena,
+        .dir = asked.results,
+    };
+
+    if (asked.report) {
+        try std.Io.Dir.cwd().deleteTree(init.io, report_dir);
+        past = try .load(init.io, arena, asked.results);
+    }
 
     try engine.start(init.io, init.gpa, arena, &browser.connection, .{
-        .options = try options_of(init, asked),
+        .options = try options_of(init, asked, past.tests.values()),
         .results_dir = asked.results,
+        .report_dir = report_dir,
         .out = out,
         .context = &tally,
         .report = Tally.take,
@@ -216,12 +283,45 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8
         return 1;
     };
 
-    try out.print("\n{d} passed, {d} failed, {d} skipped\n", .{
-        tally.passed,
-        tally.failed,
-        tally.skipped,
-    });
+    if (asked.json) {
+        const told = try arena.alloc([]const u8, tally.reports.items.len);
+
+        for (tally.reports.items, told) |report, *one| {
+            one.* = try report_page.without_pieces(arena, report);
+        }
+
+        try report_page.write_json(out, asked.url, told, &.{}, null, init.io);
+        try out.writeByte('\n');
+    } else {
+        try out.print("\n{d} passed, {d} failed, {d} skipped\n", .{
+            tally.passed,
+            tally.failed,
+            tally.skipped,
+        });
+    }
+
     try out.flush();
+
+    if (asked.report and tally.reports.items.len > 0) {
+        const shown = try arena.alloc([]const u8, tally.reports.items.len);
+
+        for (tally.reports.items, shown) |report, *one| {
+            one.* = try past.beside(report, report_dir);
+        }
+
+        for (tally.reports.items) |report| {
+            try past.keep(report, report_dir);
+        }
+
+        const page = try report_page.write(init, report_dir, asked.url, shown, files, null);
+
+        if (!asked.json) {
+            try out.print("\nEvery step, with the page as it was: {s}\n", .{page});
+            try out.flush();
+        }
+
+        report_page.open(init, page);
+    }
 
     if (tally.passed + tally.failed + tally.skipped == 0) {
         std.log.err("no test ran", .{});
@@ -231,7 +331,12 @@ pub fn run(init: std.process.Init, out: *std.Io.Writer, args: []const []const u8
     return if (tally.failed > 0) 1 else 0;
 }
 
-fn options_of(init: std.process.Init, asked: Asked) ![]const u8 {
+/// `before`: the last time each test passed, as it was kept.
+fn options_of(
+    init: std.process.Init,
+    asked: Asked,
+    before: []const []const u8,
+) ![]const u8 {
     std.debug.assert(asked.repeat > 0);
 
     const arena = init.arena.allocator();
@@ -243,16 +348,23 @@ fn options_of(init: std.process.Init, asked: Asked) ![]const u8 {
     }
 
     // JSON at the edge: the run's options, as the script reads them.
-    return std.json.Stringify.valueAlloc(arena, .{
+    const options = try std.json.Stringify.valueAlloc(arena, .{
         .env = environment,
         .mac = builtin.os.tag == .macos,
         .timeout = asked.timeout,
         .repeat = asked.repeat,
         .grep = asked.only,
+        .record = asked.report,
+        .slow = asked.slow orelse if (asked.headed) headed_slow_ms else 0,
         .use = .{
             .baseURL = asked.url,
         },
     }, .{});
+
+    return std.fmt.allocPrint(arena, "{s},\"before\":[{s}]}}", .{
+        options[0 .. options.len - 1],
+        try std.mem.join(arena, ",", before),
+    });
 }
 
 fn parse(arena: std.mem.Allocator, args: []const []const u8) !Asked {
@@ -268,6 +380,18 @@ fn parse(arena: std.mem.Allocator, args: []const []const u8) !Asked {
             continue;
         }
 
+        const Switch = enum { report, headed, json, help };
+
+        if (std.meta.stringToEnum(Switch, arg[2..])) |on| {
+            switch (on) {
+                .report => asked.report = true,
+                .headed => asked.headed = true,
+                .json => asked.json = true,
+                .help => asked.help = true,
+            }
+            continue;
+        }
+
         at += 1;
 
         if (at == args.len) {
@@ -275,7 +399,7 @@ fn parse(arena: std.mem.Allocator, args: []const []const u8) !Asked {
         }
 
         const value = args[at];
-        const Flag = enum { url, only, repeat, timeout, results };
+        const Flag = enum { url, only, repeat, timeout, results, slow };
 
         switch (std.meta.stringToEnum(Flag, arg[2..]) orelse return error.Usage) {
             .url => asked.url = value,
@@ -283,6 +407,7 @@ fn parse(arena: std.mem.Allocator, args: []const []const u8) !Asked {
             .repeat => asked.repeat = try count_of(value),
             .timeout => asked.timeout = try count_of(value),
             .results => asked.results = value,
+            .slow => asked.slow = try count_of(value),
         }
     }
 
@@ -379,6 +504,12 @@ test "flags are read; a count is a number above none" {
     try std.testing.expectEqualStrings("tests", (try parse(arena, &.{})).places[0]);
     try std.testing.expectError(error.Usage, parse(arena, &.{ "--repeat", "0" }));
     try std.testing.expectError(error.Usage, parse(arena, &.{"--url"}));
+
+    const watched = try parse(arena, &.{ "--headed", "--only", "pays", "--report" });
+
+    try std.testing.expect(watched.headed and watched.report and !watched.json);
+    try std.testing.expectEqualStrings("pays", watched.only.?);
+    try std.testing.expectEqualStrings("tests", watched.places[0]);
     try std.testing.expect(is_test("shop/cart.test.ts"));
     try std.testing.expect(!is_test("shop/helpers.ts"));
 }

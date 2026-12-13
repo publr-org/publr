@@ -15,6 +15,10 @@ const stuck_ms: i64 = 30_000;
 const runtime_name = "publr:test";
 const runtime_source = @embedFile("runtime.js");
 const page_source = @embedFile("page.js");
+const compare_source = @embedFile("compare.js");
+/// `pixels.js` as one expression, on `differences.js` the report's page reads too.
+const pixels_source = "(() => {\n" ++ @embedFile("differences.js") ++ "\nconst pixels = " ++
+    @embedFile("pixels.js") ++ ";\nreturn pixels;\n})()";
 /// What an `import` of the runner answers, whichever name the file knows it by: a test
 /// written for Playwright runs as it is.
 const module_source =
@@ -32,6 +36,8 @@ pub const Host = struct {
     options: []const u8,
     /// Where a failed test's picture goes.
     results_dir: []const u8,
+    /// Where the pictures of every step go (`runtime.js`, `given.record`).
+    report_dir: []const u8,
     out: *std.Io.Writer,
     context: *anyopaque,
     /// One test's result, as JSON.
@@ -51,6 +57,8 @@ pub const Engine = struct {
     /// Why the last file or call failed.
     failure: []const u8 = "",
     host_error: ?anyerror = null,
+    /// Pages a comparison did not look at.
+    left: u32 = 0,
 
     pub fn start(
         engine: *Engine,
@@ -118,6 +126,21 @@ pub const Engine = struct {
     /// Every test declared, run. Each says how it went through `Host.report`.
     pub fn run(engine: *Engine) !void {
         const value = try engine.helper("run", &.{});
+        defer api.JS_FreeValue(engine.context, value);
+
+        try engine.finish(value);
+    }
+
+    /// The two sites the options name, compared page by page (`compare.js`). Each page says how
+    /// it went through `Host.report`.
+    pub fn compare(engine: *Engine) !void {
+        std.debug.assert(api.JS_GetRuntime(engine.context) == engine.runtime);
+
+        const ran = try engine.eval(compare_source, runtime_name, api.JS_EVAL_TYPE_GLOBAL);
+
+        api.JS_FreeValue(engine.context, ran);
+
+        const value = try engine.helper("compare", &.{});
         defer api.JS_FreeValue(engine.context, value);
 
         try engine.finish(value);
@@ -501,7 +524,10 @@ pub const Engine = struct {
             write,
             path,
             results,
+            @"report-file",
             @"page-source",
+            @"pixels-source",
+            left,
         };
         const name = std.meta.stringToEnum(Name, std.mem.span(name_c)) orelse return error.Unknown;
 
@@ -510,6 +536,8 @@ pub const Engine = struct {
             .now => return api.publr_js_number(context, @floatFromInt(engine.now_ms())),
             .options => return engine.string(engine.host.options),
             .@"page-source" => return engine.string(page_source),
+            .@"pixels-source" => return engine.string(pixels_source),
+            .left => engine.left = try std.fmt.parseInt(u32, said, 10),
             .print => {
                 try engine.host.out.writeAll(said);
                 try engine.host.out.flush();
@@ -517,6 +545,10 @@ pub const Engine = struct {
             .report => try engine.host.report(engine.host.context, said),
             .write => try engine.write_picture(said),
             .path => return engine.string(try engine.absolute(said)),
+            .@"report-file" => return engine.string(try std.fs.path.join(engine.arena, &.{
+                engine.host.report_dir,
+                said,
+            })),
             .results => return engine.string(try std.fs.path.join(engine.arena, &.{
                 engine.host.results_dir,
                 said,

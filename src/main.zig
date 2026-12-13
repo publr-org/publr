@@ -329,12 +329,21 @@ fn tool(
             return try core.step_back.run(init, db_path, rest);
         }
 
-        if (std.mem.eql(u8, rest[0], "test")) {
-            return try core.site_tests.run(init, out, rest[1..]);
+        if (bare.len > 0 and std.mem.eql(u8, bare[0], "test")) {
+            const serving = try core.operator.find(init.io, init.arena.allocator(), db_path);
+            const here = if (serving) |session| session.url else "";
+
+            return try core.site_tests.run(init, out, bare[1..], here);
         }
 
-        if (core.site_fits.handles(rest)) {
-            return try core.site_fits.run(init, out, db_path, rest);
+        if (bare.len > 1 and std.mem.eql(u8, bare[0], "site") and
+            std.mem.eql(u8, bare[1], "compare"))
+        {
+            return try core.site_tests.compare.run(init, out, bare[2..]);
+        }
+
+        if (bare.len > 0 and core.site_fits.handles(bare)) {
+            return try core.site_fits.run(init, out, db_path, bare);
         }
 
         if (core.site_check.handles(rest)) {

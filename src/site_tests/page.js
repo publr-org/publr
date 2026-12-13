@@ -316,6 +316,56 @@
     return visible(element) && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
   };
 
+  // What a person sees in the window and a window above and below it (all of the page with
+  // `whole`), in the page's order. `list`: each text, picture and field as [kind, words, x, y,
+  // width, height, look]. `boxes`: each element around some of them as [first, after the last,
+  // x, y, width, height, name], the outer before the inner. What two of these do not share is
+  // what changed, wherever the rest moved.
+  const pictured = new Set(["IMG", "svg", "VIDEO", "CANVAS", "IFRAME"]);
+  const pieces = (whole) => {
+    const piecesMax = whole ? 4000 : 800;
+    const found = [];
+    const boxes = [];
+    const near = (box) => box.width > 0 && box.height > 0 && (whole || (box.bottom > -innerHeight && box.top < innerHeight * 2));
+    const add = (kind, words, box, element) => {
+      const style = getComputedStyle(element);
+      const look = [style.color, style.backgroundColor, style.fontSize, style.fontWeight, style.fontFamily.split(",")[0]].join(" ");
+      found.push([kind, words.slice(0, 120), ...[box.x, box.y, box.width, box.height].map(Math.round), look]);
+    };
+    const walk = (element) => {
+      if (found.length >= piecesMax || skipped.has(element.nodeName)) return;
+      if (pictured.has(element.nodeName)) {
+        const box = element.getBoundingClientRect();
+        const named = element.getAttribute("alt") || element.getAttribute("aria-label") || (element.currentSrc ?? "").split(/[?#]/)[0].split("/").at(-1) || "";
+        if (near(box) && visible(element)) add("picture", named, box, element);
+        return;
+      }
+      if (element.matches("input, select, textarea")) {
+        const box = element.getBoundingClientRect();
+        if (near(box) && visible(element)) add("field", clean(labelsOf(element)[0] || element.name || element.type), box, element);
+        return;
+      }
+      const first = found.length;
+      const place = boxes.push(null) - 1;
+      const own = [...element.childNodes].filter((one) => one.nodeType === Node.TEXT_NODE && one.nodeValue.trim());
+      if (own.length > 0 && visible(element)) {
+        const range = document.createRange();
+        range.setStartBefore(own[0]);
+        range.setEndAfter(own.at(-1));
+        const box = range.getBoundingClientRect();
+        if (near(box)) add("text", clean(own.map((one) => one.nodeValue).join(" ")), box, element);
+      }
+      for (const child of (element.shadowRoot ?? element).children) walk(child);
+      if (found.length === first) return;
+      const box = element.getBoundingClientRect();
+      const heading = [...element.querySelectorAll("h1, h2, h3, h4, h5, h6")].find(visible);
+      const named = element.getAttribute("aria-label") || (heading ? textOf(heading) : found.slice(first).map((one) => one[1]).join(" "));
+      boxes[place] = [first, found.length, ...[box.x, box.y, box.width, box.height].map(Math.round), clean(named).slice(0, 60)];
+    };
+    walk(document.body);
+    return { list: found, boxes: boxes.filter(Boolean) };
+  };
+
   const reads = {
     visible,
     attached: (element) => element.isConnected,
@@ -342,6 +392,31 @@
       const box = element.getBoundingClientRect();
       return { x: box.x, y: box.y, width: box.width, height: box.height };
     },
+    // Where the words asked for are inside it: the smallest place that holds them.
+    piece: (element, asked) => {
+      const parts = [];
+      let text = "";
+      const walk = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          for (let at = 0; at < node.nodeValue.length; at++) {
+            const letter = /\s/.test(node.nodeValue[at]) ? " " : node.nodeValue[at];
+            if (letter === " " && (text === "" || text.endsWith(" "))) continue;
+            text += letter;
+            parts.push([node, at]);
+          }
+        } else if (node.nodeType === Node.ELEMENT_NODE && !skipped.has(node.nodeName)) for (const child of (node.shadowRoot ?? node).childNodes) walk(child);
+      };
+      walk(element);
+      const found = asked.pattern !== undefined ? new RegExp(asked.pattern, asked.flags.replace("g", "")).exec(text) : null;
+      const from = found ? found.index : text.toLowerCase().indexOf(clean(asked.text ?? "\0").toLowerCase());
+      const length = found ? found[0].length : clean(asked.text).length;
+      if (from < 0 || length === 0) return null;
+      const range = document.createRange();
+      range.setStart(...parts[from]);
+      range.setEnd(parts[from + length - 1][0], parts[from + length - 1][1] + 1);
+      const box = range.getBoundingClientRect();
+      return box.width > 0 ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+    },
     inner: (element) => {
       const box = element.getBoundingClientRect();
       return { x: box.x + element.clientLeft, y: box.y + element.clientTop };
@@ -359,6 +434,9 @@
       });
     },
     inOrder,
+    top: () => scrollY,
+    pieces,
+    goTop: (top) => window.scrollTo({ top, behavior: "instant" }),
     inside: (root, elements) => elements.filter((one) => one !== root && (root.nodeType === Node.DOCUMENT_NODE || holds(root, one))),
     read: (element, what, argument) => reads[what](element, argument),
     readAll: (elements, what, argument) => elements.map((one) => reads[what](one, argument)),

@@ -133,6 +133,34 @@ crashes on a site is an answer too. Nothing in the copy reaches anyone: no email
 no queued work runs there. The updater, Publr Cloud, `publr upgrade` and Publr Desktop all ask
 this one check.
 
+### How will its pages look?
+
+```sh
+./publr-0.11.0 --db data/publr.db site check --against /usr/local/bin/publr --report
+```
+
+When nothing above stops the site, both releases serve a copy of it on this computer and a
+browser goes through every page its links lead to, on both. The copies hold the same content, so
+what differs is the release's doing. There is nothing to write.
+
+- **Broken**, which stops the move: a page that does not open, answers an error, leads elsewhere
+  or has a new script error.
+- **Changed**, which a person judges: what is gone, new, reads or looks different, named and
+  marked in both pictures. A thing that only moved is said to have moved.
+- What changes by itself (a clock, a random order) is left out: the release the site runs is
+  looked at twice, and what differs between those two does not count.
+
+`--pages` does the same without opening the report, and needs `--against`. At most 40 pages are
+looked at, three of many alike (`/products/…`), as a visitor who is not signed in, in a window
+1280 wide; the number left out is said. The pictures are kept in `<data>/updates/compared/`.
+
+**The copies reach no one.** Before they are served, everything waiting in them is dropped
+(emails, webhooks, queued and scheduled work), with their keys to other services and who they
+trust to sign people in; then they run as copies, offline.
+
+`publr site compare <address before> <address after>` does the same for any two running sites
+with the same content: before and after a change, a site and its branch.
+
 ### Does that release have everything the site uses?
 
 ```sh

@@ -15,6 +15,9 @@ const settings = @import("../store/settings.zig");
 const opened = @import("site_check/opened.zig");
 const earlier_release = @import("site_check/earlier.zig");
 const site_fits = @import("site_fits.zig");
+const pages_compared = @import("site_check/pages_compared.zig");
+const compare = @import("../site_tests/compare.zig");
+const report_page = @import("../site_tests/report.zig");
 const plugin_refit = @import("plugin_refit.zig");
 const move = @import("update/move.zig");
 
@@ -30,7 +33,7 @@ const without = [_][]const u8{ "environments", "branches" };
 
 pub const help =
     \\Usage: publr [--db <path>] site check [--against <publr>] [--with <folder>] [--json]
-    \\                                    [--prepare]
+    \\                                    [--prepare] [--pages] [--report]
     \\
     \\Whether this site can move to this Publr. First, at once, whether this release has
     \\everything the site uses (`publr site fits`); then the site is copied, the copy opened
@@ -43,6 +46,9 @@ pub const help =
     \\                     the site's, its `plugins/<name>.wasm` in place of those installed
     \\  --prepare          Keep the plugin versions this release needs beside the site, for the
     \\                     start that moves it
+    \\  --pages            With --against, when nothing stops it: every page on both releases
+    \\                     in a browser, what differs named (at most 40 pages)
+    \\  --report           The same, both pictures of every page opened in your browser
     \\  --json             The answer as JSON
     \\  -h, --help         Print this help
     \\
@@ -53,6 +59,8 @@ const Flags = struct {
     with: []const u8 = "",
     json: bool = false,
     prepare: bool = false,
+    pages: bool = false,
+    report: bool = false,
     help: bool = false,
 };
 
@@ -92,7 +100,14 @@ pub fn run(
         return 2;
     }
 
+    if (flags.pages and flags.against.len == 0) {
+        report.err("publr site check: --pages needs the release the site runs (--against)", .{});
+        return 2;
+    }
+
     const answer = try checked(init, db_path, flags);
+
+    defer if (answer.pages) |pages| if (pages.report.len > 0) report_page.open(init, pages.report);
 
     if (flags.json) {
         // JSON at the edge: what `--json` prints.
@@ -118,6 +133,11 @@ fn flags_of(args: []const []const u8) ?Flags {
             flags.json = true;
         } else if (std.mem.eql(u8, arg, "--prepare")) {
             flags.prepare = true;
+        } else if (std.mem.eql(u8, arg, "--pages")) {
+            flags.pages = true;
+        } else if (std.mem.eql(u8, arg, "--report")) {
+            flags.pages = true;
+            flags.report = true;
         } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             flags.help = true;
         } else if (std.mem.eql(u8, arg, "--against") and index + 1 < args.len) {
@@ -271,13 +291,83 @@ fn checked_copy(
         try with_moved_plugins(prepared, opened_copy, broken)
     else
         opened_copy;
-    const answer = try check.compared(arena, found, before);
+    var answer = try check.compared(arena, found, before);
 
     if (flags.prepare) {
         try keep_plugins(here, db_path, answer);
     }
 
+    // What does not open is said already; only a site that does is worth looking at.
+    if (flags.pages and answer.ok) {
+        const pages = try side_by_side(prepared, site, db_path, flags, binary, updates);
+        const worse = try arena.alloc(check.Problem, pages.problems.len);
+
+        for (pages.problems, worse) |one, *problem| {
+            problem.* = .{
+                .kind = .page,
+                .where = one.path,
+                .why = one.why,
+            };
+        }
+
+        answer = try check.compared(arena, try check.with(arena, found, worse), before);
+        answer.pages = .{
+            .same = pages.same,
+            .changed = pages.changed,
+            .broken = pages.broken,
+            .left = pages.left,
+            .report = pages.page,
+        };
+    }
+
     return answer;
+}
+
+/// Every page of the site on the release it runs and on this one. `here` is the copy this one
+/// has opened; the other serves a copy of its own.
+fn side_by_side(
+    here: Copy,
+    site: gate.backup.Site,
+    db_path: [:0]const u8,
+    flags: Flags,
+    binary: []const u8,
+    updates: []const u8,
+) !compare.Answer {
+    std.debug.assert(flags.against.len > 0);
+
+    const arena = here.init.arena.allocator();
+    const io = here.init.io;
+    const cwd = std.Io.Dir.cwd();
+    const root = try std.mem.concat(arena, u8, &.{ here.root, "-before" });
+
+    try cwd.deleteTree(io, root);
+    // Dropped error: said; a copy left behind holds nothing the site lacks.
+    defer cwd.deleteTree(io, root) catch |err| {
+        std.log.warn("removing the copy {s}: {t}", .{ root, err });
+    };
+    try copy(site, arena, db_path, root);
+
+    const named = try here.process(&.{ flags.against, "--version" });
+    const release = if (named) |said| earlier_release.release_of(said.stdout) else null;
+    const databases = [_][]const u8{ root, "data", site.database };
+    const against = try cwd.realPathFileAlloc(io, flags.against, arena);
+
+    return pages_compared.run(here.init, .{
+        .binary = against,
+        .database = try std.fs.path.joinZ(arena, &databases),
+        .folder = try folder_of(arena, io, root),
+        .name = if (release) |number|
+            try std.fmt.allocPrint(arena, "Publr {s}", .{number})
+        else
+            "The Publr it runs",
+    }, .{
+        .binary = binary,
+        .database = try arena.dupeSentinel(u8, here.database, 0),
+        .folder = here.folder,
+        .name = "Publr " ++ version,
+    }, try std.fs.path.join(arena, &.{ updates, "compared" }), .{
+        .report = flags.report,
+    });
 }
 
 fn copy(
@@ -542,6 +632,24 @@ fn write(out: *std.Io.Writer, answer: check.Report) !void {
     }
 
     try write_problems(out, "broken now", answer.already);
+
+    if (answer.pages) |pages| {
+        try out.print("pages      {d} the same, {d} changed, {d} broken", .{
+            pages.same,
+            pages.changed,
+            pages.broken,
+        });
+
+        if (pages.left > 0) {
+            try out.print(", {d} not looked at", .{pages.left});
+        }
+
+        try out.writeByte('\n');
+
+        if (pages.report.len > 0) {
+            try out.print("           both pictures of each: {s}\n", .{pages.report});
+        }
+    }
 
     const said = if (answer.ok) "This site can move to" else "This site can't move yet to";
 

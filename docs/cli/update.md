@@ -68,7 +68,8 @@ These open the database without the gate, so they work on one it refuses:
 | `publr db tables` | Every table, its rows, and whether it is core's |
 | `publr db draft <schema.sql>` | The next migration, drafted from what this build's schema adds to that one |
 | `publr site fits [--json]` | Whether this Publr has everything the site uses: its templates, the operations its pages and scripts ask for, its plugins. Only reads, at once; exit 1 when something is missing. See [Updates](../updates.md#does-that-release-have-everything-the-site-uses) |
-| `publr site check [--against <publr>] [--with <folder>] [--prepare] [--json]` | Whether the site can move to this Publr: a copy opened, every plugin started, every page built; exit 1 when something that works would stop. See [Updates](../updates.md#will-this-site-run-on-a-newer-publr) |
+| `publr site compare <before> <after> [--pages <n>] [--report] [--json]` | Two running sites with the same content, page by page in a browser: what is gone, new or looks different; exit 1 when a page is broken after. See [Updates](../updates.md#how-will-its-pages-look) |
+| `publr site check [--against <publr>] [--with <folder>] [--prepare] [--pages] [--report] [--json]` | Whether the site can move to this Publr: a copy opened, every plugin started, every page built; exit 1 when something that works would stop. See [Updates](../updates.md#will-this-site-run-on-a-newer-publr) |
 | `publr site step-back [--to <release>]` | A stopped site left as an earlier release needs it: plugins built for a later Publr on the version they ran before, and the apps an update brought replaced by those before it. The updater and Publr Cloud run it as they go back |
 | `publr backups` | The backups taken before each update, newest first |
 | `publr restore <name>` | Put the site back as a backup holds it; stop `serve` first |

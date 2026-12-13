@@ -72,6 +72,8 @@
     if (Array.isArray(value)) return `[${value.map((one) => show(one, depth + 1)).join(", ")}]`;
     return `{ ${Object.entries(value).map(([name, one]) => `${name}: ${show(one, depth + 1)}`).join(", ")} }`;
   };
+  // A whole page's text helps nobody: its start says which part it is.
+  const shortened = (text) => (text.length > 300 ? `${text.slice(0, 300)}…` : text);
   const clean = (text) => text.replace(/[​­]/g, "").replace(/\s+/g, " ").trim();
   const asName = (name, options = {}) => (name instanceof RegExp ? { pattern: name.source, flags: name.flags } : { text: String(name), exact: Boolean(options.exact) });
   const nameOf = (name) => (name.pattern !== undefined ? `/${name.pattern}/${name.flags}` : JSON.stringify(name.text));
@@ -124,20 +126,177 @@
     return limit === undefined || limit === 0 ? end : Math.min(end, now() + limit);
   };
 
+  // ---- what a person reads of a test: its steps in plain words ----
+  const roleNouns = { textbox: "field", checkbox: "box", radio: "option", combobox: "list", img: "picture", navigation: "menu", complementary: "side part", contentinfo: "footer", banner: "header", main: "main part", listitem: "item", row: "row", cell: "cell" };
+  // A pattern as close to the words it stands for as it goes.
+  const plainName = (name) => `"${name.pattern === undefined ? name.text : name.pattern.replace(/\(\?<?[=!][^)]*\)/g, "").replace(/^\^|\$$/g, "").replace(/\\s[+*]?/g, " ").replace(/\\(.)/g, "$1").split("|").join('" or "')}"`;
+  const which = (index) => (index === 0 ? "the first " : index === -1 ? "the last " : `number ${index + 1} of `);
+  const plainTarget = (steps) => {
+    let noun = "";
+    let place = "";
+    const next = (words) => {
+      if (noun) place = ` in ${noun}${place}`;
+      noun = words;
+    };
+    for (const step of steps) {
+      if (step.kind === "role") next(step.name ? `the ${plainName(step.name)} ${roleNouns[step.role] ?? step.role}` : `the ${roleNouns[step.role] ?? step.role}`);
+      else if (step.kind === "text") next(plainName(step.name));
+      else if (step.kind === "label") next(`the ${plainName(step.name)} field`);
+      else if (step.kind === "attribute") next(step.attribute === "alt" ? `the ${plainName(step.name)} picture` : step.attribute === "placeholder" ? `the ${plainName(step.name)} field` : `the ${plainName(step.name)} part`);
+      else if (step.kind === "css") next(/\[title="([^"]+)"\]/.test(step.selector) ? `the "${/\[title="([^"]+)"\]/.exec(step.selector)[1]}" part` : `the part ${step.selector}`);
+      else if (step.kind === "pick") noun = `${which(step.index)}${noun.replace(/^the /, "")}`;
+      else if (step.kind === "keep" && step.name) noun = `${noun} ${step.not ? "without" : "with"} ${plainName(step.name)}`;
+    }
+    return `${noun || "the page"}${place}`;
+  };
+  const plainActions = {
+    click: (at) => `Presses ${at}`, dblclick: (at) => `Presses ${at} twice`, hover: (at) => `Points at ${at}`,
+    fill: (at, value) => (value === '""' ? `Empties ${at}` : `Types ${value} into ${at}`), pressSequentially: (at, value) => `Types ${value} into ${at}`,
+    press: (at, keys) => `Presses the ${keys.replace(/"/g, "")} key in ${at}`, check: (at) => `${/ box( |$)/.test(at) ? "Ticks" : "Chooses"} ${at}`, uncheck: (at) => `Unticks ${at}`,
+    selectOption: (at, value) => `Chooses ${value || "a value"} in ${at}`, setInputFiles: (at) => `Adds a file to ${at}`, focus: (at) => `Goes to ${at}`,
+    blur: (at) => `Leaves ${at}`, waitFor: (at) => `Waits for ${at}`, scrollIntoViewIfNeeded: (at) => `Scrolls to ${at}`,
+    count: (at) => `Counts ${at}`, textContent: (at) => `Reads ${at}`, innerText: (at) => `Reads ${at}`, inputValue: (at) => `Reads ${at}`, getAttribute: (at) => `Reads ${at}`,
+  };
+  const plainPage = {
+    goto: (value) => `Opens ${value.replace(/^"|"$/g, "")}`, reload: () => "Loads the page again", goBack: () => "Goes back", goForward: () => "Goes forward",
+    waitForURL: (value) => `Waits until the address ${value[0] === "/" ? `has ${plainName({ pattern: value.slice(1, value.lastIndexOf("/")) })}` : `is ${value}`}`, setViewportSize: (value) => `Makes the window ${value}`, screenshot: () => "Takes a picture", title: () => "Reads the page's title",
+    evaluate: () => "Runs a script in the page", waitForFunction: () => "Waits for the page's own script", waitForLoadState: () => "Waits until the page has loaded",
+    waitForEvent: (value) => `Waits for ${value.replace(/"/g, "")}`, waitForSelector: (value) => `Waits for ${value}`, content: () => "Reads the whole page", setContent: () => "Writes a page", close: () => "Closes the page", bringToFront: () => "Goes to this page",
+  };
+  const plainChecks = {
+    toBeVisible: "is shown", toBeHidden: "is not shown", toBeAttached: "is on the page", toBeEnabled: "can be used", toBeDisabled: "cannot be used", toBeEditable: "can be typed in",
+    toBeChecked: "is chosen", toBeFocused: "has the cursor", toBeEmpty: "is empty", toBeInViewport: "is in the window", toHaveText: "says", toContainText: "has the words",
+    toHaveValue: "holds", toHaveValues: "holds", toHaveCount: "is there this many times:", toHaveURL: "is", toHaveTitle: "is",
+  };
+  const plainCheck = (about, name, not, args) => {
+    const pattern = args[0] instanceof RegExp && name === "toHaveURL";
+    const words = pattern ? "has" : plainChecks[name] ?? name.replace(/^toBe/, "is").replace(/^toHave/, "has").replace(/^toContain/, "contains").replace(/^to/, "").replace(/([A-Z])/g, " $1").toLowerCase().trim();
+    const values = args.filter((one) => one !== undefined && (typeof one !== "object" || one instanceof RegExp || Array.isArray(one))).map((one) => (one instanceof RegExp ? plainName({ pattern: one.source }) : show(one))).join(", ");
+    return `Checks that ${about} ${not ? words.replace(/^is\b/, "is not").replace(/^(?!is not)/, "never ") : words}${values ? ` ${values}` : ""}`;
+  };
+
+  // ---- the picture of a step ----
+  // Only an action scrolls to its element, as it would have anyway: a picture moves nothing.
+  const pictureOf = async (entry, page, frame, element, acts) => {
+    entry.page = page;
+    entry.loader = page._main.loader;
+    if (element) {
+      try {
+        if (acts) {
+          await frame.ask("scrollTo", [element, 0]);
+          for (let outer = frame; outer.parent; outer = outer.parent) await outer.parent.ask("scrollTo", [await ownerOf(outer), 0]);
+        }
+        entry.box = await boxInWindow(page, frame, element, entry.words);
+      } catch {
+        // It left the page meanwhile: the picture says so without a mark.
+      }
+    }
+    const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 72 }, page._session);
+    Object.assign(entry, { picture: data, at: page._main.url, size: page._size, top: await page._main.ask("top", []), pieces: await page._main.ask("pieces", []) });
+  };
+  // With the test over, a step whose piece lay outside the window has its picture taken again
+  // where the piece is. Never sooner: to scroll, or to take more than the window, changes the
+  // page a test is in.
+  const retake = async (entry, top) => {
+    const page = entry.page;
+    if (!entry.picture || page._closed || page._main.loader !== entry.loader) return;
+    const main = page._main;
+    const was = await main.ask("top", []);
+    await main.ask("goTop", [Math.max(0, top)]);
+    await sleep(120);
+    const now = await main.ask("top", []);
+    const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 72 }, page._session);
+    if (entry.box) entry.box = { ...entry.box, y: entry.box.y + entry.top - now };
+    Object.assign(entry, { picture: data, top: now, pieces: await main.ask("pieces", []) });
+    await main.ask("goTop", [was]);
+  };
+  const everyStep = (steps) => steps.flatMap((one) => [one, ...everyStep(one.steps ?? [])]);
+  // A step by its line and which of that line's it is: what it types may differ each time.
+  const byLine = (steps, lineOf) => {
+    const seen = new Map();
+    return new Map(everyStep(steps).map((one) => {
+      const at = lineOf(one);
+      seen.set(at, (seen.get(at) ?? 0) + 1);
+      return [`${at}:${seen.get(at)}`, one];
+    }));
+  };
+  const lookAgain = async (steps, before) => {
+    const then = byLine(before ?? [], (one) => one.line);
+    for (const [key, entry] of byLine(steps, (one) => one.where.line)) {
+      if (!entry.picture || entry.steps?.length) continue;
+      const earlier = then.get(key);
+      // What failed is shown where it was when it passed.
+      if (entry.why && earlier?.top !== undefined) {
+        if (Math.abs(earlier.top - entry.top) > 1) await retake(entry, earlier.top);
+        continue;
+      }
+      const outside = entry.box && (entry.box.y < 0 || entry.box.y + Math.min(entry.box.height, entry.size.height) > entry.size.height);
+      if (outside) await retake(entry, entry.top + entry.box.y - entry.size.height / 3);
+    }
+  };
+  // The page as it was at this step, its element marked. A picture is never why a test fails.
+  const snap = async (entry, page, frame, element, acts) => {
+    if (!given.record || !entry?.kept || entry.picture || page._closed) return false;
+    await Promise.race([pictureOf(entry, page, frame, element, acts), sleep(3000)]).catch(() => {});
+    return true;
+  };
+  // Before an action: its picture, and with a window to watch, the element marked and a pause.
+  const showing = async (entry, page, frame, element, acts) => {
+    if (!entry || entry.shown || !(given.record || given.slow > 0)) return false;
+    entry.shown = true;
+    await snap(entry, page, frame, element, acts);
+    if (given.slow > 0 && acts) {
+      const box = await boxInWindow(page, frame, element);
+      const mark = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height), color: { r: 37, g: 99, b: 235, a: 0.18 }, outlineColor: { r: 37, g: 99, b: 235, a: 1 } };
+      await send("Overlay.enable", {}, page._session).then(() => send("Overlay.highlightRect", mark, page._session)).catch(() => {});
+      await sleep(given.slow);
+      await send("Overlay.hideHighlight", {}, page._session).catch(() => {});
+    }
+    return true;
+  };
+  const stepOf = (entry) => ({ words: entry.plain ?? entry.said, code: entry.said, file: entry.where.file, line: entry.where.line, ms: entry.ms ?? 0, status: entry.why ? "failed" : "passed", why: entry.why, tries: entry.tries, url: entry.at, size: entry.size, top: entry.top, box: entry.box, text: entry.text, picture: entry.file, steps: entry.steps?.map(stepOf) });
+  // A step kept for whoever walks through the test; what a helper does inside one is not.
+  const keep = (test, entry) => {
+    if (!entry.where) return entry;
+    entry.kept = true;
+    (test.inside?.steps ?? test.steps).push(entry);
+    return entry;
+  };
+  // Steps taken inside another: `test.step`, and each try of `toPass`.
+  const within = async (entry, run) => {
+    const test = running;
+    const outer = test?.inside;
+    if (!test) return run();
+    Object.assign(entry, { steps: [], tries: (entry.tries ?? 0) + 1 });
+    test.inside = entry;
+    try {
+      return await run();
+    } finally {
+      test.inside = outer;
+    }
+  };
+  // What a check of a plain value said: it has no page of its own.
+  const noted = (plain, said, where, why) => {
+    if (running && where) keep(running, { said, plain, where, why, ms: 0 });
+  };
+
   // A call of the API: named, its place remembered, and noticed when nobody awaits it.
-  const call = (said, run) => {
+  const call = (said, run, plain, page) => {
     const where = whereNow();
     const test = running;
-    const entry = { said, where, awaited: false, done: false };
+    const started = now();
+    const entry = { said, plain, where, awaited: false, done: false };
     if (test) {
       test.calls.add(entry);
-      test.steps.push(entry);
+      keep(test, entry);
     }
     const work = (async () => {
       try {
         if (test && test !== running) throw new TestError(`${said}: the test was already over`, where);
-        return await run();
+        return await run(entry);
       } catch (error) {
+        entry.why = error.message;
+        if (page ?? test?.page) await snap(entry, page ?? test.page, entry.about?.frame, entry.about?.element);
         if (!error.where) {
           const told = new TestError(error instanceof TestError || error instanceof ProtocolError ? `${said}: ${error.message}` : `${said}: ${error.message}`, where);
           throw told;
@@ -145,6 +304,7 @@
         throw error;
       } finally {
         entry.done = true;
+        entry.ms = now() - started;
         test?.calls.delete(entry);
       }
     })();
@@ -410,21 +570,25 @@
   // An element ready to be acted on, then `act`.
   const actOn = (locator, needs, options, act) => {
     const page = locator._page;
+    const entry = locator._entry;
     return until(deadlineOf(options?.timeout, page._context._options.actionTimeout), async (turn) => {
       const found = await one(page, locator._steps);
       if (found.elements.length === 0) return notFound(found, locator);
       const element = found.elements[0];
       if (!options?.force && needs.length > 0) {
         const why = await found.frame.ask("ready", [element, needs]);
+        if (entry) entry.about = { frame: found.frame, element };
         if (why) return { done: false, why: `${await found.frame.ask("read", [element, "describe"])} is there, but ${why}` };
       }
+      // Time went by for the picture: the element is found and judged again before the act.
+      if (await showing(entry, page, found.frame, element, needs.length > 0)) return { done: false, why: "the page changed while it was shown" };
       return act(found.frame, element, turn);
     });
   };
 
   // ---- input ----
-  const boxInWindow = async (page, frame, element) => {
-    const box = await frame.ask("read", [element, "box"]);
+  const boxInWindow = async (page, frame, element, words) => {
+    const box = (words && (await frame.ask("read", [element, "piece", words]))) ?? (await frame.ask("read", [element, "box"]));
     let x = box.x;
     let y = box.y;
     for (let at = frame; at.parent; at = at.parent) {
@@ -654,7 +818,14 @@
       return new Locator(this._page, [...this._steps, ...steps]);
     }
     _do(name, run, said = "") {
-      return call(`${this}.${name}(${said})`, run);
+      const about = plainTarget(this._steps);
+      const secret = name === "fill" && /password|has[lł]o|secret|pin\b|cvc/i.test(about);
+      const words = secret ? '"••••••"' : said;
+      return call(`${this}.${name}(${words})`, (entry) => {
+        this._entry = entry;
+        if (running) running.page = this._page;
+        return run();
+      }, plainActions[name]?.(about, words) ?? `${name} on ${about}`, this._page);
     }
     toString() {
       return this._steps.map((step) => step.said).join(".");
@@ -1308,7 +1479,11 @@
     }
     _do(name, run, said = "") {
       if (running) running.page = this;
-      return call(`page.${name}(${said})`, run);
+      return call(`page.${name}(${said})`, async (entry) => {
+        const answer = await run();
+        await snap(entry, this);
+        return answer;
+      }, plainPage[name]?.(said), this);
     }
     goto(url, options = {}) {
       return this._do("goto", async () => {
@@ -1525,7 +1700,7 @@
       return call("context.newPage()", async () => {
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId: this._id });
         return this._opened(targetId);
-      });
+      }, "Opens a new tab");
     }
     _opened(targetId) {
       const ready = this._pages.find((page) => page._target === targetId && page._ready);
@@ -1556,7 +1731,7 @@
       return call("context.grantPermissions()", () => send("Browser.grantPermissions", { permissions: permissions.map((one) => ({ "clipboard-read": "clipboardReadWrite", "clipboard-write": "clipboardSanitizedWrite" })[one] ?? one), origin: options.origin, browserContextId: this._id }));
     }
     close() {
-      return call("context.close()", () => this._close());
+      return call("context.close()", () => this._close(), "This visitor leaves");
     }
     async _close() {
       if (this._gone) return;
@@ -1586,7 +1761,7 @@
       }
     }
     newContext(options = {}) {
-      return call("browser.newContext()", () => this._newContext({ ...given.use, ...(running?.use ?? {}), ...options }));
+      return call("browser.newContext()", () => this._newContext({ ...given.use, ...(running?.use ?? {}), ...options }), "Another visitor comes, with a browser of their own");
     }
     async _newContext(options) {
       const { browserContextId } = await send("Target.createBrowserContext", { disposeOnDetach: true });
@@ -1688,12 +1863,16 @@
     const page = locator._page;
     const made = {};
     const check = (name, args, options, attempt) =>
-      call(`${message ? `${message}: ` : ""}expect(${locator})${not ? ".not" : ""}.${name}(${args.filter((one) => one !== undefined).map((one) => show(one)).join(", ")})`, () => until(deadlineOf(options?.timeout ?? expectTimeout()), attempt));
+      call(`${message ? `${message}: ` : ""}expect(${locator})${not ? ".not" : ""}.${name}(${args.filter((one) => one !== undefined).map((one) => show(one)).join(", ")})`, async (entry) => {
+        if (running) running.page = page;
+        const seen = await until(deadlineOf(options?.timeout ?? expectTimeout()), () => attempt(entry));
+        await snap(entry, page, seen?.frame, seen?.element);
+      }, message ?? plainCheck(plainTarget(locator._steps), name, not, args), page);
     for (const [name, about] of Object.entries(elementChecks)) {
       made[name] = (...args) => {
         const options = args.findLast((one) => one && typeof one === "object" && !(one instanceof RegExp) && !Array.isArray(one));
         if ((name === "toHaveText" || name === "toContainText" || name === "toHaveClass") && Array.isArray(args[0])) return made._list(name, args[0], options);
-        return check(name, args, options, async () => {
+        return check(name, args, options, async (entry) => {
           const found = await one(page, locator._steps);
           const wanted = `expected ${not ? "not " : ""}${about.words(args)}`;
           if (found.elements.length === 0) {
@@ -1702,8 +1881,13 @@
             return { done: false, why: `${wanted}, and nothing on the page matches`, more: () => inFrames(page, locator._steps) };
           }
           const got = await found.frame.ask("read", [found.elements[0], about.what, argumentOf[name]?.(args)]);
-          if (about.judge(got, args) !== not) return { done: true };
-          return { done: false, why: `${wanted}, and it is ${gotWords[about.what]?.(got) ?? show(typeof got === "string" ? clean(got) : got)}` };
+          if (given.record && about.what === "text" && typeof got === "string") {
+            entry.text = clean(got).slice(0, 8000);
+            if (name === "toContainText" && !not) entry.words = asName(args[0]);
+          }
+          if (about.judge(got, args) !== not) return { done: true, value: { frame: found.frame, element: got === false && about.what === "visible" ? undefined : found.elements[0] } };
+          entry.about = { frame: found.frame, element: found.elements[0] };
+          return { done: false, why: `${wanted}, and it is ${gotWords[about.what]?.(got) ?? show(typeof got === "string" ? shortened(clean(got)) : got)}` };
         });
       };
     }
@@ -1732,10 +1916,13 @@
 
   const pageExpect = (page, not, message) => {
     const check = (name, want, options, read, judge) =>
-      call(`${message ? `${message}: ` : ""}expect(page)${not ? ".not" : ""}.${name}(${show(want)})`, () => until(deadlineOf(options?.timeout ?? expectTimeout()), async () => {
-        const got = await read();
-        return judge(got) !== not ? { done: true } : { done: false, why: `expected ${not ? "not " : ""}${show(want)}, and it is ${show(got)}` };
-      }));
+      call(`${message ? `${message}: ` : ""}expect(page)${not ? ".not" : ""}.${name}(${show(want)})`, async (entry) => {
+        await until(deadlineOf(options?.timeout ?? expectTimeout()), async () => {
+          const got = await read();
+          return judge(got) !== not ? { done: true } : { done: false, why: `expected ${not ? "not " : ""}${show(want)}, and it is ${show(got)}` };
+        });
+        await snap(entry, page);
+      }, message ?? plainCheck(name === "toHaveURL" ? "the address" : "the page's title", name, not, [want]), page);
     return {
       toHaveURL: (want, options) => check("toHaveURL", want, options, async () => page.url(), (got) => urlMatches(want, got, page._context._options.baseURL)),
       toHaveTitle: (want, options) => check("toHaveTitle", want, options, () => page._evaluate("document.title"), (got) => textMatches(want, got, false)),
@@ -1747,19 +1934,22 @@
     for (const [name, judge] of Object.entries(valueChecks)) {
       made[name] = (...args) => {
         if (got?.then && name !== "toThrow") throw new TestError(`expect got a promise: write "await" before what it is given`, whereNow());
-        if (Boolean(judge(got, ...args)) !== not) return;
-        throw new TestError(`${message ? `${message}: ` : ""}expect(${show(got)})${not ? ".not" : ""}.${name}(${args.map((one) => show(one)).join(", ")})`, whereNow());
+        const said = `${message ? `${message}: ` : ""}expect(${show(got)})${not ? ".not" : ""}.${name}(${args.map((one) => show(one)).join(", ")})`;
+        const plain = message ?? plainCheck(typeof got === "function" ? "what it runs" : show(got), name, not, args);
+        if (Boolean(judge(got, ...args)) !== not) return noted(plain, said, whereNow());
+        noted(plain, said, whereNow(), said);
+        throw new TestError(said, whereNow());
       };
     }
     if (typeof got === "function") {
-      made.toPass = (options = {}) => call("expect(…).toPass()", () => until(deadlineOf(options.timeout), async () => {
+      made.toPass = (options = {}) => call("expect(…).toPass()", (entry) => until(deadlineOf(options.timeout), async () => {
         try {
-          await got();
+          await within(entry, got);
           return { done: true };
         } catch (error) {
           return { done: false, why: error.message };
         }
-      }));
+      }), message ?? "Tries until it works");
     }
     const settled = (kind) => Object.fromEntries(Object.keys(valueChecks).map((name) => [name, (...args) => call(`expect(…).${kind}.${name}`, async () => {
       const [value, failed] = await Promise.resolve(got).then((one) => [one, false], (error) => [error, true]);
@@ -1849,12 +2039,19 @@
     },
     step: async (title, run) => {
       const where = whereNow();
+      const started = now();
+      const entry = { said: title, plain: title, where, named: true };
+      if (running) keep(running, entry);
       try {
-        return await run();
+        return await within(entry, run);
       } catch (error) {
         if (error instanceof Error && !(error instanceof Skipped) && !error.step) error.step = title;
         if (error instanceof Error && !error.where) error.where = where;
+        if (!(error instanceof Skipped)) entry.why = error?.message ?? show(error);
         throw error;
+      } finally {
+        entry.ms = now() - started;
+        delete entry.tries;
       }
     },
     info: () => ({ title: running?.title, project: { name: "publr" } }),
@@ -1904,6 +2101,7 @@
       work.then(resolve, reject).finally(() => clearTimeout(timer));
     });
 
+  let recorded = 0;
   const runOne = async (browser, one) => {
     const groups = lineage(one);
     const use = Object.assign({}, given.use, ...groups.map((at) => at.use));
@@ -1942,6 +2140,11 @@
       if (error instanceof Skipped) skipped = error.message;
       else failed = error instanceof Error ? error : new TestError(show(error));
     }
+    if (given.record) {
+      state.deadline = now() + 10000;
+      const before = given.before.find((past) => past.file === one.where?.file && past.title === line(one));
+      await Promise.race([lookAgain(state.steps, before?.steps), sleep(8000)]).catch(() => {});
+    }
     let picture = null;
     // The page the test was last busy with, whoever's it is.
     const last = state.page && !state.page._closed ? state.page : context?.pages().at(-1);
@@ -1964,17 +2167,38 @@
     }
     for (const each of [...browser._contexts.values()]) await each._close();
     running = null;
-    const report = { title: line(one), status: skipped !== null ? "skipped" : failed ? "failed" : "passed", ms: now() - started };
+    const report = { title: line(one), file: one.where?.file, line: one.where?.line, status: skipped !== null ? "skipped" : failed ? "failed" : "passed", ms: now() - started };
     if (failed) {
       Object.assign(report, { error: errorWords(failed), picture });
       report.at = last?._main.url ?? null;
       report.errors = last?._errors.slice(0, 5) ?? [];
+    }
+    if (given.record) {
+      const number = ++recorded;
+      let at = 0;
+      const pieces = {};
+      const write = (entry) => {
+        at++;
+        if (entry.picture) {
+          entry.file = `${number}-${at}.jpg`;
+          host("write", JSON.stringify({ path: host("report-file", entry.file), base64: entry.picture }));
+          entry.picture = null;
+          pieces[entry.file] = entry.pieces;
+        }
+        entry.steps?.forEach(write);
+      };
+      state.steps.forEach(write);
+      report.steps = state.steps.map(stepOf);
+      // Apart from the steps, by picture: only the report's page reads them.
+      report.pieces = pieces;
     }
     return report;
   };
 
   globalThis.__publr = {
     receive,
+    // What the comparison of two sites (`compare.js`) is built on.
+    inside: { Browser, send, host, now, sleep, given, pixelsSource: given.compare ? host("pixels-source", "") : "" },
     // When the next timer is due, in ms from now; -1 for none.
     due: () => {
       let next = Infinity;
@@ -1997,7 +2221,7 @@
       for (let turn = 0; turn < given.repeat; turn++) {
         for (const one of chosen) {
           if (one.mode === "skip") {
-            host("report", JSON.stringify({ title: line(one), status: "skipped", ms: 0 }));
+            host("report", JSON.stringify({ title: line(one), file: one.where?.file, line: one.where?.line, status: "skipped", ms: 0 }));
             continue;
           }
           host("report", JSON.stringify(await runOne(browser, one)));

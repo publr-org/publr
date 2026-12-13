@@ -61,8 +61,23 @@ pub const Report = struct {
     leaving: []const @import("site_fits.zig").Item = &.{},
     plugins_checked: u32 = 0,
     pages_checked: u32 = 0,
+    /// Its pages on both releases, when they were looked at.
+    pages: ?Pages = null,
     /// The work to do first, as an agent takes it; empty when nothing stops the move.
     prompt: []const u8 = "",
+};
+
+/// The site's pages on the release it runs and on the one it would move to, in a browser.
+pub const Pages = struct {
+    same: u32,
+    /// Those that look different; a person judges them.
+    changed: u32,
+    /// Those that do not open, lead elsewhere or have a new error: each a problem too.
+    broken: u32,
+    /// Pages not looked at.
+    left: u32 = 0,
+    /// The page with both pictures of each; empty when none was asked for.
+    report: []const u8 = "",
 };
 
 /// Work a computer prepared for a newer release and sent (`publr push`): the site's apps and

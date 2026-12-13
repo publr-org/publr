@@ -29,14 +29,15 @@ const path_browsers = [_][]const u8{
     "brave-browser",
 };
 
-/// The browser to run: the one `PUBLR_BROWSER` names, else the first there is.
-pub fn find(init: std.process.Init) ![]const u8 {
+/// The browser to run: the one `PUBLR_BROWSER` names, else the first there is. `headed`: one
+/// that has a window.
+pub fn find(init: std.process.Init, headed: bool) ![]const u8 {
     const arena = init.arena.allocator();
 
     std.debug.assert(path_browsers.len > 0);
 
     if (init.environ_map.get("PUBLR_BROWSER")) |named| {
-        if (named.len > 0) {
+        if (named.len > 0 and !(headed and only_headless(named))) {
             return named;
         }
     }
@@ -53,6 +54,9 @@ pub fn find(init: std.process.Init) ![]const u8 {
 
     while (folders.next()) |folder| {
         for (path_browsers) |name| {
+            if (headed and only_headless(name)) {
+                continue;
+            }
             const path = try std.fs.path.join(arena, &.{ folder, name });
 
             if (there(init.io, path)) {
@@ -62,6 +66,12 @@ pub fn find(init: std.process.Init) ![]const u8 {
     }
 
     return error.NoBrowser;
+}
+
+fn only_headless(program: []const u8) bool {
+    std.debug.assert(program.len > 0);
+
+    return std.mem.indexOf(u8, std.fs.path.basename(program), "headless-shell") != null;
 }
 
 fn there(io: std.Io, path: []const u8) bool {
@@ -82,6 +92,7 @@ pub const Browser = struct {
         init: std.process.Init,
         program: []const u8,
         profile: []const u8,
+        headed: bool,
     ) !Browser {
         std.debug.assert(program.len > 0);
         std.debug.assert(profile.len > 0);
@@ -91,10 +102,11 @@ pub const Browser = struct {
         try std.Io.Dir.cwd().createDirPath(init.io, profile);
         errdefer discard(init.io, profile);
 
+        const window = if (headed) "--window-size=1280,860" else "--headless=new";
         var child = try std.process.spawn(init.io, .{
             .argv = &.{
                 program,
-                "--headless=new",
+                window,
                 "--remote-debugging-port=0",
                 try std.fmt.allocPrint(arena, "--user-data-dir={s}", .{profile}),
                 "--no-first-run",
