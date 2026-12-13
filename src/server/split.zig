@@ -3,7 +3,8 @@
 //! scripts never share an origin with the admin's session. The admin's host keeps its
 //! sandboxed frames (previews): those are not documents and pass. An administrator sent from
 //! the admin to the site carries a staff pass there, which shows them the toolbar and
-//! opens nothing else.
+//! opens nothing else. The first admin page after a sign-in, and one every few hours, goes by
+//! way of the site for it, so the toolbar shows however they open the site.
 
 const std = @import("std");
 const http = @import("../lib/http.zig");
@@ -21,6 +22,13 @@ const Context = http.Context;
 /// page.
 pub const staff_path = "/_publr/staff";
 pub const address_len_max: u32 = 2048;
+/// How long the admin goes on before it passes someone through the site again, so the pass
+/// there never runs out while they use the admin.
+const passed_lifetime_s: i64 = 6 * 60 * 60;
+
+comptime {
+    std.debug.assert(passed_lifetime_s * std.time.ms_per_s < identity_module.staff_lifetime_ms);
+}
 
 /// What the admin's host answers itself; everything else there is the site's.
 const admin_prefixes = [_][]const u8{
@@ -79,6 +87,13 @@ fn routed(
 
     if (project.on_admin_host(request)) {
         if (admin_side(path) or !document(request)) {
+            if (unpassed(project, request)) {
+                if (try pass_location(project, request, ctx.arena)) |location| {
+                    try note_passed(project, request, response, ctx.arena);
+                    return response.redirect(.see_other, location);
+                }
+            }
+
             return next.run(request, response, ctx);
         }
 
@@ -232,29 +247,123 @@ fn to_site(
         return response.text(.not_found, "Not Found");
     }
 
-    const address = try address_of(project, arena, request);
-    const identity = try identity_module.identify(request, arena, project);
-    var location = try std.fmt.allocPrint(arena, "{s}{s}", .{ project.site_origin, address });
-
-    if (identity.caller.user_id()) |user_id| {
-        var door = identity_module.context(project, arena, identity.caller);
-
-        if (registry.SDK.reaches_admin(&door) and address.len <= address_len_max) {
-            location = try std.fmt.allocPrint(arena, "{s}{s}{s}?pass={s}&path={s}", .{
-                project.site_origin,
-                project.base,
-                staff_path,
-                try identity_module.staff_pass(project, arena, user_id),
-                try admin.query_value(arena, address),
-            });
-        }
+    if (try pass_location(project, request, arena)) |location| {
+        try note_passed(project, request, response, arena);
+        return response.redirect(.see_other, location);
     }
 
-    try response.redirect(.see_other, location);
+    try response.redirect(.see_other, try std.fmt.allocPrint(arena, "{s}{s}", .{
+        project.site_origin,
+        try address_of(project, arena, request),
+    }));
+}
+
+/// An admin page opened in a tab by a browser the admin has not passed through the site
+/// lately. Never one with a query, which may hold what the site should not be told.
+fn unpassed(project: *const Project, request: *const Request) bool {
+    std.debug.assert(project.split());
+
+    const path = request.path();
+    const destination = request.header("sec-fetch-dest") orelse "";
+    const in_tab = std.mem.eql(u8, destination, "document");
+    const page = std.mem.eql(u8, path, "/admin") or std.mem.startsWith(u8, path, "/admin/");
+
+    if (!page or !in_tab or request.method() != .get or request.query().len > 0) {
+        return false;
+    }
+
+    const cookies = request.header("cookie") orelse return false;
+
+    return identity_module.cookie_value(cookies, project.staff_cookie) == null;
+}
+
+/// The same address on the site's host through the staff pass, for a caller who may use the
+/// admin; null for anyone else.
+fn pass_location(
+    project: *const Project,
+    request: *const Request,
+    arena: std.mem.Allocator,
+) !?[]const u8 {
+    std.debug.assert(project.on_admin_host(request));
+    std.debug.assert(project.site_origin.len > 0);
+
+    const address = try address_of(project, arena, request);
+    const identity = try identity_module.identify(request, arena, project);
+    const user_id = identity.caller.user_id() orelse return null;
+    var door = identity_module.context(project, arena, identity.caller);
+
+    if (address.len > address_len_max or !registry.SDK.reaches_admin(&door)) {
+        return null;
+    }
+
+    return try std.fmt.allocPrint(arena, "{s}{s}{s}?pass={s}&path={s}", .{
+        project.site_origin,
+        project.base,
+        staff_path,
+        try identity_module.staff_pass(project, arena, user_id),
+        try admin.query_value(arena, address),
+    });
+}
+
+/// On the admin's host the staff cookie holds no pass, only that one was just given. Where
+/// both hosts are one name (two ports), the pass itself takes its place.
+fn note_passed(
+    project: *const Project,
+    request: *const Request,
+    response: *Response,
+    arena: std.mem.Allocator,
+) !void {
+    std.debug.assert(project.on_admin_host(request));
+
+    try response.set_header("Cache-Control", "no-store");
+    try response.add_header("Set-Cookie", try std.fmt.allocPrint(
+        arena,
+        "{s}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age={d}{s}",
+        .{ project.staff_cookie, passed_lifetime_s, identity_module.secure_suffix(request) },
+    ));
+}
+
+/// Where a sign-out on the admin's host goes on to `then`: by way of the site, which gives up
+/// its pass, when this browser holds one; null when there is nothing to give up.
+pub fn signed_out_location(
+    project: *const Project,
+    request: *const Request,
+    response: *Response,
+    arena: std.mem.Allocator,
+    then: []const u8,
+) !?[]const u8 {
+    std.debug.assert(then.len > 0 and then[0] == '/');
+
+    if (!project.split() or !project.on_admin_host(request)) {
+        return null;
+    }
+
+    const cookies = request.header("cookie") orelse return null;
+
+    if (identity_module.cookie_value(cookies, project.staff_cookie) == null) {
+        return null;
+    }
+
+    try response.add_header("Set-Cookie", try std.fmt.allocPrint(
+        arena,
+        "{s}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{s}",
+        .{ project.staff_cookie, identity_module.secure_suffix(request) },
+    ));
+
+    return try std.fmt.allocPrint(arena, "{s}{s}{s}?pass=&path={s}", .{
+        project.site_origin,
+        project.base,
+        staff_path,
+        try admin.query_value(arena, try std.fmt.allocPrint(arena, "{s}{s}", .{
+            project.base,
+            then,
+        })),
+    });
 }
 
 /// Keeps the pass on the site's host, with the readable hint the toolbar script waits for,
 /// and goes on to the page. A pass that does not hold is dropped; the page opens all the same.
+/// An empty one is a sign-out: the pass kept here is given up.
 fn staff(
     project: *const Project,
     request: *const Request,
@@ -270,8 +379,16 @@ fn staff(
         !std.mem.startsWith(u8, shown, "//") and std.mem.indexOfScalar(u8, shown, '\\') == null;
     const back = if (local) shown else "/";
     const identity = try identity_module.identify_staff(project, arena, pass);
+    const cookies = request.header("cookie") orelse "";
+    const held = identity_module.cookie_value(cookies, project.staff_cookie) != null;
 
-    if (identity.caller.user_id() != null) {
+    if (pass.len == 0 and held) {
+        try response.add_header("Set-Cookie", try std.fmt.allocPrint(
+            arena,
+            "{s}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{s}",
+            .{ project.staff_cookie, identity_module.secure_suffix(request) },
+        ));
+    } else if (identity.caller.user_id() != null) {
         const max_age_s = @divTrunc(identity_module.staff_lifetime_ms, std.time.ms_per_s);
         const secure = identity_module.secure_suffix(request);
 
@@ -515,6 +632,70 @@ test "a visitor signed in on the site's host is signed in, offered no admin" {
     const nobody = try get(&harness, site_host, "/_publr/toolbar?path=/", "");
 
     try std.testing.expect(has(nobody.body, "\"signed_in\":false"));
+}
+
+test "an admin page goes by way of the site once, for its pass; a sign-out gives it up" {
+    var harness: Harness = undefined;
+    try split_harness(&harness);
+    defer harness.deinit();
+
+    const arena = harness.arena_state.allocator();
+    const cookie = try sign_in(&harness);
+    const staff_cookie = harness.flow.project.staff_cookie;
+    const opened = "Sec-Fetch-Dest: document\r\nCookie: ";
+    const lines = try std.fmt.allocPrint(arena, "{s}{s}\r\n", .{ opened, cookie });
+    const sent = try get(&harness, admin_host, "/admin/content", lines);
+    const location = sent.header("Location").?;
+
+    try std.testing.expect(std.mem.startsWith(u8, location, "https://" ++ site_host ++
+        staff_path ++ "?pass=toolbar."));
+
+    var noted = false;
+
+    for (sent.headers[0..sent.headers_len]) |header| {
+        noted = noted or (std.ascii.eqlIgnoreCase(header.name, "Set-Cookie") and
+            std.mem.startsWith(u8, header.value, staff_cookie));
+    }
+
+    try std.testing.expect(noted);
+
+    // The site keeps the pass and goes back to the page, which then opens.
+    const kept = try get(&harness, site_host, location["https://".len + site_host.len ..], "");
+
+    try std.testing.expectEqualStrings("/admin/content", kept.header("Location").?);
+    try std.testing.expect(std.mem.startsWith(u8, kept.header("Set-Cookie").?, staff_cookie));
+
+    const again = try get(&harness, admin_host, "/admin/content", try std.fmt.allocPrint(
+        arena,
+        "{s}{s}; {s}=1\r\n",
+        .{ opened, cookie, staff_cookie },
+    ));
+
+    try std.testing.expectEqual(http.Status.ok, again.status);
+
+    // Nothing but a page opened in a tab goes: not a frame's, a script's, one with a query,
+    // or one nobody is signed in to.
+    const framed = try std.fmt.allocPrint(arena, "Sec-Fetch-Dest: iframe\r\nCookie: {s}\r\n", .{
+        cookie,
+    });
+    const asked = try get(&harness, admin_host, "/admin/content?type=post", lines);
+    const nobody = try get(&harness, admin_host, "/admin/login", "Sec-Fetch-Dest: document\r\n");
+
+    for ([_]Response{
+        try get(&harness, admin_host, "/admin/content", framed),
+        try get(&harness, admin_host, "/api/auth/session", lines),
+        asked,
+        nobody,
+    }) |answer| {
+        try std.testing.expectEqual(http.Status.ok, answer.status);
+    }
+
+    const held = try std.fmt.allocPrint(arena, "Cookie: {s}=toolbar.u1.1.00\r\n", .{staff_cookie});
+    const sign_out = staff_path ++ "?pass=&path=/admin/login";
+    const given_up = try get(&harness, site_host, sign_out, held);
+
+    try std.testing.expectEqualStrings("/admin/login", given_up.header("Location").?);
+    try std.testing.expect(has(given_up.header("Set-Cookie").?, "Max-Age=0"));
 }
 
 test "a forged pass keeps nothing" {

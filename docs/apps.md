@@ -895,7 +895,10 @@ admin always has an origin of its own (`serve --admin-url`; by default `admin.<h
 site's port, `admin.shop.localhost` for a site at `shop.localhost`), so the site's host never sees the
 admin's session: a signed-in administrator gets the page as it is, its storage, cookies and
 other sites' embeds working. The admin's host sends any page opened there to the site's
-host, through `/_publr/staff`, which keeps a pass there for 12 hours. The pass shows the
+host, through `/_publr/staff`, which keeps a pass there for 12 hours. The first admin page
+after a sign-in goes the same way and comes straight back, and so does one every 6 hours the
+admin is used, so the toolbar shows however the site is opened; signing out of the admin
+gives the pass up. The pass shows the
 toolbar (its links to the admin's host) and opens nothing else. The site's host sends
 `/admin` and `/auth/sign-on` to the admin's.
 

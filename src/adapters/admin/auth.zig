@@ -653,5 +653,14 @@ pub fn logout(request: *Request, response: *Response, ctx: *Context) Error!void 
 
     try response.add_header("Set-Cookie", mark);
 
-    try response.redirect(.see_other, "/admin/login");
+    // The site's toolbar goes with the sign-in it came with.
+    const location = @import("../../server/split.zig").signed_out_location(
+        session.project,
+        request,
+        response,
+        ctx.arena,
+        "/admin/login",
+    ) catch return error.OutOfMemory;
+
+    try response.redirect(.see_other, location orelse "/admin/login");
 }
