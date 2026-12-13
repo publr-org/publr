@@ -76,6 +76,9 @@ fn header_none(source: *const anyopaque, name: []const u8) ?[]const u8 {
 }
 
 test "a request hook that fails leaves nothing behind; the next one still runs" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     var ctx: context.Ctx = undefined;
     var request: PageRequest = .{
         .path_text = "/members/secret",

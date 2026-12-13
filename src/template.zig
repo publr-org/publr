@@ -3567,6 +3567,9 @@ test "Date: the build's time in a page built ahead, the request's in a dynamic o
 }
 
 test "Math.random: flagged in a page built ahead unless said to be meant; free when dynamic" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const program = try load_test(&.{
         source("content/unmeant.publr", "<p>{Math.random() < 2 ? 'yes' : 'no'}</p>"),
         source("content/meant.publr",

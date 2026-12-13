@@ -193,6 +193,9 @@ const ProbeSDK = sdk.SDK(.{
 });
 
 test "each on hook runs again on its own, as a job, and is kept failed when tries run out" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();

@@ -326,6 +326,9 @@ fn headers_of(arena: std.mem.Allocator, request: *const Request) error{OutOfMemo
 }
 
 test "a signed delivery runs as queued work, a repeat is dropped, a forged one refused" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const registry = @import("../../server/registry.zig");
     const Paid = struct {
         id: []const u8,
@@ -421,6 +424,9 @@ test "a signed delivery runs as queued work, a repeat is dropped, a forged one r
 }
 
 test "a sender past the general limit is refused before its delivery is read" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const Paid = struct {
         id: []const u8,
     };

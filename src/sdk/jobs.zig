@@ -914,6 +914,9 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 }
 
 test "a failing job runs again later, then is kept as failed and its on_failure hears the error" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const Probe = struct {
         const In = struct {
             word: []const u8,
@@ -974,6 +977,9 @@ test "a failing job runs again later, then is kept as failed and its on_failure 
 }
 
 test "a job's run is one write: kept with its events when it ends well, undone when it fails" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const Probe = struct {
         const In = struct {
             key: []const u8,
@@ -1085,6 +1091,9 @@ test "a repeating job is queued once, runs at its moment, and is queued again fo
 }
 
 test "a job ending in a conflict is heard by on_conflict, kept, and its run is the author" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const Probe = struct {
         const In = struct {
             word: []const u8,

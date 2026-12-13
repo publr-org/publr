@@ -1899,6 +1899,9 @@ test "a build starts from an emptied folder: a page an earlier one left is drawn
 }
 
 test "apps load names what loads but is likely not meant: the app, the template and why" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     var harness: Harness = undefined;
     try harness.init(.{});
     defer harness.deinit();

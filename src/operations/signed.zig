@@ -83,6 +83,9 @@ fn spared(user: User) bool {
 }
 
 test "sign-in hooks: before refuses, after writes in the same write, administrators go on" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const internal = @import("internal.zig");
     const sign_in = @import("sign_in.zig");
     const users = @import("user.zig");
@@ -138,6 +141,9 @@ test "sign-in hooks: before refuses, after writes in the same write, administrat
 }
 
 test "sign-in hooks fail closed, only read in before, carry the visitor, spare administrators" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
     const internal = @import("internal.zig");
     const sign_in = @import("sign_in.zig");
     const users = @import("user.zig");
