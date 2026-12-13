@@ -205,8 +205,16 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(to.len > 0);
 
             const refused = ctx.arena.alloc(?[]const u8, rows.len) catch return error.OutOfMemory;
+            const scratch = try ctx.scratch();
+
+            // The part works in the scratch: what one document takes to check, its whole
+            // content when it goes live, is given back before the next.
+            std.debug.assert(scratch.holds(ctx.arena));
 
             for (rows, refused) |row, *reason| {
+                const begun = scratch.mark();
+                defer scratch.rewind(begun);
+
                 reason.* = try refusal_of(ctx, granted, row, name, to);
             }
 
@@ -278,7 +286,9 @@ pub fn Of(comptime Domain: type) type {
                     return err;
                 }
 
+                // What it says of the document goes with the memory it was read in.
                 ctx.failure = null;
+                ctx.problems = &.{};
 
                 return "It points to something not published";
             };
@@ -413,8 +423,12 @@ pub fn Of(comptime Domain: type) type {
             std.debug.assert(rows.len == refused.len);
             std.debug.assert(to.len > 0);
 
-            var moving: std.ArrayList([]const u8) = .empty;
-            var applied: std.ArrayList([]const u8) = .empty;
+            // Each at its full size: between two documents nothing else of the part grows.
+            var moving: std.ArrayList([]const u8) = try .initCapacity(ctx.arena, rows.len);
+            var applied: std.ArrayList([]const u8) = try .initCapacity(ctx.arena, rows.len);
+            const scratch = try ctx.scratch();
+
+            std.debug.assert(scratch.holds(ctx.arena));
 
             for (rows, refused) |row, reason| {
                 if (reason != null) {
@@ -425,11 +439,14 @@ pub fn Of(comptime Domain: type) type {
                 const type_row = try definitions.find(ctx, row.type_id) orelse unreachable;
                 const flow = type_row.def.flow;
 
-                moving.append(ctx.arena, row.id) catch return error.OutOfMemory;
+                moving.appendAssumeCapacity(row.id);
 
                 if (model.flow.is_live(flow, to) and row.changed) {
+                    const begun = scratch.mark();
+                    defer scratch.rewind(begun);
+
                     if (try lifecycle.apply_pending(ctx, record_of(row))) {
-                        applied.append(ctx.arena, row.id) catch return error.OutOfMemory;
+                        applied.appendAssumeCapacity(row.id);
                     }
                 }
 

@@ -71,6 +71,7 @@ pub const gather = Store.gather;
 pub const gathered = Store.gathered;
 pub const release = Store.release;
 pub const briefs = Store.briefs;
+pub const types_of = Store.types_of;
 pub const set_status_many = Store.set_status_many;
 
 const content_type = @import("content_types.zig");

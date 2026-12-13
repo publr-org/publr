@@ -242,18 +242,11 @@ pub const TransitionMany = struct {
             return in.types;
         }
 
-        var handles: std.ArrayList([]const u8) = .empty;
-
         if (in.ids.len > 0) {
-            for (in.ids) |id| {
-                const row = try store.records.get(ctx.db, ctx.arena, id) orelse continue;
-
-                handles.append(ctx.arena, row.type_id) catch return error.OutOfMemory;
-            }
-
-            return handles.items;
+            return store.records.types_of(ctx.db, ctx.arena, in.ids);
         }
 
+        var handles: std.ArrayList([]const u8) = .empty;
         const every: store.content_types.BriefKey = .{};
         const limit = store.content_types.list_max;
         const briefs = try store.content_types.briefs_after(ctx.db, ctx.arena, every, limit);
@@ -293,26 +286,49 @@ pub const TransitionMany = struct {
         std.debug.assert(to.len > 0);
 
         const inputs = try inputs_of(ctx, ids, transition_name);
+        const outputs = try outputs_of(ctx, ids, to, refused);
+
+        try registry.SDK.bulk.after_each(ctx, Transition, inputs, outputs, refused);
+    }
+
+    /// What each record became, read once for all of them: where it stands, nothing it
+    /// holds. One refused did not move.
+    fn outputs_of(
+        ctx: *Ctx,
+        ids: []const []const u8,
+        to: []const u8,
+        refused: Refusals,
+    ) Error![]Transition.Out {
+        std.debug.assert(ids.len == refused.len);
+        std.debug.assert(ids.len <= part_max);
+
         const outputs = ctx.arena.alloc(Transition.Out, ids.len) catch return error.OutOfMemory;
+        const briefs = try store.records.briefs(ctx.db, ctx.arena, ids);
 
         for (ids, refused, outputs) |id, reason, *output| {
-            const found = if (reason == null)
-                try store.records.get(ctx.db, ctx.arena, id)
-            else
-                null;
-
-            output.* = if (found) |record| .{
-                .status = record.status,
-                .changed = record.changed,
-                .version = record.version,
-            } else .{
+            output.* = .{
                 .status = to,
                 .changed = false,
                 .version = 0,
             };
+
+            if (reason != null) {
+                continue;
+            }
+
+            for (briefs) |brief| {
+                if (std.mem.eql(u8, brief.id, id)) {
+                    output.* = .{
+                        .status = brief.status,
+                        .changed = brief.changed,
+                        .version = brief.version,
+                    };
+                    break;
+                }
+            }
         }
 
-        try registry.SDK.bulk.after_each(ctx, Transition, inputs, outputs, refused);
+        return outputs;
     }
 
     fn inputs_of(
@@ -337,6 +353,10 @@ pub const TransitionMany = struct {
 };
 
 const SDK = registry.SDK;
+
+test {
+    _ = @import("many_size.zig");
+}
 
 test "transition_many: named, every match in one call, refusals" {
     var harness: sdk.testing.Harness = undefined;
@@ -377,6 +397,17 @@ test "transition_many: named, every match in one call, refusals" {
         .ids = ids[0..2],
     });
     try std.testing.expectEqual(@as(u32, 2), named.moved);
+
+    // What the hooks after a move hear of each: as it stands now, and nothing of one refused.
+    var reading = harness.ctx(.system);
+    var refusals = [_]?[]const u8{ null, "Kept back", null };
+    const became = try TransitionMany.outputs_of(&reading, ids[0..3], "archived", &refusals);
+
+    try std.testing.expectEqualStrings("archived", became[0].status);
+    try std.testing.expectEqual(@as(i64, 2), became[0].version);
+    try std.testing.expectEqual(@as(i64, 0), became[1].version);
+    try std.testing.expectEqualStrings("draft", became[2].status);
+    try std.testing.expectEqual(@as(i64, 1), became[2].version);
 
     const unknown = SDK.dispatch(&editor, TransitionMany, .{
         .transition = "nowhere",

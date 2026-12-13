@@ -31,11 +31,12 @@ pub const Record = list_module.Record;
 pub const Match = list_module.Match;
 pub const Kept = list_module.Kept;
 
-/// A document's status and its type's handle: what a change to many needs to know.
+/// Where a document stands: what a change to many answers for each, with nothing it holds.
 pub const Brief = struct {
     id: []const u8,
     status: []const u8,
-    type: []const u8,
+    changed: bool,
+    version: i64,
 };
 
 pub const App = list_module.App;
@@ -104,8 +105,8 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             return id;
         }
 
-        /// Each of many documents' status and type, by their ids; the ones gone are left
-        /// out.
+        /// Where each of many documents stands, by their ids, in one read; the ones gone are
+        /// left out.
         pub fn briefs(
             connection: *db.Db,
             arena: std.mem.Allocator,
@@ -114,9 +115,8 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             std.debug.assert(table.len > 0);
 
             var select = try connection.prepare(
-                "SELECT r.id, r.status, t.handle FROM " ++ table ++ " r JOIN " ++
-                    tables.definitions ++ " t ON t.id = r.type_id " ++
-                    "WHERE r.id IN (SELECT value FROM carray(?1))",
+                "SELECT id, status, changed, version FROM " ++ table ++
+                    " WHERE id IN (SELECT value FROM carray(?1))",
             );
             defer select.finalize();
 
@@ -127,6 +127,38 @@ pub fn Store(comptime tables: tables_module.Tables) type {
             while (try select.step()) {
                 found.append(arena, try select.read(Brief, arena)) catch return error.OutOfMemory;
             }
+
+            return found.items;
+        }
+
+        /// The types many documents are of, each once, by id: nothing of the documents is
+        /// read besides.
+        pub fn types_of(
+            connection: *db.Db,
+            arena: std.mem.Allocator,
+            asked_ids: []const []const u8,
+        ) Error![]const []const u8 {
+            std.debug.assert(asked_ids.len > 0);
+
+            var select = try connection.prepare(
+                "SELECT DISTINCT type_id FROM " ++ table ++
+                    " WHERE id IN (SELECT value FROM carray(?1))",
+            );
+            defer select.finalize();
+
+            try select.bind_texts(1, asked_ids);
+
+            var found: std.ArrayList([]const u8) = .empty;
+
+            while (try select.step()) {
+                const row = try select.read(struct {
+                    type_id: []const u8,
+                }, arena);
+
+                found.append(arena, row.type_id) catch return error.OutOfMemory;
+            }
+
+            std.debug.assert(found.items.len <= asked_ids.len);
 
             return found.items;
         }

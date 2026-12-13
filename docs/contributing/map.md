@@ -514,6 +514,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `operations/internal/computed.zig` + `computed_reads.zig` | 450 + 180 | Computed fields of internal records kept fresh: checked on every read, worked out by the owner's function and the field's mod with no reader, stored, and noted in `lib/deps` with what they read |; `computed_reads` gathers what the work read, until when it holds, and the stamp of the code and modifiers that made it
 | `operations/internal/computed_operations.zig` | 235 | `internal sum` (a whole number added up by the database, values freshened a page at a time) and `internal holds_until` |
 | `operations/record/fixture.zig` | 18 | The `post` type the record tests write against |
+| `operations/record/many_size.zig` | 180 | Test: what a bulk change of large records takes of a request's memory and of a part's |
 | `operations/snapshot.zig` | 211 | `snapshot list/get/take/restore/prune` |
 | `operations/view.zig` | 339 | `view list/get/create/update/delete`: private, owner-bound |
 | `operations/plugin.zig` | 402 | `plugin list/get/upload/add/enable/disable/update/rollback/cancel_update/grant/revoke/deny/set_grant/remove`: administrators only |

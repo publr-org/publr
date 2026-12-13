@@ -471,6 +471,23 @@ const requests = [_]Request{
         }.run,
     },
     .{
+        .name = "records named and moved at once",
+        .run = struct {
+            fn run(site: *Site, ctx: *sdk.Ctx) anyerror!void {
+                std.debug.assert(ctx.now_ms >= 0);
+
+                for ([_][]const u8{ "unpublish", "publish" }) |transition| {
+                    const out = try SDK.dispatch(ctx, record.TransitionMany, .{
+                        .transition = transition,
+                        .ids = &.{site.book},
+                    });
+
+                    try std.testing.expectEqual(@as(u32, 1), out.moved);
+                }
+            }
+        }.run,
+    },
+    .{
         .name = "a record made, published and deleted",
         .run = struct {
             fn run(site: *Site, ctx: *sdk.Ctx) anyerror!void {
