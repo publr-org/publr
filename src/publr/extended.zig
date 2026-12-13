@@ -144,17 +144,24 @@ const Kept = struct {
         std.debug.assert(open.rows.count() >= rows.count() or rows.count() == 0);
     }
 
+    /// Every row's fields as the tree they are kept as: how an installed plugin is handed
+    /// them, with no JSON written.
+    pub fn publr_tree(extended: Extended) Value {
+        const open = extended.open orelse return .{
+            .object = .empty,
+        };
+
+        std.debug.assert(open.rows.count() <= rows_max);
+
+        return .{
+            .object = open.rows,
+        };
+    }
+
     pub fn jsonStringify(extended: Extended, writer: anytype) !void {
-        if (extended.open) |open| {
-            std.debug.assert(open.rows.count() <= rows_max);
+        std.debug.assert(extended.open == null or extended.open.?.rows.count() <= rows_max);
 
-            return writer.write(Value{
-                .object = open.rows,
-            });
-        }
-
-        try writer.beginObject();
-        try writer.endObject();
+        return writer.write(extended.publr_tree());
     }
 
     pub fn jsonParse(

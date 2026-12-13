@@ -80,6 +80,11 @@ pub fn lay(
         }
     }
 
+    // Kept as a tree by a type of core's own (`Extended`): laid out from it, no JSON between.
+    if (comptime given_typed.as_tree(Shape)) {
+        return layout.write(node, value.publr_tree(), at);
+    }
+
     // Written as JSON by a type of core's own: read once, here. Taken by the plugin as a
     // value whose shape comes with the data: built as one, no text between.
     if (comptime given_typed.through_json(Shape)) {
@@ -403,4 +408,60 @@ test "core's struct lays out in a plugin's layout: by name, null as nothing, zer
     laid = .{};
     try layout.begin();
     try std.testing.expectError(error.Invalid, lay(Core, &layout, 0, &large, 0));
+}
+
+test "fields plugins added to a page's rows reach a plugin and come back with no JSON" {
+    const Extended = @import("../../publr/extended.zig").Extended;
+    const Page = struct {
+        total: u32,
+        extended: Extended = .{},
+    };
+
+    // The same page as an installed plugin's module declares it.
+    const Theirs = struct {
+        total: u32,
+        extended: @import("../../publr/extended_laid.zig").Extended = .{},
+    };
+
+    comptime std.debug.assert(given_typed.as_tree(Extended));
+
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const plugin: []const u8 = "loyalty";
+    const extended = try Extended.start(arena, &plugin);
+
+    try extended.put("u1", "loyalty.points", @as(i64, 120));
+    try extended.put("u2", "loyalty.level", @as([]const u8, "gold"));
+
+    const text = comptime shape_wire.describe(Theirs);
+    const described = try described_module.parse(arena, text);
+
+    for ([_]Extended{ extended, .{} }) |sent| {
+        const page: Page = .{
+            .total = 2,
+            .extended = sent,
+        };
+        var laid: laid_module.Laid = .{};
+        var layout: Layout = .{
+            .gpa = arena,
+            .scratch = arena,
+            .described = &described,
+            .laid = &laid,
+        };
+
+        try layout.begin();
+        try lay(Page, &layout, 0, &page, 0);
+
+        const opened = try held.open(arena, try held.pieced(arena, text, &laid));
+        var given = opened.given(arena);
+        const back = try given_typed.read(Page, &given, 0, try opened.window(&given), .{});
+
+        try std.testing.expectEqual(@as(u32, 2), back.total);
+        try std.testing.expectEqualStrings(
+            try std.json.Stringify.valueAlloc(arena, sent, .{}),
+            try std.json.Stringify.valueAlloc(arena, back.extended, .{}),
+        );
+    }
 }

@@ -82,6 +82,16 @@ pub fn through_json(comptime Shape: type) bool {
     }
 }
 
+/// Whether `Shape` keeps what it holds as a tree (`publr_tree`), and is made from one.
+pub fn as_tree(comptime Shape: type) bool {
+    comptime {
+        std.debug.assert(Shape != operation.Json);
+
+        return std.meta.hasFn(Shape, "publr_tree") and
+            std.meta.hasFn(Shape, "jsonParseFromValue");
+    }
+}
+
 /// A type writing or reading its own JSON goes through it, unless it says it lies by its
 /// fields (`publr_form = .fields`): its JSON is only how it is written for people.
 fn own_json(comptime Shape: type) bool {
@@ -161,6 +171,16 @@ pub fn read(
     // A tree: read where the value lies.
     if (Shape == std.json.Value) {
         return @import("given_tree.zig").of(given, node, bytes, options.absent);
+    }
+
+    // A type kept as a tree (`Extended`): made from the tree the value stands for.
+    if (comptime as_tree(Shape)) {
+        const tree = try @import("given_tree.zig").of(given, node, bytes, options.absent);
+
+        return Shape.jsonParseFromValue(given.arena, tree, .{}) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.Invalid,
+        };
     }
 
     // A type that reads its own JSON: read from the JSON the value stands for.
