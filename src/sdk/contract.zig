@@ -415,7 +415,7 @@ pub fn listed(ctx: *sdk.Ctx, contract: []const u8) sdk.Error![]const Listed {
             for (manifest.providers) |provider| {
                 // A provider of another plugin's contract that does not fit it as it is now
                 // (or whose owner is not there) is off until it does.
-                const off = sandboxed.remote_off(manifest.name, provider.contract);
+                const off = sandboxed.remote_off(manifest.name, provider.contract) != null;
 
                 if (!off and std.mem.eql(u8, provider.contract, contract)) {
                     var owned = provider;

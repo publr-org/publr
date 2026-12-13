@@ -23,7 +23,9 @@ pub fn view(
     const fields = granted.remote_fields(handle) orelse return;
 
     if (ctx.sandboxed_plugins) |sandboxed| {
-        if (sandboxed.remote_off(granted.remote_user, handle)) {
+        if (sandboxed.remote_off(granted.remote_user, handle)) |why| {
+            sdk.trail.switched_off(ctx, granted.remote_user, handle, why);
+
             return error.Unavailable;
         }
     }
@@ -62,7 +64,9 @@ pub fn view_all(
         const fields = granted.remote_fields(record.type) orelse continue;
 
         if (ctx.sandboxed_plugins) |sandboxed| {
-            if (sandboxed.remote_off(granted.remote_user, record.type)) {
+            if (sandboxed.remote_off(granted.remote_user, record.type)) |why| {
+                sdk.trail.switched_off(ctx, granted.remote_user, record.type, why);
+
                 return error.Unavailable;
             }
         }

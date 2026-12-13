@@ -228,7 +228,11 @@ pub const SandboxedPlugins = struct {
         interactive: *const fn (context: *anyopaque) []const Interactive,
         /// Whether `plugin`'s remote `name` is off: its plugin is not there, or it does not
         /// fit what that plugin is now.
-        remote_off: *const fn (context: *anyopaque, plugin: []const u8, name: []const u8) bool,
+        remote_off: *const fn (
+            context: *anyopaque,
+            plugin: []const u8,
+            name: []const u8,
+        ) ?[]const u8,
         /// Whether the loaded plugin `plugin` was granted the permission `key`.
         holds: *const fn (context: *anyopaque, plugin: []const u8, key: []const u8) bool,
         /// What the loaded plugin `plugin` may reach now, as its own calls are decided; null when
@@ -552,11 +556,12 @@ pub const SandboxedPlugins = struct {
         };
     }
 
+    /// Why `plugin`'s remote `name` is off; null when it is on.
     pub fn remote_off(
         sandboxed: *const SandboxedPlugins,
         plugin: []const u8,
         name: []const u8,
-    ) bool {
+    ) ?[]const u8 {
         std.debug.assert(plugin.len > 0);
         std.debug.assert(name.len > 0);
 

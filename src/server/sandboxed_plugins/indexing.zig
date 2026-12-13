@@ -119,9 +119,12 @@ fn off_of(
         const count = fit.check(user, there, &found);
 
         for (found[0..count]) |finding| {
+            var buffer: [256]u8 = undefined;
+
             try list.append(arena, .{
                 .plugin = user.plugin,
                 .name = finding.name,
+                .why = try arena.dupe(u8, fit.describe(finding, &buffer)),
             });
         }
     }

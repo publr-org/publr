@@ -51,7 +51,7 @@ pub fn sources(
 
     for (installed.manifests()) |manifest| {
         for (manifest.providers) |provider| {
-            if (!installed.remote_off(manifest.name, provider.contract)) {
+            if (installed.remote_off(manifest.name, provider.contract) == null) {
                 var owned = provider;
 
                 owned.plugin = manifest.name;

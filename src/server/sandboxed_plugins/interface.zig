@@ -180,7 +180,7 @@ fn access_by_name(
     return try access_of(loaded, ctx);
 }
 
-fn remote_off(context: *anyopaque, plugin: []const u8, name: []const u8) bool {
+fn remote_off(context: *anyopaque, plugin: []const u8, name: []const u8) ?[]const u8 {
     const host = host_of(context);
 
     std.debug.assert(host.loaded.items.len <= sandboxed_plugins_max);

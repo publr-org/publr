@@ -242,7 +242,7 @@ pub fn kept_hooks(
             else
                 "";
 
-            if (!is_off(off, Plugin.manifest.name, target)) {
+            if (why_off(off, Plugin.manifest.name, target) == null) {
                 kept = kept ++ &[_]type{Hook};
             }
         }
@@ -251,18 +251,18 @@ pub fn kept_hooks(
     }
 }
 
-/// Whether `plugin`'s remote `name` is among `off`.
-pub fn is_off(off: []const Off, plugin: []const u8, name: []const u8) bool {
+/// Why `plugin`'s remote `name` is among `off`; null when it is not.
+pub fn why_off(off: []const Off, plugin: []const u8, name: []const u8) ?[]const u8 {
     std.debug.assert(plugin.len > 0);
     std.debug.assert(off.len <= plugin_contracts.findings_max * 64);
 
     for (off) |each| {
         if (std.mem.eql(u8, each.plugin, plugin) and std.mem.eql(u8, each.name, name)) {
-            return true;
+            return each.why;
         }
     }
 
-    return false;
+    return null;
 }
 
 test "a plugin's remotes and its events, as its manifest carries them and the build checks" {
@@ -419,8 +419,8 @@ test "compiled-in plugins that don't fit: it builds, the remote is off, its hook
     try std.testing.expectEqualStrings("keeper.count", off[0].name);
     try std.testing.expect(std.mem.startsWith(u8, off[0].why, "keeper 0.2.0: keeper.count"));
     try std.testing.expectEqual(@as(usize, 0), Bundle.merged_hooks.len);
-    try std.testing.expect(is_off(off, "watcher", "keeper.count"));
-    try std.testing.expect(!is_off(off, "keeper", "keeper.count"));
+    try std.testing.expectEqualStrings(off[0].why, why_off(off, "watcher", "keeper.count").?);
+    try std.testing.expect(why_off(off, "keeper", "keeper.count") == null);
 
     var harness: sdk.testing.Harness = undefined;
     try harness.init();

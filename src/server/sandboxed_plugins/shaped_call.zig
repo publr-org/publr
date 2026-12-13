@@ -160,9 +160,7 @@ fn compiled(
 
     std.debug.assert(loaded.name().len > 0);
 
-    if (invoke.remote_off(loaded, ctx, Operation.name)) {
-        return error.Unavailable;
-    }
+    try invoke.remote_reachable(loaded, ctx, Operation.name);
 
     // What the operation is given lives as long as its call: in the request's memory.
     var given: Given = .{
@@ -256,9 +254,7 @@ fn installed(
     };
     const name = ctx.arena.dupe(u8, asked.name) catch return error.OutOfMemory;
 
-    if (invoke.remote_off(invocation.loaded, ctx, name)) {
-        return error.Unavailable;
-    }
+    try invoke.remote_reachable(invocation.loaded, ctx, name);
 
     const piece = try held_module.keep(memory, memory, &given, asked.root);
     const answer = try registry.SDK.call_passed(ctx, name, .{

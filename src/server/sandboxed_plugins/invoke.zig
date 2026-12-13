@@ -289,18 +289,25 @@ pub fn invocation_of(env: *wasm.Env) ?*Invocation {
     return @ptrCast(@alignCast(data));
 }
 
-/// A remote operation the plugin lists whose plugin is not there or does not fit: off.
-pub fn remote_off(loaded: *const Loaded, ctx: *const sdk.Ctx, name: []const u8) bool {
+/// A remote operation the plugin lists whose plugin is not there or does not fit is off:
+/// `Unavailable`, the operation and why kept for the Error log.
+pub fn remote_reachable(
+    loaded: *const Loaded,
+    ctx: *const sdk.Ctx,
+    name: []const u8,
+) sdk.Error!void {
     std.debug.assert(name.len > 0);
     std.debug.assert(loaded.manifest.remotes.len <= model.plugin_contracts.findings_max);
 
-    const sandboxed = ctx.sandboxed_plugins orelse return false;
+    const sandboxed = ctx.sandboxed_plugins orelse return;
 
     for (loaded.manifest.remotes) |used| {
         if (used.kind == .operation and std.mem.eql(u8, used.name, name)) {
-            return sandboxed.remote_off(loaded.name(), name);
+            const why = sandboxed.remote_off(loaded.name(), name) orelse return;
+
+            sdk.trail.switched_off(ctx, loaded.name(), name, why);
+
+            return error.Unavailable;
         }
     }
-
-    return false;
 }

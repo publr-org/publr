@@ -499,30 +499,43 @@ pub const HostApi = struct {
     }
 
     /// A remote operation answers `Unavailable` while it is off: its plugin is not there,
-    /// or it does not fit what that plugin is now.
+    /// or it does not fit what that plugin is now. Which and why is for the Error log, never
+    /// in the answer, which a visitor may be given.
     fn remote_reachable(inner: *const sdk.Ctx, comptime name: []const u8) Error!void {
+        std.debug.assert(name.len > 0);
+
+        const why = remote_off(inner, name) orelse return;
+
+        if (inner.plugin.len > 0) {
+            sdk.trail.switched_off(inner, inner.plugin, name, why);
+        }
+
+        return error.Unavailable;
+    }
+
+    /// Why the remote `name` is off for the plugin running; null when it can be called.
+    fn remote_off(inner: *const sdk.Ctx, comptime name: []const u8) ?[]const u8 {
         const compiled_in = comptime registry.SDK.find(name) != null;
+        const why_off = @import("remote_contract.zig").why_off;
+        const missing: ?[]const u8 = if (compiled_in) null else "no plugin running here has it";
 
         std.debug.assert(name.len > 0);
 
-        const off = registry.remotes_off;
-        const is_off = @import("remote_contract.zig").is_off;
-
-        if (inner.plugin.len > 0 and is_off(off, inner.plugin, name)) {
-            return error.Unavailable;
+        if (inner.plugin.len > 0) {
+            if (why_off(registry.remotes_off, inner.plugin, name)) |why| {
+                return why;
+            }
         }
 
-        const sandboxed = inner.sandboxed_plugins orelse {
-            return if (compiled_in) {} else error.Unavailable;
-        };
+        const sandboxed = inner.sandboxed_plugins orelse return missing;
 
-        if (inner.plugin.len > 0 and sandboxed.remote_off(inner.plugin, name)) {
-            return error.Unavailable;
+        if (inner.plugin.len > 0) {
+            if (sandboxed.remote_off(inner.plugin, name)) |why| {
+                return why;
+            }
         }
 
-        if (!compiled_in and sandboxed.find(name) == null) {
-            return error.Unavailable;
-        }
+        return if (sandboxed.find(name) == null) missing else null;
     }
 
     /// `mod` for many values at once: a cart's lines, an order's charges. Each modifier

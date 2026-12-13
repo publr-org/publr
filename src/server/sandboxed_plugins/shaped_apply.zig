@@ -51,9 +51,7 @@ pub fn answered(
         .table = sent.table,
     };
 
-    if (invoke.remote_off(invocation.loaded, ctx, name)) {
-        return error.Unavailable;
-    }
+    try invoke.remote_reachable(invocation.loaded, ctx, name);
 
     if (sent.described.nodes[Described.root].kind != .object) {
         return error.Invalid;

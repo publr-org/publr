@@ -70,6 +70,8 @@ pub const Target = struct {
 pub const Off = struct {
     plugin: []const u8,
     name: []const u8,
+    /// In words, as `plugin get` says it.
+    why: []const u8,
 };
 
 /// The name of an operation that changed the plugins inside a job's write, kept past the
@@ -269,18 +271,18 @@ pub const Host = struct {
         }
     }
 
-    /// Whether `plugin`'s remote `name` is off.
-    pub fn remote_off(host: *const Host, plugin: []const u8, name: []const u8) bool {
+    /// Why `plugin`'s remote `name` is off; null when it is on.
+    pub fn remote_off(host: *const Host, plugin: []const u8, name: []const u8) ?[]const u8 {
         std.debug.assert(plugin.len > 0);
         std.debug.assert(name.len > 0);
 
         for (host.off) |off| {
             if (std.mem.eql(u8, off.plugin, plugin) and std.mem.eql(u8, off.name, name)) {
-                return true;
+                return off.why;
             }
         }
 
-        return false;
+        return null;
     }
 
     /// The loaded plugin called `name`.

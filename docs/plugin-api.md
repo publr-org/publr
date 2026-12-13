@@ -1902,6 +1902,9 @@ that would cause one is refused until the plugin is updated or removed. A mismat
 plugin in `.compatible_with`, or that plugin missing, switches only that remote off: a call
 answers `error.Unavailable`, its hooks don't run, a read of its records answers
 `error.Unavailable`; the rest of the plugin works, and its page lists what is off and why.
+When a call fails of it, its Error log entry (`errors list`) names the remote and the reason
+("shelf.count is switched off: shelf isn't installed or enabled"), and so does the plugin's
+log for queued work; the caller is told only `Unavailable`.
 When both are compiled in, a mismatch on a plugin in `.depends_on` fails the build; one in
 `.compatible_with` builds with a note (`note: stocktake: shelf.count is switched off: …`),
 leaves that remote's hooks out of the binary, and the remote is off from the start, listed

@@ -7,10 +7,18 @@ const registry = @import("../registry.zig");
 const plugin_operations = @import("../../operations/plugin.zig");
 const plugin_log = @import("../../operations/plugin/log.zig");
 const records = @import("../../operations/record.zig");
+const errors = @import("../../operations/errors.zig");
+const hook_define = @import("../../publr/plugin/hook_define.zig");
+const HostApi = @import("../../sdk/plugin/context.zig").HostApi;
 const scenarios = @import("scenarios.zig");
 
 const Scenario = scenarios.Scenario;
 const admin = scenarios.admin;
+
+/// shelf's operation as a compiled-in plugin names it.
+const ShelfCount = hook_define.remote.operation("shelf.count", struct {}, struct {
+    count: u32,
+});
 
 /// Adds the test module `name` from its bytes (as `file`), and enables it unless it is an
 /// update of one already there.
@@ -271,6 +279,79 @@ test "remotes: absent is unavailable, fitting works, an update switches off what
     try std.testing.expectEqualStrings(
         "shelf 0.2.0 has no sku on shelf.item",
         blocked.blocked[0],
+    );
+}
+
+/// The Error log's newest entry for `operation`, refused over `shelf.count`, as a person
+/// building the plugin reads it.
+fn expect_logged_off(scenario: *Scenario, operation: []const u8, message: []const u8) !void {
+    var reading = scenario.ctx(.system);
+    const logged = try registry.SDK.dispatch(&reading, errors.List, .{
+        .operation = operation,
+        .limit = 1,
+    });
+
+    std.debug.assert(message.len > 0);
+
+    try std.testing.expectEqual(@as(usize, 1), logged.entries.len);
+    try std.testing.expectEqualStrings("Unavailable", logged.entries[0].@"error");
+    try std.testing.expectEqualStrings(message, logged.entries[0].message);
+    try std.testing.expectEqualStrings("shelf.count", logged.entries[0].failed_in);
+}
+
+test "remotes: a call to one switched off is logged with which and why, never answered so" {
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    _ = try put(&scenario, "stocktake.wasm", @embedFile("sandboxed_plugin_stocktake"));
+    try enable(&scenario, "stocktake");
+
+    // Not there at all.
+    var calling = scenario.ctx(admin);
+    const take = "stocktake.take";
+
+    try std.testing.expectError(
+        error.Unavailable,
+        registry.SDK.call_json(&calling, take, "{}"),
+    );
+    try std.testing.expect(calling.failure == null);
+    try std.testing.expectEqual(@as(usize, 0), calling.problems.len);
+    try expect_logged_off(
+        &scenario,
+        take,
+        "shelf.count is switched off: shelf isn't installed or enabled",
+    );
+
+    // There, and no longer fitting.
+    _ = try put(&scenario, "shelf.wasm", @embedFile("sandboxed_plugin_shelf_next"));
+    try enable(&scenario, "shelf");
+    try std.testing.expectError(error.Unavailable, scenario.call(admin, take, "{}"));
+    try expect_logged_off(
+        &scenario,
+        take,
+        "shelf.count is switched off: shelf 0.2.0 has no operation shelf.count",
+    );
+
+    // Outside any call, as in a queued run, a line of the run says it.
+    var queued = scenario.ctx(.system);
+    var lines: sdk.trail.Lines = .{
+        .root = 1,
+        .arena = queued.arena,
+    };
+
+    queued.lines = &lines;
+    queued.plugin = "stocktake";
+
+    var compiled_in: HostApi = .{
+        .inner = &queued,
+    };
+
+    try std.testing.expectError(error.Unavailable, compiled_in.call(ShelfCount, .{}));
+    try std.testing.expectEqual(@as(usize, 1), lines.items.items.len);
+    try std.testing.expectEqualStrings(
+        "shelf.count is switched off: shelf 0.2.0 has no operation shelf.count",
+        lines.items.items[0].text,
     );
 }
 

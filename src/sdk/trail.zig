@@ -161,6 +161,28 @@ pub fn say(lines: ?*Lines, line: Line) void {
     }
 }
 
+/// `plugin` asked for `name`, another plugin's, which is switched off, and `why`: kept in the
+/// trail, for the Error log when the call fails of it (a plugin may well go on without), and
+/// where no call is open (a queued run) said as a line of it.
+pub fn switched_off(ctx: *const Ctx, plugin: []const u8, name: []const u8, why: []const u8) void {
+    var buffer: [line_bytes_max]u8 = undefined;
+    // Dropped error: best-effort wording, one too long says the reason alone.
+    const text = std.fmt.bufPrint(&buffer, "{s} is switched off: {s}", .{ name, why }) catch why;
+
+    std.debug.assert(name.len > 0);
+    std.debug.assert(why.len > 0);
+
+    if (ctx.trail) |trail| {
+        return trail.refused_off(name, text);
+    }
+
+    say(ctx.lines, .{
+        .plugin = plugin,
+        .level = .warn,
+        .text = text,
+    });
+}
+
 /// What a failed call said, copied into `arena`: its failure's message, else its first
 /// problem (`name: name must be 1 to 50 characters`), else nothing.
 fn said_of(arena: std.mem.Allocator, ctx: *const Ctx) []const u8 {
@@ -179,6 +201,12 @@ fn said_of(arena: std.mem.Allocator, ctx: *const Ctx) []const u8 {
     return std.fmt.allocPrint(arena, "{s}: {s}", .{ first.field, first.message }) catch "";
 }
 
+/// What was asked for, and that it is switched off, and why, in words.
+pub const SwitchedOff = struct {
+    name: []const u8,
+    text: []const u8,
+};
+
 pub const Trail = struct {
     /// The top-level call's operation id.
     root: u64,
@@ -190,6 +218,8 @@ pub const Trail = struct {
     units: std.ArrayList(Changed) = .empty,
     failed_in: []const u8 = "",
     message: []const u8 = "",
+    /// The last of another plugin's operations or records asked for while switched off.
+    off: ?SwitchedOff = null,
     /// What plugins log during the call, set when the trail opens; a queued run's own
     /// lines stand instead when the call runs inside one.
     lines: ?Lines = null,
@@ -209,6 +239,28 @@ pub const Trail = struct {
             trail.failed_in = kept;
             trail.message = said_of(trail.arena, ctx);
         }
+    }
+
+    /// Another plugin's `name` was asked for and is switched off, which `text` says.
+    fn refused_off(trail: *Trail, name: []const u8, text: []const u8) void {
+        std.debug.assert(name.len > 0);
+        std.debug.assert(text.len > 0);
+
+        // A loop that goes on without it asks many times: kept once.
+        if (trail.off) |off| {
+            if (std.mem.eql(u8, off.text, text)) {
+                return;
+            }
+        }
+
+        // Dropped error: best-effort wording for the log; the call is refused all the same.
+        const kept = trail.arena.dupe(u8, name) catch return;
+
+        trail.off = .{
+            .name = kept,
+            // Dropped error: as above.
+            .text = trail.arena.dupe(u8, text) catch return,
+        };
     }
 
     /// An event emitted during the call: its name and what its payload names

@@ -786,6 +786,14 @@ pub fn SDK(comptime registry: Registry) type {
                 entry.message = if (own) |failure| failure.message else "";
             }
 
+            // It asked another plugin's operation that is switched off, and said no more.
+            if (err == error.Unavailable and entry.message.len == 0) {
+                if (ctx.trail.?.off) |off| {
+                    entry.failed_in = off.name;
+                    entry.message = off.text;
+                }
+            }
+
             var said: [256]u8 = undefined;
 
             // Invalid input says why in its problems: the first one is the log's message, as
@@ -3394,7 +3402,7 @@ fn hook_off(ctx: *const Ctx, owner: []const u8, comptime Middleware: type) bool 
 
     const sandboxed = ctx.sandboxed_plugins orelse return false;
 
-    return sandboxed.remote_off(owner, target);
+    return sandboxed.remote_off(owner, target) != null;
 }
 
 /// A `pre` hook: every operation's, before authorization.
