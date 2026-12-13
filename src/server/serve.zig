@@ -1025,8 +1025,9 @@ fn server_options(first_port: u16, browser: bool) http.Options {
 
     if (browser) {
         // The whole browser build's module in one response: 8.4 MiB in ReleaseSmall on
-        // 2026-10-06 once it resized images, 16.1 MiB on 2026-10-15, with room to grow.
-        const response_bytes_max: u32 = 32 << 20;
+        // 2026-10-06 once it resized images, 16.1 MiB on 2026-10-15, 35.2 MiB on 2026-12-13,
+        // with room to grow. Past it the module answers 503 and the demo never starts.
+        const response_bytes_max: u32 = 64 << 20;
 
         return .{
             .address = loopback,
