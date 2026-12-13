@@ -11,6 +11,8 @@ const reserved = @import("server/reserved.zig");
 pub const sandboxed_plugins = @import("server/sandboxed_plugins.zig");
 const SandboxHost = sandboxed_plugins.Host;
 const counted = @import("server/sandboxed_plugins/counted.zig");
+/// The browser build's side of its service worker (`server/wasm.zig`), tested natively.
+pub const browser_heads = @import("server/wasm/heads.zig");
 const PluginStates = @import("server/plugin_states.zig").States;
 const Languages = @import("server/languages.zig").Languages;
 pub const gate = if (builtin.os.tag == .wasi) void else @import("server/gate.zig");
@@ -350,6 +352,7 @@ test {
     _ = sandboxed_plugins;
 
     if (builtin.os.tag != .wasi) {
+        _ = browser_heads;
         _ = gate;
         _ = @import("server/find_queries.zig");
         _ = @import("server/edge_inputs.zig");

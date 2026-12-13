@@ -221,6 +221,10 @@ pub fn add_module(
         module.addAnonymousImport("agents_guide", .{
             .root_source_file = builder.path("docs/agents.md"),
         });
+        // The other side of `server/wasm/heads.zig`, which its tests run against it.
+        module.addAnonymousImport("publr_worker", .{
+            .root_source_file = builder.path("browser/publr-worker.js"),
+        });
     }
 
     vendors.add_image_api(builder, module);

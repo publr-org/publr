@@ -87,7 +87,7 @@
 5 src/server/agent/stopper.zig
 2 src/server/agent/site_page.zig
 18 src/server/update.zig
-28 src/server/wasm.zig
+25 src/server/wasm.zig
 1 src/server/live.zig
 6 src/server/clone/pack_process.zig
 10 src/server/clone/site.zig

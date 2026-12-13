@@ -59,20 +59,13 @@ function ensure_ready() {
 async function forward(request, url) {
   await ensure_ready();
 
-  const headers = [...request.headers].map(([name, value]) => ({ name, value }));
+  const headers = [...request.headers];
   // Host is a forbidden header too; the same-origin check needs the one the page was served at.
-  headers.push({ name: "host", value: url.host });
-  if (cookies.size > 0) headers.push({ name: "cookie", value: [...cookies].map(([name, value]) => `${name}=${value}`).join("; ") });
-  if (request.referrer) headers.push({ name: "referer", value: request.referrer });
+  headers.push(["host", url.host]);
+  if (cookies.size > 0) headers.push(["cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; ")]);
+  if (request.referrer) headers.push(["referer", request.referrer]);
 
-  const envelope = {
-    method: request.method,
-    path: url.pathname,
-    query: url.search.slice(1),
-    headers,
-  };
-
-  const text = JSON.stringify(envelope);
+  const head = request_head(request.method, url.pathname + url.search, headers);
   const read_only = request.method === "GET" || request.method === "HEAD";
   // The body goes over as its bytes, whatever they are: a form, JSON, a file.
   const body = read_only ? new Uint8Array(0) : new Uint8Array(await request.arrayBuffer());
@@ -80,24 +73,27 @@ async function forward(request, url) {
   // A request that reads a library file the module lacks names it; it is handed over from
   // OPFS and the request runs again, as often as it names another one.
   for (let round = 0; round < needs_max; round += 1) {
-    const response = JSON.parse(call("publr_request", text, body));
-    if (response.need) {
-      await attach(response.need);
+    const response = read_answer(answer_to(head, body));
+    if (response.files[0]?.step === "need") {
+      await attach(response.files[0]);
       continue;
     }
 
+    // Taken before anything is waited for: the next request reuses the memory they are in.
+    const sent = body_bytes();
+    for (const [index, file] of response.files.entries()) file.bytes = file_bytes(index);
+
     try {
-      if (response.status < 400) await carry_out(response.effects ?? []);
+      if (response.status < 400) await carry_out(response.files);
       await PublrFiles.flush();
-      for (const { name, value } of response.headers) if (name.toLowerCase() === "set-cookie") store_cookie(value);
-      const body = body_bytes();
+      for (const [name, value] of response.headers) if (name.toLowerCase() === "set-cookie") store_cookie(value);
       if (!read_only) {
         await persist();
         changes.postMessage({ changed: url.pathname });
       }
-      return new Response(response.status === 204 || response.status === 304 ? null : body, {
+      return new Response(response.status === 204 || response.status === 304 ? null : sent, {
         status: response.status,
-        headers: response.headers.map(({ name, value }) => [name, value]),
+        headers: response.headers,
       });
     } finally {
       instance.exports.publr_settle();
@@ -109,6 +105,60 @@ async function forward(request, url) {
 
 const needs_max = 8;
 const areas = { files: 0, incoming: 1 };
+
+// How heads cross to the module and back, as `src/server/wasm/heads.zig` says: a change there
+// is a change here, and a new number in both. `boot` refuses a module with another number.
+const heads_version = 1;
+const file_steps = ["need", "write", "append", "remove"];
+const file_areas = ["files", "incoming", "cache", "trash"];
+
+/** A request's head as HTTP text. */
+function request_head(method, target, headers) {
+  let text = `${method.toUpperCase()} ${target} HTTP/1.1\r\n`;
+  let given = "";
+  for (const [name, value] of headers) {
+    given += name + value;
+    text += `${name}: ${value}\r\n`;
+  }
+  if (/[\r\n\0]/.test(given)) throw Object.assign(new Error("A header cannot be sent: it holds a line break"), { status: 400 });
+  return new TextEncoder().encode(text + "\r\n");
+}
+
+/** The module's answer: its status, its headers in order, repeated ones kept, and its files. */
+function read_answer(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const broken = () => new Error("Publr's answer is cut short or malformed");
+  if (bytes.length < 8) throw broken();
+  const head_end = 8 + view.getUint32(0, true);
+  const count = view.getUint32(4, true);
+  if (head_end > bytes.length) throw broken();
+
+  const [status_line, ...lines] = text_of(bytes.subarray(8, head_end)).split("\r\n");
+  const status = /^HTTP\/1\.1 (\d{3}) $/.exec(status_line);
+  if (!status || lines.pop() !== "" || lines.pop() !== "") throw broken();
+  const headers = lines.map((line) => {
+    const colon = line.indexOf(": ");
+    if (colon <= 0) throw broken();
+    return [line.slice(0, colon), line.slice(colon + 2)];
+  });
+
+  const files = [];
+  let at = head_end;
+  for (let index = 0; index < count; index += 1) {
+    if (at + 12 > bytes.length) throw broken();
+    const step = file_steps[view.getUint8(at)];
+    const area = file_areas[view.getUint8(at + 1)];
+    const key_at = at + 12;
+    const offset = Number(view.getBigUint64(at + 4, true));
+    at = key_at + view.getUint16(at + 2, true);
+    if (!step || !area || at > bytes.length) throw broken();
+    files.push({ step, area, offset, key: text_of(bytes.subarray(key_at, at)) });
+  }
+  if (at !== bytes.length) throw broken();
+  return { status: Number(status[1]), headers, files };
+}
+
+const text_of = (bytes) => new TextDecoder().decode(bytes);
 
 /** The folder an area's files live in, under OPFS's `media/`. */
 async function folder_of(area, key, create) {
@@ -156,41 +206,44 @@ async function seeded(need) {
 /** What the response wrote and removed, done in OPFS before it reaches the page. */
 async function carry_out(effects) {
   if (!persistent) return remember(effects);
-  for (const [index, effect] of effects.entries()) {
-    const { folder, name } = await folder_of(effect.area, effect.key, effect.kind !== "remove");
-    if (effect.kind === "remove") {
+  for (const effect of effects) {
+    const { folder, name } = await folder_of(effect.area, effect.key, effect.step !== "remove");
+    if (effect.step === "remove") {
       await folder.removeEntry(name).catch(() => {});
       continue;
     }
-    const ptr = instance.exports.publr_effect_ptr(index);
-    const len = instance.exports.publr_effect_len(index);
-    const bytes = new Uint8Array(instance.exports.memory.buffer, ptr, len).slice();
     const handle = await folder.getFileHandle(name, { create: true });
-    const append = effect.kind === "append" && effect.offset > 0;
+    const append = effect.step === "append" && effect.offset > 0;
     const writable = await handle.createWritable({ keepExistingData: append });
     if (append) await writable.seek(effect.offset);
-    await writable.write(bytes);
+    await writable.write(effect.bytes);
     await writable.close();
   }
 }
 
 /** `carry_out` where nothing can be written to OPFS: the same effects, in memory. */
 function remember(effects) {
-  for (const [index, effect] of effects.entries()) {
+  for (const effect of effects) {
     const place = `${effect.area}/${effect.key}`;
-    if (effect.kind === "remove") {
+    if (effect.step === "remove") {
       remembered.delete(place);
       continue;
     }
-    const ptr = instance.exports.publr_effect_ptr(index);
-    const bytes = new Uint8Array(instance.exports.memory.buffer, ptr, instance.exports.publr_effect_len(index)).slice();
-    const offset = effect.kind === "append" ? effect.offset : 0;
+    const bytes = effect.bytes;
+    const offset = effect.step === "append" ? effect.offset : 0;
     const before = offset > 0 ? (remembered.get(place) ?? new Uint8Array(0)).subarray(0, offset) : new Uint8Array(0);
     const joined = new Uint8Array(before.length + bytes.length);
     joined.set(before);
     joined.set(bytes, before.length);
     remembered.set(place, joined);
   }
+}
+
+/** The bytes of the last answer's file `index`: what a write or a piece writes. */
+function file_bytes(index) {
+  const ptr = instance.exports.publr_effect_ptr(index);
+  const len = instance.exports.publr_effect_len(index);
+  return new Uint8Array(instance.exports.memory.buffer, ptr, len).slice();
 }
 
 function body_bytes() {
@@ -230,15 +283,10 @@ async function from_these_seeds() {
 
 async function boot() {
   await from_these_seeds();
-  const bytes = await (await fetch(versioned("publr.wasm"))).arrayBuffer();
-  const calls = { ...wasi_stubs, ...PublrFiles.wasi };
-  const wasi = new Proxy(calls, { get: (target, name) => target[name] ?? (() => wasi_errno_nosys) });
-  const result = await WebAssembly.instantiate(bytes, {
-    wasi_snapshot_preview1: wasi,
-    publr_wasm: PublrSandbox.imports(() => instance),
-  });
+  // The module of this worker's own build; past the browser's cache when that kept another's.
+  instance = await instantiate("default") ?? await instantiate("reload");
+  if (!instance) throw new Error("Publr was updated while this page was open: reload it");
 
-  instance = result.instance;
   await PublrFiles.load(() => instance.exports.memory, seed_files && new URL(seed_files, self.location.href), storage);
   instance.exports._initialize?.();
 
@@ -259,6 +307,18 @@ async function boot() {
   console.log("publr: wasm ready");
 }
 
+/** The module, or null when it is of a build whose heads this worker does not read. */
+async function instantiate(cache) {
+  const bytes = await (await fetch(versioned("publr.wasm"), { cache })).arrayBuffer();
+  const calls = { ...wasi_stubs, ...PublrFiles.wasi };
+  const wasi = new Proxy(calls, { get: (target, name) => target[name] ?? (() => wasi_errno_nosys) });
+  const result = await WebAssembly.instantiate(bytes, {
+    wasi_snapshot_preview1: wasi,
+    publr_wasm: PublrSandbox.imports(() => instance),
+  });
+  return result.instance.exports.publr_heads_version?.() === heads_version ? result.instance : null;
+}
+
 // Publr's own address, the scope's: the links it writes and the path it strips.
 function set_address() {
   const encoded = new TextEncoder().encode(self.registration.scope.replace(/\/$/, ""));
@@ -270,31 +330,39 @@ function set_address() {
   if (code !== 0) throw new Error(`Publr cannot be served at ${self.registration.scope}: ${code}`);
 }
 
-function call(name, text, body = new Uint8Array(0)) {
-  const encoded = new TextEncoder().encode(text);
-  const ptr = instance.exports.publr_alloc(encoded.length);
+// Why the module refuses a head, by the status it answers, as a server refuses it.
+const refusals = {
+  400: "the request is malformed",
+  414: "its address is too long",
+  431: "its headers are too many or too long",
+  501: "its method is not one Publr knows",
+};
+
+/** The module's answer to one request, from its head and its body's bytes. */
+function answer_to(head, body) {
+  const ptr = instance.exports.publr_alloc(head.length);
   const body_ptr = body.length > 0 ? instance.exports.publr_alloc(body.length) : 0;
   if (!ptr || (body.length > 0 && !body_ptr)) {
-    if (ptr) instance.exports.publr_free(ptr, encoded.length);
+    if (ptr) instance.exports.publr_free(ptr, head.length);
     const error = new Error("Request is too large or Publr has no memory available");
     error.status = body.length > 32 * 1024 * 1024 ? 413 : 503;
     throw error;
   }
   try {
-    new Uint8Array(instance.exports.memory.buffer, ptr, encoded.length).set(encoded);
+    new Uint8Array(instance.exports.memory.buffer, ptr, head.length).set(head);
     if (body.length > 0) new Uint8Array(instance.exports.memory.buffer, body_ptr, body.length).set(body);
-    const code = instance.exports[name](ptr, encoded.length, body_ptr, body.length);
+    const code = instance.exports.publr_request(ptr, head.length, body_ptr, body.length);
     if (code !== 0) {
-      const error = new Error(name + " failed: " + code);
-      error.status = code >= 2 && code <= 4 ? 400 : 503;
+      const error = new Error(`Publr could not answer the request: ${refusals[code] ?? "code " + code}`);
+      error.status = code >= 400 ? code : 503;
       throw error;
     }
   } finally {
-    instance.exports.publr_free(ptr, encoded.length);
+    instance.exports.publr_free(ptr, head.length);
     if (body.length > 0) instance.exports.publr_free(body_ptr, body.length);
   }
 
-  return new TextDecoder().decode(response_bytes());
+  return response_bytes();
 }
 
 function response_bytes() {
