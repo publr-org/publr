@@ -276,8 +276,7 @@ pub fn register(router: *http.Router) void {
     @import("admin/connect.zig").register(router);
     @import("admin/ledger.zig").register(router);
     @import("admin/frame.zig").register(router);
-    router.get("/admin/settings/apps", &app_scope.list);
-    router.post("/admin/settings/apps/:app/rename", &app_scope.rename);
+    app_scope.register(router);
     router.get("/admin/settings/:handle", &@import("admin/content/form.zig").settings_page);
     router.get("/admin/structure", &structure_pages.show);
     register_schemas(router);

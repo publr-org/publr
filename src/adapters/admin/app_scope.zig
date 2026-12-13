@@ -165,6 +165,12 @@ pub fn site_href(session: *const Session) []const u8 {
     };
 }
 
+/// The Apps page under Settings.
+pub fn register(router: *@import("../../lib/http.zig").Router) void {
+    router.get(apps_page, &list);
+    router.post(apps_page ++ "/:app/rename", &rename);
+}
+
 /// `GET /admin/settings/apps`: the project's apps, each with its site, and with several the
 /// choice of which one the admin shows.
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
