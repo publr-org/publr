@@ -45,6 +45,18 @@ $ publr --site example.com apps edit --path www/content/index.publr --old '<h1>H
 { "path": "www/content/index.publr", "bytes": 14 }
 ```
 
+## `rename`
+
+The name people read for an app, its `.label`, changed in its `app.zon` (the rest of the file
+kept as it is) and live at once. The app's `.name`, its folder, its address and its content
+stay. Refused to a drafts-only device as `write` is. In the admin it is **Rename** under
+Settings › Apps.
+
+```
+$ publr apps rename --app www --label Bakery
+{ "app": "www", "label": "Bakery" }
+```
+
 ## `remove`
 
 One file deleted. As `write`, refused to a drafts-only device.

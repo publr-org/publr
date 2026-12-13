@@ -1,10 +1,19 @@
 import { Publr } from "publr-jsx";
 import { IndexPage } from "../layouts/IndexPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
+import { Dialog } from "@publr/ui/Dialog.ptsx";
+import { DialogClose } from "@publr/ui/DialogClose.ptsx";
+import { DialogContent } from "@publr/ui/DialogContent.ptsx";
+import { DialogDescription } from "@publr/ui/DialogDescription.ptsx";
+import { DialogTitle } from "@publr/ui/DialogTitle.ptsx";
+import { DialogTrigger } from "@publr/ui/DialogTrigger.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Field } from "@publr/ui/Field.ptsx";
+import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { Table } from "@publr/ui/Table.ptsx";
@@ -25,17 +34,23 @@ export type AppsProps = {
     href: string;
     /** The admin shows only what this app reaches. */
     shown_alone: boolean;
+    /** Where its new name is sent. */
+    rename_href: string;
+    /** The id of the name's field in its dialog. */
+    name_field: string;
   }>;
   /** The admin shows one app's records; Show every app undoes it. */
   narrowed: boolean;
   /** Several apps: the admin can be narrowed to one. */
   several: boolean;
+  /** The viewer may rename an app. */
+  renames: boolean;
   csrf: string;
 };
 
 /** The project's apps: each one's address and site, and, with several, which one the
  * admin shows (the viewer's own choice, as the top bar's picker makes it). */
-export function Apps({ apps, narrowed, several, csrf }: AppsProps) {
+export function Apps({ apps, narrowed, several, renames, csrf }: AppsProps) {
   return (
     <IndexPage
       title={Publr.t("Apps")}
@@ -95,10 +110,36 @@ export function Apps({ apps, narrowed, several, csrf }: AppsProps) {
                 </TableCell>
               )}
               <TableCell>
-                <Button hierarchy="secondary" size="sm" href={app.href} target="_blank">
-                  <Icon name="external" size="sm" />
-                  <span>{Publr.t("View site")}</span>
-                </Button>
+                <div class="flex justify-end gap-2">
+                  {renames && (
+                    <Dialog>
+                      <DialogTrigger asChild>
+                        <Button type="button" hierarchy="tertiary" size="sm">{Publr.t("Rename")}</Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogTitle>{Publr.t("Rename {name}", { name: app.label })}</DialogTitle>
+                        <DialogDescription>{Publr.t("Its address and its content stay as they are.")}</DialogDescription>
+                        <form method="post" action={app.rename_href}>
+                          <input type="hidden" name="csrf" value={csrf} />
+                          <Field classes="mt-4">
+                            <FieldLabel htmlFor={app.name_field}>{Publr.t("Name")}</FieldLabel>
+                            <Input id={app.name_field} name="label" value={app.label} required maxLength={64} />
+                          </Field>
+                          <div class="mt-5 flex justify-end gap-2">
+                            <DialogClose asChild>
+                              <Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button>
+                            </DialogClose>
+                            <Button type="submit">{Publr.t("Rename")}</Button>
+                          </div>
+                        </form>
+                      </DialogContent>
+                    </Dialog>
+                  )}
+                  <Button hierarchy="secondary" size="sm" href={app.href} target="_blank">
+                    <Icon name="external" size="sm" />
+                    <span>{Publr.t("View site")}</span>
+                  </Button>
+                </div>
               </TableCell>
             </TableRow>
           ))}
