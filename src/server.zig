@@ -174,6 +174,8 @@ pub const Server = struct {
 
         // Definitions decoded once and kept from request to request while the schema stays.
         server.definitions.keep(process.gpa);
+        errdefer server.definitions.deinit();
+
         server.definitions.lasting.db = &server.connection;
 
         try server.plugin_states.init(.{
@@ -271,6 +273,7 @@ pub const Server = struct {
 
         server.sandboxed_plugins.deinit();
 
+        server.definitions.deinit();
         server.media.close();
         server.languages.deinit();
         server.release_working();

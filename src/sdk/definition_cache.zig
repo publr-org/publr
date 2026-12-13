@@ -55,6 +55,18 @@ pub const DefinitionCache = struct {
         cache.lasting.memory = .init(gpa);
     }
 
+    /// The process stops: what was kept across requests is freed, and nothing is kept after.
+    pub fn deinit(cache: *DefinitionCache) void {
+        std.debug.assert(cache.arena == null);
+        std.debug.assert(cache.lasting.len <= entries_max);
+
+        if (cache.lasting.memory) |*memory| {
+            memory.deinit();
+        }
+
+        cache.* = .{};
+    }
+
     /// The memory a lasting definition is decoded into; null when none is kept.
     pub fn lasting_memory(cache: *DefinitionCache) ?std.mem.Allocator {
         std.debug.assert(cache.lasting.len <= entries_max);
@@ -262,4 +274,17 @@ test "a context on the request's scratch is answered on the request's arena" {
 
     cache.end();
     try std.testing.expectEqual(null, cache.arena_for(fixed.allocator(), &scratch));
+}
+
+test "what is kept across requests is freed when the process stops" {
+    var cache: DefinitionCache = .{};
+
+    cache.keep(std.testing.allocator);
+    _ = try cache.lasting.memory.?.allocator().alloc(u8, 512);
+
+    cache.deinit();
+    try std.testing.expect(cache.lasting.memory == null);
+
+    // A cache that kept nothing has nothing to free.
+    cache.deinit();
 }
