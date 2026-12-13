@@ -6,6 +6,7 @@ const files = core.lib.files;
 const routes = core.routes;
 const auth = core.lib.auth;
 const http = core.http;
+const heads = core.server.browser_heads;
 const browser_apps = @import("wasm/apps.zig");
 const SandboxHost = core.server.sandboxed_plugins.Host;
 
@@ -17,8 +18,6 @@ const response_bytes_max: u32 = 8 << 20;
 const arena_bytes: u32 = core.model.limits.request_arena_bytes;
 /// What one allocation from the worker may hold: a request, or a file it hands over.
 const allocation_bytes_max: u32 = files.bytes_max;
-/// How many runs a request gets to name the files it needs, one at a time.
-const needs_max: u32 = files.kept_elsewhere.attachments_max;
 const allocations_max: u32 = 64;
 /// The longest address the worker may serve Publr at (`https://publr.app/demo`).
 const address_bytes_max: u32 = 256;
@@ -84,39 +83,6 @@ const State = struct {
 
 // A wasm module is one instance behind a C ABI; the exports below are its only record points.
 var state: ?*State = null;
-
-const RequestJson = struct {
-    method: []const u8,
-    path: []const u8,
-    query: []const u8 = "",
-    headers: []const Header = &.{},
-    body: []const u8 = "",
-
-    const Header = struct {
-        name: []const u8,
-        value: []const u8,
-    };
-};
-
-const ResponseJson = struct {
-    status: u16,
-    headers: []const RequestJson.Header,
-    /// A file the request needs and the worker has not handed over: attach it, run again.
-    need: ?Wanted = null,
-    /// What to do in OPFS once the response is taken, in order; each one's bytes by index.
-    effects: []const Effect = &.{},
-
-    const Wanted = struct {
-        area: []const u8,
-        key: []const u8,
-    };
-    const Effect = struct {
-        kind: []const u8,
-        area: []const u8,
-        key: []const u8,
-        offset: u64,
-    };
-};
 
 export fn publr_init() i32 {
     if (state != null) {
@@ -313,8 +279,15 @@ fn owns(instance: *const State, ptr: [*]const u8, len: u32) bool {
     return false;
 }
 
-/// One request: its head as JSON at `ptr`, its body's bytes as they are at `body_ptr`
-/// (`body_len` 0 for none), both from `publr_alloc`.
+/// Which layout of heads this module reads and writes (`wasm/heads.zig`): the worker asks
+/// before it starts the module, and starts none that answers another number.
+export fn publr_heads_version() u32 {
+    return heads.version;
+}
+
+/// One request: its head at `ptr`, as HTTP text, its body's bytes as they are at `body_ptr`
+/// (`body_len` 0 for none), both from `publr_alloc`. 0 once the answer's head is at
+/// `publr_response_ptr`; from 400 up, the status that refuses the head.
 export fn publr_request(ptr: [*]const u8, len: u32, body_ptr: [*]const u8, body_len: u32) i32 {
     const instance = state orelse return 1;
 
@@ -329,18 +302,13 @@ export fn publr_request(ptr: [*]const u8, len: u32, body_ptr: [*]const u8, body_
     var arena_state = std.heap.FixedBufferAllocator.init(instance.arena_buffer);
     const arena = arena_state.allocator();
 
-    const json_in = ptr[0..len];
-    // JSON at the edge: the request head the browser's JavaScript hands this wasm build.
-    const parsed = core.lib.json.parse(RequestJson, arena, json_in, .{}) catch return 3;
-    var head = build_request(parsed) catch return 4;
+    var head = heads.read(ptr[0..len]) catch |err| return heads.refusal(err).code();
 
-    const body = if (body_len > 0) body_ptr[0..body_len] else parsed.body;
-
-    head.content_length = body.len;
+    head.content_length = body_len;
 
     var request: http.Request = .{
         .inner = &head,
-        .body = body,
+        .body = if (body_len > 0) body_ptr[0..body_len] else "",
     };
 
     instance.deferred.begin();
@@ -349,56 +317,27 @@ export fn publr_request(ptr: [*]const u8, len: u32, body_ptr: [*]const u8, body_
 
     response.set_header("X-Publr-Runtime", "wasm") catch return 5;
 
-    const effects = effects_of(arena, instance.deferred.done()) catch return 6;
-    var envelope: ResponseJson = .{
-        .status = response.status.code(),
-        .headers = @ptrCast(response.headers[0..response.headers_len]),
-        .effects = effects,
-    };
-
-    if (instance.deferred.needed) |*wanted| {
-        envelope.need = .{
-            .area = @tagName(wanted.area),
-            .key = wanted.key(),
-        };
-        envelope.effects = &.{};
-    }
-
-    // JSON at the edge: the response head handed back to the browser's JavaScript.
-    const json = std.json.Stringify.valueAlloc(instance.gpa, envelope, .{}) catch return 6;
+    const answer = heads.write(
+        instance.gpa,
+        &response,
+        if (instance.deferred.needed) |*wanted| .{
+            .needed = wanted,
+        } else .{
+            .done = instance.deferred.done(),
+        },
+    ) catch return 6;
 
     if (instance.response.len > 0) {
         instance.gpa.free(instance.response);
     }
 
-    instance.response = json;
+    instance.response = answer;
     instance.body = response.body;
 
     std.debug.assert(instance.response.len > 0);
     std.debug.assert(instance.connection.transaction_depth == 0);
 
     return 0;
-}
-
-fn effects_of(
-    arena: std.mem.Allocator,
-    done: []const files.kept_elsewhere.Effect,
-) error{OutOfMemory}![]const ResponseJson.Effect {
-    std.debug.assert(done.len <= files.kept_elsewhere.effects_max);
-    std.debug.assert(needs_max > 0);
-
-    const out = try arena.alloc(ResponseJson.Effect, done.len);
-
-    for (done, out) |effect, *entry| {
-        entry.* = .{
-            .kind = @tagName(effect.kind),
-            .area = @tagName(effect.area),
-            .key = effect.key,
-            .offset = effect.offset,
-        };
-    }
-
-    return out;
 }
 
 /// The last response's body, bytes as they are: an image as much as a page.
@@ -600,56 +539,4 @@ fn apply_types(instance: *State, connection: *db.Db) !void {
     try core.operations.design.bootstrap(&ctx);
     try core.plugin.types.apply_all(&ctx);
     try core.registry.apply_declared_roles(&ctx);
-}
-
-fn build_request(parsed: RequestJson) !http.Head {
-    if (parsed.path.len == 0 or parsed.path[0] != '/' or
-        std.mem.indexOfAny(u8, parsed.path, " \r\n\x00") != null) return error.InvalidPath;
-
-    var request: http.Head = .{
-        .method = parse_method(parsed.method) orelse return error.UnknownMethod,
-        .path = parsed.path,
-        .query = parsed.query,
-        .version = .http_1_1,
-        .headers = undefined,
-        .headers_len = 0,
-        .content_length = parsed.body.len,
-        .keep_alive = true,
-        .head_len = 0,
-    };
-
-    if (parsed.headers.len > request.headers.len) {
-        return error.TooManyHeaders;
-    }
-
-    for (parsed.headers) |header| {
-        if (header.name.len == 0 or std.mem.indexOfAny(u8, header.name, " :\r\n\x00") != null or
-            std.mem.indexOfAny(u8, header.value, "\r\n\x00") != null) return error.InvalidHeader;
-        request.headers[request.headers_len] = .{
-            .name = header.name,
-            .value = header.value,
-        };
-        request.headers_len += 1;
-    }
-
-    std.debug.assert(request.headers_len == parsed.headers.len);
-    std.debug.assert(request.path[0] == '/');
-
-    return request;
-}
-
-fn parse_method(text: []const u8) ?http.Method {
-    std.debug.assert(@typeInfo(http.Method).@"enum".field_names.len > 0);
-
-    if (text.len == 0 or text.len > 16) {
-        return null;
-    }
-
-    inline for (comptime std.meta.tags(http.Method)) |method| {
-        if (std.ascii.eqlIgnoreCase(@tagName(method), text)) {
-            return method;
-        }
-    }
-
-    return null;
 }

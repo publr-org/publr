@@ -10,19 +10,27 @@ describes Publr once, and it holds for both.
 ```mermaid
 flowchart LR
     Page[Page] -->|fetch| Worker[Service worker]
-    Worker -->|request JSON| Wasm[Publr wasm]
-    Wasm -->|response JSON| Worker
+    Worker -->|request head and body| Wasm[Publr wasm]
+    Wasm -->|answer's head and body| Worker
     Worker -->|Response| Page
 ```
 
 A tiny page registers a service worker and reloads. From then on the worker
 intercepts every request the page makes to its own origin, hands it to the
-Publr module as a JSON envelope (method, path, query, headers) with the body's
-bytes beside it as they are, and
+Publr module as an HTTP request head with the body's bytes beside it, and
 returns the module's response as a real HTTP response. Publr answers exactly
 as the native server would: the same routes, the same operations, the same
 permissions. The worker knows nothing about Publr; it only carries requests in
 and responses out.
+
+Heads cross as HTTP text: the module reads a request's with the parser
+`serve` reads sockets with, and refuses one over its limits with the same status (414, 431,
+501). The response's head is followed by a small packed table of the files the worker is to
+hand over, write or remove. `src/server/wasm/heads.zig` says the layout and tests it against
+the worker's own code. The layout has a number, which both sides name: a worker that finds
+another in its module fetches the module again past the browser's cache, and if that does not
+help answers 503 asking for a reload, which brings the new worker. Change the layout and the
+number goes up in both files.
 
 The worker's scope is Publr's address, as `--url` is the native server's: the
 apps' links and the admin's way to each app are written at it. Registered below
@@ -62,9 +70,9 @@ Three things the worker does own, because the module cannot reach them:
   demo, whose seed addresses carry its version) drops it and starts from these;
 - **the media library's files**: each file is its own file in OPFS under
   `media/`, which only the worker can open, and only asynchronously. When a request
-  needs one the module does not hold, its answer names it (`need`); the worker hands
+  needs one the module does not hold, its response names it (`need`); the worker hands
   it over (`publr_attach`) and runs the request again, which is safe because a failed
-  request changed nothing. What a request writes or removes comes back as `effects`,
+  request changed nothing. What a request writes or removes comes back in the same table,
   carried out in OPFS before the response reaches the page. A file OPFS does not hold
   comes from `publr-worker.js?media=<folder>`, when the worker was registered with one,
   at `<folder>/<key>`, and is kept in OPFS from then on: a demo's pictures, fetched only
