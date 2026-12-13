@@ -334,6 +334,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios_connections.zig");
     _ = @import("sandboxed_plugins/scenarios_relayed.zig");
     _ = @import("sandboxed_plugins/scenarios_instances.zig");
+    _ = @import("sandboxed_plugins/scenarios_described.zig");
     _ = @import("sandboxed_plugins/scenarios_counted.zig");
     _ = @import("sandboxed_plugins/scenarios_page_hooks.zig");
     _ = @import("sandboxed_plugins/paged.zig");

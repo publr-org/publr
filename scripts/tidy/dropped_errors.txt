@@ -49,7 +49,7 @@
 3 src/server/sandboxed_plugins/drawing.zig
 5 src/server/sandboxed_plugins/host_calls.zig
 2 src/server/sandboxed_plugins/interactive.zig
-5 src/server/sandboxed_plugins/shaped_entry.zig
+2 src/server/sandboxed_plugins/shaped_entry.zig
 6 src/server/sandboxed_plugins/installing.zig
 2 src/server/sandboxed_plugins/batched.zig
 1 src/server/sandboxed_plugins/shaped_answer.zig

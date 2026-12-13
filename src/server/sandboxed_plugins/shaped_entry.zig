@@ -14,6 +14,8 @@ const laid_typed = @import("laid_typed.zig");
 const given_typed = @import("given_typed.zig");
 const held_module = @import("held.zig");
 const transfer = @import("transfer.zig");
+const said_memory = @import("said_memory.zig");
+const Lines = @import("../../sdk/trail.zig").Lines;
 
 const Passed = @import("../../sdk/sandboxed_plugins.zig").Passed;
 
@@ -45,7 +47,7 @@ pub fn run(
 
     var laid: laid_module.Laid = .{};
 
-    try lay(loaded, instance, working.allocator(), entry, head, parts, &laid);
+    try lay(invocation, instance, working.allocator(), entry, head, parts, &laid);
 
     const block_len: u32 = @intCast(laid.block.items.len);
     const table_bytes: u32 = @intCast(laid.table.items.len * @sizeOf(shape_wire.Entry));
@@ -121,7 +123,7 @@ pub fn run(
 /// Entry `entry`'s envelope for `parts` built in `memory`, in the plugin's own layout, not
 /// yet placed in its memory.
 pub fn lay(
-    loaded: *invoke.Loaded,
+    invocation: *invoke.Invocation,
     instance: *wasm.Instance,
     memory: std.mem.Allocator,
     entry: u32,
@@ -129,7 +131,8 @@ pub fn lay(
     parts: invoke.Parts,
     laid: *laid_module.Laid,
 ) invoke.RunError!void {
-    const described = try described_kept(loaded, instance, entry);
+    const lines = invocation.ctx.lines;
+    const described = try described_kept(invocation.loaded, instance, lines, entry);
     var layout: laid_module.Layout = .{
         .gpa = memory,
         .scratch = memory,
@@ -213,10 +216,14 @@ fn place(
 }
 
 /// How the plugin lays entry `entry`'s envelope out, read from its module the first time
-/// the entry runs and kept beside it: the module says the same every time.
+/// the entry runs and kept beside it: the module says the same every time. One that cannot
+/// be had is said in `lines` (the call's) with why, and answers as a run that ended the same
+/// way does: no memory is `OutOfMemory`, whoever lacked it; a module that crashed, went on
+/// too long or does not say is `Unavailable`.
 pub fn described_kept(
     loaded: *invoke.Loaded,
     instance: *wasm.Instance,
+    lines: ?*Lines,
     entry: u32,
 ) invoke.RunError!*const described_module.Described {
     const manifest = &loaded.manifest;
@@ -227,12 +234,27 @@ pub fn described_kept(
     std.debug.assert(loaded.described.len == 0 or loaded.described.len == entries);
 
     if (loaded.described.len == 0) {
-        loaded.described = try kept.alloc(?described_module.Described, entries);
-        @memset(loaded.described, null);
+        const described = try kept.alloc(?described_module.Described, entries);
+
+        @memset(described, null);
+        loaded.described = described;
     }
 
     if (loaded.described[entry] == null) {
-        loaded.described[entry] = described_of(instance, kept, loaded.result_offset, entry) orelse {
+        var problem: wasm.Problem = .{};
+
+        loaded.described[entry] = described_of(loaded, instance, entry, &problem) catch |err| {
+            if (err == error.OutOfMemory) {
+                return error.OutOfMemory;
+            }
+
+            // What a crashed module's memory holds is not trusted again.
+            if (err == error.Trap or err == error.Exhausted) {
+                loaded.spoil();
+            }
+
+            said_memory.undescribed(loaded, lines, entry, problem.text());
+
             return error.Unavailable;
         };
     }
@@ -240,40 +262,54 @@ pub fn described_kept(
     return &loaded.described[entry].?;
 }
 
-/// How the plugin lays entry `entry`'s envelope out, read and checked; null for a plugin
-/// that does not say, or whose description is not one.
+/// What the module answers for entry `entry`, read and checked; `problem` says what is wrong
+/// with it.
 fn described_of(
+    loaded: *invoke.Loaded,
     instance: *wasm.Instance,
-    arena: std.mem.Allocator,
-    result_offset: u32,
     entry: u32,
-) ?described_module.Described {
-    var problem: wasm.Problem = .{};
+    problem: *wasm.Problem,
+) invoke.RunError!described_module.Described {
+    const result_offset = loaded.result_offset;
+    const arena = loaded.arena_state.allocator();
     const asked = [_]u32{ entry, 0, result_offset };
-    const status = invoke.call_guest(instance, "publr_shape", &asked, steps, &problem, .{}) catch {
-        return null;
+    const answer = invoke.call_guest(instance, "publr_shape", &asked, steps, problem, .{});
+    const status = answer catch |err| {
+        if (err == error.Unavailable) {
+            problem.set("it has no publr_shape");
+        }
+
+        return err;
     };
     var cell: [wire.result_bytes]u8 = undefined;
 
     std.debug.assert(result_offset != 0);
 
-    if (status != wire.ok or !instance.read(result_offset, &cell)) {
-        return null;
+    if (status != wire.ok) {
+        problem.set("it answered an error");
+
+        return wire.error_of(status);
+    }
+
+    problem.set("what it answered is not a layout");
+
+    if (!instance.read(result_offset, &cell)) {
+        return error.Invalid;
     }
 
     const result = std.mem.bytesToValue(wire.Result, &cell);
 
     if (result.len == 0 or result.len > described_module.text_bytes_max) {
-        return null;
+        return error.Invalid;
     }
 
-    const copied = arena.alloc(u8, result.len) catch return null;
+    const copied = try arena.alloc(u8, result.len);
 
     if (!instance.read(result.ptr, copied)) {
-        return null;
+        return error.Invalid;
     }
 
-    return described_module.parse(arena, copied) catch null;
+    return described_module.parse(arena, copied);
 }
 
 /// The room the envelope took, given back; a guest that cannot take it back is logged.

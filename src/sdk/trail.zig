@@ -143,6 +143,24 @@ pub const Lines = struct {
     }
 };
 
+/// A line said to whoever looks after the site: kept with the call it was said in, for the
+/// Error log, else in the server's own log (what runs outside a call). Never an answer: a
+/// visitor reads neither.
+pub fn say(lines: ?*Lines, line: Line) void {
+    std.debug.assert(line.plugin.len > 0);
+    std.debug.assert(line.text.len > 0);
+
+    if (lines) |kept| {
+        return kept.add(line);
+    }
+
+    switch (line.level) {
+        .info => std.log.info("plugin {s}: {s}", .{ line.plugin, line.text }),
+        .warn => std.log.warn("plugin {s}: {s}", .{ line.plugin, line.text }),
+        .err => std.log.err("plugin {s}: {s}", .{ line.plugin, line.text }),
+    }
+}
+
 /// What a failed call said, copied into `arena`: its failure's message, else its first
 /// problem (`name: name must be 1 to 50 characters`), else nothing.
 fn said_of(arena: std.mem.Allocator, ctx: *const Ctx) []const u8 {

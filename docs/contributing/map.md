@@ -398,6 +398,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `server/sandboxed_plugins/given_tree.zig` | 298 | A value a plugin handed over as the tree it stands for, read where it lies |
 | `server/sandboxed_plugins/shaped_apply.zig` | 147 | A plugin's `ctx.mod`: its values copied out once, held laid out through `mod.apply`, laid back in its layout |
 | `server/sandboxed_plugins/scenarios_instances.zig` | 250 | A plugin's instance on the fixture `keeper`: one for a request, none left for the next, dropped on a trap, nested work counted against the call's budget, a bulk write's hook entered once, a modifier out of its budget refusing the apply |
+| `server/sandboxed_plugins/scenarios_described.zig` | 170 | A plugin whose module cannot say how it lays an operation out, each cause told apart: no memory on our side, the plugin out of its own, a crash, no end, nothing said |
 | `server/sandboxed_plugins/files.zig` | 224 | Modules on the data drive by their hash, uploads arriving in pieces, the sweep of files no row names |
 | `server/sandboxed_plugins/scenarios.zig` | 518 | The sandbox end to end on the fixture plugins: install, call, revoke, update, remove, the admin's pages |
 

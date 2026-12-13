@@ -877,7 +877,9 @@ Running out of memory, and coming close, are named. A plugin's own collections
 plugin that runs out of memory leaves a line on the call's Error log entry naming the
 largest collection it made in the request and what it held:
 `sampler.hoard ran out of memory (it may hold 16 MiB); the largest collection it made, a
-publr.List of operations.hoard.Kibibyte, held 14048 KiB`. A request that leaves a plugin
+publr.List of operations.hoard.Kibibyte, held 14048 KiB`. A module that cannot say how it
+lays an operation's input out leaves one too, with the reason (it crashed, it went on too
+long, or it does not say). A request that leaves a plugin
 holding more than half of what it may (or the compiled-in plugins more than half of theirs)
 writes a warning to the server's log, naming the request and that collection: a warning
 before the limit, so a plugin whose memory follows its data is seen before it fails.

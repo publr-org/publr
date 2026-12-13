@@ -97,8 +97,6 @@ pub fn run(
     parts: []const invoke.Parts,
     outcomes: []Outcome,
 ) invoke.RunError!void {
-    const loaded = invocation.loaded;
-
     std.debug.assert(parts.len > 0 and parts.len <= items_max);
     std.debug.assert(parts.len == outcomes.len);
 
@@ -122,7 +120,7 @@ pub fn run(
 
     for (parts, laid) |one, *envelope| {
         envelope.* = .{};
-        try shaped_entry.lay(loaded, instance, memory, entry, head, one, envelope);
+        try shaped_entry.lay(invocation, instance, memory, entry, head, one, envelope);
     }
 
     invocation.batch = &batch;

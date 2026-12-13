@@ -4,6 +4,7 @@
 //! limit: derived from the limit, no number of its own.
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
+const trail = @import("../../sdk/trail.zig");
 const counted = @import("counted.zig");
 const Loaded = @import("loaded.zig").Loaded;
 
@@ -13,22 +14,45 @@ const Error = std.Io.Writer.Error;
 /// Entry `entry` of `loaded` ended out of memory.
 pub fn out_of_memory(loaded: *const Loaded, ctx: *sdk.Ctx, entry: u32) void {
     var buffer: [line_bytes_max]u8 = undefined;
-    const name = loaded.name();
     const line = out_of_memory_line(&buffer, loaded, entry) catch "it ran out of memory";
 
-    std.debug.assert(name.len > 0);
+    std.debug.assert(line.len > 0);
 
-    if (ctx.lines) |lines| {
-        lines.add(.{
-            .plugin = name,
-            .level = .err,
-            .text = line,
-        });
+    trail.say(ctx.lines, .{
+        .plugin = loaded.name(),
+        .level = .err,
+        .text = line,
+    });
+}
 
-        return;
-    }
+/// Entry `entry` of `loaded` cannot run: its module did not say how it lays it out, or
+/// what it said is no layout (`why`).
+pub fn undescribed(
+    loaded: *const Loaded,
+    lines: ?*trail.Lines,
+    entry: u32,
+    why: []const u8,
+) void {
+    var named: [counted.label_len_max]u8 = undefined;
+    var buffer: [line_bytes_max]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    const label = entry_label(loaded, entry, &named);
 
-    std.log.err("plugin {s}: {s}", .{ name, line });
+    std.debug.assert(why.len > 0);
+
+    writer.print("its module does not say how it lays out {s}: {s}", .{
+        label,
+        why,
+    }) catch |err| switch (err) {
+        // Best-effort wording: one too long for a line is cut.
+        error.WriteFailed => {},
+    };
+
+    trail.say(lines, .{
+        .plugin = loaded.name(),
+        .level = .err,
+        .text = writer.buffered(),
+    });
 }
 
 fn out_of_memory_line(buffer: []u8, loaded: *const Loaded, entry: u32) Error![]const u8 {

@@ -44,7 +44,7 @@ pub fn json_for(
     defer loaded.leave();
 
     const instance = loaded.ensure_instance() catch return error.Unavailable;
-    const described = shaped_entry.described_kept(loaded, instance, entry) catch |err| {
+    const described = shaped_entry.described_kept(loaded, instance, null, entry) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else error.Unavailable;
     };
 
