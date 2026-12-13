@@ -126,6 +126,26 @@ pub const Project = struct {
     /// Run before a page is drawn: the plugins' `publr.hook.request`s.
     request_hooks: []const sdk.page_request.Hook = registry.native_plugins.merged_request_hooks,
 
+    /// The project's own cookie names, marked by when it was set up: two projects on one host
+    /// keep their sign-ins apart (`identity.cookie_names`). Not set up yet: the plain names.
+    /// Every process that writes pages calls it, not only `serve`: a page names the signed-in
+    /// hint its scripts look for.
+    pub fn name_cookies(project: *Project, arena: std.mem.Allocator) !void {
+        std.debug.assert(project.session_cookie.len > 0);
+
+        const setup_key = @import("../operations/project.zig").setup_key;
+        const settings = @import("../store/settings.zig");
+        const set_up = try settings.get(project.connection, arena, setup_key) orelse return;
+        const names = try @import("../adapters/rest/identity.zig").cookie_names(arena, set_up);
+
+        project.session_cookie = names.session;
+        project.hint_cookie = names.hint;
+        project.visitor_cookie = names.visitor;
+        project.staff_cookie = names.staff;
+
+        std.debug.assert(!std.mem.eql(u8, names.session, names.hint));
+    }
+
     /// Whether this is a test site (`operations/clock.zig`): served over plain http at a name for
     /// this machine, never hosted or a copy.
     pub fn test_clock(project: *const Project) bool {

@@ -423,6 +423,13 @@ fn expect_build(
         return error.SmokeFailed;
     }
 
+    // The site's own signed-in hint, as `serve` sets it: with the plain name the toolbar's
+    // script looks for a cookie nobody has, and the bar never shows.
+    if (std.mem.indexOf(u8, page, "data-publr-hint=\"publr_signed_in_") == null) {
+        std.debug.print("smoke: build: the page does not name the site's own hint cookie\n", .{});
+        return error.SmokeFailed;
+    }
+
     try expect_build_again(init, binary, work_dir);
 }
 

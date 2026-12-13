@@ -59,6 +59,9 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         .definitions = &application.definitions,
         .languages = &application.languages,
     };
+
+    try project.name_cookies(init.arena.allocator());
+
     var host: apps_host.AppsHost = .{
         .gpa = init.gpa,
         .index = &application.index,

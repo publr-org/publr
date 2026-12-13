@@ -66,6 +66,9 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         .plugin_memory = &application.plugin_memory,
         .definitions = &application.definitions,
     };
+
+    try project.name_cookies(init.arena.allocator());
+
     const apps = try init.gpa.alloc(apps_adapter.App, source.specs.len);
     defer init.gpa.free(apps);
     const now_ms = sdk.context.wall_clock_ms(init.io);

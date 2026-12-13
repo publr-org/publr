@@ -198,7 +198,7 @@ fn serve_project(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !E
     const base = if (flags.url_given) model_app.path_of(flags.apps.base_url) else "";
     var project = project_of(init.io, &application, browser_dir, base, db_path);
 
-    try name_cookies(init.arena.allocator(), &project);
+    try project.name_cookies(init.arena.allocator());
     try bring(init, &application, &project, browser_dir == null);
     const first_port = flags.port orelse default_port(browser_dir != null);
     const search_span: u16 = if (flags.port == null) port_search_max else 0;
@@ -470,24 +470,6 @@ fn project_of(
         .languages = &application.languages,
         .limits = &application.limits,
     };
-}
-
-/// The project's own cookie names, marked by when it was set up: two projects on one host
-/// keep their sign-ins apart (`identity.cookie_names`). Not set up yet: the plain names.
-fn name_cookies(arena: std.mem.Allocator, project: *routes.Project) !void {
-    std.debug.assert(project.session_cookie.len > 0);
-
-    const setup_key = @import("../operations/project.zig").setup_key;
-    const settings = @import("../store/settings.zig");
-    const set_up = try settings.get(project.connection, arena, setup_key) orelse return;
-    const names = try @import("../adapters/rest/identity.zig").cookie_names(arena, set_up);
-
-    project.session_cookie = names.session;
-    project.hint_cookie = names.hint;
-    project.visitor_cookie = names.visitor;
-    project.staff_cookie = names.staff;
-
-    std.debug.assert(!std.mem.eql(u8, names.session, names.hint));
 }
 
 /// The admin answers on an origin of its own, never the site's: `--admin-url`, else
