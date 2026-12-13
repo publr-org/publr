@@ -7,6 +7,7 @@ const wasm = @import("publr_wasm");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
 const sandboxed_plugins = @import("../sandboxed_plugins.zig");
+const reserved = @import("../reserved.zig");
 const files_module = @import("files.zig");
 const invoke_module = @import("invoke.zig");
 const indexing = @import("indexing.zig");
@@ -131,9 +132,10 @@ fn fit_heap(host: *Host, rows: []const store.sandboxed_plugins.Row) !void {
     }
 
     host.runtime.deinit();
-    host.gpa.free(host.heap);
+    reserved.release(host.gpa, .@"1", host.heap);
     host.heap = &.{};
-    host.heap = try host.gpa.alloc(u8, @intCast(needed));
+    // Reserved, as the first one is: `alloc` would write every page of it.
+    host.heap = try reserved.reserve(host.gpa, .@"1", needed);
     try host.runtime.init(host.heap, &invoke_module.imports, .{});
 
     std.debug.assert(host.heap.len >= needed);

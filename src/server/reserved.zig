@@ -8,14 +8,15 @@ const std = @import("std");
 pub fn reserve(
     gpa: std.mem.Allocator,
     comptime alignment: std.mem.Alignment,
-    len: u32,
+    len: u64,
 ) error{OutOfMemory}![]align(alignment.toByteUnits()) u8 {
     std.debug.assert(len > 0);
     std.debug.assert(len % alignment.toByteUnits() == 0);
 
-    const ptr = gpa.rawAlloc(len, alignment, @returnAddress()) orelse return error.OutOfMemory;
+    const ptr = gpa.rawAlloc(@intCast(len), alignment, @returnAddress()) orelse
+        return error.OutOfMemory;
 
-    return @alignCast(ptr[0..len]);
+    return @alignCast(ptr[0..@intCast(len)]);
 }
 
 pub fn release(
