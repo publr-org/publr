@@ -180,8 +180,9 @@ pub const Revoke = struct {
     pub const name = "device.revoke";
     pub const description = "Stop a device acting for its account";
     pub const details =
-        \\A signed-in account revokes its own devices, an administrator anyone's; a device
-        \\may revoke only itself (`publr logout`). It stops working at once.
+        \\A signed-in account revokes its own devices, an administrator anyone's. A device
+        \\revokes itself (`publr logout`); one with `publish` access, its account's other
+        \\devices too, never another account's. It stops working at once.
     ;
     pub const kind: operation.Kind = .write;
     pub const open = true;

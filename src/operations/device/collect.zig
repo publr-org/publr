@@ -139,7 +139,16 @@ pub const Redeem = struct {
             return error.Invalid;
         }
 
-        const user = try sign_on.vouched_user(ctx, in.token);
+        const found = try sign_on.vouched(ctx, in.token);
+        const user = found.user;
+
+        // A token signed for a tool carries the most its device may do.
+        if (found.scope) |limit| {
+            if (!model.Scope.parse(in.scope).?.within(limit)) {
+                return error.Denied;
+            }
+        }
+
         const created = try store.devices.create(ctx.db, ctx.io, ctx.arena, .{
             .user_id = user.id,
             .name = in.name,

@@ -5,6 +5,7 @@ const publr_auth = @import("../sdk/auth_events.zig");
 const store = @import("../store.zig");
 const signing = @import("signed.zig");
 const token_model = @import("../model/sign_on_token.zig");
+const device_model = @import("../model/device.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -101,7 +102,20 @@ pub const Redeem = struct {
     pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        const user = try vouched_user(ctx, in.token);
+        const found = try vouched(ctx, in.token);
+
+        // A token signed for a tool gets a device within its scope, never the person's session.
+        if (found.scope != null) {
+            return error.BadCredentials;
+        }
+
+        const user = found.user;
+
+        if (found.desktop) |has| {
+            const key = try desktop_key(ctx.arena, user.id);
+
+            try store.settings.set(ctx.db, key, if (has) "true" else "false", ctx.now_ms);
+        }
 
         try signing.before(ctx, user, "link");
         _ = try store.sessions.cleanup(ctx.db, ctx.now_ms);
@@ -118,9 +132,47 @@ pub const Redeem = struct {
     }
 };
 
+/// Who a token vouches for, and the most a device redeemed with it may do: `null` when the
+/// token is the person's own, for anything they may do.
+pub const Vouched = struct {
+    user: store.users.User,
+    scope: ?device_model.Scope,
+    /// Whether the person has Publr Desktop, when the issuer said.
+    desktop: ?bool = null,
+};
+
+/// Where a site keeps what its issuer last said of a person's Publr Desktop.
+const desktop_key_prefix = "sign_on.desktop.";
+
+fn desktop_key(arena: std.mem.Allocator, user_id: []const u8) Error![]const u8 {
+    std.debug.assert(user_id.len > 0);
+    std.debug.assert(desktop_key_prefix.len + user_id.len <= store.settings.key_len_max);
+
+    return std.fmt.allocPrint(arena, "{s}{s}", .{ desktop_key_prefix, user_id });
+}
+
+/// Whether this site's issuer said, when `user_id` last signed on through it, that they have
+/// Publr Desktop (a Publr Cloud dashboard Desktop is signed in to).
+pub fn desktop(ctx: *Ctx, user_id: []const u8) Error!bool {
+    std.debug.assert(user_id.len > 0);
+
+    const key = try desktop_key(ctx.arena, user_id);
+    const said = try store.settings.get(ctx.db, ctx.arena, key) orelse "";
+
+    return std.mem.eql(u8, said, "true");
+}
+
 /// The active account a token the trusted issuer signed for this site names, the token
 /// used up. `BadCredentials` for a token that is not good, `Conflict` for one used before.
 pub fn vouched_user(ctx: *Ctx, token: []const u8) Error!store.users.User {
+    const found = try vouched(ctx, token);
+
+    return found.user;
+}
+
+/// `vouched_user` with the scope the token is limited to; a scope this site does not know is
+/// a token that is not good.
+pub fn vouched(ctx: *Ctx, token: []const u8) Error!Vouched {
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
     const claims = try trusted_claims(ctx, token);
@@ -146,9 +198,18 @@ pub fn vouched_user(ctx: *Ctx, token: []const u8) Error!store.users.User {
         return error.BadCredentials;
     }
 
+    const scope: ?device_model.Scope = if (claims.scope) |text|
+        device_model.Scope.parse(text) orelse return error.BadCredentials
+    else
+        null;
+
     std.debug.assert(found.user.id.len > 0);
 
-    return found.user;
+    return .{
+        .user = found.user,
+        .scope = scope,
+        .desktop = claims.desktop,
+    };
 }
 
 /// The token's claims when this site's issuer signed them for this site and they are still
@@ -190,6 +251,30 @@ fn trusted_claims(ctx: *Ctx, token: []const u8) Error!token_model.Claims {
 }
 
 /// `http(s)://host[:port]`: an origin to send people to, never a path or anything else.
+/// The helper the `publr` command runs on this computer signs its sites on from here.
+const local_issuer_prefix = "http://127.0.0.1:";
+
+/// Whether this site was started by the `publr` command on this computer: its sign-on
+/// trusts the command's own helper. Cloud's issuers are not local.
+pub fn local(ctx: *Ctx) Error!bool {
+    return issued_locally(try trusted_issuer(ctx));
+}
+
+/// The issuer this site's sign-on trusts; empty while none is configured.
+pub fn trusted_issuer(ctx: *Ctx) Error![]const u8 {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    return try store.settings.get(ctx.db, ctx.arena, issuer_key) orelse "";
+}
+
+/// Whether `issuer` is the `publr` command's helper on this computer.
+pub fn issued_locally(issuer: []const u8) bool {
+    comptime std.debug.assert(local_issuer_prefix.len < issuer_len_max);
+
+    return issuer.len > local_issuer_prefix.len and
+        std.mem.startsWith(u8, issuer, local_issuer_prefix);
+}
+
 pub fn valid_issuer(issuer: []const u8) bool {
     comptime std.debug.assert(issuer_len_max > "https://".len);
 
@@ -298,6 +383,75 @@ test "an issuer's token signs its account in once; anything else does not" {
     }));
 }
 
+test "a token signed for a tool gets a device within its scope, never a session" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const SDK = @import("../server/registry.zig").SDK;
+    const user = @import("user.zig");
+    const devices = @import("device/collect.zig");
+    const arena = harness.fixed.allocator();
+    const seed: [32]u8 = @splat(3);
+    const public_hex = try token_model.public_key_hex(seed);
+    var system = harness.ctx(.system);
+    var anon = harness.ctx(.anonymous);
+
+    try SDK.bootstrap(&system);
+    _ = try SDK.dispatch(&system, user.Create, .{
+        .email = "ada@example.com",
+        .display_name = "Ada",
+        .roles = &.{"admin"},
+        .password = "correct horse battery",
+    });
+    _ = try SDK.dispatch(&system, Configure, .{
+        .issuer = "https://publr.app",
+        .public_key = &public_hex,
+        .audience = "site-one",
+    });
+
+    const soon = anon.now_ms + 30_000;
+    const scoped = struct {
+        fn token(
+            allocator: std.mem.Allocator,
+            key_seed: [32]u8,
+            at: i64,
+            jti: []const u8,
+            scope: []const u8,
+        ) ![]const u8 {
+            return token_model.sign(allocator, key_seed, .{
+                .aud = "site-one",
+                .sub = "ada@example.com",
+                .exp = at,
+                .jti = jti,
+                .scope = scope,
+            });
+        }
+    }.token;
+
+    try std.testing.expectError(error.BadCredentials, SDK.dispatch(&anon, Redeem, .{
+        .token = try scoped(arena, seed, soon, "t1", "write"),
+    }));
+    try std.testing.expectError(error.Denied, SDK.dispatch(&anon, devices.Redeem, .{
+        .token = try scoped(arena, seed, soon, "t2", "write"),
+        .name = "AI tools on Ada's Mac",
+        .scope = "publish",
+    }));
+
+    const within = try SDK.dispatch(&anon, devices.Redeem, .{
+        .token = try scoped(arena, seed, soon, "t3", "write"),
+        .name = "AI tools on Ada's Mac",
+        .scope = "read",
+    });
+
+    try std.testing.expect(within.token.len > 0);
+    try std.testing.expectError(error.BadCredentials, SDK.dispatch(&anon, devices.Redeem, .{
+        .token = try scoped(arena, seed, soon, "t4", "everything"),
+        .name = "AI tools on Ada's Mac",
+        .scope = "read",
+    }));
+}
+
 fn issue(
     arena: std.mem.Allocator,
     seed: [32]u8,
@@ -318,6 +472,71 @@ fn issue(
     return token_model.sign(arena, seed, claims);
 }
 
+test "a sign-on says whether its person has Publr Desktop, and the site keeps what it last said" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const SDK = @import("../server/registry.zig").SDK;
+    const user = @import("user.zig");
+    const arena = harness.fixed.allocator();
+    const seed: [32]u8 = @splat(7);
+    const public_hex = try token_model.public_key_hex(seed);
+    var system = harness.ctx(.system);
+    var anon = harness.ctx(.anonymous);
+
+    try SDK.bootstrap(&system);
+
+    const ada = try SDK.dispatch(&system, user.Create, .{
+        .email = "ada@example.com",
+        .display_name = "Ada",
+        .roles = &.{"admin"},
+        .password = "correct horse battery",
+    });
+
+    _ = try SDK.dispatch(&system, Configure, .{
+        .issuer = "https://publr.app",
+        .public_key = &public_hex,
+        .audience = "site-one",
+    });
+
+    const soon = anon.now_ms + 30_000;
+    const said = struct {
+        fn token(
+            allocator: std.mem.Allocator,
+            key_seed: [32]u8,
+            at: i64,
+            jti: []const u8,
+            has: ?bool,
+        ) ![]const u8 {
+            return token_model.sign(allocator, key_seed, .{
+                .aud = "site-one",
+                .sub = "ada@example.com",
+                .exp = at,
+                .jti = jti,
+                .desktop = has,
+            });
+        }
+    }.token;
+
+    try std.testing.expect(!try desktop(&system, ada.user_id));
+
+    _ = try SDK.dispatch(&anon, Redeem, .{
+        .token = try said(arena, seed, soon, "d1", true),
+    });
+    try std.testing.expect(try desktop(&system, ada.user_id));
+
+    _ = try SDK.dispatch(&anon, Redeem, .{
+        .token = try said(arena, seed, soon, "d2", null),
+    });
+    try std.testing.expect(try desktop(&system, ada.user_id));
+
+    _ = try SDK.dispatch(&anon, Redeem, .{
+        .token = try said(arena, seed, soon, "d3", false),
+    });
+    try std.testing.expect(!try desktop(&system, ada.user_id));
+}
+
 test "an issuer is an origin, nothing more" {
     try std.testing.expect(valid_issuer("https://publr.app"));
     try std.testing.expect(valid_issuer("http://publr.localhost:8095"));
@@ -325,4 +544,37 @@ test "an issuer is an origin, nothing more" {
     try std.testing.expect(!valid_issuer("https://publr.app/evil"));
     try std.testing.expect(!valid_issuer("https://publr.app?x=1"));
     try std.testing.expect(!valid_issuer("javascript:alert(1)"));
+}
+
+test "a site is local while its sign-on trusts the publr command's helper here" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const SDK = @import("../server/registry.zig").SDK;
+    const seed: [32]u8 = @splat(5);
+    const public_hex = try token_model.public_key_hex(seed);
+    var system = harness.ctx(.system);
+
+    try SDK.bootstrap(&system);
+    try std.testing.expect(!try local(&system));
+
+    _ = try SDK.dispatch(&system, Configure, .{
+        .issuer = "http://127.0.0.1:41234",
+        .public_key = &public_hex,
+        .audience = "bakery",
+    });
+    try std.testing.expect(try local(&system));
+
+    _ = try SDK.dispatch(&system, Configure, .{
+        .issuer = "https://cloud.publr.app",
+        .public_key = &public_hex,
+        .audience = "bakery",
+    });
+    try std.testing.expect(!try local(&system));
+
+    try std.testing.expect(!issued_locally(""));
+    try std.testing.expect(!issued_locally("http://127.0.0.1:"));
+    try std.testing.expect(!issued_locally("http://localhost:41234"));
+    try std.testing.expect(!issued_locally("https://127.0.0.1:41234"));
 }

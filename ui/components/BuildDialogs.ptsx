@@ -7,7 +7,7 @@ import { Status } from "@publr/ui/Status.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { ToolMark } from "./ToolMark.ptsx";
 import { GetPublr } from "./GetPublr.ptsx";
-import { connect_tool_picked, dialog_closed, state } from "./BuildBox.ptsx";
+import { connect_tool_picked, desktop_open_clicked, dialog_closed, state } from "./BuildBox.ptsx";
 
 /** Build's dialogs, one at a time: Connect an agent, the text to paste where an agent
  * cannot be opened from here, and the one-time offer of the extension. */
@@ -35,18 +35,31 @@ export function BuildDialogs() {
                 <span>{Publr.t("Other")}</span>
               </Button>
             </div>
-            <Text as="p" variant="body-md" tone="muted">
-              {Publr.t("Paste this into {tool}. It signs in to this site, and you approve it here.", { tool: state.connect_name })}
-            </Text>
-            <div class="flex items-start gap-2">
-              <CodeBlock variant="well" classes="max-h-64 min-w-0 flex-1 overflow-auto whitespace-pre-wrap">{state.connect_prompt}</CodeBlock>
-              <CopyButton text={state.connect_prompt} hierarchy="secondary" size="sm">
-                {Publr.t("Copy")}
-              </CopyButton>
-            </div>
-            <Status tone="warning" label="plain">
-              {Publr.t("Waiting for {tool} to ask for approval…", { tool: state.connect_name })}
-            </Status>
+            {state.connect_desktop ? (
+              <div class="flex flex-col items-start gap-4">
+                <Text as="p" variant="body-md" tone="muted">
+                  {Publr.t("{tool} works on this site through Publr Desktop.", { tool: state.connect_name })}
+                </Text>
+                <Button type="button" hierarchy="primary" size="md" onClick={desktop_open_clicked}>
+                  {Publr.t("Open in {tool}", { tool: state.connect_name })}
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Text as="p" variant="body-md" tone="muted">
+                  {Publr.t("Paste this into {tool}. It signs in to this site, and you approve it here.", { tool: state.connect_name })}
+                </Text>
+                <div class="flex items-start gap-2">
+                  <CodeBlock variant="well" classes="max-h-64 min-w-0 flex-1 overflow-auto whitespace-pre-wrap">{state.connect_prompt}</CodeBlock>
+                  <CopyButton text={state.connect_prompt} hierarchy="secondary" size="sm">
+                    {Publr.t("Copy")}
+                  </CopyButton>
+                </div>
+                <Status tone="warning" label="plain">
+                  {Publr.t("Waiting for {tool} to ask for approval…", { tool: state.connect_name })}
+                </Status>
+              </>
+            )}
           </div>
         </Modal>
       )}

@@ -159,10 +159,20 @@ fn modded(
 
     // Core's own mods, applied as core whoever called: a plugin listing the copies hears
     // every plugin's modifiers too.
+    // Nested too: the branches hook asks for the live copy before the caller's own operation
+    // has begun, and a site's policy narrowing what a device may call (Cloud's `customers`)
+    // must not refuse core asking itself.
     const calling = ctx.plugin;
+    const within = ctx.within;
 
     ctx.plugin = "";
     defer ctx.plugin = calling;
+
+    if (within.len == 0) {
+        ctx.within = name;
+    }
+
+    defer ctx.within = within;
 
     var api: HostApi = .{
         .inner = ctx,

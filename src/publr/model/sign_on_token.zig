@@ -26,6 +26,14 @@ pub const Claims = struct {
     exp: i64,
     /// Once only: the site keeps it until `exp`.
     jti: []const u8,
+    /// The most a device redeemed with it may do (`read` … `publish`), for a token signed for
+    /// a tool rather than the person; such a token never opens a session. Left out of the
+    /// token when none, so a site that does not know the claim refuses a token that has one.
+    scope: ?[]const u8 = null,
+    /// Whether the person has Publr Desktop, as the issuer knows (a Publr Cloud dashboard
+    /// Desktop is signed in to), so the admin offers to open agents through it. Left out when
+    /// the issuer does not say.
+    desktop: ?bool = null,
 };
 
 pub const Error = error{ Malformed, BadSignature, OutOfMemory };
@@ -37,7 +45,9 @@ pub fn sign(arena: std.mem.Allocator, seed: [32]u8, claims: Claims) Error![]cons
 
     const pair = Ed25519.KeyPair.generateDeterministic(seed) catch return error.Malformed;
     // JSON at the edge: the claims of a token the issuer sends to the site through the browser.
-    const json = std.json.Stringify.valueAlloc(arena, claims, .{}) catch return error.OutOfMemory;
+    const json = std.json.Stringify.valueAlloc(arena, claims, .{
+        .emit_null_optional_fields = false,
+    }) catch return error.OutOfMemory;
     const payload = try encode(arena, json);
     const signature = pair.sign(payload, null) catch return error.Malformed;
     const tail = try encode(arena, &signature.toBytes());
@@ -148,4 +158,33 @@ test "a token signed by the issuer verifies, any change or other key does not" {
 
     try std.testing.expectError(error.Malformed, verify(arena, "no-dot", public_key));
     try std.testing.expectError(error.Malformed, key_from_hex("zz"));
+}
+
+test "a scope is in the token only when given, and comes back as signed" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const seed: [32]u8 = @splat(7);
+    const public_key = try key_from_hex(&try public_key_hex(seed));
+    const plain = try sign(arena, seed, .{
+        .aud = "site",
+        .sub = "ada@example.com",
+        .exp = 5000,
+        .jti = "j1",
+    });
+    const plain_json = try decode(arena, plain[0..std.mem.indexOfScalar(u8, plain, '.').?]);
+
+    try std.testing.expect(std.mem.indexOf(u8, plain_json, "scope") == null);
+    try std.testing.expect((try verify(arena, plain, public_key)).scope == null);
+
+    const scoped = try sign(arena, seed, .{
+        .aud = "site",
+        .sub = "ada@example.com",
+        .exp = 5000,
+        .jti = "j2",
+        .scope = "write",
+    });
+
+    try std.testing.expectEqualStrings("write", (try verify(arena, scoped, public_key)).scope.?);
 }

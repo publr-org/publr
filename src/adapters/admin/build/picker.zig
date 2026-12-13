@@ -34,7 +34,7 @@ pub const Agent = struct {
 
 pub const Found = struct {
     agents: []const Agent,
-    /// Some Publr Desktop is connected to this site.
+    /// The person signed in has Publr Desktop connected to this site.
     desktop: bool,
 };
 
@@ -54,12 +54,15 @@ pub fn agents(session: *Session) Error!Found {
     };
     var desktops: std.ArrayList([]const u8) = .empty;
     var found: std.ArrayList(Agent) = .empty;
+    var mine = false;
+    const person = session.ctx.caller.user_id() orelse "";
 
     for (devices) |device| {
         const named = tools.named(device.name);
 
         if (named.tool == .desktop) {
             try desktops.append(arena, named.computer);
+            mine = mine or std.mem.eql(u8, device.user_id, person);
         }
     }
 
@@ -84,7 +87,7 @@ pub fn agents(session: *Session) Error!Found {
 
     return .{
         .agents = found.items,
-        .desktop = desktops.items.len > 0,
+        .desktop = mine,
     };
 }
 

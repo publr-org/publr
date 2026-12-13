@@ -319,6 +319,41 @@ test "a person denies a device; a lapsed request is gone" {
     }));
 }
 
+test "a publish device revokes its account's other devices, a narrower one only itself" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try user_operations.seed_editor(&system);
+    try registry.SDK.bootstrap(&system);
+
+    const held = try approved(&harness, "write", "write");
+    var narrow = try device_ctx(&harness, try approved(&harness, "production", "production"));
+    var full = try device_ctx(&harness, try approved(&harness, "publish", "publish"));
+    const other: people.Revoke.In = .{
+        .id = held[0..store.devices.id_len],
+    };
+
+    try std.testing.expectError(
+        error.NotFound,
+        registry.SDK.dispatch(&narrow, people.Revoke, other),
+    );
+    _ = try store.devices.validate(system.db, system.arena, held, 0);
+
+    // Another account's device is not found, an administrator's own device asking or not.
+    const account = full.caller.token.user_id;
+    full.caller.token.user_id = "u_someone_else";
+    try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&full, people.Revoke, other));
+    full.caller.token.user_id = account;
+
+    _ = try registry.SDK.dispatch(&full, people.Revoke, other);
+    try std.testing.expectError(
+        error.DeviceNotFound,
+        store.devices.validate(system.db, system.arena, held, 0),
+    );
+}
+
 test "a device never destroys, a drafts device never publishes, a revoked one stops" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();

@@ -43,8 +43,14 @@ export type BuildProps = {
     /** The same in words. */
     how: string;
   }>;
-  /** Some Publr Desktop is connected to this site. */
+  /** The person has Publr Desktop, as this site knows: their Desktop connected to it, or
+   * Publr Cloud saying so when they signed on. Desktop then opens Claude Code, Codex and
+   * Cursor on it, cloning the site first when it is not on that computer. */
   desktop: boolean;
+  /** On a site the `publr` command started (its sign-on trusts the command's helper): the
+   * helper's address, which the page asks whether Publr Desktop is on this computer. Empty
+   * on any other site. */
+  helper: string;
   /** The models to build with right here, a provider each (`OpenAI · GPT-5`, or Publr AI on
    * Publr's hosting), the one in use marked; empty while none can answer. */
   models: Array<{ plugin: string; label: string; chosen: boolean }>;
@@ -86,6 +92,7 @@ export function Build({
   kind,
   agents,
   desktop,
+  helper,
   models,
   site,
   sessions,
@@ -112,6 +119,7 @@ export function Build({
             kind={kind}
             agents={agents}
             desktop={desktop}
+            helper={helper}
             models={models}
             site={site}
             sessions={sessions}

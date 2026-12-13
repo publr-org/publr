@@ -10,6 +10,7 @@ const presets = @import("../../server/presets.zig");
 const oauth = @import("../../server/oauth.zig");
 const identity = @import("../rest/identity.zig");
 const page_tabs = @import("page_tabs.zig");
+const sign_on = @import("../../operations/sign_on.zig");
 
 /// Build's own address, the first of its tabs.
 const page_path = "/admin/build";
@@ -54,7 +55,8 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
         .presets = try picker.presets_as(Preset, Question, session),
         .kind = if (presets.find(kind) != null) kind else "",
         .agents = if (admin_here) try agents_as(session, found.agents) else &.{},
-        .desktop = found.desktop,
+        .desktop = found.desktop or try desktop_said(session),
+        .helper = try helper_of(session),
         .models = try picker.here_models(admin.views.Build.ModelsItem, session),
         .site = try site_of(session),
         .sessions = try sessions.as(SessionItem, session, listed, sessions_shown_max),
@@ -98,6 +100,44 @@ fn site_of(session: *admin.Session) admin.Error![]const u8 {
         host_url,
         session.project.admin_path(),
     });
+}
+
+/// On a site the `publr` command on this computer started (its sign-on trusts the
+/// command's helper): the helper's address, which the page asks whether Publr Desktop is on
+/// this computer. Empty on any other site, and on one whose setting cannot be read, which
+/// then offers today's way, the prompt to paste.
+fn helper_of(session: *admin.Session) admin.Error![]const u8 {
+    std.debug.assert(session.signed_in());
+
+    const issuer = sign_on.trusted_issuer(&session.ctx) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        std.log.warn("build: the sign-on issuer could not be read: {t}", .{err});
+
+        return "";
+    };
+
+    return if (sign_on.issued_locally(issuer)) issuer else "";
+}
+
+/// Whether this site's issuer (Publr Cloud) said the person has Publr Desktop when they last
+/// signed on. A setting that cannot be read says no.
+fn desktop_said(session: *admin.Session) admin.Error!bool {
+    std.debug.assert(session.signed_in());
+
+    const person = session.ctx.caller.user_id() orelse return false;
+
+    return sign_on.desktop(&session.ctx, person) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        std.log.warn("build: what the issuer said of Publr Desktop could not be read: {t}", .{err});
+
+        return false;
+    };
 }
 
 /// `GET /admin/agents`: how an agent gets to work on this site. For a tool that opens the

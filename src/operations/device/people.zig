@@ -246,7 +246,8 @@ pub const Revoke = struct {
         };
         const own = std.mem.eql(u8, device.user_id, user_id);
         const allowed = switch (ctx.caller) {
-            .token => |token| std.mem.eql(u8, token.id, device.id),
+            .token => |token| std.mem.eql(u8, token.id, device.id) or
+                (own and token.scope == .publish),
             else => own or ctx.caller.holds(role.admin),
         };
 
