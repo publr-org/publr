@@ -159,9 +159,7 @@ fn fill_plugins(ctx: *Ctx, dir: []const u8) Error!void {
     });
     _ = try SDK.dispatch(ctx, records.Create, .{
         .type = "shelf.item",
-        .document = .{
-            .text = "{\"title\":\"Mug\"}",
-        },
+        .document = try document_of(ctx, "{\"title\":\"Mug\"}"),
     });
     _ = try SDK.dispatch(ctx, plugin_operations.Remove, .{
         .name = "shelf",
@@ -191,6 +189,14 @@ fn fill_plugins(ctx: *Ctx, dir: []const u8) Error!void {
     });
 
     std.debug.assert(std.meta.isError(refused));
+}
+
+/// A document written here as JSON, as the value an operation takes.
+fn document_of(ctx: *Ctx, text: []const u8) Error!sdk.operation.Json {
+    std.debug.assert(text.len > 0);
+    std.debug.assert(text[0] == '{');
+
+    return sdk.operation.Json.from_text(ctx.arena, text);
 }
 
 fn path_in(ctx: *Ctx, dir: []const u8, name: []const u8) Error![]const u8 {
@@ -227,9 +233,7 @@ fn fill_taxonomies(ctx: *Ctx) Error!void {
     });
     _ = try SDK.dispatch(ctx, terms.Save, .{
         .id = terms.example_changed_id,
-        .document = .{
-            .text = "{\"name\":\"Product design\"}",
-        },
+        .document = try document_of(ctx, "{\"name\":\"Product design\"}"),
     });
     try term_with_id(ctx, terms.example_draft_id, "Drafted", null);
 }
@@ -244,9 +248,7 @@ fn term_with_id(ctx: *Ctx, id: []const u8, name: []const u8, parent: ?[]const u8
     };
     const created = try SDK.dispatch(ctx, terms.Create, .{
         .taxonomy = "topics",
-        .document = .{
-            .text = document,
-        },
+        .document = try document_of(ctx, document),
         .parent = parent,
     });
 
@@ -265,10 +267,8 @@ fn fill_media(ctx: *Ctx) Error!void {
 
     const created = try SDK.dispatch(ctx, records.Create, .{
         .type = "media",
-        .document = .{
-            .text = "{\"title\":\"Harbour at dawn\",\"alt\":\"Fishing boats\"," ++
-                "\"credit\":\"Ada\",\"focal_y\":40}",
-        },
+        .document = try document_of(ctx, "{\"title\":\"Harbour at dawn\"," ++
+            "\"alt\":\"Fishing boats\",\"credit\":\"Ada\",\"focal_y\":40}"),
     });
 
     _ = try SDK.dispatch(ctx, records.Publish, .{
@@ -291,9 +291,7 @@ fn fill_media(ctx: *Ctx) Error!void {
 
     const folder = try terms.published(ctx, .{
         .taxonomy = "media_folders",
-        .document = .{
-            .text = "{\"name\":\"Photos\"}",
-        },
+        .document = try document_of(ctx, "{\"name\":\"Photos\"}"),
     });
 
     try store.terms.rename(ctx.db, folder.id, media.serve.example_folder_id);
@@ -469,7 +467,7 @@ fn fill_internal(ctx: *Ctx) Error!void {
         ctx.db,
         scope,
         internal.Get.example.id,
-        internal.Get.example_out.document.text,
+        try internal.Get.example_out.document.to_text(ctx.arena),
         ctx.now_ms,
     );
     try store.internal_record_values.replace(ctx.db, internal.Get.example.id, &.{
@@ -554,9 +552,7 @@ fn fill_records(ctx: *Ctx) Error!void {
     });
     _ = try SDK.dispatch(ctx, records.Save, .{
         .id = records.example_id,
-        .document = .{
-            .text = second_document,
-        },
+        .document = try document_of(ctx, second_document),
     });
     _ = try SDK.dispatch(ctx, records.Publish, .{
         .id = records.example_id,
@@ -568,9 +564,7 @@ fn fill_records(ctx: *Ctx) Error!void {
     });
     _ = try SDK.dispatch(ctx, records.Save, .{
         .id = records.example_changed_id,
-        .document = .{
-            .text = edited_document,
-        },
+        .document = try document_of(ctx, edited_document),
     });
 
     try record_with_id(ctx, records.example_draft_id);
@@ -586,9 +580,7 @@ fn fill_records(ctx: *Ctx) Error!void {
     });
     _ = try SDK.dispatch(ctx, records.Save, .{
         .id = records.example_scheduled_id,
-        .document = .{
-            .text = edited_document,
-        },
+        .document = try document_of(ctx, edited_document),
     });
 
     const scheduled = try SDK.dispatch(ctx, records.TransitionAt, .{
@@ -600,16 +592,12 @@ fn fill_records(ctx: *Ctx) Error!void {
     _ = try SDK.dispatch(ctx, records.SaveVersion, .{
         .id = records.example_scheduled_id,
         .version = scheduled.entry,
-        .document = .{
-            .text = scheduled_draft,
-        },
+        .document = try document_of(ctx, scheduled_draft),
     });
 
     const referring = try SDK.dispatch(ctx, records.Create, .{
         .type = "post",
-        .document = .{
-            .text = referring_document,
-        },
+        .document = try document_of(ctx, referring_document),
     });
 
     _ = try SDK.dispatch(ctx, records.Publish, .{
@@ -629,9 +617,7 @@ fn record_with_id(ctx: *Ctx, id: []const u8) Error!void {
 
     const created = try SDK.dispatch(ctx, records.Create, .{
         .type = "post",
-        .document = .{
-            .text = records.example_document,
-        },
+        .document = try document_of(ctx, records.example_document),
     });
 
     try store.records.rename(ctx.db, created.id, id);
