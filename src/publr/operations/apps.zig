@@ -6,6 +6,9 @@ const operation = @import("../operation.zig");
 /// A change to one part of a file: `apps.edit`.
 pub const Edit = @import("apps/edit.zig").Edit;
 
+/// The name people read for an app: `apps.rename`.
+pub const Rename = @import("apps/rename.zig").Rename;
+
 /// How a file's bytes are carried: as they are when UTF-8, else base64 (an icon, an
 /// image, a font), so any file fits a JSON field.
 pub const Encoding = @import("../model/app.zig").FileEncoding;

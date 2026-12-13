@@ -14,6 +14,7 @@ const Error = sdk.Error;
 pub const files_max: u32 = 4096;
 
 pub const namespace = public.namespace;
+pub const Rename = @import("apps/rename.zig").Rename;
 
 pub const operations = [_]type{
     Files,
@@ -23,6 +24,7 @@ pub const operations = [_]type{
     Load,
     List,
     @import("apps/edit.zig").Edit,
+    Rename,
 };
 
 /// The apps folder of the running server; `Unavailable` with none.

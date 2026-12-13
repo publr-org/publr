@@ -206,7 +206,7 @@ pub const views = @import("views");
 
 pub const form_pairs_max = Form.pairs_max;
 pub const page_bytes_max: u32 = 4 << 20;
-pub const routes_count: u32 = 177 + encryption_key_page.routes_count + assets.routes_count +
+pub const routes_count: u32 = 178 + encryption_key_page.routes_count + assets.routes_count +
     security_pages.routes_count + security_vaults_page.routes_count +
     @import("admin/ledger.zig").routes_count +
     preview_pages.routes_count +
@@ -277,6 +277,7 @@ pub fn register(router: *http.Router) void {
     @import("admin/ledger.zig").register(router);
     @import("admin/frame.zig").register(router);
     router.get("/admin/settings/apps", &app_scope.list);
+    router.post("/admin/settings/apps/:app/rename", &app_scope.rename);
     router.get("/admin/settings/:handle", &@import("admin/content/form.zig").settings_page);
     router.get("/admin/structure", &structure_pages.show);
     register_schemas(router);

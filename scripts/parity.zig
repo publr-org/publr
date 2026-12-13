@@ -124,6 +124,7 @@ const skips = [_][]const u8{
     "ai.browser_answer",
     "media.import_many",
     "apps.edit",
+    "apps.rename",
     "health.keep",
     "health.unlink",
     "health.missing_translations",

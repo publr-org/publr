@@ -7,6 +7,7 @@ const identity_module = @import("../rest/identity.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
 const record_operations = @import("../../operations/record.zig");
+const apps_operations = @import("../../operations/apps.zig");
 const App = @import("../apps/state.zig").App;
 
 const Request = admin.Request;
@@ -17,6 +18,7 @@ const Session = admin.Session;
 const Node = admin.render.Node;
 
 pub const cookie_name = "publr_admin_app";
+const apps_page = "/admin/settings/apps";
 const back_len_max: u32 = 2048;
 const year_s: u32 = 365 * 24 * 60 * 60;
 
@@ -181,6 +183,10 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
             .url = app.url,
             .href = site_of(app),
             .shown_alone = scope == .app and scope.app == app,
+            .rename_href = try std.fmt.allocPrint(session.arena, apps_page ++ "/{s}/rename", .{
+                app.spec.name,
+            }),
+            .name_field = try std.fmt.allocPrint(session.arena, "app-label-{s}", .{app.spec.name}),
         };
     }
 
@@ -188,8 +194,28 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .apps = rows,
         .narrowed = scope == .app,
         .several = apps.len > 1,
+        .renames = session.ctx.caller.holds(model.role.admin) and !session.ctx.read_only,
         .csrf = session.csrf_token(),
     }, .{});
+}
+
+/// `POST /admin/settings/apps/:app/rename`: the name people read for the app (`apps.rename`).
+pub fn rename(request: *Request, response: *Response, ctx: *Context) Error!void {
+    std.debug.assert(request.method() == .post);
+    std.debug.assert(ctx.user_data != null);
+
+    var post = try admin.accept(request, response, ctx, apps_page) orelse return;
+    const session = &post.session;
+    const name = try admin.param(session, "app", apps_page) orelse return;
+
+    _ = registry.SDK.dispatch(&session.ctx, apps_operations.Rename, .{
+        .app = name,
+        .label = post.form.get("label") orelse "",
+    }) catch |err| {
+        return admin.fail(session, err, apps_page);
+    };
+
+    try response.redirect(.see_other, apps_page);
 }
 
 /// Where an app's site opens: its own path on this host (the base the project is served
