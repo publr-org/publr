@@ -68,6 +68,7 @@ pub fn main(init: std.process.Init) !u8 {
     try @import("smoke/browser.zig").expect_browser(init, binary, work_dir);
     try @import("smoke/updates.zig").expect_updates(init, binary, work_dir);
     try @import("smoke/transient.zig").expect_transient(init, binary, work_dir, module);
+    try @import("smoke/memory.zig").expect_small(init, binary, work_dir, module);
 
     std.debug.print("smoke: ok\n", .{});
 
@@ -1098,4 +1099,8 @@ pub fn first_page(text: []const u8) []const u8 {
     std.debug.assert(end + 2 <= text.len);
 
     return text[0 .. end + 2];
+}
+
+test {
+    _ = @import("smoke/memory.zig");
 }
