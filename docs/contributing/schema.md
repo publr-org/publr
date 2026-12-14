@@ -156,7 +156,7 @@ neither run nor unknown to later ones.
 | `source` | text | `publr`, or the plugin the migration belongs to |
 | `name` | text | The release it reaches (`0.8.0`), or `unreleased` during development |
 | `sha256` | text | The migration file's SHA-256 when it ran; an unreleased one runs again when it changes |
-| `one_way` | integer 0/1 | It dropped, renamed or rewrote: the release before cannot run on the result |
+| `one_way` | integer 0/1 | It dropped, renamed or rewrote what people made |
 | `applied_ms` | integer | When it ran |
 
 Primary key `(source, name)`.
@@ -519,7 +519,7 @@ item is then granted through `plugin.set_grant` as that person.
 ## `agent_sessions`
 
 Unused: 0.10's agent session modes were removed. The table stays until a one-way
-migration drops it, so a database can still step back to 0.10.
+migration drops it.
 
 ## `approval_items`
 

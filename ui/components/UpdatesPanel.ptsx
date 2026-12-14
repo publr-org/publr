@@ -31,7 +31,6 @@ type Found = {
   step: string;
   target: string;
   message: string;
-  previous: string | null;
   check: Check | null;
   prepared: Prepared | null;
 };
@@ -47,11 +46,9 @@ export const state = Publr.reactive({
   step_label: "",
   /** The callout's title for the step: what runs, what happened. */
   headline: "",
-  back_label: "",
   newest_label: "",
   target: "",
   message: "",
-  previous: "",
   releases: [] as Release[],
   checked: false,
   checking: false,
@@ -84,8 +81,8 @@ const steps: Record<string, string> = {
 };
 
 const kinds: Record<string, string> = {
-  patch: Publr.t("Fixes only: the data is untouched, and going back is a click."),
-  minor: Publr.t("Adds to the database. Backed up first; going back is still a click."),
+  patch: Publr.t("Fixes only: the data is untouched."),
+  minor: Publr.t("Changes the database. The whole site is backed up first."),
   major: Publr.t("Plugins and apps built on Publr may need changes, and the data may change for good. Read the notes first."),
 };
 
@@ -133,11 +130,9 @@ const settle = (found: Found) => {
   state.busy = found.step in steps;
   state.step_label = steps[found.step] ?? "";
   state.headline = headline_of(found);
-  state.back_label = Publr.t("Go back to {version}", { version: found.previous ?? "" });
   state.newest_label = Publr.t("Publr {version} is the newest release.", { version: found.version });
   state.target = found.target;
   state.message = found.message;
-  state.previous = found.previous ?? "";
   const problems = found.check?.problems ?? [];
   state.stops = stops_of(problems);
   state.passable = problems.length > 0 && problems.every((problem) => problem.kind !== "database" && problem.kind !== "opening");
@@ -153,7 +148,6 @@ const current = (): Found => ({
   step: state.step,
   target: state.target,
   message: state.message,
-  previous: state.previous === "" ? null : state.previous,
   check: null,
   prepared: state.prepared === "" ? null : { publr: state.prepared, by: state.prepared_by },
 });
@@ -255,16 +249,6 @@ export const apply_prepared = async () => {
   }
 };
 
-export const roll_back = async () => {
-  state.note = "";
-  try {
-    const answer = await call("rollback", "POST", {});
-    settle({ ...current(), step: "starting", target: answer.to });
-  } catch (error) {
-    state.note = Publr.t("Could not go back: {reason}", { reason: (error as Error).message });
-  }
-};
-
 export type UpdatesPanelProps = {
   version: string;
   managed: boolean;
@@ -272,19 +256,16 @@ export type UpdatesPanelProps = {
   /** Whether `step` is one an update is on, and how it reads. */
   busy: boolean;
   step_label: string;
-  /** The callout's title, the go-back button's words, and the line when nothing is newer. */
+  /** The callout's title, and the line when nothing is newer. */
   headline: string;
-  back_label: string;
   newest_label: string;
   target: string;
   message: string;
-  /** The release kept to go back to; empty when there is none. */
-  previous: string;
   csrf: string;
 };
 
 /** This site's Publr: checking for newer releases, updating to one and following it to the
- * restart, and going back. Where Publr Cloud runs the site, only what it runs. */
+ * restart. Where Publr Cloud runs the site, only what it runs. */
 export function UpdatesPanel({
   version,
   managed,
@@ -292,11 +273,9 @@ export function UpdatesPanel({
   busy,
   step_label,
   headline,
-  back_label,
   newest_label,
   target,
   message,
-  previous,
   csrf,
 }: UpdatesPanelProps) {
   state.version = version;
@@ -305,11 +284,9 @@ export function UpdatesPanel({
   state.busy = busy;
   state.step_label = step_label;
   state.headline = headline;
-  state.back_label = back_label;
   state.newest_label = newest_label;
   state.target = target;
   state.message = message;
-  state.previous = previous;
   state.csrf = csrf;
 
   return (
@@ -325,9 +302,7 @@ export function UpdatesPanel({
         </Callout>
       )}
       {!state.managed && state.step === "done" && (
-        <Callout tone="info" title={state.headline}>
-          {state.previous !== "" && <Text variant="body-sm">{Publr.t("The release before is kept, should you need to go back.")}</Text>}
-        </Callout>
+        <Callout tone="info" title={state.headline} />
       )}
       {!state.managed && state.step === "failed" && state.stops.length > 0 && (
         <div class="flex flex-col gap-3" data-part="update-stops">
@@ -384,11 +359,6 @@ export function UpdatesPanel({
           <Button onClick={check} disabled={state.checking}>
             {state.checking ? Publr.t("Checking…") : Publr.t("Check for updates")}
           </Button>
-          {state.previous !== "" && (
-            <Button hierarchy="secondary" onClick={roll_back}>
-              {state.back_label}
-            </Button>
-          )}
           <Text as="span" variant="body-sm" tone="muted">{state.note}</Text>
         </div>
       )}

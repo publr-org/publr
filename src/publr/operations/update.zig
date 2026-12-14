@@ -1,5 +1,5 @@
-//! Updating this site's Publr to a newer release, and stepping back: what the last update did,
-//! the releases there are, starting one and rolling back.
+//! Updating this site's Publr to a newer release: what the last update did, the releases
+//! there are, and starting one.
 const operation = @import("../operation.zig");
 const release = @import("../model/release.zig");
 const site_check = @import("../model/site_check.zig");
@@ -9,15 +9,15 @@ pub const namespace: operation.Namespace = .{
     .name = "update",
     .label = "Updates",
     .area = .system,
-    .summary = "Updating this site's Publr to a newer release, and stepping back",
+    .summary = "Updating this site's Publr to a newer release",
     .details =
     \\Administrators only, on a running server. An update downloads the release for this
     \\machine, checks it against the checksums Publr signed, has it check a copy of the site
     \\(database, plugins, pages), moves the plugins that need it, backs the whole site up,
     \\swaps the binary and restarts in place; if the new release cannot start, the old one
-    \\comes back by itself. A patch only swaps the binary,
-    \\a minor runs a migration that only adds, a major may change what plugins and apps
-    \\rely on: read its notes first. Where Publr Cloud runs the site, it keeps Publr up to
+    \\comes back by itself, with the site as it was. A patch only swaps the binary,
+    \\a minor changes the database, a major may change what plugins and apps rely on:
+    \\read its notes first. Where Publr Cloud runs the site, it keeps Publr up to
     \\date and nothing here starts an update.
     ,
 };
@@ -46,7 +46,7 @@ pub const Status = struct {
     pub const details =
         \\Nothing is changed. `step` is `idle`, or the step an update is on (`downloading`,
         \\`verifying`, `rehearsing`, `swapping`, `restarting`), then `done` or `failed` with
-        \\a `message`. `previous` names the release kept to roll back to.
+        \\a `message`.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {};
@@ -56,7 +56,6 @@ pub const Status = struct {
         step: []const u8,
         target: []const u8,
         message: []const u8,
-        previous: ?[]const u8,
         check: ?site_check.Report = null,
         prepared: ?site_check.Prepared = null,
         backups: []const release.UpdateBackup,
@@ -68,7 +67,6 @@ pub const Status = struct {
         .step = "idle",
         .target = "",
         .message = "",
-        .previous = null,
         .backups = &.{},
     };
     pub const output_docs: operation.Docs(Out) = .{
@@ -77,7 +75,6 @@ pub const Status = struct {
         .step = "idle, the step an update is on, or done / failed",
         .target = "The release the last update went to",
         .message = "What the last update did, or why it failed",
-        .previous = "The release kept to roll back to; null when there is none",
         .check = "What the release's check of a copy of the site found, when that stopped the " ++
             "update: `problems` (kind, where, file, why), `plugins` it would move, and " ++
             "`prompt`, the work to hand an agent; null otherwise",
@@ -135,9 +132,9 @@ pub const Apply = struct {
         \\Starts the update and answers at once; `update status` follows it. The release first
         \\checks a copy of the site: its database, every plugin, every page. Anything that
         \\works today and would stop ends the update with nothing changed, listed in `update
-        \\status` (`anyway` moves all the same). The site is backed up before the swap, and if
-        \\the new release cannot start, this one comes back. A
-        \\major release may change what plugins and apps rely on: read its notes first.
+        \\status` (`anyway` moves all the same). The site is backed up first, and if the new
+        \\release cannot start, this one comes back with the site as it was. A major
+        \\release may change what plugins and apps rely on: read its notes first.
     ;
     pub const kind: operation.Kind = .write;
     pub const failures = [_]operation.Failure{ managed_failure, not_started };
@@ -164,32 +161,5 @@ pub const Apply = struct {
     pub const output_docs: operation.Docs(Out) = .{
         .started = "The update is on its way",
         .kind = "patch, minor or major, against this release",
-    };
-};
-
-pub const Rollback = struct {
-    pub const name = "update.rollback";
-    pub const description = "Go back to the release this one replaced";
-    pub const details =
-        \\Starts at once; `update status` follows it. Swaps the kept binary back and restarts.
-        \\The data stays as it is, which the release before can run on, unless this release's
-        \\migration was one-way (only a major's can be): then the backup taken before the
-        \\update is put back, and what was written since is lost.
-    ;
-    pub const kind: operation.Kind = .write;
-    pub const failures = [_]operation.Failure{ managed_failure, not_started };
-    pub const In = struct {};
-    pub const Out = struct {
-        started: bool,
-        to: []const u8,
-    };
-    pub const example: In = .{};
-    pub const example_out: Out = .{
-        .started = true,
-        .to = "0.3.2",
-    };
-    pub const output_docs: operation.Docs(Out) = .{
-        .started = "The step back is on its way",
-        .to = "The release it goes back to",
     };
 };

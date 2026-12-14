@@ -70,18 +70,16 @@ pub const Releases = struct {
 };
 
 /// `apply_anyway`: the owner read what the check found and moves all the same.
-pub const UpdateAction = enum { apply, apply_anyway, rollback };
+pub const UpdateAction = enum { apply, apply_anyway };
 
 pub const UpdateStatus = struct {
     /// `idle`, or the step an update is on: `downloading`, `verifying`, `rehearsing`,
     /// `swapping`, `restarting`; `done` or `failed` once over.
     step: []const u8 = "idle",
-    /// What it is updating to (or rolling back to).
+    /// What it is updating to.
     target: []const u8 = "",
     /// Why it failed, or what it did.
     message: []const u8 = "",
-    /// The release this one replaced, when its binary is kept to roll back to.
-    previous: ?[]const u8 = null,
     /// What the release's check of a copy of the site said, when it stopped the update.
     check: ?@import("../publr/model/site_check.zig").Report = null,
     /// Work a computer prepared for a newer release, waiting for the update.

@@ -12,8 +12,9 @@ migration:
   does the same when a release years later runs it;
 - checks before it acts (`db.schema.has_column`), so it may run again: while unreleased, a
   development database runs it again whenever the file changes;
-- declares `pub const one_way = true` when it drops, renames, retypes or rewrites; only a
-  major may ship one, and data people made is exported first;
+- declares `pub const one_way = true` when it drops, renames, retypes or rewrites what
+  people made; only a major may ship one, and that data is exported first. What Publr works out
+  from the content (a search table) may be replaced by any minor, filled again as it runs;
 - never changes once released, and is never removed.
 
 Plugins have no migrations. A compiled-in plugin's own table (`host.table`) is made when the
@@ -74,8 +75,8 @@ every table filled, with `facts.json` saying what it made. It also attaches
 assets, never files in the repository; CI fetches them into `.zig-cache/upgrade-sites/`.
 `zig build upgrade` (part of `verify-full` and CI) updates every one with the current build
 and checks the shape, every fact, the site served, a write, and that the gate's backup puts
-it back; `-Dupgrade-previous=<publr>` also checks the release before runs on the result, when that
-release is the start release or later.
+it back. No release is asked to run on a later one's database: an update that fails puts the
+backup back with the binary.
 Released migrations are compared with their tags and may never change. The Release workflow
 makes the new site with the release binary; its notes are the changelog.
 

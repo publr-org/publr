@@ -1,6 +1,6 @@
 //! The plugins brought along as a release takes a site over (`serve`'s start, and a check's
-//! copy): stepped back to the versions they ran before, moved to the ones a check prepared,
-//! or, with none prepared, fetched by a job once the site serves.
+//! copy): moved to the versions a check prepared, or, with none prepared, fetched by a job
+//! once the site serves.
 
 const std = @import("std");
 const server = @import("../server.zig");
@@ -103,7 +103,7 @@ fn noted(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, taken: bool)
     }
 
     // Dropped error: said; laid in again at the next start, it is the same work.
-    move.take(io, arena, db_path, version) catch |err| {
+    move.take(io, arena, db_path) catch |err| {
         std.log.err("the work taken in is still noted as waiting: {t}", .{err});
     };
 }
@@ -123,10 +123,6 @@ fn fit_plugins(
     std.debug.assert(project.connection.transaction_depth == 0);
 
     var ctx = identity.context(project, arena, .system);
-
-    if (try refit.step_back(&ctx) > 0) {
-        try application.sandboxed_plugins.load_all(&application.connection);
-    }
 
     if (server.exists(project.io, fitting.modules)) {
         const moved = try refit.from_folder(&ctx, fitting.modules);

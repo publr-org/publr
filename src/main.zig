@@ -325,10 +325,6 @@ fn tool(
             return try core.update.run(init, db_path, rest[1..]);
         }
 
-        if (core.step_back.handles(rest)) {
-            return try core.step_back.run(init, db_path, rest);
-        }
-
         if (bare.len > 0 and std.mem.eql(u8, bare[0], "test")) {
             const serving = try core.operator.find(init.io, init.arena.allocator(), db_path);
             const here = if (serving) |session| session.url else "";

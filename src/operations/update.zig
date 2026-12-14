@@ -36,7 +36,6 @@ pub const Status = struct {
             .step = "idle",
             .target = "",
             .message = "",
-            .previous = null,
             .backups = &.{},
         };
         const status = updater.status(updater.context, ctx.arena);
@@ -47,7 +46,6 @@ pub const Status = struct {
             .step = status.step,
             .target = status.target,
             .message = status.message,
-            .previous = status.previous,
             .check = status.check,
             .prepared = status.prepared,
             .backups = status.backups,
@@ -135,45 +133,7 @@ pub const Apply = struct {
     }
 };
 
-pub const Rollback = struct {
-    pub const shape = public.Rollback;
-    pub const name = shape.name;
-    pub const description = shape.description;
-    pub const details = shape.details;
-    pub const kind = shape.kind;
-    pub const failures = shape.failures;
-    pub const In = shape.In;
-    pub const Out = shape.Out;
-    pub const example = shape.example;
-    pub const example_out = shape.example_out;
-    pub const output_docs = shape.output_docs;
-
-    pub fn run(ctx: *Ctx, _: In, granted: *const Grant) Error!Out {
-        std.debug.assert(granted.allows());
-        std.debug.assert(heartbeat.version.len > 0);
-
-        const updater = ctx.updater orelse return error.Unavailable;
-
-        if (updater.managed) {
-            return ctx.fail(managed_failure);
-        }
-
-        const previous = updater.status(updater.context, ctx.arena).previous orelse
-            return error.NotFound;
-
-        if (updater.start(updater.context, .rollback, previous)) |why| {
-            std.log.warn("rollback to {s}: {s}", .{ previous, why });
-            return ctx.fail(not_started);
-        }
-
-        return .{
-            .started = true,
-            .to = previous,
-        };
-    }
-};
-
-pub const operations = [_]type{ Status, Check, Apply, Rollback };
+pub const operations = [_]type{ Status, Check, Apply };
 
 test "update.status answers this release with no updater, and apply is unavailable" {
     const TestSDK = sdk.SDK(.{

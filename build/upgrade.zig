@@ -2,8 +2,8 @@ const std = @import("std");
 const repository = @import("repository.zig");
 
 /// `upgrade`: every release's site in `.zig-cache/upgrade-sites` updated by `exe`
-/// (`-Dupgrade-from=0.3.1` for one, `-Dupgrade-previous=<publr>` to prove a step back). The
-/// sites are the releases' assets, fetched there by CI (`.github/actions/upgrade-sites`).
+/// (`-Dupgrade-from=0.3.1` for one). The sites are the releases' assets, fetched there by CI
+/// (`.github/actions/upgrade-sites`).
 /// `upgrade-fixture`: the fixture of this version and the lived site carried on to it, made
 /// by `exe` or by `-Dupgrade-binary=<publr>` (the release binary, in the Release workflow).
 /// `migration-draft`: `src/lib/db/migrations/unreleased.zig` started from the schema's
@@ -12,11 +12,6 @@ pub fn add(builder: *std.Build, exe: *std.Build.Step.Compile) *std.Build.Step {
     std.debug.assert(builder.root.sub_path.len == 0);
 
     const from = builder.option([]const u8, "upgrade-from", "Only this fixture") orelse "";
-    const previous = builder.option(
-        []const u8,
-        "upgrade-previous",
-        "The previous minor's publr, to prove a step back",
-    ) orelse "";
     const binary = builder.option(
         []const u8,
         "upgrade-binary",
@@ -39,7 +34,6 @@ pub fn add(builder: *std.Build, exe: *std.Build.Step.Compile) *std.Build.Step {
     add_binary(matrix, exe, binary);
     matrix.addArgs(&.{ version, sites });
     matrix.addArgs(&.{ repository.path(builder, ".zig-cache/upgrade"), "--from", from });
-    matrix.addArgs(&.{ "--previous", previous });
     matrix.has_side_effects = true;
     const upgrade = builder.step("upgrade", "Update every release's fixture with this build");
 

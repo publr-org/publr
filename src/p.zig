@@ -48,7 +48,6 @@ pub const database = if (host) @import("server/database.zig") else void;
 pub const bundle = if (host) @import("server/bundle.zig") else void;
 pub const site_check = if (host) @import("server/site_check.zig") else void;
 pub const site_fits = if (host) @import("server/site_fits.zig") else void;
-pub const step_back = if (host) @import("server/step_back.zig") else void;
 pub const site_tests = if (host) @import("site_tests.zig") else void;
 pub const gate_backup = if (host) @import("server/gate/backup.zig") else void;
 pub const update = if (host) @import("server/update.zig") else void;

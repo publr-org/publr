@@ -14,6 +14,14 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:update.rollback`
+
+Gone, with `previous` in what `update.status` answers and the Go back button in Settings ›
+Updates. An update is checked on a copy of the site before anything changes, and a release that
+cannot open the site still gives way to the one before by itself, with the site as it was. For an
+emergency: stop Publr, `publr restore <name>` with the backup taken before the update, and start
+the release that made it.
+
 ## 0.10.1 (2026-12-11)
 
 ## 0.10.0 (2026-12-11)

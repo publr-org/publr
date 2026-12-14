@@ -1,6 +1,6 @@
 //! One fixture updated by the build under test: the gate takes it, the shape is a fresh
-//! one's, a second open changes nothing, every fact still holds, the site still works, the
-//! release before can still run on it, and the backup the gate took puts it back.
+//! one's, a second open changes nothing, every fact still holds, the site still works,
+//! and the backup the gate took puts it back.
 
 const std = @import("std");
 const smoke = @import("../smoke.zig");
@@ -14,8 +14,6 @@ pub const Check = struct {
     from: []const u8,
     /// This build's version, as `/api/health` answers it.
     version: []const u8,
-    /// The previous minor's latest release, to prove a step back; null when none exists.
-    previous: ?[]const u8,
     port: u16,
     /// `db check`'s line naming who last opened the fixture, before the update.
     before_opened: []const u8 = "",
@@ -64,7 +62,6 @@ pub const Result = struct {
     facts_held: u32 = 0,
     facts_total: u32 = 0,
     pages: u32 = 0,
-    back: enum { ok, none } = .none,
 };
 
 pub fn run(check: *Check) !Result {
@@ -108,50 +105,11 @@ pub fn run(check: *Check) !Result {
     result.facts_held = try expect_facts(check, facts);
     result.pages = try expect_site(check, facts);
 
-    if (check.previous) |previous| {
-        try expect_back(check, previous, facts);
-        result.back = .ok;
-    }
-
     if (updates) {
         try expect_restore(check);
     }
 
     return result;
-}
-
-/// The release before still runs on the updated site: it opens it and reads what the
-/// fixture holds, through operations every release has.
-fn expect_back(check: *Check, previous: []const u8, facts: facts_module.Facts) !void {
-    std.debug.assert(previous.len > 0);
-
-    _ = try check.publr(&.{ "--as-admin", "heartbeat", "check" }, .{
-        .binary = previous,
-    });
-
-    for (facts.records) |record| {
-        const listed = try check.publr(
-            &.{
-                "--as-admin", "record", "list", "--type", record.type,
-            },
-            .{
-                .binary = previous,
-            },
-        );
-
-        try expect_in(check, "record list by the release before", listed, record.title);
-    }
-
-    for (facts.users) |user| {
-        _ = try check.publr(
-            &.{
-                "user", "sign_in", "--email", user.email, "--password", facts_module.password,
-            },
-            .{
-                .binary = previous,
-            },
-        );
-    }
 }
 
 /// The updated database is what this release would make fresh: `db check` finds nothing to

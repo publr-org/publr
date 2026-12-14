@@ -1,6 +1,7 @@
 //! What an update is doing, in `<data>/updates/state.json`: written by the process doing it,
 //! read by the server for `update.status`. And the marker beside the database a swap leaves
-//! (`<db>.updating`), which tells the next start where to go back to if it cannot start.
+//! (`<db>.updating`), which tells the next start which release and which backup to put back if it
+//! cannot start.
 
 const std = @import("std");
 const context = @import("../../sdk/context.zig");
@@ -14,7 +15,6 @@ pub const State = struct {
     step: []const u8 = "idle",
     target: []const u8 = "",
     message: []const u8 = "",
-    previous: ?[]const u8 = null,
     started_ms: i64 = 0,
     /// What the release's check of a copy of the site said, when it stopped the update.
     check: ?Report = null,
@@ -26,7 +26,6 @@ pub const State = struct {
             .step = state.step,
             .target = state.target,
             .message = state.message,
-            .previous = state.previous,
             .check = state.check,
         };
     }
@@ -104,8 +103,6 @@ pub const Marker = struct {
     /// Where the binary it replaced is kept, and its release.
     previous_binary: []const u8,
     previous_version: []const u8,
-    /// A backup to put back before starting: a step back across a one-way migration.
-    restore: ?[]const u8 = null,
 };
 
 pub fn updates_dir(arena: std.mem.Allocator, db_path: []const u8) ![]const u8 {

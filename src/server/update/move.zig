@@ -16,7 +16,6 @@ const about_name = "publr-site.json";
 const about_bytes_max: u32 = 64 << 10;
 const copy_buffer_bytes: u32 = 64 << 10;
 const files_max: u32 = 1 << 18;
-const taken_name = "moved.json";
 const ready_name = "ready";
 pub const apps = "apps";
 pub const plugins = "plugins";
@@ -31,12 +30,6 @@ pub const About = struct {
     /// The site's apps as they were when it was sent (`digest_of`): others since mean the
     /// work was made on older ones.
     apps_were: []const u8 = "",
-};
-
-/// What the last update that took prepared work in left: its release, for a step back to
-/// put the apps before it back.
-pub const Taken = struct {
-    publr: []const u8,
 };
 
 pub fn folder(arena: std.mem.Allocator, db_path: []const u8) ![]const u8 {
@@ -369,50 +362,11 @@ pub fn checked(
     return if (std.mem.eql(u8, text, version)) at else null;
 }
 
-/// The work taken in: gone, and noted for a step back.
-pub fn take(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, to: []const u8) !void {
-    std.debug.assert(to.len > 0);
-
-    const cwd = std.Io.Dir.cwd();
-    const updates = try state.updates_dir(arena, db_path);
-    // JSON at the edge: a note of the update, read by a step back.
-    const text = try std.json.Stringify.valueAlloc(arena, Taken{
-        .publr = to,
-    }, .{});
-
-    try cwd.writeFile(io, .{
-        .sub_path = try std.fs.path.join(arena, &.{ updates, taken_name }),
-        .data = text,
-    });
-    try cwd.deleteTree(io, try folder(arena, db_path));
-}
-
-/// Whether the update to `to` brought apps of its own, which a step back puts back; asked
-/// once.
-pub fn took(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, to: []const u8) !bool {
-    std.debug.assert(to.len > 0);
-
-    const updates = try state.updates_dir(arena, db_path);
-    const path = try std.fs.path.join(arena, &.{ updates, taken_name });
-    const cwd = std.Io.Dir.cwd();
-    const text = cwd.readFileAlloc(io, path, arena, .limited(about_bytes_max)) catch |err| {
-        return if (err == error.FileNotFound) false else err;
-    };
-    // JSON at the edge: the note `take` wrote.
-    const taken = try std.json.parseFromSliceLeaky(Taken, arena, text, .{
-        .ignore_unknown_fields = true,
-    });
-
-    return std.mem.eql(u8, taken.publr, to);
-}
-
-/// The note gone, once a step back put the apps before back.
-pub fn forget_taken(io: std.Io, arena: std.mem.Allocator, db_path: []const u8) !void {
+/// The work taken in: gone.
+pub fn take(io: std.Io, arena: std.mem.Allocator, db_path: []const u8) !void {
     std.debug.assert(db_path.len > 0);
 
-    const updates = try state.updates_dir(arena, db_path);
-
-    try std.Io.Dir.cwd().deleteFile(io, try std.fs.path.join(arena, &.{ updates, taken_name }));
+    try std.Io.Dir.cwd().deleteTree(io, try folder(arena, db_path));
 }
 
 test "prepared work holds apps and plugins, nothing that climbs out" {

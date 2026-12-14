@@ -23,17 +23,14 @@ export type UpdatesProps = {
   busy: boolean;
   step_label: string;
   headline: string;
-  back_label: string;
   newest_label: string;
   target: string;
   message: string;
-  /** The release kept to go back to; empty when there is none. */
-  previous: string;
   /** The backups taken before each update, newest first. */
   backups: Array<{ name: string; from: string; to: string; at: string }>;
 };
 
-/** This site's Publr: updating it, going back, and the backups every update takes first. */
+/** This site's Publr: updating it, and the backups every update takes first. */
 export function Updates({
   version,
   managed,
@@ -41,11 +38,9 @@ export function Updates({
   busy,
   step_label,
   headline,
-  back_label,
   newest_label,
   target,
   message,
-  previous,
   backups,
 }: UpdatesProps) {
   return (
@@ -60,11 +55,9 @@ export function Updates({
           busy={busy}
           step_label={step_label}
           headline={headline}
-          back_label={back_label}
           newest_label={newest_label}
           target={target}
           message={message}
-          previous={previous}
           csrf={Publr.request.session.csrf}
         />
       }

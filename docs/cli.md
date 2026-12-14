@@ -341,7 +341,7 @@ runnable example.
 | [`design`](cli/design.md) | An app's design system and moodboard |
 | [`http`](cli/http.md) | Requests a plugin sends out, its secrets filled in as they leave |
 | [`mail`](cli/mail.md) | Email a plugin hands to a mail server over SMTP |
-| [`update`](cli/update.md) | Updating this site's Publr to a newer release, and stepping back; `db check`, `backups`, `restore` |
+| [`update`](cli/update.md) | Updating this site's Publr to a newer release; `db check`, `backups`, `restore` |
 | [`activity`](cli/activity.md) | What was done: every completed write, kept forever |
 | [`errors`](cli/activity.md) | What was refused or failed, kept forever |
 | [`internal`](cli/internal.md) | A plugin's internal records: what it keeps for itself, never content |

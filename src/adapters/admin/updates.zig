@@ -1,5 +1,5 @@
-//! Settings › Updates: the Publr this site runs, newer releases and updating to one, going
-//! back, and the backups taken before each update. Where Publr Cloud runs the site, only
+//! Settings › Updates: the Publr this site runs, newer releases and updating to one,
+//! and the backups taken before each update. Where Publr Cloud runs the site, only
 //! what it runs.
 const std = @import("std");
 const admin = @import("../admin.zig");
@@ -46,7 +46,6 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     const label = try label_of(&session, status.step);
-    const previous = status.previous orelse "";
 
     try admin.screen(&session, .ok, views.Updates, .{
         .version = status.version,
@@ -55,15 +54,6 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         .busy = label.len > 0,
         .step_label = label,
         .headline = try headline_of(&session, status),
-        .back_label = try session.translated(
-            "Go back to {version}",
-            .{
-                .values = &.{.{
-                    .name = "version",
-                    .value = previous,
-                }},
-            },
-        ),
         .newest_label = try session.translated(
             "Publr {version} is the newest release.",
             .{
@@ -75,7 +65,6 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         ),
         .target = status.target,
         .message = status.message,
-        .previous = previous,
         .backups = rows,
     }, .{});
 }

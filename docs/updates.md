@@ -10,9 +10,9 @@ update does and how to run one; what a change to Publr must do to keep that true
 
 | Kind | Example | What it does to a site |
 |---|---|---|
-| Patch | 0.8.2 → 0.8.3 | Nothing to the data: the database's shape is 0.8.0's. Updating swaps the binary; going back swaps it again. |
-| Minor | 0.8.x → 0.9.0 | Runs one migration that only adds (tables, columns that may be empty or have a default, indexes, data filled in). The release before still runs on the result, so going back is a swap too. |
-| Major | 0.x → 1.0 | Something plugins, apps or scripts rely on was removed after six months deprecated, or the database changed in a way that cannot be undone by swapping the binary (a drop, a rename, data rewritten). Going back after one puts the backup back. |
+| Patch | 0.8.2 → 0.8.3 | Nothing to the data: the database's shape is 0.8.0's. Updating swaps the binary. |
+| Minor | 0.8.x → 0.9.0 | Runs one migration. It adds tables, columns and indexes, and may replace what Publr works out from the content, such as the search index. What people made stays as it is. |
+| Major | 0.x → 1.0 | Something plugins, apps or scripts rely on was removed after six months deprecated, or the database changed in a way that changes what people made (a drop, a rename, data rewritten). |
 
 ## Opening a site
 
@@ -88,10 +88,16 @@ kind and what it means. Update starts it; the page follows it to the restart:
    same arguments. Its gate backs the site up and migrates it, and the plugins that need
    another version take the one the check found.
 
-If the new release cannot open the site, it puts the one it replaced back and runs that
-instead; the page says it failed and why. Go back to the previous release from the same
-page, or `publr --as-admin update rollback`: plugins built for the later release return to the
-version they ran before, and apps that came with the update give way to the ones before them.
+If the new release cannot open the site, it puts back the one it replaced and the site as it
+was, from the backup it took, and runs that instead; the page says it failed and why. Nobody had
+used the new release by then, so nothing is lost.
+
+Once the new release serves the site, there is no going back to the one before: the check finds
+what would break before anything changes, and a fault found later is fixed in the site or in the
+next release. For an emergency the backup is there ([Backups](#backups)): stop `serve`, run
+`publr restore <name>` and start the release that made it. Everything saved since the update is
+then gone from the site, and kept in the backup `restore` takes first.
+
 The same steps run from the CLI:
 `publr --as-admin update check`, `update apply --version 0.4.0`, `update status`
 ([`update`](cli/update.md)). `serve --auto-update patch` looks once a day for a newer patch
@@ -191,8 +197,7 @@ change is changed there. `publr push` from a copy that is ahead of its site then
 apps and its own plugins as work prepared for that release
 (`POST /api/updates/prepared`). The site stays as it is until its administrator presses Update
 in Settings › Updates: the release checks a copy of the live site with that work in it, and
-Publr, the apps and the plugins switch together, or nothing does. Going back brings all three
-back. Content goes up as a branch, as ever, once both run the same release. If the site's apps
+Publr, the apps and the plugins switch together, or nothing does. Content goes up as a branch, as ever, once both run the same release. If the site's apps
 changed after the work was sent, the update says so and waits: `publr pull`, then push again.
 
 ## On Publr Cloud

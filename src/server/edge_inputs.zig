@@ -20,7 +20,6 @@ const odd_texts = [_][]const u8{ "", "\xff\xfe", "a\x00b", "../../x", " " };
 /// Operations whose example reaches past the site (the binary itself, another server).
 const skipped = [_][]const u8{
     "update.apply",
-    "update.rollback",
     "update.check",
 };
 

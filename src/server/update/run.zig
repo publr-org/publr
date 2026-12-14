@@ -6,13 +6,11 @@
 //!
 //!   publr update-run --to 0.4.0        update to that release, when its check passes
 //!   publr update-run --to-anyway 0.4.0 the same, with plugins or pages that stop working
-//!   publr update-run --rollback 0.3.2  go back to the binary kept from that release
 //!   publr update-run --auto patch      the newest patch of this minor, if there is one
 //!   publr update-run --look releases   the releases newer than this one, for `update.check`
 
 const std = @import("std");
 const release = @import("../../model/release.zig");
-const db = @import("../../lib/db.zig");
 const report = @import("../../lib/report.zig");
 const state_module = @import("state.zig");
 const Report = @import("../../model/site_check.zig").Report;
@@ -43,14 +41,10 @@ const Run = struct {
     fn step(context: *Run, name: []const u8, message: []const u8) void {
         std.debug.assert(name.len > 0);
 
-        const found = state_module.read(context.init.io, context.arena(), context.db_path);
-        const previous = found.previous;
-
         state_module.write(context.init.io, context.arena(), context.db_path, .{
             .step = name,
             .target = context.target,
             .message = message,
-            .previous = previous,
             .started_ms = context.started_ms,
             .check = context.check,
         }) catch |err| std.log.warn("update state: {t}", .{err});
@@ -72,8 +66,7 @@ pub fn run(init: std.process.Init, db_path: []const u8, args: []const []const u8
 
     if (args.len != 2) {
         report.err("publr update-run: --to <version>, --to-anyway <version>, " ++
-            "--rollback <version>, --auto patch " ++
-            "or --look releases", .{});
+            "--auto patch or --look releases", .{});
         return 2;
     }
 
@@ -91,8 +84,6 @@ pub fn run(init: std.process.Init, db_path: []const u8, args: []const []const u8
 
     const action = if (std.mem.eql(u8, args[0], "--to") or context.anyway)
         &apply
-    else if (std.mem.eql(u8, args[0], "--rollback"))
-        &rollback
     else if (std.mem.eql(u8, args[0], "--auto") and std.mem.eql(u8, args[1], "patch"))
         &auto_patch
     else if (std.mem.eql(u8, args[0], "--look") and std.mem.eql(u8, args[1], "releases"))
@@ -149,31 +140,7 @@ fn apply(context: *Run) anyerror!u8 {
         return context.fail("{s} {s}", .{ context.target, why });
     }
 
-    return swap_and_restart(context, binary, null);
-}
-
-/// The binary kept from the release before put back. If that release cannot run on the
-/// data as it is (this one's migration was one-way), the backup taken before this update
-/// goes back too, at the restart.
-fn rollback(context: *Run) anyerror!u8 {
-    std.debug.assert(context.target.len > 0);
-
-    const arena = context.arena();
-    const previous = try std.fmt.allocPrint(arena, "{s}.previous", .{context.executable});
-
-    std.Io.Dir.cwd().access(context.init.io, previous, .{}) catch
-        return context.fail("no release is kept to go back to", .{});
-
-    context.step("rehearsing", "the release before on a copy of the database");
-
-    const refused = try rehearse(context, previous);
-    const restore = if (refused != null) try backup_before(context) else null;
-
-    if (refused != null and restore == null) {
-        return context.fail("{s} cannot run on this data and no backup is kept", .{context.target});
-    }
-
-    return swap_and_restart(context, previous, restore);
+    return swap_and_restart(context, binary);
 }
 
 /// The releases newer than this one, kept for `update.check` to answer: a request never
@@ -320,40 +287,6 @@ fn passable(found: Report) bool {
     return true;
 }
 
-/// The release at `binary` opened on a copy of this database, in a folder of its own: the
-/// gate runs there, migrations and probes included. Null when it opens; else what it said.
-fn rehearse(context: *Run, binary: []const u8) !?[]const u8 {
-    std.debug.assert(binary.len > 0);
-
-    const arena = context.arena();
-    const folder = try std.fs.path.join(arena, &.{ context.work_dir, "rehearsal" });
-    const copy = try std.fs.path.join(arena, &.{ folder, "data", "publr.db" });
-    const cwd = std.Io.Dir.cwd();
-
-    try cwd.deleteTree(context.init.io, folder);
-    try cwd.createDirPath(context.init.io, std.fs.path.dirname(copy).?);
-    defer cwd.deleteTree(context.init.io, folder) catch |err| {
-        std.log.warn("removing the rehearsal: {t}", .{err});
-    };
-
-    try copy_database(context, copy);
-
-    const opened = try std.process.run(arena, context.init.io, .{
-        .argv = &.{ binary, "--db", copy, "--as-admin", "heartbeat", "check" },
-        .cwd = .{
-            .path = folder,
-        },
-        .stdout_limit = .limited(1 << 20),
-        .stderr_limit = .limited(1 << 20),
-    });
-
-    if (opened.term != .exited or opened.term.exited != 0) {
-        return try errors_of(arena, opened.stderr);
-    }
-
-    return null;
-}
-
 /// What a refusing release said, its error lines only, one after another.
 fn errors_of(arena: std.mem.Allocator, stderr: []const u8) ![]const u8 {
     std.debug.assert(stderr.len <= 1 << 20);
@@ -376,31 +309,15 @@ fn errors_of(arena: std.mem.Allocator, stderr: []const u8) ![]const u8 {
     return if (said.items.len > 0) said.items else std.mem.trim(u8, stderr, " \n");
 }
 
-fn copy_database(context: *Run, path: []const u8) !void {
-    std.debug.assert(path.len > 0);
-
-    const arena = context.arena();
-    var runtime = try db.Runtime.init(.{});
-    defer runtime.deinit();
-    var connection = try db.open(&runtime, try arena.dupeSentinel(u8, context.db_path, 0));
-    defer connection.close();
-
-    try db.copy_to(&connection, path);
-}
-
 /// `binary` put where this one is, this one kept beside it, the marker left for the next
 /// start, and the server asked to restart; with no server, the next `serve` starts it.
-fn swap_and_restart(context: *Run, binary: []const u8, restore: ?[]const u8) !u8 {
+fn swap_and_restart(context: *Run, binary: []const u8) !u8 {
     std.debug.assert(binary.len > 0);
 
     const arena = context.arena();
     const io = context.init.io;
     const cwd = std.Io.Dir.cwd();
-    const rolling_back = restore != null or std.mem.endsWith(u8, binary, ".previous");
-    const kept = try std.fmt.allocPrint(arena, "{s}.{s}", .{
-        context.executable,
-        if (rolling_back) "rolled-back" else "previous",
-    });
+    const kept = try std.fmt.allocPrint(arena, "{s}.previous", .{context.executable});
     const next = try std.fmt.allocPrint(arena, "{s}.next", .{context.executable});
 
     context.step("swapping", context.executable);
@@ -414,22 +331,15 @@ fn swap_and_restart(context: *Run, binary: []const u8, restore: ?[]const u8) !u8
     try cwd.rename(context.executable, cwd, kept, io);
     try cwd.rename(next, cwd, context.executable, io);
 
-    // Back on the release before: it is the one running now, not one kept to go back to.
-    if (rolling_back) {
-        cwd.deleteFile(io, binary) catch |err| std.log.warn("removing {s}: {t}", .{ binary, err });
-    }
-
     try state_module.write_marker(io, arena, context.db_path, .{
         .to = context.target,
         .previous_binary = kept,
         .previous_version = version,
-        .restore = restore,
     });
     try state_module.write(io, arena, context.db_path, .{
         .step = "restarting",
         .target = context.target,
         .message = "",
-        .previous = if (rolling_back) null else version,
         .started_ms = context.started_ms,
     });
 
@@ -442,20 +352,4 @@ fn swap_and_restart(context: *Run, binary: []const u8, restore: ?[]const u8) !u8
         return context.fail("the server did not restart: {t}", .{err});
 
     return 0;
-}
-
-/// The newest backup taken by the update to this release: what a one-way step back restores.
-fn backup_before(context: *Run) !?[]const u8 {
-    std.debug.assert(version.len > 0);
-
-    const arena = context.arena();
-    const site = try backup.Site.of(context.init.io, arena, context.db_path, null);
-
-    for (try backup.list(site, arena)) |entry| {
-        if (std.mem.eql(u8, entry.about.to, version)) {
-            return entry.name;
-        }
-    }
-
-    return null;
 }

@@ -1,8 +1,7 @@
 //! Plugins moved to versions this Publr runs: after an update, every enabled plugin that does
-//! not run any more takes the version it ran before if that one fits (a step back), or the
-//! newest the marketplace has that does. Only those: a plugin that runs is left as it is. The
-//! version left behind is kept as its previous one, and what a new version asks that only a
-//! person may grant waits for them.
+//! not run any more takes the newest version the marketplace has that does. Only those: a plugin
+//! that runs is left as it is. The version left behind is kept as its previous one, and what a
+//! new version asks that only a person may grant waits for them.
 
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
@@ -15,7 +14,6 @@ const state = @import("state.zig");
 const fit = @import("fit.zig");
 const report = @import("../../lib/report.zig");
 const depends_on = @import("../../sdk/plugin/depends_on.zig");
-const names = @import("publr_wasm").names;
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -116,102 +114,12 @@ fn refitted(ctx: *Ctx, from: From) Error!Refitted {
     };
 }
 
-/// Every enabled plugin that does not run here put back on the version it ran before, when
-/// that one fits: after a step back, with nothing asked of the marketplace. Answers how many.
-pub fn step_back(ctx: *Ctx) Error!u32 {
-    std.debug.assert(ctx.now_ms >= 0);
-
-    var count: u32 = 0;
-
-    for (try store.sandboxed_plugins.list(ctx.db, ctx.arena)) |row| {
-        if (problem_of(ctx, row).len == 0 or !try previous_fits(ctx, row)) {
-            continue;
-        }
-
-        var transaction = try ctx.db.transaction();
-        errdefer transaction.rollback();
-
-        _ = try versions.rollback(ctx, row.name);
-        try transaction.commit();
-        count += 1;
-    }
-
-    return count;
-}
-
-/// Every enabled plugin built for a Publr after `to` put back on the version it ran before,
-/// when that one was built for `to` or an earlier one; answers how many.
-pub fn leave_for(ctx: *Ctx, to: []const u8) Error!u32 {
-    std.debug.assert(to.len > 0);
-
-    var count: u32 = 0;
-
-    for (try store.sandboxed_plugins.list(ctx.db, ctx.arena)) |row| {
-        const before = row.previous_manifest orelse continue;
-        const runs = model.plugin_fit.new_enough;
-
-        if (!row.enabled or runs(try minimum_of(ctx, row.manifest), to) or
-            !runs(try minimum_of(ctx, before), to))
-        {
-            continue;
-        }
-
-        var transaction = try ctx.db.transaction();
-        errdefer transaction.rollback();
-
-        _ = try versions.rollback(ctx, row.name);
-        try transaction.commit();
-        count += 1;
-    }
-
-    return count;
-}
-
-/// The Publr the plugin was built with, from its manifest; empty when it names none.
-fn minimum_of(ctx: *Ctx, manifest: []const u8) Error![]const u8 {
-    std.debug.assert(manifest.len > 0);
-
-    // JSON at the edge: an installed plugin's manifest as its row stores it.
-    const needs = std.json.parseFromSliceLeaky(fit.Needs, ctx.arena, manifest, .{
-        .ignore_unknown_fields = true,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return error.Invalid,
-    };
-
-    return needs.minimum_publr;
-}
-
 fn problem_of(ctx: *Ctx, row: store.sandboxed_plugins.Row) []const u8 {
     std.debug.assert(row.name.len > 0);
 
     const sandboxed = ctx.sandboxed_plugins orelse return "";
 
     return if (row.enabled) sandboxed.problem(row.name) else "";
-}
-
-fn previous_fits(ctx: *Ctx, row: store.sandboxed_plugins.Row) Error!bool {
-    std.debug.assert(row.name.len > 0);
-
-    const hash = row.previous_hash orelse return false;
-    const manifest = row.previous_manifest orelse return false;
-    const module = (try lifecycle.sandboxed(ctx)).module(ctx.arena, hash) catch |err| {
-        return if (err == error.NotFound) false else err;
-    };
-    const imported = names.imported_functions(ctx.arena, module, "env") catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    // JSON at the edge: an installed plugin's manifest as its row stores it.
-    const needs = std.json.parseFromSliceLeaky(fit.Needs, ctx.arena, manifest, .{
-        .ignore_unknown_fields = true,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    const whole = try fit.with_imports(ctx.arena, needs, imported);
-
-    return try fit.refusal(ctx.arena, whole) == null;
 }
 
 /// The module `row`'s plugin moves to: the one prepared, or the marketplace's newest this

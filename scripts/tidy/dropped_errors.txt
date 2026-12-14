@@ -14,7 +14,7 @@
 6 src/server/arriving.zig
 4 src/server/update/fetch.zig
 6 src/server/update/state.zig
-5 src/server/update/run.zig
+2 src/server/update/run.zig
 1 src/server/merge/inspect.zig
 1 src/server/merge/listed.zig
 3 src/server/merge/files.zig
@@ -86,7 +86,7 @@
 9 src/server/agent/history.zig
 5 src/server/agent/stopper.zig
 2 src/server/agent/site_page.zig
-18 src/server/update.zig
+17 src/server/update.zig
 25 src/server/wasm.zig
 1 src/server/live.zig
 6 src/server/clone/pack_process.zig

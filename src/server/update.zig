@@ -4,7 +4,6 @@
 
 const std = @import("std");
 const sdk_context = @import("../sdk/context.zig");
-const release = @import("../model/release.zig");
 const report = @import("../lib/report.zig");
 const state_module = @import("update/state.zig");
 const fetch_module = @import("update/fetch.zig");
@@ -80,7 +79,6 @@ pub const Updater = struct {
         const flag = switch (action) {
             .apply => "--to",
             .apply_anyway => "--to-anyway",
-            .rollback => "--rollback",
         };
 
         updater.spawn(arena, flag, version) catch |err| {
@@ -139,14 +137,12 @@ pub const Updater = struct {
 
         // A daily look for a patch says nothing until it finds one to apply; a look for
         // releases keeps what it finds apart.
-        const updating = std.mem.startsWith(u8, flag, "--to") or
-            std.mem.eql(u8, flag, "--rollback");
+        const updating = std.mem.startsWith(u8, flag, "--to");
 
         if (updating) {
             try state_module.write(updater.io, arena, updater.db_path, .{
                 .step = "starting",
                 .target = version,
-                .previous = state_module.read(updater.io, arena, updater.db_path).previous,
                 .started_ms = @import("../sdk.zig").context.wall_clock_ms(updater.io),
             });
         }
@@ -277,10 +273,7 @@ pub fn served(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, version
     std.debug.assert(db_path.len > 0);
 
     const marker = state_module.read_marker(io, arena, db_path) orelse return;
-    const back = !release.newer(marker.previous_version, version);
-    const verb = if (back) "Back on" else "Updated to";
-    const message = std.fmt.allocPrint(arena, "{s} {s} (from {s})", .{
-        verb,
+    const message = std.fmt.allocPrint(arena, "Updated to {s} (from {s})", .{
         version,
         marker.previous_version,
     }) catch "Updated";
@@ -289,7 +282,6 @@ pub fn served(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, version
         .step = "done",
         .target = version,
         .message = message,
-        .previous = if (back) null else marker.previous_version,
         .started_ms = 1,
     }) catch |err| std.log.warn("update state: {t}", .{err});
     state_module.remove_marker(io, arena, db_path) catch |err| {
@@ -299,8 +291,8 @@ pub fn served(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, version
 }
 
 /// This start could not open the site after a swap: the binary it replaced goes back in its
-/// place and runs instead, with the same arguments. Returns only when there is nothing to
-/// go back to.
+/// place, the site as it was before this release changed it, and that one runs instead, with
+/// the same arguments. Returns only when there is nothing to go back to.
 pub fn go_back(init: std.process.Init, db_path: []const u8, why: anyerror) void {
     std.debug.assert(db_path.len > 0);
 
@@ -310,29 +302,36 @@ pub fn go_back(init: std.process.Init, db_path: []const u8, why: anyerror) void 
     const executable = std.process.executablePathAlloc(io, arena) catch return;
     const failed = std.fmt.allocPrint(arena, "{s}.failed", .{executable}) catch return;
     const cwd = std.Io.Dir.cwd();
-    const message = std.fmt.allocPrint(arena, "{s} could not open this site ({t}); back on {s}", .{
-        marker.to,
-        why,
-        marker.previous_version,
-    }) catch "the new release could not start";
 
-    report.err("publr: {s}", .{message});
     cwd.rename(executable, cwd, failed, io) catch return;
     // The previous binary could not come back: the new one goes back where it was, so a
     // binary is always there to start.
     cwd.rename(marker.previous_binary, cwd, executable, io) catch |err| {
         report.err("publr: the previous release could not come back ({t})", .{err});
-        cwd.rename(failed, cwd, executable, io) catch |restored| {
+        cwd.rename(failed, cwd, executable, io) catch |missing| {
             report.err("publr: {s} is missing; {s} holds it ({t})", .{
                 executable,
                 failed,
-                restored,
+                missing,
             });
         };
 
         return;
     };
-    state_module.remove_marker(io, arena, db_path) catch return;
+
+    const data = put_back(io, arena, db_path, marker);
+    const message = std.fmt.allocPrint(arena, "{s} could not open this site ({t}); " ++
+        "back on {s}{s}", .{
+        marker.to,
+        why,
+        marker.previous_version,
+        data,
+    }) catch "the new release could not start";
+
+    report.err("publr: {s}", .{message});
+    state_module.remove_marker(io, arena, db_path) catch |err| {
+        report.err("publr: the update's marker stays: {t}", .{err});
+    };
     state_module.write(io, arena, db_path, .{
         .step = "failed",
         .target = marker.to,
@@ -341,75 +340,78 @@ pub fn go_back(init: std.process.Init, db_path: []const u8, why: anyerror) void 
     }) catch |err| std.log.warn("update state: {t}", .{err});
 
     replace(init, executable);
+    // The site may be the one before this release by now: this process serves nothing.
+    std.process.exit(1);
 }
 
-/// After `serve` stopped for a restart: the backup a one-way step back needs put back, then
-/// this process becomes the binary now installed, with the same arguments.
-pub fn restart(init: std.process.Init, db_path: []const u8) void {
+/// The site put back from the backup the release that failed took as it opened it, so the one
+/// before finds the database it knows; how that went, for the end of a sentence. Nothing was
+/// served since, so nothing is lost.
+fn put_back(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    db_path: []const u8,
+    marker: state_module.Marker,
+) []const u8 {
+    std.debug.assert(marker.to.len > 0);
+
+    const name = restored(io, arena, db_path, marker) catch |err| {
+        report.err("publr: the site could not be put back from its backup: {t}", .{err});
+
+        return ". The site could not be put back: stop Publr and run `publr restore` with the " ++
+            "newest of `publr backups`";
+    };
+
+    return if (name.len > 0) ", with the site as it was" else "";
+}
+
+/// The backup put back, by name; empty when the release took none, having changed nothing.
+fn restored(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    db_path: []const u8,
+    marker: state_module.Marker,
+) ![]const u8 {
     std.debug.assert(db_path.len > 0);
 
-    const arena = init.arena.allocator();
-    const executable = std.process.executablePathAlloc(init.io, arena) catch return;
+    const stat = try std.Io.Dir.cwd().statFile(
+        io,
+        try state_module.marker_path(arena, db_path),
+        .{},
+    );
+    const site = try backup.Site.of(io, arena, db_path, null);
+    const entries = try backup.list(site, arena);
+    const entry = taken_since(entries, marker.to, stat.mtime.toMilliseconds()) orelse return "";
 
-    if (state_module.read_marker(init.io, arena, db_path)) |marker| {
-        if (marker.restore) |name| {
-            restore(init, db_path, name) catch |err| {
-                report.err("publr: putting back backup {s}: {t}", .{ name, err });
-            };
-        } else if (release.newer(marker.to, marker.previous_version)) {
-            // Dropped error: said; the release before starts on the site as it is.
-            leave_for(init, db_path, marker.previous_binary, marker.to) catch |err| {
-                report.err("publr: leaving the site for {s}: {t}", .{ marker.to, err });
-            };
-        }
-    }
+    try backup.restore(site, arena, entry);
 
-    // The path names the new binary now: this process still runs the old file, renamed.
-    const installed = strip_suffix(executable);
-
-    replace(init, installed);
+    return entry.name;
 }
 
-/// The release this process still runs, its file kept as `executable`, leaves the stopped
-/// site as `to` needs it (`step_back.zig`), in a process of its own.
-fn leave_for(
-    init: std.process.Init,
-    db_path: []const u8,
-    executable: []const u8,
-    to: []const u8,
-) !void {
+/// The newest backup the update to `to` took since the swap at `swapped_ms`: one from an
+/// earlier try would put back a site older than the one that ran until now.
+fn taken_since(entries: []const backup.Entry, to: []const u8, swapped_ms: i64) ?backup.Entry {
     std.debug.assert(to.len > 0);
 
-    const ended = try std.process.run(init.arena.allocator(), init.io, .{
-        .argv = &.{ executable, "--db", db_path, "site", "step-back", "--to", to },
-        .stdout_limit = .limited(1 << 20),
-        .stderr_limit = .limited(1 << 20),
-    });
-
-    if (ended.term != .exited or ended.term.exited != 0) {
-        report.err("publr: the site was not left for {s}: {s}", .{ to, ended.stderr });
-    }
-}
-
-fn restore(init: std.process.Init, db_path: []const u8, name: []const u8) !void {
-    std.debug.assert(name.len > 0);
-
-    const arena = init.arena.allocator();
-    const site = try backup.Site.of(init.io, arena, db_path, null);
-
-    return backup.restore(site, arena, try entry_named(site, arena, name));
-}
-
-fn entry_named(site: backup.Site, arena: std.mem.Allocator, name: []const u8) !backup.Entry {
-    std.debug.assert(name.len > 0);
-
-    for (try backup.list(site, arena)) |entry| {
-        if (std.mem.eql(u8, entry.name, name)) {
+    for (entries) |entry| {
+        if (std.mem.eql(u8, entry.about.to, to) and entry.about.at_ms >= swapped_ms) {
             return entry;
         }
     }
 
-    return error.FileNotFound;
+    return null;
+}
+
+/// After `serve` stopped for a restart: this process becomes the binary now installed, with
+/// the same arguments.
+pub fn restart(init: std.process.Init, db_path: []const u8) void {
+    std.debug.assert(db_path.len > 0);
+
+    // The path names the new binary now: this process still runs the old file, renamed.
+    const executable = std.process.executablePathAlloc(init.io, init.arena.allocator()) catch
+        return;
+
+    replace(init, strip_suffix(executable));
 }
 
 /// `/usr/local/bin/publr.previous` is the file this process started from; the binary at the
@@ -417,13 +419,12 @@ fn entry_named(site: backup.Site, arena: std.mem.Allocator, name: []const u8) !b
 fn strip_suffix(executable: []const u8) []const u8 {
     std.debug.assert(executable.len > 0);
 
-    for ([_][]const u8{ ".previous", ".rolled-back" }) |suffix| {
-        if (std.mem.endsWith(u8, executable, suffix)) {
-            return executable[0 .. executable.len - suffix.len];
-        }
-    }
+    const suffix = ".previous";
 
-    return executable;
+    return if (std.mem.endsWith(u8, executable, suffix))
+        executable[0 .. executable.len - suffix.len]
+    else
+        executable;
 }
 
 fn replace(init: std.process.Init, executable: []const u8) void {
@@ -449,6 +450,30 @@ fn replace(init: std.process.Init, executable: []const u8) void {
 
 test "the binary a restart becomes is the one at the path this one was started by" {
     try std.testing.expectEqualStrings("/bin/publr", strip_suffix("/bin/publr.previous"));
-    try std.testing.expectEqualStrings("/bin/publr", strip_suffix("/bin/publr.rolled-back"));
     try std.testing.expectEqualStrings("/bin/publr", strip_suffix("/bin/publr"));
+}
+
+test "only a backup taken since the swap goes back, never an earlier try's" {
+    const entries = [_]backup.Entry{
+        entry_at("0.12.0", 300),
+        entry_at("0.11.0", 200),
+        entry_at("0.11.0", 100),
+    };
+
+    try std.testing.expectEqual(@as(i64, 200), taken_since(&entries, "0.11.0", 150).?.about.at_ms);
+    try std.testing.expect(taken_since(&entries, "0.11.0", 250) == null);
+    try std.testing.expect(taken_since(&.{}, "0.11.0", 1) == null);
+}
+
+fn entry_at(to: []const u8, at_ms: i64) backup.Entry {
+    return .{
+        .name = "backup",
+        .path = "/backups/backup",
+        .about = .{
+            .from = "0.10.1",
+            .to = to,
+            .at_ms = at_ms,
+            .database = "publr.db",
+        },
+    };
 }

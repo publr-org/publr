@@ -118,7 +118,6 @@ const skips = [_][]const u8{
     "ai.transcribe",
     "update.check",
     "update.apply",
-    "update.rollback",
     "media.import",
     "http.stream",
     "http.read",
