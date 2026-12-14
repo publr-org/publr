@@ -22,6 +22,23 @@ cannot open the site still gives way to the one before by itself, with the site 
 emergency: stop Publr, `publr restore <name>` with the backup taken before the update, and start
 the release that made it.
 
+### `call:approval.take_back`
+
+Gone: an approval is decided once. To take a permission back, revoke it from its plugin:
+`plugin.revoke` with the plugin's `name` and the permission's `key`, or the plugin's page in the
+admin. `approval.get` still lists what an approval granted.
+
+Before: `publr approval take_back --id <id>`
+
+After: `publr plugin revoke --name courier --key http.fetch`, once for each permission
+
+### `call:approval.sessions`
+### `call:approval.set_mode`
+
+Gone: an agent's window has no mode a person sets. The rule is the same for every agent: it
+grants a plugin the low and medium permissions it picks, and each high one waits for its person
+(`approval.list`, `approval.get`), who decides with `approval.approve` or `approval.refuse`.
+
 ## 0.10.1 (2026-12-11)
 
 ## 0.10.0 (2026-12-11)
