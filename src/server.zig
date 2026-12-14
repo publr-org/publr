@@ -6,6 +6,7 @@ const registry = @import("server/registry.zig");
 const sdk = @import("sdk.zig");
 const builtin = @import("builtin");
 const files = @import("lib/files.zig");
+const hold = @import("lib/hold.zig");
 const reserved = @import("server/reserved.zig");
 
 pub const sandboxed_plugins = @import("server/sandboxed_plugins.zig");
@@ -47,6 +48,9 @@ pub const Server = struct {
     languages: Languages,
     /// The rate limits every request's calls count against (`sdk/limits.zig`).
     limits: sdk.limits.Limits,
+    /// What this process goes through to write, so the site can be held; null where its
+    /// files cannot be locked, and no site can be.
+    latch: ?hold.Latch,
 
     /// The working memory every request shares, made once: the loops' scratch, the nested
     /// calls' and the compiled-in plugins' own.
@@ -94,6 +98,10 @@ pub const Server = struct {
     pub const InitOptions = struct {
         /// Back the site up before an update; off for a copy made to be thrown away.
         backup: bool = true,
+        /// Whether the process is one piece of work from here to its end, as a command is: the
+        /// site is not held before it has ended. Off for one that goes on, which begins and
+        /// ends each piece itself.
+        whole: bool = true,
     };
 
     pub fn init_with(
@@ -106,6 +114,13 @@ pub const Server = struct {
         std.debug.assert(db_heap_bytes >= db.heap_bytes_min);
 
         try ensure_parent_dir(process.io, db_path);
+
+        // Opening a site writes to it: what this release brings, what its plugins declare.
+        server.latch = if (builtin.os.tag == .wasi)
+            null
+        else
+            try hold.Latch.begun(process.io, db_path);
+        errdefer if (server.latch) |*latch| latch.close();
 
         server.gpa = process.gpa;
         server.heap = try reserve_heap(process.gpa);
@@ -193,7 +208,18 @@ pub const Server = struct {
             .runtime = &server.runtime,
         });
 
+        if (!options.whole) {
+            if (server.latch) |*latch| {
+                latch.leave();
+            }
+        }
+
         std.debug.assert(server.runtime.open_count == 1);
+    }
+
+    /// The latch, for whoever serves this site.
+    pub fn latched(server: *Server) ?*hold.Latch {
+        return if (server.latch) |*latch| latch else null;
     }
 
     /// The database brought up to this release, or refused (`gate.zig`); the browser build
@@ -288,6 +314,11 @@ pub const Server = struct {
         server.connection.close();
         server.runtime.deinit();
         release_heap(server.gpa, server.heap);
+
+        if (server.latch) |*latch| {
+            latch.close();
+        }
+
         server.* = undefined;
     }
 };

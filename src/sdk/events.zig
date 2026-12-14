@@ -32,10 +32,20 @@ pub fn Events(comptime SDK: type, comptime registry: sdk.Registry) type {
             std.debug.assert(raised.name.len > 0);
             std.debug.assert(raised.operation_id != 0);
 
+            if (unheard(ctx)) {
+                return;
+            }
+
             queue_stored(ctx, raised) catch |err| {
                 ctx.dependency_failure = true;
                 std.log.warn("events: {s} not queued: {t}", .{ raised.name, err });
             };
+        }
+
+        /// What a read raises while the site is held is not kept for anyone: the read answers.
+        /// Everything else raised then is part of a write, which is refused.
+        fn unheard(ctx: *const Ctx) bool {
+            return ctx.reading and @import("../lib/db.zig").held(ctx.db);
         }
 
         /// The payload written as JSON once, as every hook's job keeps it. One over a job's
@@ -65,6 +75,10 @@ pub fn Events(comptime SDK: type, comptime registry: sdk.Registry) type {
         pub fn queue_passed(ctx: *Ctx, name: []const u8, answer: Passed) void {
             std.debug.assert(name.len > 0);
             std.debug.assert(ctx.parent != null);
+
+            if (unheard(ctx)) {
+                return;
+            }
 
             queue_hooks(ctx, .{
                 .operation_id = ctx.parent.?,

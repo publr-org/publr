@@ -85,7 +85,9 @@ pub fn define(comptime In: type, comptime options: anytype) type {
         pub const run = options.run;
         pub const on_failure = if (@hasField(Options, "on_failure")) options.on_failure else null;
         /// Heard when a run ends in `Conflict` (what it changes was changed meanwhile): the
-        /// job is not run again, and keeps the record and the person's values.
+        /// job is not run again, and keeps the record and the person's values. One met after
+        /// a call while which the site was written to is tried again first, and heard at the
+        /// last try.
         pub const on_conflict = if (@hasField(Options, "on_conflict"))
             options.on_conflict
         else

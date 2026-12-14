@@ -3,6 +3,7 @@
 //! (`model/secret.zig`), what it changed named as units. Read only: `activity.list`.
 
 const std = @import("std");
+const db = @import("../lib/db.zig");
 const sdk = @import("../sdk.zig");
 const model = @import("../model.zig");
 const store = @import("../store.zig");
@@ -245,6 +246,10 @@ fn write_lines(ctx: *Ctx, call: []const u8, lines: []const sdk.trail.Line) ?sdk.
     std.debug.assert(call.len > 0);
     std.debug.assert(lines.len > 0);
 
+    if (db.held(ctx.db)) {
+        return null;
+    }
+
     const logged = logged_error(ctx, call, lines) catch |err| {
         std.log.warn("plugin log: {s} not written: {s}", .{ call, @errorName(err) });
         return null;
@@ -388,6 +393,10 @@ pub fn lines_for(
 fn write_failure(ctx: *Ctx, entry: *const Entry) ?sdk.trail.Logged {
     std.debug.assert(entry.operation.len > 0);
     std.debug.assert(entry.error_name.len > 0);
+
+    if (db.held(ctx.db)) {
+        return null;
+    }
 
     return append_failure(ctx, entry) catch |err| {
         std.log.warn("error log: {s} not written: {s}", .{ entry.operation, @errorName(err) });

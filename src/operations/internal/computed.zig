@@ -9,6 +9,7 @@ const sdk = @import("../../sdk.zig");
 const registry = @import("../../server/registry.zig");
 const model = @import("../../model.zig");
 const store = @import("../../store.zig");
+const db = @import("../../lib/db.zig");
 const deps = @import("../../lib/deps.zig");
 const computed_reads = @import("computed_reads.zig");
 const Noted = computed_reads.Noted;
@@ -474,6 +475,11 @@ fn note(
     std.debug.assert(field.len > 0);
     std.debug.assert(rows.len == unchanged.len);
 
+    // Held: worked out for this answer, and again at the next read.
+    if (db.held(ctx.db)) {
+        return;
+    }
+
     var index = index_of(ctx);
     // A value worked out the same, by work that read nothing, holds as it was noted: an
     // order's line keeping what it was priced at. Nothing is written for it again.
@@ -533,7 +539,7 @@ fn stored(
             return error.Invalid;
         }
 
-        if (differs) {
+        if (differs and !db.held(ctx.db)) {
             try records.refresh(ctx.db, scope, row.id, text.*);
         }
 

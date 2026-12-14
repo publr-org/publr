@@ -117,7 +117,7 @@ pub fn validate(
         return error.DeviceNotFound;
     }
 
-    if (now_ms - device.last_used_at >= touch_interval_ms) {
+    if (now_ms - device.last_used_at >= touch_interval_ms and !db.held(connection)) {
         try touch(connection, device.id, now_ms);
         device.last_used_at = now_ms;
     }

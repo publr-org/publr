@@ -66,15 +66,37 @@ pub fn tick(project: *const Project, gpa: std.mem.Allocator, clock: *Clock, now_
 
     var ctx = identity.context(project, arena_state.allocator(), .system);
 
-    const ran = registry.SDK.jobs.drain(&ctx, job_queue.take_max) catch |err| blk: {
-        std.log.warn("jobs: not run: {t}", .{err});
-        break :blk 0;
-    };
+    const ran = drain(project, &ctx);
 
     // A full pass leaves more due: the next tick takes them up without waiting.
     if (ran == job_queue.take_max) {
         clock.next_ms = now_ms;
     }
+}
+
+/// The due jobs run, claimed one at a time: a site about to be held waits for the one under
+/// way alone, and the rest stay in the queue as they are.
+fn drain(project: *const Project, ctx: *sdk.Ctx) u32 {
+    std.debug.assert(project.connection.transaction_depth == 0);
+
+    for (0..job_queue.take_max) |done| {
+        if (project.latch) |latch| {
+            if (latch.asked()) {
+                return @intCast(done);
+            }
+        }
+
+        const ran = registry.SDK.jobs.drain(ctx, 1) catch |err| {
+            std.log.warn("jobs: not run: {t}", .{err});
+            return @intCast(done);
+        };
+
+        if (ran == 0) {
+            return @intCast(done);
+        }
+    }
+
+    return job_queue.take_max;
 }
 
 /// What people scheduled that is due, each made as its person, with the rights they hold
@@ -388,4 +410,56 @@ test "scheduled moves and changes are shown on the record, then made as their pe
 
     try std.testing.expect(std.mem.indexOf(u8, squashed_text, "\"title\":\"Back\"") != null);
     try std.testing.expectEqual(0, squashed.scheduled.len);
+}
+
+test "a site about to be held leaves what is queued as it is, and it runs once let go" {
+    // The jobs are nobody's: the warning that says so is expected.
+    std.testing.log_level = .err;
+
+    const hold = @import("../lib/hold.zig");
+    const testing = std.testing;
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var scratch = testing.tmpDir(.{});
+    defer scratch.cleanup();
+    const folder = try scratch.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(folder);
+    const db_path = try std.fs.path.join(testing.allocator, &.{ folder, "publr.db" });
+    defer testing.allocator.free(db_path);
+    var latch: hold.Latch = try .open(testing.io, db_path);
+    defer latch.close();
+
+    const connection = &harness.fixture.connection;
+    const project: Project = .{
+        .connection = connection,
+        .auth = &harness.auth,
+        .io = testing.io,
+        .latch = &latch,
+    };
+
+    for (0..2) |_| {
+        try job_queue.push(connection, .{
+            .plugin = "gone",
+            .name = "make",
+            .input = "{}",
+            .due_at_ms = 1,
+            .now_ms = 1,
+        });
+    }
+
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var ctx = identity.context(&project, arena_state.allocator(), .system);
+    var doors: hold.Doors = try .open(testing.io, db_path);
+
+    try testing.expect(try doors.quiet(hold.awake_ms(testing.io)));
+    try testing.expectEqual(@as(u32, 0), drain(&project, &ctx));
+    try testing.expectEqual(@as(?i64, 1), try job_queue.next_due(connection));
+
+    doors.close();
+
+    try testing.expectEqual(@as(u32, 2), drain(&project, &ctx));
+    try testing.expect((try job_queue.next_due(connection)) != @as(?i64, 1));
 }

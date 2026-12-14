@@ -47,6 +47,9 @@ pub const Project = struct {
     /// The key the CLI next to this server sends a command with (`operator.zig`); null when
     /// it takes none.
     operator_key: ?[]const u8 = null,
+    /// What every piece of work that may write goes through, so the site can be held
+    /// (`lib/hold.zig`); null where no other process shares the database.
+    latch: ?*@import("../lib/hold.zig").Latch = null,
     /// Set when an operator command asked this server to stop; `serve` stops at its next
     /// tick.
     stop_requested: bool = false,

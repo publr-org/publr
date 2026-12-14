@@ -58,6 +58,7 @@ pub const seed = if (host) @import("server/seed.zig") else void;
 pub const clone_pack = if (host) @import("server/clone/pack_process.zig") else void;
 pub const queue_worker = if (host) @import("server/queue_worker.zig") else void;
 pub const pages_run = if (host) @import("server/pages_run.zig") else void;
+pub const hold = if (host) @import("server/hold.zig") else void;
 pub const relay = if (host) @import("server/relay.zig") else void;
 /// Queued work's passes: the worker's on a server, after each answer in the browser.
 pub const queued_jobs = @import("server/queued_jobs.zig");

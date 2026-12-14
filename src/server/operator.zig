@@ -9,6 +9,8 @@ const cli = @import("../adapters/cli.zig");
 const registry = @import("registry.zig");
 const server = @import("../server.zig");
 const sdk = @import("../sdk.zig");
+const hold = @import("../lib/hold.zig");
+const report = @import("../lib/report.zig");
 const Project = @import("project.zig").Project;
 const apps_load = @import("apps_load.zig");
 const clock = @import("../operations/clock.zig");
@@ -16,6 +18,10 @@ const clock = @import("../operations/clock.zig");
 pub const route = "/_publr/cli";
 pub const key_len: u32 = 64;
 const session_bytes_max: u32 = 1024;
+/// How often a command asks again while the site is held, and how many times: longer than any
+/// hold lasts (`lib/hold.zig`).
+pub const held_pause_ms: i64 = 250;
+pub const held_tries_max: u32 = (hold.seconds_max + 60) * 4;
 
 /// `build` stamps the binary the server runs (`build_stamp`): one started from an older
 /// build of the file has another, and 0 when it is not known. `url` is where people and
@@ -216,7 +222,7 @@ pub fn forward(
     };
     // JSON at the edge: the command this CLI process posts to the running server.
     const payload = try std.json.Stringify.valueAlloc(arena, envelope, .{});
-    const body = try post(init.io, arena, session, route, payload);
+    const body = try post_waiting(init.io, arena, session, route, payload);
     // JSON at the edge: the running server's answer to this CLI process, over HTTP.
     const answer = try std.json.parseFromSliceLeaky(Answer, arena, body, .{});
 
@@ -259,11 +265,43 @@ pub fn post(
         .response_writer = &body.writer,
     });
 
+    // Only a held site answers the key's holder so (`held.zig`), and did nothing of it.
+    if (result.status == .service_unavailable) {
+        return error.Held;
+    }
+
     if (result.status != .ok) {
         return error.ServerRefused;
     }
 
     return body.written();
+}
+
+/// `post` from a command, which nobody waits on as they do on a server: sent again while the
+/// site is held.
+pub fn post_waiting(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    session: Session,
+    path: []const u8,
+    payload: []const u8,
+) ![]const u8 {
+    var tries: u32 = 0;
+
+    while (true) : (tries += 1) {
+        return post(io, arena, session, path, payload) catch |err| {
+            if (err != error.Held or tries >= held_tries_max) {
+                return err;
+            }
+
+            if (tries == 0) {
+                report.info("publr: the site is being moved; waiting until it goes on\n", .{});
+            }
+
+            try io.sleep(.fromMilliseconds(held_pause_ms), .awake);
+            continue;
+        };
+    }
 }
 
 /// Whether a request carries this run's key: only the CLI next to it has it.

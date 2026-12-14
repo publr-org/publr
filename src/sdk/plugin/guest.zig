@@ -64,6 +64,7 @@ extern "env" fn publr_shaped_take(block: u32, table: u32) u32;
 extern "env" fn publr_item(index: u32, status: u32) void;
 extern "env" fn publr_emit(sent: *const shape_wire.Sent) void;
 extern "env" fn publr_undo() void;
+extern "env" fn publr_again() u32;
 extern "env" fn publr_granted(key_ptr: [*]const u8, key_len: u32) u32;
 extern "env" fn publr_grant_domains(key_ptr: [*]const u8, key_len: u32, result: *wire.Result) u32;
 extern "env" fn publr_log_at(level: u32, ptr: [*]const u8, len: u32) void;
@@ -1390,8 +1391,15 @@ pub fn Exports(comptime Plugin: type) type {
             last: bool,
             err: Error,
         ) Error!void {
-            // A conflict ends the job: `.on_conflict` hears it now, the host keeps it.
-            if (err == error.Conflict and comptime @TypeOf(Job.on_conflict) != @TypeOf(null)) {
+            const hears_conflicts = comptime @TypeOf(Job.on_conflict) != @TypeOf(null);
+
+            // A conflict ends the job: `.on_conflict` hears it now, the host keeps it. One met
+            // after a call while which others wrote does not: it is tried again.
+            if (hears_conflicts and err == error.Conflict and publr_again() != 0) {
+                return err;
+            }
+
+            if (err == error.Conflict and hears_conflicts) {
                 // What the run wrote is undone; what `.on_conflict` writes is kept.
                 publr_undo();
 

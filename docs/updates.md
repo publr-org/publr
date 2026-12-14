@@ -189,6 +189,34 @@ Nothing is copied, started or changed, so it is safe on the live site. It reads 
 
 `--json` prints `{ publr, ok, lacking, leaving, plugins, broken, unread }`.
 
+## Holding a site
+
+`publr hold --for <seconds>` is for a host that moves a site to another release on a copy of
+its data: for a moment nothing is written to the site, its pages go on, and what is copied
+meanwhile is the latest there is. It holds the site and the copies it keeps (`environments/`,
+`branches/`), for as long as it runs:
+
+1. Queued work under way ends first, none begins, and people go on saving. A job that waits
+   for another server is waited for to its end: cut off in between, its work would be done
+   again where the site moves. Then requests under way end, and the databases' write locks are
+   taken. It says `held` on its output. Queued work that has not ended within
+   `--wait <seconds>` (10 unless said): `not held`, and nothing is; a longer wait costs people
+   nothing.
+2. While it is held, pages, islands, the admin and calls that only read answer as ever, without
+   what they note on the side: when a session was last used, a page built on its first visit.
+   A request that would write is answered `503` with `Publr-Held: 1` and `Retry-After: 1`;
+   nothing of it happened, so the same one can be sent again. Queued work stays in the queue
+   as it is, and a command waits.
+3. A line on its input, `still`, is answered `held <milliseconds left>`. `let go` ends the
+   hold, answered `unbroken`: not one write landed since `held`. It ends too when its input
+   does, when its process is stopped or killed, and when its time is over: 600 seconds at
+   most, counted by the time of day too, so a machine woken from sleep is not still held. It
+   says `over` then: people may have saved since, and a copy taken before is not the latest.
+
+Copy the database with the file beside it (`publr.db` and `publr.db-wal`), and the media and
+plugins folders. Nothing is left held when the process is gone: the folder `publr.db.hold`
+beside the database holds four empty files that are only ever locked.
+
 ## Preparing an update on a computer
 
 Nobody needs a computer to update a site. With one, a copy of the site (`publr clone`) can move

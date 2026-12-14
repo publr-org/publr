@@ -1118,9 +1118,9 @@ the others on the event again. Its run is kept as a job named `on:<event>` (`on:
 for the plugin's second hook on it) with the payload as its input, and is the author of
 what it changes (`job:<plugin>.on:<event>`). Each failed try is a line on the plugin's Log
 under `event:<name>`, beside what the hook logged; after the last, "failed for good", and
-`publr job list` shows it `failed` with why. A `Conflict` is not run again. The record and
-the person's values stay; a hook that needs its own handling queues a job, which has
-`.on_failure` and `.on_conflict`.
+`publr job list` shows it `failed` with why. A `Conflict` is run again like any other
+failure. A hook that needs its own handling queues a job, which has `.on_failure` and
+`.on_conflict`.
 
 The `///` on the `run` function is the hook's reason: the administrator reads it when an
 installed plugin asks to hook in. The function may sit in the file listing the hook or in one
@@ -1407,9 +1407,15 @@ try ctx.queue(Show, .{ .greeting = .{ .id = id } }, .{ .at = ctx.now().add_minut
 - A run is one write, as an operation is: what it changes and the events it emits
   (`ctx.emit`) commit together when it ends well, and roll back together when it fails, so
   a run tried again finds nothing half done. An outside call never waits inside a write:
-  before one (`ctx.fetch`, a stream, a download, a mail sent), what the run wrote so far
-  commits and a new write starts. `.on_failure` and `.on_conflict` run after the run's
-  writes are undone, and what they write is kept. An `on` hook hears what committed: each
+  before one (`ctx.fetch`, each wait for a stream's next piece, a download, a mail sent),
+  what the run wrote so far commits, and people save while the other server answers. The
+  next write begins with the first thing the run reads or writes after it. What you read
+  before the call may have changed by then: `save` conflicts only over a field it writes,
+  and a run that ends in `Conflict` then is tried again, call and all. Reading again after
+  the call saves that second call. An operation the job calls may call out too, before it writes anything: what
+  it has written is kept whole or not at all, so a call after that keeps the site's other
+  writes waiting. `.on_failure` and `.on_conflict` run after the run's writes are undone,
+  and what they write is kept. An `on` hook hears what committed: each
   call it makes is a write of its own.
 - `ctx.queue(Job, in, .{})` queues a run as soon as the server gets to it;
   `.{ .at = time }` never before `at`, within about a second after it. The run is queued in
@@ -1438,9 +1444,11 @@ try ctx.queue(Show, .{ .greeting = .{ .id = id } }, .{ .at = ctx.now().add_minut
   hears the error the run ended with (`ctx.failure()` names a declared refusal), and the job is kept as failed. Each failed try is a line on the plugin's Log
   ("The job <name> failed (try 1 of 8): …"), the last "… failed for good after 8 tries: …". A run lost to a crash runs again five minutes
   later, so a job is safe to run twice.
-- A run that ends in `Conflict` (what it changes was changed meanwhile) is not run again:
-  `.on_conflict` (`fn (*publr.QueueCtx, In) void`) hears it, the record and the person's
-  values stay, and the job is kept as failed, "Conflicted".
+- A run that ends in `Conflict` (what it changes was changed meanwhile) is not run again,
+  unless it called out and the site was written to during the call: then it runs again as
+  after any failure, reading afresh, and the conflict ends it once its tries are used up.
+  `.on_conflict` (`fn (*publr.QueueCtx, In) void`) hears the one that ends it, the record
+  and the person's values stay, and the job is kept as failed, "Conflicted".
 - A job runs as its plugin, with the plugin's access, and is the author of what it changes:
   the activity log names it `job:<plugin>.<name>`.
 - A job with `.schedule` takes no input and the clock queues it; code never does:

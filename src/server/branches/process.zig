@@ -398,6 +398,10 @@ pub fn start(io: std.Io, arena: std.mem.Allocator, copy: Copy, addresses: Addres
         return port;
     }
 
+    if (try processes.is_held(io, copy.db_path)) {
+        return error.Held;
+    }
+
     try launch(io, arena, copy, addresses);
 
     var waited_ms: i64 = 0;
@@ -405,6 +409,11 @@ pub fn start(io: std.Io, arena: std.mem.Allocator, copy: Copy, addresses: Addres
     while (waited_ms < start_wait_ms) : (waited_ms += wait_step_ms) {
         if (try running(io, arena, copy.db_path)) |port| {
             return port;
+        }
+
+        // Held with the site, it starts only once the site is let go: not waited for here.
+        if (try processes.is_held(io, copy.db_path)) {
+            return error.Held;
         }
 
         try io.sleep(.fromMilliseconds(wait_step_ms), .awake);

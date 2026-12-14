@@ -14,6 +14,7 @@ const Drafter = @import("agent/drafter.zig").Drafter;
 const watchdog_module = @import("agent/watchdog.zig");
 const site_page_module = @import("agent/site_page.zig");
 const operator = @import("operator.zig");
+const hold = @import("../lib/hold.zig");
 const channel_module = @import("agent/channel.zig");
 const tools_module = @import("agent/tools.zig");
 const browser_module = @import("agent/browser.zig");
@@ -248,7 +249,13 @@ fn take_turn(
         .id = reporter.id,
         .looks_only = !browser_module.whole_access(begun.scope),
     };
-    const downloads = try downloads_of(init.io, arena, db_path);
+    const asks = history.asks_before(begun.history);
+    const downloads = try downloads_of(init.io, arena, db_path, .{
+        .id = reporter.id,
+        .turn = asks,
+    });
+    // Before the crawl, which names the same files again: those asked for already stay theirs.
+    const left = downloads.go_on();
     const crawl = try crawl_of(init.io, arena, downloads, begun.prompt);
     var tools: tools_module.Tools = .{
         .channel = reporter.channel,
@@ -268,13 +275,12 @@ fn take_turn(
         std.fs.path.dirname(db_path) orelse ".",
         reporter.id,
     });
-    const asks = history.asks_before(begun.history);
     const asked = try history.messages_of(arena, reporter.channel, .{
         .prompt = begun.prompt,
         .pictures = begun.pictures,
         .history = &.{},
     });
-    const ask = try told_of_crawl(arena, asked, crawl);
+    const ask = try told_of_crawl(arena, try told_of_downloads(arena, asked, left), crawl);
     const messages = history.continued(arena, init.io, kept_path, asks, ask[0]) orelse
         try history.messages_of(arena, reporter.channel, .{
             .prompt = begun.prompt,
@@ -308,12 +314,19 @@ fn take_turn(
     return outcome;
 }
 
+/// The conversation, and which of its turns this is: the asks before it.
+const Turn = struct {
+    id: []const u8,
+    turn: u32,
+};
+
 /// Downloads into the media folder beside the database, made when missing. Kept in the
 /// turn's arena: their threads may outlive this call.
 fn downloads_of(
     io: std.Io,
     arena: std.mem.Allocator,
     db_path: []const u8,
+    turn_of: Turn,
 ) !*downloads_module.Downloads {
     std.debug.assert(db_path.len > 0);
 
@@ -328,6 +341,18 @@ fn downloads_of(
         .io = io,
         .root = root,
         .rule = try downloads_module.rule_of(arena),
+        .latch = hold.Latch.open(io, db_path) catch |err| blk: {
+            if (err != error.Unsupported) {
+                return err;
+            }
+
+            break :blk null;
+        },
+        .kept_path = try std.fmt.allocPrint(arena, "{s}/agents/{s}.downloads.json", .{
+            folder,
+            turn_of.id,
+        }),
+        .turn = turn_of.turn,
     };
 
     return downloads;
@@ -366,6 +391,42 @@ fn crawl_of(
     return crawl;
 }
 
+/// The ask of a turn carried on, told that the `left` files it had asked for and that had not
+/// come are asked for again: what it was told of them before was true then.
+fn told_of_downloads(
+    arena: std.mem.Allocator,
+    asked: []const ai.Message,
+    left: u32,
+) ![]const ai.Message {
+    std.debug.assert(asked.len == 1);
+
+    if (left == 0) {
+        return asked;
+    }
+
+    return told(arena, asked, try std.fmt.allocPrint(arena, "(Publr: {d} of the files you " ++
+        "had asked for were still on the way when the server restarted, and are being " ++
+        "downloaded again. `download` without `urls` says how far they are; don't ask for " ++
+        "them again.)", .{left}));
+}
+
+/// The ask with `note` after it.
+fn told(
+    arena: std.mem.Allocator,
+    asked: []const ai.Message,
+    note: []const u8,
+) ![]const ai.Message {
+    std.debug.assert(asked.len == 1);
+    std.debug.assert(note.len > 0);
+
+    const noted = [_]ai.Part{ai.Part.of_text(note)};
+    const changed = try arena.dupe(ai.Message, asked);
+
+    changed[0].parts = try std.mem.concat(arena, ai.Part, &.{ asked[0].parts, &noted });
+
+    return changed;
+}
+
 /// The ask, told that the site it names is being read and its files downloaded.
 fn told_of_crawl(
     arena: std.mem.Allocator,
@@ -381,13 +442,8 @@ fn told_of_crawl(
         site.start,
         site.folder,
     });
-    const noted = [_]ai.Part{ai.Part.of_text(note)};
-    const parts = try std.mem.concat(arena, ai.Part, &.{ asked[0].parts, &noted });
-    const told = try arena.dupe(ai.Message, asked);
 
-    told[0].parts = parts;
-
-    return told;
+    return told(arena, asked, note);
 }
 
 /// The turn's system prompt, its command list fetched as the turn's device: what this
@@ -427,7 +483,10 @@ const Answerers = struct {
 
         const db_path = try answerers.arena.dupeSentinel(u8, answerers.db_path, 0);
 
-        try application.init(answerers.init, db_path);
+        // A turn lasts minutes, and what it changes it asks the server for.
+        try application.init_with(answerers.init, db_path, .{
+            .whole = false,
+        });
         answerers.application = application;
         answerers.plugin = .{
             .application = application,

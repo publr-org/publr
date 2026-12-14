@@ -348,7 +348,7 @@ fn swap_and_restart(context: *Run, binary: []const u8) !u8 {
         return 0;
     };
 
-    _ = operator.post(io, arena, session, "/_publr/restart", "{}") catch |err|
+    _ = operator.post_waiting(io, arena, session, "/_publr/restart", "{}") catch |err|
         return context.fail("the server did not restart: {t}", .{err});
 
     return 0;

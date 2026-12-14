@@ -59,6 +59,22 @@ pub fn open(runtime: *Runtime, path: [*:0]const u8) Error!Db {
     return connection;
 }
 
+/// Whether the site is held (`hold.zig`): every write is refused. A read that notes something
+/// on the side (when a session was last used, a page built on its first visit) asks, and goes
+/// on without it.
+pub fn held(connection: *const Db) bool {
+    return connection.runtime.refusing;
+}
+
+/// Asked by what does more than write to the database, before it does any of it: refused
+/// while the site is held, as a write is.
+pub fn writable(connection: *Db) Error!void {
+    if (held(connection)) {
+        connection.runtime.refused += 1;
+        return error.Busy;
+    }
+}
+
 /// The whole database written to a new file at `path`: one read transaction, so the copy
 /// is consistent while another process writes.
 pub fn copy_to(connection: *Db, path: []const u8) Error!void {

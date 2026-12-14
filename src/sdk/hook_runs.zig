@@ -281,3 +281,45 @@ test "each on hook runs again on its own, as a job, and is kept failed when trie
         line.text,
     );
 }
+
+test "a hook's run that ends in a conflict is tried again as after any failure" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
+    const Clashing = struct {
+        pub const stage = Probe.Broken.stage;
+        pub const event = Probe.Broken.event;
+        pub const Payload = Probe.Broken.Payload;
+
+        pub fn run(ctx: *sdk.Ctx, out: Payload) sdk.Error!void {
+            std.debug.assert(out.rows == 1);
+            std.debug.assert(ctx.job_write == null);
+
+            return error.Conflict;
+        }
+    };
+    const ClashSDK = sdk.SDK(.{
+        .operations = &.{sdk.testing.Record},
+        .hooks = &.{Clashing},
+        .hook_owners = &.{"probe"},
+    });
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var ctx = harness.ctx(.system);
+
+    _ = try ClashSDK.dispatch(&ctx, sdk.testing.Record, .{
+        .note = "kept",
+    });
+
+    for (1..job_define.attempts_max + 1) |tried| {
+        try std.testing.expectEqual(1, try ClashSDK.jobs.drain(&ctx, 8));
+
+        const kept = try job_queue.list(ctx.db, ctx.arena, 8);
+        const last = tried == job_define.attempts_max;
+
+        try std.testing.expectEqualStrings(if (last) "failed" else "waiting", kept[0].state);
+        ctx.now_ms += job_define.backoff_ms_max;
+    }
+}

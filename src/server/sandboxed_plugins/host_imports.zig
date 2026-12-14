@@ -46,6 +46,11 @@ pub const imports = [_]wasm.Import{
         .function = &host_calls.publr_undo,
     },
     .{
+        .name = "publr_again",
+        .signature = "()i",
+        .function = &host_calls.publr_again,
+    },
+    .{
         .name = "publr_fail",
         .signature = "(iiii)",
         .function = &host_calls.publr_fail,

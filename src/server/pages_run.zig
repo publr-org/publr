@@ -16,6 +16,7 @@ const build_command = @import("build.zig");
 const queue_worker = @import("queue_worker.zig");
 const routes = @import("routes.zig");
 const db = @import("../lib/db.zig");
+const hold = @import("../lib/hold.zig");
 const sdk = @import("../sdk.zig");
 
 const fill = apps_adapter.fill;
@@ -85,6 +86,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         .io = init.io,
         .connection = &application.connection,
         .parent = std.posix.getppid(),
+        .latch = application.latched(),
         .dir = host.dir,
         .apps = host.stamp,
         .plugins = try store.sandboxed_plugins.stamp(&application.connection),
@@ -136,11 +138,13 @@ fn open_outputs(project: *const routes.Project) void {
     }
 }
 
-/// What ends a pass early: `serve` ended, or the apps or the plugins changed under it.
+/// What ends a pass early: `serve` ended, the site is to be held, or the apps or the plugins
+/// changed under it.
 const Watched = struct {
     io: std.Io,
     connection: *db.Db,
     parent: std.posix.pid_t,
+    latch: ?*hold.Latch,
     dir: []const u8,
     apps: u64,
     plugins: store.sandboxed_plugins.Stamp,
@@ -154,6 +158,12 @@ const Watched = struct {
         // Orphaned, a process is handed to another parent: `serve` has ended.
         if (std.posix.getppid() != watched.parent) {
             return "stopped: the server stopped";
+        }
+
+        if (watched.latch) |latch| {
+            if (latch.asked()) {
+                return "stopped: the site is about to be held; the next run builds the rest";
+            }
         }
 
         const now_ms = sdk.context.wall_clock_ms(watched.io);

@@ -4,6 +4,7 @@
 //! processes of the host read; a POST carrying the key reaches its operator routes.
 const std = @import("std");
 const operator = @import("../../server/operator.zig");
+const hold = @import("../../lib/hold.zig");
 
 /// A server running on a database of this host, as its note says.
 pub const Running = struct {
@@ -59,6 +60,16 @@ pub fn post(
         .url = running.url,
         .admin = running.admin,
     }, path, payload);
+}
+
+/// Whether the site, or the copy of one, whose database is at `db_path` is held now, or about
+/// to be: a server started there would wait.
+pub fn is_held(io: std.Io, db_path: []const u8) !bool {
+    std.debug.assert(db_path.len > 0);
+
+    return hold.is_held(io, db_path) catch |err| {
+        return if (err == error.Unsupported) false else err;
+    };
 }
 
 /// Where the server on the database at `db_path` leaves its note.

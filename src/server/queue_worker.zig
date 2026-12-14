@@ -22,7 +22,9 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     default_signals();
 
     var application: server.Server = undefined;
-    try application.init(init, db_path);
+    try application.init_with(init, db_path, .{
+        .whole = false,
+    });
     defer application.deinit();
 
     var project: Project = .{
@@ -37,6 +39,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         .plugin_memory = &application.plugin_memory,
         .definitions = &application.definitions,
         .languages = &application.languages,
+        .latch = application.latched(),
     };
 
     project.outside = try outside_of(init.arena.allocator(), args);
@@ -54,7 +57,16 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
     // Orphaned, a process is handed to another parent: `serve` has ended.
     const parent = std.posix.getppid();
 
-    while (std.posix.getppid() == parent) {
+    while (std.posix.getppid() == parent) : (try rest(init.io)) {
+        // Held, or about to be: what is queued waits, as it is.
+        const free = if (project.latch) |latch| latch.enter(.background) else true;
+
+        if (!free) {
+            continue;
+        }
+
+        defer if (project.latch) |latch| latch.leave();
+
         // The plugins changed in `serve` (installed, enabled, granted): loaded again here.
         const now_loaded = try store.sandboxed_plugins.stamp(&application.connection);
 
@@ -64,11 +76,15 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         }
 
         queued_jobs.tick(&project, init.gpa, &clock, project.now_ms());
-
-        try std.Io.sleep(init.io, .fromMilliseconds(pause_ms), .awake);
     }
 
     return 0;
+}
+
+fn rest(io: std.Io) !void {
+    std.debug.assert(pause_ms > 0);
+
+    try std.Io.sleep(io, .fromMilliseconds(pause_ms), .awake);
 }
 
 /// Apps are loaded by `serve`, never by the worker.

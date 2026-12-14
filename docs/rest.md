@@ -11,7 +11,9 @@ one.
 - Every refusal is JSON in one shape, `{ "error", "message", "problems" }`, with a
   matching status (`401` wrong credentials, `403` denied or cross-origin, `404` not found,
   `409` conflict, `422` invalid input, `429` too many calls or attempts, `503` a service it
-  needs is down: try again). `error` is the refusal's name, `message` says it for a person,
+  needs is down, or, with `Publr-Held: 1` and `Retry-After`, the site is
+  [held](updates.md#holding-a-site) and nothing of the call happened: send the same one
+  again). `error` is the refusal's name, `message` says it for a person,
   and `problems` names every problem at its field when the input was refused (empty
   otherwise). A failure a plugin declares answers with its own status, name and message:
   `{ "error": "Unverified", "message": "…", "problems": [] }`. Input refused by a record's

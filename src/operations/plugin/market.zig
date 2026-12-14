@@ -400,6 +400,10 @@ fn posted(ctx: *Ctx, source: []const u8, action: []const u8, body: []const u8) E
     const url = std.fmt.allocPrint(ctx.arena, "{s}{s}", .{ source, action }) catch {
         return error.OutOfMemory;
     };
+
+    // Never inside a write: what the run wrote so far commits first.
+    try @import("../../sdk/job_write.zig").before_outside_call(ctx);
+
     const answered = timed.fetch(ctx.io, ctx.arena, .{
         .url = url,
         .method = .POST,

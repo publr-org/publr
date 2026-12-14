@@ -102,14 +102,17 @@ pub fn validate(
     std.crypto.hash.sha2.Sha256.hash(&secret, &provided_hash, .{});
 
     var session = try lookup(connection, arena, id, provided_hash);
+    const held = db.held(connection);
 
     if (session.expires_at <= now_ms) {
-        try destroy(connection, session.id);
+        if (!held) {
+            try destroy(connection, session.id);
+        }
 
         return error.SessionExpired;
     }
 
-    if (session.expires_at - now_ms < lifetime_ms / 2) {
+    if (session.expires_at - now_ms < lifetime_ms / 2 and !held) {
         session.expires_at = now_ms + lifetime_ms;
         try extend(connection, session.id, session.expires_at);
     }

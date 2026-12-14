@@ -1,5 +1,6 @@
 const std = @import("std");
 const db = @import("../lib/db.zig");
+const hold = @import("../lib/hold.zig");
 const report = @import("../lib/report.zig");
 const gate = @import("gate.zig");
 const operator = @import("operator.zig");
@@ -38,6 +39,14 @@ pub fn run(
 
     const arena = init.arena.allocator();
     const command = args[0];
+    const writes = std.mem.eql(u8, command, "restore") or
+        (args.len > 1 and std.mem.eql(u8, args[1], "conform"));
+    // These write past the server: a held site is waited for, and not held meanwhile.
+    var latch: ?hold.Latch = if (writes and @import("../server.zig").exists(init.io, db_path))
+        try .begun(init.io, db_path)
+    else
+        null;
+    defer if (latch) |*entered| entered.close();
 
     if (std.mem.eql(u8, command, "db") and args.len == 2 and std.mem.eql(u8, args[1], "check")) {
         return check(init, out, db_path);

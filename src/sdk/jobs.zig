@@ -468,6 +468,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
 
             var write = JobWrite.open(ctx, &SDK.emit_event) catch |err| return @errorName(err);
 
+            write.last = job.attempts + 1 >= job_define.attempts_max;
             ctx.job_write = &write;
             defer ctx.job_write = null;
 
@@ -512,8 +513,8 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                     .ignore_unknown_fields = true,
                 },
             ) catch return;
-            const last = job.attempts + 1 >= job_define.attempts_max;
-            const result = if (last) "failed" else "waiting";
+            const ends = ends_after(@intCast(job.attempts), problem);
+            const result = if (ends) "failed" else "waiting";
 
             webhook_define.settled(ctx, queued.delivery, result, problem) catch |err| {
                 std.log.warn("webhook delivery {d} not settled: {t}", .{ queued.delivery, err });
@@ -574,6 +575,21 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 conflicted_prefix;
         }
 
+        /// Whether the run's failure is a conflict that ends it: not one met after a call
+        /// while which others wrote, which is tried again like any other failure until the
+        /// tries are used up (`JobWrite.conflict_again`).
+        fn ends_in_conflict(ctx: *Ctx, err: anyerror) bool {
+            std.debug.assert(ctx.job.len > 0);
+
+            if (err != error.Conflict) {
+                return false;
+            }
+
+            const write = ctx.job_write orelse return true;
+
+            return !write.conflict_again(ctx);
+        }
+
         /// An installed plugin's job, run in its sandbox as the plugin.
         fn run_installed(
             ctx: *Ctx,
@@ -597,7 +613,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 const said = if (ctx.failure) |failure| failure.message else "";
                 const problem = if (said.len > 0) said else @errorName(err);
 
-                return if (err == error.Conflict) conflicted(ctx, problem) else problem;
+                return if (ends_in_conflict(ctx, err)) conflicted(ctx, problem) else problem;
             };
 
             // What a job returns, as JSON: its result.
@@ -746,7 +762,8 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                 else
                     words;
                 const last = timed_out or attempts + 1 >= job_define.attempts_max;
-                const heard = err == error.Conflict or last;
+                const conflict = ends_in_conflict(ctx, err);
+                const heard = conflict or last;
 
                 // What the run wrote is undone; what `.on_conflict` or `.on_failure` writes
                 // is kept.
@@ -754,7 +771,7 @@ pub fn Jobs(comptime SDK: type, comptime registry: sdk.Registry) type {
                     ctx.job_write.?.undo(ctx) catch |undone| return @errorName(undone);
                 }
 
-                if (err == error.Conflict) {
+                if (conflict) {
                     if (comptime @TypeOf(Job.on_conflict) != @TypeOf(null)) {
                         if (comptime Job.Input == void) {
                             Job.on_conflict(&queued);
@@ -1237,4 +1254,271 @@ test "a repeating job runs on its schedule on the site's clock; changed or pause
     try Runner.reschedule(&ctx, "probe", "tidy");
     try std.testing.expectEqual(null, try job_queue.next_due(ctx.db));
     try std.testing.expectEqual(0, try Runner.repeat(&ctx));
+}
+
+/// A payment checked late: what the buyer chose is read, the provider asked, the money taken
+/// and the choice saved, by an operation the job calls, while the buyer may choose again.
+const LateCheck = struct {
+    const db = @import("../lib/db.zig");
+    const before_outside_call = @import("job_write.zig").before_outside_call;
+    const choice_key = "late.choice";
+    const money_key = "late.money";
+
+    /// What the provider's answer takes long enough for: the buyer's own connection.
+    const World = struct {
+        buyer: *db.Db,
+        /// Whether the buyer chooses again during the next call.
+        chooses: bool,
+        /// Whether `check` answers a refusal of its own for the conflict.
+        renames: bool = false,
+        calls: u32 = 0,
+        heard: u32 = 0,
+    };
+
+    const Check = struct {
+        pub const name = "late.check";
+        pub const description = "Test operation: asks the provider, then takes the money";
+        pub const kind: sdk.operation.Kind = .write;
+        pub const In = struct {};
+        pub const Out = struct {
+            taken: bool,
+        };
+        pub const example: In = .{};
+        pub const example_out: Out = .{
+            .taken = true,
+        };
+
+        pub fn run(ctx: *Ctx, _: In, granted: *const sdk.Grant) sdk.Error!Out {
+            std.debug.assert(granted.allows());
+
+            const world = world_of(ctx);
+            const read = (try store_settings.get(ctx.db, ctx.arena, choice_key)).?;
+
+            try before_outside_call(ctx);
+            world.calls += 1;
+
+            if (world.chooses) {
+                world.chooses = false;
+                try store_settings.set(world.buyer, choice_key, "another way", ctx.now_ms);
+            }
+
+            const money = try store_settings.get(ctx.db, ctx.arena, money_key) orelse "";
+            const more = try std.fmt.allocPrint(ctx.arena, "{s}+100", .{money});
+
+            try store_settings.set(ctx.db, money_key, more, ctx.now_ms);
+
+            const now = (try store_settings.get(ctx.db, ctx.arena, choice_key)).?;
+
+            if (!std.mem.eql(u8, read, now)) {
+                return if (world.renames) ctx.fail(.{
+                    .name = "ChosenAgain",
+                    .status = 409,
+                    .message = "The buyer chose another way",
+                }) else error.Conflict;
+            }
+
+            try store_settings.set(ctx.db, choice_key, "paid", ctx.now_ms);
+
+            return .{
+                .taken = true,
+            };
+        }
+    };
+
+    const Asked = struct {};
+    const Job = job_define.define(Asked, .{
+        .name = "check_later",
+        .run = check_later,
+        .on_conflict = on_conflict,
+    });
+    const Runs = sdk.SDK(.{
+        .operations = &.{Check},
+        .jobs = &.{Job},
+        .job_owners = &.{"late"},
+    });
+
+    harness: sdk.testing.Harness,
+    scratch: std.testing.TmpDir,
+    site: db.Db,
+    buyer: db.Db,
+    ctx: Ctx,
+    world: World,
+
+    fn world_of(ctx: *Ctx) *World {
+        std.debug.assert(ctx.plugin_states != null);
+
+        return @ptrCast(@alignCast(ctx.plugin_states.?));
+    }
+
+    fn check_later(ctx: *QueueCtx, _: Asked) public_operation.Error!void {
+        const inner = host_of(ctx.base).inner;
+
+        std.debug.assert(inner.job_write != null);
+
+        // Who may call it is not what is tried here.
+        const caller = inner.caller;
+
+        inner.caller = .system;
+        defer inner.caller = caller;
+
+        _ = Runs.dispatch(inner, Check, .{}) catch |err| return sdk.operation.public_of(err);
+    }
+
+    fn on_conflict(ctx: *QueueCtx, _: Asked) void {
+        const inner = host_of(ctx.base).inner;
+
+        std.debug.assert(inner.job_write != null);
+        world_of(inner).heard += 1;
+    }
+
+    fn init(late: *LateCheck, world: World) !void {
+        std.debug.assert(world.calls == 0);
+
+        try late.harness.init();
+        late.scratch = std.testing.tmpDir(.{});
+        late.ctx = late.harness.ctx(.system);
+
+        const arena = late.ctx.arena;
+        const folder = try late.scratch.dir.realPathFileAlloc(std.testing.io, ".", arena);
+        const path = try std.fs.path.joinZ(arena, &.{ folder, "publr.db" });
+        const runtime = &late.harness.fixture.runtime;
+
+        late.site = try db.open(runtime, path);
+        try db.schema.apply(&late.site);
+        late.buyer = try db.Db.open(runtime, path, .{});
+        late.world = world;
+        late.world.buyer = &late.buyer;
+        late.ctx.db = &late.site;
+        late.ctx.plugin_states = &late.world;
+
+        const now_ms = late.ctx.now_ms;
+
+        try store_settings.set(&late.site, choice_key, "one way", now_ms);
+        try job_queue.push(&late.site, .{
+            .plugin = "late",
+            .name = "check_later",
+            .input = "{}",
+            .due_at_ms = now_ms,
+            .now_ms = now_ms,
+        });
+    }
+
+    fn deinit(late: *LateCheck) void {
+        std.debug.assert(late.site.transaction_depth == 0);
+
+        late.site.close();
+        late.buyer.close();
+        late.scratch.cleanup();
+        late.harness.deinit();
+    }
+
+    fn taken(late: *LateCheck) !?[]const u8 {
+        std.debug.assert(late.site.transaction_depth == 0);
+
+        return store_settings.get(&late.site, late.ctx.arena, money_key);
+    }
+};
+
+test "a conflict met after a call the buyer wrote during is tried again, the money taken once" {
+    // What it refuses or fails is said on the log, as expected here.
+    std.testing.log_level = .err;
+
+    // The operation answers the conflict, or a refusal of its own for it.
+    for ([_]bool{ false, true }) |renames| {
+        var late: LateCheck = undefined;
+        try late.init(.{
+            .buyer = undefined,
+            .chooses = true,
+            .renames = renames,
+        });
+        defer late.deinit();
+
+        try std.testing.expectEqual(1, try LateCheck.Runs.jobs.drain(&late.ctx, 8));
+        try std.testing.expectEqual(null, try late.taken());
+        try std.testing.expectEqual(@as(u32, 0), late.world.heard);
+
+        // Waiting for its second run, as after any failure: not before, and not for good.
+        const due = (try job_queue.next_due(&late.site)).?;
+
+        try std.testing.expectEqual(late.ctx.now_ms + job_define.backoff_ms_min, due);
+        try std.testing.expectEqual(0, try LateCheck.Runs.jobs.drain(&late.ctx, 8));
+
+        late.ctx.now_ms = due;
+        try std.testing.expectEqual(1, try LateCheck.Runs.jobs.drain(&late.ctx, 8));
+        try std.testing.expectEqualStrings("+100", (try late.taken()).?);
+        try std.testing.expectEqual(@as(u32, 2), late.world.calls);
+        try std.testing.expectEqual(@as(u32, 0), late.world.heard);
+        try std.testing.expectEqual(null, try job_queue.next_due(&late.site));
+        try std.testing.expectEqual(0, (try job_queue.list(&late.site, late.ctx.arena, 8)).len);
+    }
+}
+
+test "a conflict met again at every try is heard once, at the last" {
+    std.testing.log_level = .err;
+
+    var late: LateCheck = undefined;
+    try late.init(.{
+        .buyer = undefined,
+        .chooses = true,
+    });
+    defer late.deinit();
+
+    for (1..job_define.attempts_max + 1) |tried| {
+        try std.testing.expectEqual(1, try LateCheck.Runs.jobs.drain(&late.ctx, 8));
+        try std.testing.expectEqual(@as(u32, @intCast(tried)), late.world.calls);
+
+        const last = tried == job_define.attempts_max;
+
+        try std.testing.expectEqual(@as(u32, @intFromBool(last)), late.world.heard);
+
+        late.world.chooses = true;
+        try store_settings.set(&late.site, LateCheck.choice_key, "one way", late.ctx.now_ms);
+        late.ctx.now_ms += job_define.backoff_ms_max;
+    }
+
+    const kept = try job_queue.list(&late.site, late.ctx.arena, 8);
+
+    try std.testing.expectEqualStrings("failed", kept[0].state);
+    try std.testing.expect(std.mem.startsWith(u8, kept[0].problem, "Conflicted: "));
+    try std.testing.expectEqual(null, try late.taken());
+}
+
+test "a conflict after a call nobody wrote during ends the job at once, the call made once" {
+    std.testing.log_level = .err;
+
+    const Twice = struct {
+        fn run(ctx: *QueueCtx, _: LateCheck.Asked) public_operation.Error!void {
+            const inner = host_of(ctx.base).inner;
+
+            std.debug.assert(inner.job_write != null);
+
+            LateCheck.before_outside_call(inner) catch |err| {
+                return sdk.operation.public_of(err);
+            };
+            LateCheck.world_of(inner).calls += 1;
+
+            return error.Conflict;
+        }
+    };
+    const Again = job_define.define(LateCheck.Asked, .{
+        .name = "check_later",
+        .run = Twice.run,
+        .on_conflict = LateCheck.on_conflict,
+    });
+    const Runner = sdk.SDK(.{
+        .operations = &.{},
+        .jobs = &.{Again},
+        .job_owners = &.{"late"},
+    }).jobs;
+    var late: LateCheck = undefined;
+    try late.init(.{
+        .buyer = undefined,
+        .chooses = false,
+    });
+    defer late.deinit();
+
+    try std.testing.expectEqual(1, try Runner.drain(&late.ctx, 8));
+    try std.testing.expectEqual(@as(u32, 1), late.world.calls);
+    try std.testing.expectEqual(@as(u32, 1), late.world.heard);
+    try std.testing.expectEqual(null, try job_queue.next_due(&late.site));
 }

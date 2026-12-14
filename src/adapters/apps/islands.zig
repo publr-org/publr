@@ -7,6 +7,7 @@ const std = @import("std");
 const visitor = @import("visitor.zig");
 const framed = @import("framed.zig");
 const http = @import("../../lib/http.zig");
+const db = @import("../../lib/db.zig");
 const sdk = @import("../../sdk.zig");
 const apps_adapter = @import("../apps.zig");
 const context_module = @import("context.zig");
@@ -109,7 +110,7 @@ fn static_island(
     var built = if (main) build.built_island(app, ctx.arena, key) else null;
 
     // Not built yet (served on demand, or dropped after a change): built on this fetch.
-    if (built == null and main and app.output != null) {
+    if (built == null and main and app.output != null and !db.held(project.connection)) {
         app.built_at = sdk.context.wall_clock_ms(project.io);
 
         if (build.render_island(app, project, found, .always)) |made| {

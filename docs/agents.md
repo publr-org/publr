@@ -44,7 +44,10 @@ admin. An app that needs logic of its own brings a plugin for it.
 
 `publr start` runs the site and the admin in the background (`publr open` opens the admin,
 signed in; `publr ls` says where each site answers). While it runs, every other `publr`
-command is sent to it and takes effect at once: you never restart it.
+command is sent to it and takes effect at once: you never restart it. While a host moves the
+site to a newer release, its pages go on and nothing is written for a moment: a command says
+it waits, then goes on by itself; a call to the API that writes answers `503` with
+`Publr-Held: 1`, nothing of it done, so send the same one again.
 `publr --help` lists Publr's own commands; installed plugins bring namespaces of their own
 (`publr plugin list` names the plugins). `publr <namespace> --help` lists a
 namespace's commands, either kind, and `publr <namespace> <verb> --help` explains one.

@@ -5,6 +5,7 @@
 const std = @import("std");
 const access_model = @import("../../model/access.zig");
 const http = @import("../../lib/http.zig");
+const db = @import("../../lib/db.zig");
 const delivery = @import("delivery.zig");
 const request_hooks = @import("request_hooks.zig");
 const middleware = @import("middleware.zig");
@@ -389,9 +390,10 @@ fn render(
 
     // Not built yet (`.isr`, served on demand, or dropped after a change): built now, on its
     // first visit, as the build builds it, and served as the file. A page that reads what is
-    // open to some readers only, or that fails, is drawn live below.
+    // open to some readers only, or that fails, is drawn live below; so is any while the site
+    // is held and keeps nothing.
     const first_visit = buildable and app.output != null and route.kind != .catch_all and
-        !build.per_reader(app, ctx.arena, full_path);
+        !db.held(project.connection) and !build.per_reader(app, ctx.arena, full_path);
 
     if (first_visit) {
         const params: context_module.Params = .{

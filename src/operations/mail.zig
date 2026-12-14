@@ -52,9 +52,6 @@ pub const Send = struct {
             return ctx.fail(http_operations.not_queued);
         }
 
-        // Never inside a write: what the run wrote so far commits first.
-        try @import("../sdk/job_write.zig").before_outside_call(ctx);
-
         try checked(ctx, in);
 
         const credentials = try filled(ctx, sender, in);
@@ -167,6 +164,9 @@ fn sent(ctx: *Ctx, plugin: []const u8, in: Send.In, credentials: Credentials) Er
     if (builtin.os.tag == .wasi) {
         return error.Unavailable;
     }
+
+    // Never inside a write: what the run wrote so far commits first.
+    try @import("../sdk/job_write.zig").before_outside_call(ctx);
 
     const started = std.Io.Clock.awake.now(ctx.io);
     const result = smtp.send(ctx.io, ctx.arena, .{

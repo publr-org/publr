@@ -10,6 +10,7 @@ const http = @import("http.zig");
 const guards = @import("http_guard.zig");
 const request_log = @import("http_log.zig");
 const public = @import("../publr/operations/http/stream.zig");
+const before_outside_call = @import("../sdk/job_write.zig").before_outside_call;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -96,9 +97,6 @@ pub const Stream = struct {
             return ctx.fail(http.not_queued);
         }
 
-        // Never inside a write: what the run wrote so far commits first.
-        try @import("../sdk/job_write.zig").before_outside_call(ctx);
-
         const Method = std.http.Method;
         const method = std.meta.stringToEnum(Method, in.method) orelse return error.Invalid;
         const uri = std.Uri.parse(in.url) catch return error.Invalid;
@@ -180,6 +178,12 @@ pub const Read = struct {
         }
 
         const open = streams.open[in.handle - 1] orelse return error.NotFound;
+
+        // Waiting for the next piece is an outside call too; one that has arrived is not.
+        if (open.reader.bufferedLen() == 0) {
+            try before_outside_call(ctx);
+        }
+
         const piece = open.reader.peekGreedy(1) catch |err| switch (err) {
             error.EndOfStream => {
                 open.close();
@@ -236,6 +240,9 @@ fn opened(
     std.debug.assert(shown.plugin.len > 0);
 
     const plugin = shown.plugin;
+
+    // Never inside a write: what the run wrote so far commits first.
+    try before_outside_call(ctx);
 
     const open = std.heap.page_allocator.create(Open) catch return error.OutOfMemory;
 
@@ -321,6 +328,8 @@ fn sent(open: *Open, method: std.http.Method, guard: guards.Guard, checked: *gua
 /// What a refused request answered, whole.
 fn rest_of(ctx: *Ctx, open: *Open) Error![]const u8 {
     std.debug.assert(refused_body_bytes_max > 0);
+
+    try before_outside_call(ctx);
 
     const limit: std.Io.Limit = .limited(refused_body_bytes_max);
     const body = open.reader.allocRemaining(ctx.arena, limit) catch |err| {

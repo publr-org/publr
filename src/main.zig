@@ -221,8 +221,8 @@ fn collect_args(init: std.process.Init, storage: *[args_max][]const u8) ![]const
 
 /// The commands that are not operations: `serve`, `build`, `agents`, `agent`, `seed`,
 /// `apps load`, `plugin check`, `plugin sdk`, `plugin prepare`, `site`, `db`, `backups`,
-/// `restore`, the processes `serve` starts beside it, `check-apps` and `check-plugins`. Null
-/// for anything else, which the CLI answers.
+/// `restore`, `hold`, the processes `serve` starts beside it, `check-apps` and
+/// `check-plugins`. Null for anything else, which the CLI answers.
 fn tool(
     init: std.process.Init,
     out: *std.Io.Writer,
@@ -315,6 +315,10 @@ fn tool(
 
         if (std.mem.eql(u8, rest[0], "queue-run")) {
             return try core.queue_worker.run(init, db_path, rest[1..]);
+        }
+
+        if (std.mem.eql(u8, rest[0], core.hold.command)) {
+            return try core.hold.run(init, out, db_path, rest[1..]);
         }
 
         if (std.mem.eql(u8, rest[0], core.pages_run.command)) {

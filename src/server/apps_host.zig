@@ -7,6 +7,7 @@ const routes = @import("routes.zig");
 const apps_adapter = @import("../adapters/apps.zig");
 const sdk = @import("../sdk.zig");
 const build_command = @import("build.zig");
+const db = @import("../lib/db.zig");
 const Index = @import("../lib/deps.zig").Index;
 const identity = @import("../adapters/rest/identity.zig");
 const registry = @import("registry.zig");
@@ -68,6 +69,8 @@ pub const AppsHost = struct {
     pub fn reload(host: *AppsHost) !void {
         std.debug.assert(host.project.connection.transaction_depth == 0);
 
+        // Before anything is let go: the apps could not be built again now.
+        try db.writable(host.project.connection);
         try host.build_interactive();
         try host.check_folder();
         host.close();

@@ -76,8 +76,6 @@ pub const Fetch = struct {
             return ctx.fail(not_queued);
         }
 
-        // Never inside a write: what the run wrote so far commits first.
-        try @import("../sdk/job_write.zig").before_outside_call(ctx);
         try refresh_due(ctx, fetcher, in);
 
         return fetch_as(ctx, fetcher, in, timed.timeout_ms);
@@ -396,6 +394,10 @@ fn send(
     var trace: timed.Trace = .{
         .arena = ctx.arena,
     };
+
+    // Never inside a write: what the run wrote so far commits first.
+    try @import("../sdk/job_write.zig").before_outside_call(ctx);
+
     const started = std.Io.Clock.awake.now(ctx.io);
     // In memory of its own (TLS loads the system's certificates, more than a request
     // holds), within the time limit; the answer is copied into the call's arena.

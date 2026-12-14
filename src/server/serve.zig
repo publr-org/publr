@@ -22,6 +22,7 @@ const site_live = @import("site_live.zig");
 const agent_start = @import("agent_start.zig");
 const update = @import("update.zig");
 const arriving = @import("arriving.zig");
+const held = @import("held.zig");
 
 const port_default: u16 = 8080;
 const browser_port_default: u16 = 8081;
@@ -415,6 +416,7 @@ fn attach(listener: *http.App, project: *routes.Project) void {
     std.debug.assert(project.base.len == 0 or project.base[0] == '/');
 
     listener.user_data = project;
+    listener.around = held.around;
     listener.on_head_too_large = &@import("oversized_head.zig").answer;
     listener.path_base = project.base;
     listener.path_base_exempt = "/_publr/";
@@ -469,6 +471,7 @@ fn project_of(
         .definitions = &application.definitions,
         .languages = &application.languages,
         .limits = &application.limits,
+        .latch = application.latched(),
     };
 }
 
@@ -861,6 +864,11 @@ fn run_loop(
     std.debug.assert(tick_ms > 0);
     std.debug.assert(idle_stop_ms >= 0);
 
+    // Started: from here each request and each look between them is a piece of work of its own.
+    if (project.latch) |latch| {
+        latch.leave();
+    }
+
     var idle: Idle = .{
         .stop_ms = idle_stop_ms,
         .last_ms = sdk.context.wall_clock_ms(project.io),
@@ -887,13 +895,22 @@ fn run_loop(
             listener.engine.stop();
         }
 
+        // Held: what follows writes, or starts what does, and waits until the site is let go.
+        if (!held.begin_between(project)) {
+            continue;
+        }
+        defer held.end_between(project);
+
         if (beside.worker) |keeper| {
             keeper.tick(sdk.context.wall_clock_ms(project.io));
         }
 
-        // Pages a change dropped are written by the builder beside the server, never here.
+        // Pages a change dropped are written by the builder beside the server, never here;
+        // one started while the site is about to be held would only wait.
         if (beside.builder) |builder| {
-            builder.tick(project.connection, sdk.context.wall_clock_ms(project.io));
+            if (!held.is_asked(project)) {
+                builder.tick(project.connection, sdk.context.wall_clock_ms(project.io));
+            }
         }
 
         if (plugins.changed()) {

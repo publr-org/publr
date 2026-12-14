@@ -190,10 +190,32 @@ pub fn publr_undo(env: *wasm.Env) callconv(.c) void {
     std.debug.assert(ctx.job.len > 0);
     std.debug.assert(invocation.loaded.name().len > 0);
 
+    // Before its last run only a conflict undoes, and a module made before `publr_again` was
+    // there does it for one that is tried again too: nothing that follows is kept then.
+    const again = write.conflict_again(ctx);
+
     write.undo(ctx) catch |err| {
         log_line(invocation, .warn, "the failed run's writes could not be undone");
         ctx.event_refusal = ctx.event_refusal orelse err;
     };
+
+    if (again) {
+        write.failed = false;
+        ctx.db.changed_while_off = true;
+    }
+}
+
+/// Whether a run ending in `Conflict` now is tried again (1), so its `on_conflict` does not
+/// hear of it yet; 0 when the conflict ends it.
+pub fn publr_again(env: *wasm.Env) callconv(.c) u32 {
+    const invocation = invocation_of(env) orelse return 0;
+    const ctx = invocation.ctx;
+    const write = ctx.job_write orelse return 0;
+
+    std.debug.assert(ctx.job.len > 0);
+    std.debug.assert(invocation.loaded.name().len > 0);
+
+    return @intFromBool(write.conflict_again(ctx));
 }
 
 /// A line with its level: `ctx.log(.warn, ...)`.

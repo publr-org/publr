@@ -55,7 +55,8 @@ pub const Channel = struct {
         const payload = try std.json.Stringify.valueAlloc(arena, Envelope{
             .args = args,
         }, .{});
-        const body = try operator.post(channel.io, arena, channel.session, "/_publr/cli", payload);
+        const session = channel.session;
+        const body = try operator.post_waiting(channel.io, arena, session, "/_publr/cli", payload);
         const answer = try std.json.parseFromSliceLeaky(Answer, channel.arena, body, .{
             .ignore_unknown_fields = true,
         });
@@ -94,26 +95,42 @@ pub const Channel = struct {
         };
         defer client.deinit();
 
-        const result = try client.fetch(.{
-            .location = .{
-                .url = url,
-            },
-            .method = .POST,
-            .payload = payload,
-            .keep_alive = false,
-            .headers = .{
-                .content_type = .{
-                    .override = "application/json",
-                },
-            },
-            .extra_headers = &.{.{
-                .name = "Authorization",
-                .value = bearer,
-            }},
-            .response_writer = &body.writer,
-        });
+        var status: std.http.Status = .service_unavailable;
+        var tries: u32 = 0;
 
-        if (result.status != .ok) {
+        // A held site did nothing of the command: it is sent again until the site goes on.
+        while (tries < operator.held_tries_max) : (tries += 1) {
+            body.clearRetainingCapacity();
+
+            const result = try client.fetch(.{
+                .location = .{
+                    .url = url,
+                },
+                .method = .POST,
+                .payload = payload,
+                .keep_alive = false,
+                .headers = .{
+                    .content_type = .{
+                        .override = "application/json",
+                    },
+                },
+                .extra_headers = &.{.{
+                    .name = "Authorization",
+                    .value = bearer,
+                }},
+                .response_writer = &body.writer,
+            });
+
+            status = result.status;
+
+            if (status != .service_unavailable) {
+                break;
+            }
+
+            try channel.io.sleep(.fromMilliseconds(operator.held_pause_ms), .awake);
+        }
+
+        if (status != .ok) {
             return .{
                 .code = 1,
                 .out = "",
