@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.11.0 (2026-12-14)
+
 ### `call:update.rollback`
 
 Gone, with `previous` in what `update.status` answers and the Go back button in Settings ›
