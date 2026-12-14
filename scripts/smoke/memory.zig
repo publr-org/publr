@@ -7,11 +7,12 @@ const std = @import("std");
 const builtin = @import("builtin");
 const smoke = @import("../smoke.zig");
 
-/// The fixture site holds 22 MiB, and 41 with the smallest of those buffers (the password
-/// scratch, 19 MiB) written: between the two, with room for a machine of larger pages.
-const idle_mib_max: u64 = 32;
-/// The most it ever held, the start included: 24 MiB.
-const peak_mib_max: u64 = 32;
+/// The fixture site holds 22 MiB on macOS and 14 on Linux, and 19 more with the smallest of
+/// those buffers (the password scratch) written: between the two, with room for a machine of
+/// larger pages.
+const idle_mib_max: u64 = if (builtin.os.tag == .linux) 24 else 32;
+/// The most it ever held, the start included: 24 MiB on macOS, 14 on Linux.
+const peak_mib_max: u64 = idle_mib_max;
 
 const Held = struct {
     idle_bytes: u64,
@@ -46,6 +47,8 @@ pub fn expect_small(
     try smoke.expect_contains(init, binary, dir, &add, "\"name\": \"greeter\"");
     try smoke.expect_contains(init, binary, dir, &enable, "\"enabled\": true");
 
+    try without_huge_pages();
+
     var child = try std.process.spawn(init.io, .{
         .argv = &.{ binary, "serve", "--port", "8097" },
         .cwd = .{
@@ -71,6 +74,25 @@ pub fn expect_small(
             held.peak_bytes >> 20,
             peak_mib_max,
         });
+        return error.SmokeFailed;
+    }
+}
+
+/// The processes started from here on get no huge pages (Linux). With them, one byte written
+/// to a reserved buffer counts 2 MiB, so the size says how the machine is set, not what Publr
+/// wrote.
+fn without_huge_pages() !void {
+    if (builtin.os.tag != .linux) {
+        return;
+    }
+
+    const option = @backingInt(std.os.linux.PR.SET_THP_DISABLE);
+
+    std.debug.assert(option == 41);
+
+    const answer = std.os.linux.prctl(option, 1, 0, 0, 0);
+
+    if (std.os.linux.errno(answer) != .SUCCESS) {
         return error.SmokeFailed;
     }
 }
@@ -117,7 +139,7 @@ fn held_on_macos(pid: std.process.Child.Id) !Held {
 fn held_on_linux(init: std.process.Init, pid: std.process.Child.Id) !Held {
     const arena = init.arena.allocator();
     const path = try std.fmt.allocPrint(arena, "/proc/{d}/status", .{pid});
-    const status = try std.Io.Dir.cwd().readFileAlloc(init.io, path, arena, .limited(64 << 10));
+    const status = try proc_text(init, path);
     const peak = try field_bytes(status, "VmHWM:");
     const of_files = try field_bytes(status, "RssFile:");
 
@@ -127,6 +149,25 @@ fn held_on_linux(init: std.process.Init, pid: std.process.Child.Id) !Held {
         .idle_bytes = try field_bytes(status, "RssAnon:"),
         .peak_bytes = peak - of_files,
     };
+}
+
+/// A file of `/proc`, which says its size is 0: read as a stream to its end, since a read that
+/// trusts the size answers nothing.
+fn proc_text(init: std.process.Init, path: []const u8) ![]const u8 {
+    std.debug.assert(std.mem.startsWith(u8, path, "/proc/"));
+
+    const file = try std.Io.Dir.cwd().openFile(init.io, path, .{});
+    defer file.close(init.io);
+
+    var buffer: [4096]u8 = undefined;
+    var reader = file.readerStreaming(init.io, &buffer);
+    const text = try reader.interface.allocRemaining(init.arena.allocator(), .limited(64 << 10));
+
+    if (text.len == 0) {
+        return error.SmokeFailed;
+    }
+
+    return text;
 }
 
 /// A line of `/proc/<pid>/status`: "RssAnon:      1234 kB".
