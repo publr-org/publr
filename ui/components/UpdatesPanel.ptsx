@@ -159,7 +159,13 @@ const call = (operation: string, _method: string, body?: unknown): Promise<any> 
  * moment, which only means asking again. */
 export const refresh = async () => {
   try {
-    settle(await call("status", "GET"));
+    const found = (await call("status", "GET")) as Found;
+    // Another release answers: the page is the old one's, so it is loaded again.
+    if (state.busy && found.version !== state.version) {
+      window.location.reload();
+      return;
+    }
+    settle(found);
   } catch (error) {
     // No answer while the server restarts: the next refresh finds it. One that answers and
     // refuses is the new release, which knows this page by nothing yet: loaded again.

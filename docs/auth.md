@@ -48,7 +48,11 @@ belong in plugins, not the core.
 
 Browser requests that change something must come from the same origin and
 carry a per-session CSRF token; requests without a browser cookie (the CLI,
-a device's token) are unaffected.
+a device's token) are unaffected. The tokens are signed with a key kept beside the database
+(`<db>.signing`, mode 0600, made at the first start), so a page opened before a restart or an
+update still saves after it. The key signs preview links and the toolbar's passes too. It is not
+in the site's backups or clones, and a branch has its own. Delete the file while the server is
+stopped, and every page open then has to be loaded again.
 
 A project has one set of accounts and one session for the admin and every app. When an
 app answers on a subdomain ([Apps](apps.md#where-an-app-answers)), the session cookie is

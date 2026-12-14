@@ -135,10 +135,15 @@ pub const Server = struct {
         // first): a command that signs nobody in spends no hash on it.
         try server.auth.init(process.gpa, process.io, .{
             .dummy_on_first_use = true,
+            // The browser build has one page, which a restart takes with it.
+            .secret = if (builtin.os.tag == .wasi)
+                null
+            else
+                @import("server/signing_key.zig").of(process.io, db_path),
         });
         errdefer server.auth.deinit();
 
-        // Keyed like the sign-in throttle: from the process's own secret.
+        // Keyed like the sign-in throttle: from the same secret.
         server.limits = .{};
         @memcpy(&server.limits.secret, server.auth.secret[0..server.limits.secret.len]);
 

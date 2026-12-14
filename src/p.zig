@@ -44,6 +44,7 @@ pub const plugin_sdk = if (host) @import("server/plugin_sdk.zig") else void;
 pub const plugin_build = if (host) @import("server/plugin_build.zig") else void;
 pub const plugin_check = if (host) @import("server/plugin_build/check.zig") else void;
 pub const operator = if (host) @import("server/operator.zig") else void;
+pub const signing_key = if (host) @import("server/signing_key.zig") else void;
 pub const database = if (host) @import("server/database.zig") else void;
 pub const bundle = if (host) @import("server/bundle.zig") else void;
 pub const site_check = if (host) @import("server/site_check.zig") else void;

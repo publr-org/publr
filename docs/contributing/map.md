@@ -336,6 +336,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `server/apps_watch.zig` | 110 | The apps folder watched while `serve` runs: a change loads the apps again once it holds still |
 | `server/apps_load.zig` | 126 | `publr apps load` and `/_publr/apps/load`: the apps swapped into the running server, or checked here |
 | `server/operator.zig` | 304 | While `serve` runs: its session beside the database, the CLI sending it commands (`/_publr/cli`), and running a command there or here (`Commands`) |
+| `server/signing_key.zig` | 168 | The key forms and preview links are signed with, kept beside the database so an open page outlives a restart |
 | `server/plugin_build.zig` | 365 | `publr plugin prepare` and `plugin check --file`: a plugin's build around a compiler outside the binary, its source checked, its manifest read from the module in the sandbox and written in |
 | `server/plugin_routes.zig` | 191 | Compiled-in plugins' routes, registered before the core's and refused when a prefix covers a core route; the sender's context, a plugin's own sign-in |
 | `server/plugin_states.zig` | 90 | Every compiled-in plugin's `State`, made when the server opens the project, freed when it closes |
