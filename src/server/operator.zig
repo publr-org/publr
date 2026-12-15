@@ -420,6 +420,13 @@ pub const Commands = struct {
             return code;
         }
 
+        // Help never opens the site: opening may back it up and move it to this release.
+        if (commands.local == null) {
+            if (try cli.CLI(registry.SDK).own_help(args, out)) |code| {
+                return code;
+            }
+        }
+
         // Only a command that changes something makes a site where there is none.
         if (commands.local == null and !server.exists(commands.init.io, commands.db_path)) {
             const arena = commands.init.arena.allocator();

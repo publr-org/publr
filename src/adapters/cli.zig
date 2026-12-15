@@ -340,6 +340,61 @@ pub fn CLI(comptime SDK: type) type {
             return 0;
         }
 
+        /// The binary's own help, answered without the site: `--help`, `--commands`, a
+        /// namespace's or a core command's `--help`. Opening a site may back it up and move it
+        /// to this release, which reading help must never do. Null for anything else (an
+        /// installed plugin's command, whose help only its site knows).
+        pub fn own_help(args: []const []const u8, out: *std.Io.Writer) Error!?u8 {
+            @setEvalBranchQuota(100_000);
+
+            std.debug.assert(args.len > 0);
+
+            const command = switch (command_words.front(args)) {
+                .help => {
+                    try print_help(out);
+                    return 0;
+                },
+                .commands => {
+                    @import("cli/commands.zig").print(SDK, null, out) catch
+                        return error.WriteFailed;
+                    return 0;
+                },
+                .unknown_flag => return null,
+                .command => |found| found,
+            };
+            const asked = args[command.at..];
+
+            if (asked.len < 2 or !is_help_flag(asked[asked.len - 1])) {
+                return null;
+            }
+
+            const dotless = std.mem.indexOfScalar(u8, asked[0], '.') == null;
+
+            if (dotless and asked.len == 2 and namespace_known(asked[0])) {
+                try print_namespace_help(asked[0], out);
+                return 0;
+            }
+
+            var buffer: [256]u8 = undefined;
+            var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+            // Dropped error: a name too long to be one is no core command's.
+            const name = operation_name(fixed.allocator(), asked) catch return null;
+            const rest = asked[@min(asked.len, operation_name_args(asked))..];
+
+            if (rest.len != 1 or !command_words.operation_name_valid(name)) {
+                return null;
+            }
+
+            inline for (SDK.operations) |Operation| {
+                if (std.mem.eql(u8, Operation.name, name)) {
+                    try help.command(Operation, out);
+                    return 0;
+                }
+            }
+
+            return null;
+        }
+
         /// A command where there is no database: the binary's own docs answer as they do on
         /// a site (`--help`, `--commands`, `find`, a namespace's or a command's `--help`, its
         /// plugins' aside), and null for a write, which makes the site. Anything else makes no
@@ -1737,6 +1792,25 @@ test "words that cannot name an operation are unknown commands, never a crash" {
     }
 
     try std.testing.expect(std.mem.indexOf(u8, error_buffer[0..], "publr") != null);
+}
+
+test "the binary's own help answers without the site; anything else needs it" {
+    const heartbeat = @import("../operations/heartbeat.zig");
+    const Command = CLI(sdk.SDK(.{
+        .operations = &heartbeat.operations,
+    }));
+    var output_buffer: [16 << 10]u8 = undefined;
+    var output: std.Io.Writer = .fixed(&output_buffer);
+
+    try std.testing.expectEqual(
+        @as(?u8, 0),
+        try Command.own_help(&.{ "--as-admin", "heartbeat", "check", "--help" }, &output),
+    );
+    try std.testing.expect(std.mem.indexOf(u8, output.buffered(), "Usage:") != null);
+    try std.testing.expectEqual(@as(?u8, 0), try Command.own_help(&.{"--help"}, &output));
+    try std.testing.expectEqual(null, try Command.own_help(&.{ "heartbeat", "check" }, &output));
+    // An installed plugin's command: only its site knows it.
+    try std.testing.expectEqual(null, try Command.own_help(&.{ "shelf", "stock", "-h" }, &output));
 }
 
 test "without a site: docs answer, a write makes one, anything else is refused" {

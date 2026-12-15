@@ -326,11 +326,21 @@ fn files_of(
 
         if (files.find(all.items, path) == null) {
             const kept = files.keep(io, arena, copy.folder, path, copy.blobs) catch |err| {
-                if (err == error.FileNotFound) {
-                    continue;
+                if (err != error.FileNotFound) {
+                    return err;
                 }
 
-                return err;
+                // A copy that keeps no modules (a clone's base) names them all the same: a
+                // module is called by the hash of its bytes, the hash its file is kept by, so
+                // the plugin reads the same here as where its modules are.
+                if (is_module_hash(hash)) {
+                    try all.append(arena, .{
+                        .path = path,
+                        .hash = try arena.dupe(u8, hash),
+                    });
+                }
+
+                continue;
             };
 
             try all.append(arena, kept);
@@ -338,6 +348,24 @@ fn files_of(
     }
 
     return all.items;
+}
+
+/// Whether `hash` is a module's name as the plugins' host gives it: its bytes' sha256, in
+/// lower-case hex, the same as `files.hash_of`.
+fn is_module_hash(hash: []const u8) bool {
+    std.debug.assert(files.hash_len == 64);
+
+    if (hash.len != files.hash_len) {
+        return false;
+    }
+
+    for (hash) |char| {
+        if (!std.ascii.isDigit(char) and !(char >= 'a' and char <= 'f')) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /// Where a unit's files are, from its copy's folder; null when it holds none.
@@ -463,4 +491,14 @@ test "a unit is a kind and a key, never a path out of its place" {
     try std.testing.expect(Unit.parse("app:a/b") == null);
     try std.testing.expect(Unit.parse("file:data/publr.db") == null);
     try std.testing.expect(Unit.parse("file:publr.zon") != null);
+}
+
+test "a module is named by the sha256 of its bytes, as its file is kept" {
+    const bytes = "\x00asm\x01\x00\x00\x00";
+    const hash = files.hash_of(bytes);
+    const upper: [64]u8 = @splat('A');
+
+    try std.testing.expect(is_module_hash(&hash));
+    try std.testing.expect(!is_module_hash("ab"));
+    try std.testing.expect(!is_module_hash(&upper));
 }
