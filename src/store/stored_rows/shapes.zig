@@ -31,7 +31,47 @@ pub const Table = struct {
     /// holds of the unit stays as it is (a file's `media` row, put by a caller that knows
     /// nothing of files). Named, even empty, it is replaced as any other.
     kept_unless_named: bool = false,
+    /// Columns whose value follows from another of the row (a plugin's manifest from its
+    /// module's hash): never read or compared, so a unit stays small; a put that does not
+    /// give one takes it from a row of the table with the same source.
+    follows: []const Follows = &.{},
 };
+
+/// A column whose value follows from another: the same source, the same value.
+pub const Follows = struct {
+    column: []const u8,
+    from: []const u8,
+};
+
+/// An installed plugin's manifests: each is its module's (the module named by that hash
+/// holds it), hundreds of kilobytes for a large plugin.
+const plugin_manifests = [_]Follows{
+    .{
+        .column = "manifest",
+        .from = "hash",
+    },
+    .{
+        .column = "next_manifest",
+        .from = "next_hash",
+    },
+    .{
+        .column = "previous_manifest",
+        .from = "previous_hash",
+    },
+};
+
+/// Whether `column` of `table` follows from another.
+pub fn follows(table: Table, column: []const u8) ?Follows {
+    std.debug.assert(column.len > 0);
+
+    for (table.follows) |one| {
+        if (std.mem.eql(u8, one.column, column)) {
+            return one;
+        }
+    }
+
+    return null;
+}
 
 pub const Shape = struct {
     own: Table,
@@ -153,6 +193,7 @@ pub fn shape_of(kind: Kind) Shape {
             .own = .{
                 .name = "sandboxed_plugins",
                 .key = "name",
+                .follows = &plugin_manifests,
             },
             .conflict = "name",
         },

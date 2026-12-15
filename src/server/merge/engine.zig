@@ -13,6 +13,7 @@ const labels = @import("labels.zig");
 const merge = @import("three_way.zig");
 const State = @import("state.zig").State;
 const Json = @import("../../publr/operation.zig").Json;
+const manifests = @import("manifests.zig");
 
 const Ctx = publr.Ctx;
 const Unit = units.Unit;
@@ -38,15 +39,20 @@ const Putting = struct {
         unit: Unit,
         state: []const u8,
         before: []const u8,
+        modules: Modules,
     ) !void {
         std.debug.assert(unit.has_rows());
 
         const list = if (unit.is_content()) &putting.content else &putting.structure;
+        const rows = if (unit.kind == .plugin)
+            try plugin_rows_of(arena, working, state, before, modules)
+        else
+            try rows_of(arena, working, state);
 
         try list.append(arena, .{
             .kind = @tagName(unit.kind),
             .id = try arena.dupe(u8, try id_of(working, unit, state, before)),
-            .rows = try rows_of(arena, working, state),
+            .rows = rows,
         });
     }
 
@@ -89,6 +95,47 @@ fn rows_of(arena: std.mem.Allocator, working: std.mem.Allocator, state: []const 
     std.debug.assert(rows == null or rows.? == .object);
 
     return Json.from_tree(arena, rows orelse return Json.object);
+}
+
+/// Where the merge put the plugins' modules: the copy's folder.
+const Modules = struct {
+    io: std.Io,
+    folder: []const u8,
+};
+
+/// An installed plugin's rows as `rows_of` reads them, with the manifest of each module this
+/// copy has never had (`manifests.supply`): a state holds none.
+fn plugin_rows_of(
+    arena: std.mem.Allocator,
+    working: std.mem.Allocator,
+    state: []const u8,
+    before: []const u8,
+    modules: Modules,
+) !Json {
+    std.debug.assert(state.len == 0 or state[0] == '{');
+    std.debug.assert(modules.folder.len > 0);
+
+    if (state.len == 0) {
+        return Json.object;
+    }
+
+    var rows = try rows_in(working, state) orelse return Json.object;
+    const was_rows = if (before.len > 0) try rows_in(working, before) else null;
+    const before_rows = if (was_rows) |value| value.object else null;
+
+    try manifests.supply(modules.io, working, modules.folder, &rows.object, before_rows);
+
+    return Json.from_tree(arena, rows);
+}
+
+/// The rows of a unit's state, null when it has none.
+fn rows_in(working: std.mem.Allocator, state: []const u8) !?std.json.Value {
+    std.debug.assert(state.len > 0);
+
+    // JSON at the edge: the unit's canonical state, as merge keeps it in `merge_states`.
+    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, working, state, .{});
+
+    return if (parsed == .object) parsed.object.get("rows") else null;
 }
 
 /// The id `project.put` knows a unit by: its key, but a type's and a taxonomy's (kept here
@@ -345,7 +392,10 @@ pub const Plan = struct {
             }
 
             if (unit.has_rows()) {
-                try putting.add(arena, here.transient(), unit, state, try load(here, before));
+                try putting.add(arena, here.transient(), unit, state, try load(here, before), .{
+                    .io = publr.Host.io(here.ctx),
+                    .folder = here.copy().folder,
+                });
                 try putting.items.append(arena, @intCast(items.items.len));
             }
 

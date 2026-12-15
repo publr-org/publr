@@ -117,6 +117,9 @@ fn given_value(
         try out.appendSlice(arena, "?1");
     } else if (scoped) {
         try out.appendSlice(arena, "?2");
+    } else if (shapes.follows(table, column.name)) |follow| {
+        std.debug.assert(use == .insert);
+        try followed_value(arena, out, table, follow);
     } else if (column.blob) {
         const wrap: []const u8 = if (use == .insert) "unhex" else "upper";
 
@@ -124,6 +127,36 @@ fn given_value(
     } else {
         try out.print(arena, "json_extract(value, '$.\"{s}\"')", .{column.name});
     }
+}
+
+/// A column that follows from another: the value given, else the one a row of the table
+/// already holds for the same source, in any of the table's columns that follow.
+fn followed_value(
+    arena: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    table: Table,
+    follow: shapes.Follows,
+) Error!void {
+    std.debug.assert(follow.column.len > 0 and follow.from.len > 0);
+    std.debug.assert(table.follows.len > 0);
+
+    try out.print(arena, "COALESCE(json_extract(value, '$.\"{s}\"'), (SELECT kept FROM (", .{
+        follow.column,
+    });
+
+    for (table.follows, 0..) |each, index| {
+        const separator: []const u8 = if (index > 0) " UNION ALL " else "";
+
+        try out.print(arena, "{s}SELECT \"{s}\" AS kept, \"{s}\" AS source FROM \"{s}\"", .{
+            separator,
+            each.column,
+            each.from,
+            table.name,
+        });
+    }
+
+    try out.print(arena, ") WHERE source = json_extract(value, '$.\"{s}\"') " ++
+        "AND kept IS NOT NULL LIMIT 1))", .{follow.from});
 }
 
 /// The given rows as `canonical_stored` would read them once written.
@@ -144,8 +177,12 @@ pub fn canonical_given(
     const columns = try columns_of(connection, arena, table.name);
     var fields: std.ArrayList(u8) = .empty;
 
-    for (columns, 0..) |column, index| {
-        const separator: []const u8 = if (index > 0) ", " else "";
+    for (columns) |column| {
+        if (shapes.follows(table, column.name) != null) {
+            continue;
+        }
+
+        const separator: []const u8 = if (fields.items.len > 0) ", " else "";
 
         try fields.print(arena, "{s}'{s}', ", .{ separator, column.name });
         try given_value(arena, &fields, table, column, .compare);
@@ -170,8 +207,12 @@ pub fn canonical_stored(
     const columns = try columns_of(connection, arena, table.name);
     var fields: std.ArrayList(u8) = .empty;
 
-    for (columns, 0..) |column, index| {
-        const separator: []const u8 = if (index > 0) ", " else "";
+    for (columns) |column| {
+        if (shapes.follows(table, column.name) != null) {
+            continue;
+        }
+
+        const separator: []const u8 = if (fields.items.len > 0) ", " else "";
 
         if (column.blob) {
             try fields.print(arena, "{s}'{s}', CASE WHEN \"{s}\" IS NULL THEN NULL " ++

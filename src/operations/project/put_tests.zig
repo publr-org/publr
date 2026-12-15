@@ -264,7 +264,17 @@ test "project.put puts every kind with its id: removed, back, and unchanged when
     try std.testing.expect(has(raised, "internal:shelf/bin"));
     try round_trip(&admin, .internal, "i1");
     try std.testing.expectEqualStrings("added", try put_one(&admin, .plugin, "shelf", plugin));
-    try round_trip(&admin, .plugin, "shelf");
+
+    // Its manifest follows from its module: never read, kept by a put that leaves it out.
+    const kept = try admin.arena.dupe(u8, try rows_of(&admin, .plugin, "shelf"));
+
+    try std.testing.expect(std.mem.indexOf(u8, kept, "manifest") == null);
+    try std.testing.expectEqualStrings("unchanged", try put_one(&admin, .plugin, "shelf", kept));
+    try std.testing.expectEqualStrings("removed", try put_one(&admin, .plugin, "shelf", "{}"));
+    // Gone, its module's manifest must come with it.
+    try std.testing.expectError(error.Sqlite, put_one(&admin, .plugin, "shelf", kept));
+    try std.testing.expectEqualStrings("added", try put_one(&admin, .plugin, "shelf", plugin));
+    try std.testing.expectEqualStrings(kept, try rows_of(&admin, .plugin, "shelf"));
     try std.testing.expectError(error.Denied, put_one(&editor, .plugin, "shelf", "{}"));
 }
 

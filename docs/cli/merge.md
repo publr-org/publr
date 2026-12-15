@@ -79,4 +79,7 @@ conflict settled), `merge.capture` (units as they are now, or as last committed)
 change). `merge.write` records nothing: a plugin keeping the site's history hooks it, `after`
 to record what each unit was and became, and `before` to hold it (setting `held`: nothing is
 written, and the accept answers `held`). Unit states are kept once by hash (`merge_states`),
-files by the hash of their bytes in `data/merge/files/`.
+files by the hash of their bytes in `data/merge/files/`. An installed plugin's unit is its row
+without its manifests, which follow from the modules its hashes name: a merge compares and
+shows its version, module and settings, and writing a module this copy never had takes the
+manifest from that module.
