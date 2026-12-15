@@ -81,6 +81,7 @@ pub fn check(
             .where = try std.fmt.allocPrint(arena, "{s}:{s}", .{ item.app, item.place }),
             .file = item.template,
             .why = item.why,
+            .visit = item.visit,
         });
     }
 
@@ -242,7 +243,7 @@ fn per_visitor(app: *App, project: *const routes.Project) !u32 {
             drawn += 1;
         } else |err| switch (err) {
             error.Redirect, error.EntryNotFound => drawn += 1,
-            else => try build.leave_undrawn(app, "", island.template, err),
+            else => try build.leave_island_undrawn(app, island, err),
         }
     }
 

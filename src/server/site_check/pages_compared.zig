@@ -127,14 +127,14 @@ const only_look: c_int = if (builtin.os.tag == .linux) 0x0100_0000 else 0x20;
 
 extern "c" fn waitid(kind: c_uint, id: c_uint, about: *std.c.siginfo_t, options: c_int) c_int;
 
-const Serving = struct {
+pub const Serving = struct {
     init: std.process.Init,
     child: std.process.Child,
     url: []const u8,
     port: u16,
     name: []const u8,
 
-    fn start(init: std.process.Init, side: Side, port: u16) !Serving {
+    pub fn start(init: std.process.Init, side: Side, port: u16) !Serving {
         std.debug.assert(side.binary.len > 0);
 
         try silence(side.database);
@@ -178,7 +178,7 @@ const Serving = struct {
     }
 
     /// Waits until it answers.
-    fn ready(serving: *Serving) !void {
+    pub fn ready(serving: *Serving) !void {
         std.debug.assert(serving.port > 0);
 
         const io = serving.init.io;
@@ -224,7 +224,7 @@ const Serving = struct {
         return asked == 0 and @backingInt(about.signo) != 0;
     }
 
-    fn stop(serving: *Serving) void {
+    pub fn stop(serving: *Serving) void {
         std.debug.assert(serving.port > 0);
 
         serving.child.kill(serving.init.io);
@@ -233,7 +233,7 @@ const Serving = struct {
 };
 
 /// Two ports nothing here listens on now; both held until both are known, so they differ.
-fn free_ports(io: std.Io) ![2]u16 {
+pub fn free_ports(io: std.Io) ![2]u16 {
     const any = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
     var first = try any.listen(io, .{});
     defer first.deinit(io);

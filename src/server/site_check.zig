@@ -16,6 +16,7 @@ const opened = @import("site_check/opened.zig");
 const earlier_release = @import("site_check/earlier.zig");
 const site_fits = @import("site_fits.zig");
 const pages_compared = @import("site_check/pages_compared.zig");
+const asked = @import("site_check/asked.zig");
 const compare = @import("../site_tests/compare.zig");
 const report_page = @import("../site_tests/report.zig");
 const plugin_refit = @import("plugin_refit.zig");
@@ -273,7 +274,8 @@ fn checked_copy(
         .folder = try folder_of(arena, io, root),
     };
     // The release the site runs first, while the copy is as that release left the site.
-    const before = if (flags.against.len > 0) try here.before(flags.against) else null;
+    const looked = if (flags.against.len > 0) try here.before(flags.against) else null;
+    var before = if (looked) |earlier| earlier.found else null;
 
     var prepared = here;
 
@@ -291,6 +293,21 @@ fn checked_copy(
         try with_moved_plugins(prepared, opened_copy, broken)
     else
         opened_copy;
+
+    // A release before 0.11 drew no page for the check: the ones this one cannot draw are
+    // asked of it as a visitor would.
+    if (looked) |earlier| {
+        if (!earlier.pages) {
+            before = try check.with(arena, earlier.found, try here.asked_of(
+                site,
+                db_path,
+                flags.against,
+                earlier.found.publr,
+                found.problems,
+            ));
+        }
+    }
+
     var answer = try check.compared(arena, found, before);
 
     if (flags.prepare) {
@@ -395,6 +412,13 @@ fn folder_of(arena: std.mem.Allocator, io: std.Io, root: []const u8) ![]const u8
     return if (server.exists(io, apart)) apart else try std.fs.path.join(arena, &.{ root, "data" });
 }
 
+/// What the release the site runs found on a copy.
+const Before = struct {
+    found: check.Found,
+    /// Whether it drew the pages itself; one before 0.11 only says which plugins did not load.
+    pages: bool,
+};
+
 const Copy = struct {
     init: std.process.Init,
     root: []const u8,
@@ -403,12 +427,53 @@ const Copy = struct {
     /// Plugin modules built for the release looking; empty for none.
     modules: []const u8 = "",
 
-    /// What the release the site runs finds on the copy; null when it has no such check (a
-    /// release before 0.11), or could not say.
-    fn before(here: Copy, binary: []const u8) !?check.Found {
+    /// Those of `problems` that `binary`, a release before 0.11, cannot answer either: it
+    /// serves a copy of its own, beside this one, as the site is now.
+    fn asked_of(
+        here: Copy,
+        site: gate.backup.Site,
+        db_path: [:0]const u8,
+        binary: []const u8,
+        release: []const u8,
+        problems: []const check.Problem,
+    ) ![]const check.Problem {
+        std.debug.assert(binary.len > 0);
+        std.debug.assert(release.len > 0);
+
+        const arena = here.init.arena.allocator();
+        const io = here.init.io;
+        const cwd = std.Io.Dir.cwd();
+        const root = try std.mem.concat(arena, u8, &.{ here.root, "-asked" });
+
+        try cwd.deleteTree(io, root);
+        // Dropped error: said; a copy left behind holds nothing the site lacks.
+        defer cwd.deleteTree(io, root) catch |err| {
+            std.log.warn("removing the copy {s}: {t}", .{ root, err });
+        };
+        try copy(site, arena, db_path, root);
+
+        const databases = [_][]const u8{ root, "data", site.database };
+
+        return asked.broken_there(here.init, .{
+            .binary = try cwd.realPathFileAlloc(io, binary, arena),
+            .database = try std.fs.path.joinZ(arena, &databases),
+            .folder = try folder_of(arena, io, root),
+            .name = try std.fmt.allocPrint(arena, "Publr {s}", .{release}),
+        }, problems);
+    }
+
+    /// What the release the site runs finds on the copy; null when it could not say.
+    fn before(here: Copy, binary: []const u8) !?Before {
         std.debug.assert(binary.len > 0);
 
-        const found = try here.open(binary, "") orelse return here.earlier(binary);
+        const found = try here.open(binary, "") orelse {
+            const said = try here.earlier(binary) orelse return null;
+
+            return .{
+                .found = said,
+                .pages = false,
+            };
+        };
 
         for (found.problems) |problem| {
             // It serves the site now: a copy it cannot open says nothing about the move.
@@ -417,7 +482,10 @@ const Copy = struct {
             }
         }
 
-        return found;
+        return .{
+            .found = found,
+            .pages = true,
+        };
     }
 
     /// What a release with no such check says as it builds the copy's pages.

@@ -126,13 +126,16 @@ every page and island of every app, and draws the pages made per visitor once.
   builds itself has to be built again: `publr upgrade` does it on a computer that has its
   source.
 - **`--against <publr>`**, the release the site runs now, looks at the copy first: what is
-  broken there already is listed apart and stops nothing.
+  broken there already is listed apart and stops nothing. A release from before 0.11 has no
+  check of its own: it serves a copy of the site, and each page and island this one cannot draw
+  is asked of it; one it cannot answer either is broken already. Apps under a subdomain are not
+  asked.
 - **`--with <folder>`** tries work prepared for that release: its `apps/` in place of the
   site's, its `plugins/<name>.wasm` in place of those installed.
 - **`--prepare`** keeps the plugin versions it found in `<data>/updates/plugins/<release>/`,
   which that release takes in as it first starts.
-- **`--json`** prints `{ publr, ok, problems: [{ kind, where, file, why }], already, plugins,
-  prompt }`. It exits 0 when the site can move, 1 when something stops it.
+- **`--json`** prints `{ publr, ok, problems: [{ kind, where, file, why, visit }], already,
+  plugins, prompt }`. It exits 0 when the site can move, 1 when something stops it.
 
 The copy opens in a process of its own, stopped after ten minutes: a release that hangs or
 crashes on a site is an answer too. Nothing in the copy reaches anyone: no email, no webhook,

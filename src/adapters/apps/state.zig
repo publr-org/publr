@@ -32,6 +32,8 @@ pub const Undrawn = struct {
         place: []const u8,
         template: []const u8,
         why: []const u8,
+        /// Where a visitor asks for it, base path included; empty when it is not under one.
+        visit: []const u8 = "",
     };
 
     pub fn add(undrawn: *Undrawn, item: Item) error{OutOfMemory}!void {
@@ -50,6 +52,7 @@ pub const Undrawn = struct {
             .place = try arena.dupe(u8, item.place),
             .template = try arena.dupe(u8, item.template),
             .why = try arena.dupe(u8, item.why),
+            .visit = try arena.dupe(u8, item.visit),
         });
     }
 };

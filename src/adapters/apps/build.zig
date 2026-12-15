@@ -17,6 +17,7 @@ const engine = @import("../../template.zig");
 const context_module = @import("context.zig");
 const languages = @import("languages.zig");
 const model_dimension = @import("../../model/dimension.zig");
+const model_app = @import("../../model/app.zig");
 const Place = model_dimension.Place;
 const pages = @import("pages.zig");
 const markers = @import("markers.zig");
@@ -177,7 +178,7 @@ pub fn build_pages(app: *App, project: *const Project, page_build: Pages) !Summa
                 summary.bytes += rendered.bytes;
                 summary.islands += 1;
             } else |err| {
-                try leave_undrawn(app, "", island.template, err);
+                try leave_island_undrawn(app, island, err);
             }
         }
     }
@@ -257,6 +258,31 @@ fn build_route(
 pub fn leave_undrawn(app: *const App, place: []const u8, template: u32, err: anyerror) !void {
     std.debug.assert(template < app.pages().templates.len);
 
+    return leave_undrawn_at(app, place, place, template, err);
+}
+
+/// A live island that could not be drawn: named by its template, asked for by its key.
+pub fn leave_island_undrawn(app: *const App, island: *const engine.Island, err: anyerror) !void {
+    std.debug.assert(island.key.len > 0);
+    std.debug.assert(island.template < app.pages().templates.len);
+
+    var buffer: [256]u8 = undefined;
+    // Dropped error: a key too long to ask for is asked for nowhere.
+    const path = std.fmt.bufPrint(&buffer, "{s}{s}", .{ islands_prefix, island.key }) catch "";
+
+    return leave_undrawn_at(app, "", path, island.template, err);
+}
+
+/// `path`: where in the app a visitor asks for it; empty for nowhere.
+fn leave_undrawn_at(
+    app: *const App,
+    place: []const u8,
+    path: []const u8,
+    template: u32,
+    err: anyerror,
+) !void {
+    std.debug.assert(template < app.pages().templates.len);
+
     const undrawn = app.options.undrawn orelse return err;
 
     if (err == error.OutOfMemory) {
@@ -265,13 +291,28 @@ pub fn leave_undrawn(app: *const App, place: []const u8, template: u32, err: any
 
     const said = if (app.options.diagnostic) |reason| reason.text() else "";
     const rel = app.pages().templates[template].rel;
+    // Under a subdomain it is asked for by a host name of its own, which a copy served here
+    // has not.
+    const under_path = app.spec.mount == .path and path.len > 0 and path[0] == '/';
+    const base = model_app.base_path(app.spec.mount);
+    var buffer: [1024]u8 = undefined;
+    // Dropped error: an address too long to ask for is asked for nowhere.
+    const joined = std.fmt.bufPrint(&buffer, "{s}{s}", .{ base, path }) catch "";
+    const visit = if (under_path) joined else "";
 
     try undrawn.add(.{
         .app = app.spec.name,
         .place = if (place.len > 0) place else rel,
         .template = rel,
         .why = if (said.len > 0) said else @errorName(err),
+        .visit = visit,
     });
+
+    // What was said belongs to this one: the next to fail without a word of its own must not
+    // carry it.
+    if (app.options.diagnostic) |reason| {
+        reason.len = 0;
+    }
 }
 
 /// What the build is on: the page about to render, one line per route rewritten as it

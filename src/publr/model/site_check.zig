@@ -30,6 +30,9 @@ pub const Problem = struct {
     /// The template or file to change, when it is known.
     file: []const u8 = "",
     why: []const u8,
+    /// Where a visitor asks for a page or a live island, `/shop` or `/_islands/<key>`, when
+    /// it is under a path: what a release with no check of its own is asked for.
+    visit: []const u8 = "",
 };
 
 /// A plugin the release needs in another version: the marketplace's newest that fits.

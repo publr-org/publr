@@ -50,6 +50,7 @@ pub const Problems = struct {
             .where = try arena.dupe(u8, problem.where),
             .file = try arena.dupe(u8, problem.file),
             .why = try arena.dupe(u8, problem.why),
+            .visit = try arena.dupe(u8, problem.visit),
         });
     }
 };
