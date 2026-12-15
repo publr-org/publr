@@ -137,9 +137,23 @@ pub fn menu_of(session: *Session) admin.Error!?admin.render.Node {
     }
 
     return try admin.render.view(session.arena, admin.views.LanguageMenu, .{
-        .back = session.request.path(),
+        .back = try back_of(session),
         .choices = items,
     });
+}
+
+/// The page the menu is on, its query with it: a page addressed by one (an order's `?id=`)
+/// comes back as itself after the choice.
+fn back_of(session: *Session) admin.Error![]const u8 {
+    const request = session.request;
+
+    std.debug.assert(request.path().len > 0);
+
+    if (request.query().len == 0) {
+        return request.path();
+    }
+
+    return try std.fmt.allocPrint(session.arena, "{s}?{s}", .{ request.path(), request.query() });
 }
 
 fn label_of(choices: []const language_operations.Choice, locale: []const u8) []const u8 {
