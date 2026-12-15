@@ -8,6 +8,8 @@ const sdk = @import("../../sdk.zig");
 const depends_on = @import("../plugin/depends_on.zig");
 const contract = @import("../contract.zig");
 const SetProviders = @import("../../operations/provider.zig").Set;
+/// Site output has no choice of providers (every plugin adds its own pieces): never switched.
+const site_contract = @import("../../publr/site.zig").output.contract_name;
 
 /// Switches off, for `ctx`'s site, every provider of a plugin outside `plugin`'s site.
 pub fn keep_to(comptime registry: type, ctx: *sdk.Ctx, plugin: []const u8) sdk.Error!void {
@@ -21,7 +23,9 @@ pub fn keep_to(comptime registry: type, ctx: *sdk.Ctx, plugin: []const u8) sdk.E
     std.debug.assert(site.len >= 1);
 
     for (providers, 0..) |provider, index| {
-        if (listed_contract(providers[0..index], provider.contract)) {
+        if (listed_contract(providers[0..index], provider.contract) or
+            std.mem.eql(u8, provider.contract, site_contract))
+        {
             continue;
         }
 

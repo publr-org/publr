@@ -273,6 +273,9 @@ pub const Compiler = struct {
     /// Static markup accumulated since the last node; flushed as one text node.
     pending: std.ArrayList(u8),
     literal_depth: u32 = 0,
+    /// How many elements whose content is only text (`<title>`, `<textarea>`, `<option>`)
+    /// the markup being read is inside.
+    text_only_depth: u32 = 0,
     pending_space: bool = false,
     /// How deep the markup being read nests, against `nesting_max`.
     depth: u32 = 0,

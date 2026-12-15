@@ -22,7 +22,10 @@ pub fn write_value(compiler: *Compiler, value: Expr) Error!void {
     std.debug.assert(value.index < 1 << 20);
 
     try compiler.push(.{
-        .value = value,
+        .value = .{
+            .index = value.index,
+            .text_only = compiler.text_only_depth > 0,
+        },
     });
 }
 

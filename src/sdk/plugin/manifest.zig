@@ -133,6 +133,7 @@ pub fn site_scripts_of(comptime Plugin: type) []const sandboxed_plugin.SiteScrip
 
         const site_script = @import("../../model/site_script.zig");
         var list: []const sandboxed_plugin.SiteScript = &.{};
+        var budget: u32 = 2_000;
 
         for (plugin_define.get(Plugin, "site_scripts")) |given| {
             const Given = @TypeOf(given);
@@ -146,6 +147,11 @@ pub fn site_scripts_of(comptime Plugin: type) []const sandboxed_plugin.SiteScrip
                 else
                     &.{},
             };
+
+            // Each file is read byte by byte for `</script`: a budget by their lengths, each
+            // at most the 64 KiB a file may hold.
+            budget += 16 * @as(u32, @intCast(@min(made.body.len, site_script.body_bytes_max + 1)));
+            @setEvalBranchQuota(budget);
 
             if (site_script.problem(made)) |why| {
                 @compileError("plugin " ++ Plugin.manifest.name ++ ": site script `" ++

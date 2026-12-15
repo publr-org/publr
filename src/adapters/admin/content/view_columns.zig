@@ -240,6 +240,10 @@ pub const TextOptions = struct {
     zone: []const u8 = "UTC0",
     /// A day has no time to move: shown as the day it is.
     day_only: bool = false,
+    /// The site's currencies (`money.currencies`): how an amount in each is written.
+    currencies: []const model.money.Entry = &.{},
+    /// The language amounts are written in (`site_currencies.language`); empty for English.
+    language: []const u8 = "",
 };
 
 /// A field's value as a cell shows it.
@@ -275,7 +279,7 @@ pub fn text_of(
     }
 
     if (std.mem.eql(u8, kind, "money")) {
-        return money_text(arena, present);
+        return money_text(arena, present, options);
     }
 
     return switch (present) {
@@ -286,8 +290,8 @@ pub fn text_of(
     };
 }
 
-/// `{ "GBP": 850 }` as `8.50 GBP`, several amounts joined.
-fn money_text(arena: std.mem.Allocator, value: Value) Error![]const u8 {
+/// `{ "GBP": 850 }` as `£8.50`, as the site writes money, several amounts joined.
+fn money_text(arena: std.mem.Allocator, value: Value, options: TextOptions) Error![]const u8 {
     std.debug.assert(model.currency.all.len > 0);
 
     if (value != .object) {
@@ -303,31 +307,34 @@ fn money_text(arena: std.mem.Allocator, value: Value) Error![]const u8 {
 
         if (entry.value_ptr.* != .integer) continue;
 
-        const minor = entry.value_ptr.integer;
-        const scale = std.math.pow(i64, 10, currency.digits);
-        const sign: []const u8 = if (minor < 0) "-" else "";
-        const whole = @abs(minor);
+        const declared = declared_entry(options.currencies, currency.code);
+        const written = model.money.written_in(declared, options.language);
+        var buffer: [96]u8 = undefined;
 
         if (!first) out.writer.writeAll(", ") catch return error.OutOfMemory;
         first = false;
 
-        if (currency.digits == 0) {
-            out.writer.print("{s}{d} {s}", .{ sign, whole, currency.code }) catch
-                return error.OutOfMemory;
-        } else {
-            const fraction = whole % @as(u64, @intCast(scale));
-            var digits_buffer: [24]u8 = undefined;
-            const digits = std.fmt.bufPrint(&digits_buffer, "{d}", .{fraction}) catch unreachable;
-            const padding = currency.digits -| @as(u8, @intCast(digits.len));
+        const text = model.money.format(&buffer, entry.value_ptr.integer, written);
 
-            out.writer.print("{s}{d}.", .{ sign, whole / @as(u64, @intCast(scale)) }) catch
-                return error.OutOfMemory;
-            out.writer.splatByteAll('0', padding) catch return error.OutOfMemory;
-            out.writer.print("{s} {s}", .{ digits, currency.code }) catch return error.OutOfMemory;
-        }
+        out.writer.writeAll(text) catch return error.OutOfMemory;
     }
 
     return out.written();
+}
+
+/// The site's entry for `code`, or one with the code only.
+fn declared_entry(listed: []const model.money.Entry, code: []const u8) model.money.Entry {
+    std.debug.assert(code.len > 0);
+
+    for (listed) |entry| {
+        if (std.mem.eql(u8, entry.code, code)) {
+            return entry;
+        }
+    }
+
+    return .{
+        .code = code,
+    };
 }
 
 test "a cell shows a field's value by its kind" {
@@ -344,7 +351,7 @@ test "a cell shows a field's value by its kind" {
         .object = amounts,
     }, .{});
 
-    try std.testing.expectEqualStrings("8.50 GBP", money);
+    try std.testing.expectEqualStrings("£8.50", money);
     try std.testing.expectEqualStrings("Yes", try text_of(arena, "boolean", .{
         .bool = true,
     }, .{}));

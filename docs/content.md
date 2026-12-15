@@ -37,12 +37,21 @@ tables never learn about a kind.
 A **money** field holds an amount per currency, each in minor units of an ISO 4217
 currency: `{ "GBP": 850, "EUR": 990 }` is £8.50 and €9.90. Each amount is its own integer
 value at `price.GBP`, so lists filter and sort by `price.GBP` like any field. The site's
-currencies (the default first) are the only ones a money field takes; until a plugin names
-them, any ISO 4217 code is taken. A plugin names them through the mod `money.currencies`:
-the `currencies` plugin keeps them under Shop settings (General without the shop),
-or `currencies save`. The site says how each is written:
+currencies (the main one first) are the only ones a money field takes; until a plugin names
+them, any ISO 4217 code is taken. A plugin names them through the mod `money.currencies`,
+the same for every plugin: `orders` always names the currency the shop charges in first,
+and `money.main` answers it. It starts as the one the site's main language suggests (`pl`
+PLN, `de` or `fr` EUR, `en-GB` GBP, `en` and any other USD) and is changed under Shop
+settings › Currency (Settings › System › Currency without the shop) or with `orders
+save_currency --currency PLN`. The `currencies`
+plugin charges in nothing: it shows visitors estimates of prices in their own currency.
+A plugin naming a currency may also say how it is written:
 a symbol, a format such as `{symbol}{amount}` or `{amount} {code}`, the decimal separator
-(`.` or `,`) and the thousands one (`,`, `.`, `'`, a space or none). The number of decimals is the currency's own (JPY none, KWD three).
+(`.` or `,`) and the thousands one (`,`, `.`, `'`, a space or none). What it leaves empty,
+and every currency no plugin describes, is written with the currency's sign (else its code)
+and the separators and symbol place of the page's language, else the site's main language:
+`¥12,000` and `€6.50` in English, `6,50 €` in Polish. The number of decimals is the
+currency's own (JPY none, KWD three).
 The admin shows one input per currency, and templates write an amount with
 `money(product.price)`.
 

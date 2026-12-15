@@ -6,6 +6,8 @@ const VM = engine.VM;
 const Value = engine.Value;
 const api = engine.api;
 const property_names = @import("render.zig").property_names;
+const currency_model = @import("../../model/currency.zig");
+const money_model = @import("../../model/money.zig");
 
 pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
     return struct {
@@ -709,7 +711,8 @@ fn option_number(vm: *VM, object: Value, key: []const u8) !?u32 {
 
 /// `money(price)` or `money(price, "EUR")`: the amount `price` holds in the named currency,
 /// else the site's default, else its first, written as the site writes it; "" when it holds
-/// none.
+/// none. Answered as `[text, code, value]` (`["£9.25", "GBP", "9.25"]`): the page's runtime
+/// makes it the text, which a page of markup writes with its value and code on it.
 fn money(vm: *VM, ctx: anytype, args: Value) !Value {
     std.debug.assert(api.JS_IsArray(args));
 
@@ -734,7 +737,25 @@ fn money(vm: *VM, ctx: anytype, args: Value) !Value {
         return vm.string("");
     }
 
-    return vm.string(try ctx.money(amount, currency));
+    const digits: u8 = if (currency_model.find(currency)) |found| found.digits else 2;
+    var value_buffer: [32]u8 = undefined;
+    const parts = [_][]const u8{
+        try ctx.money(amount, currency),
+        currency,
+        money_model.format_minor(&value_buffer, amount, digits),
+    };
+    const answer = try vm.check(api.JS_NewArray(vm.context));
+    errdefer vm.free(answer);
+
+    for (parts, 0..) |part, index| {
+        const item = try vm.string(part);
+
+        if (api.JS_SetPropertyUint32(vm.context, answer, @intCast(index), item) < 0) {
+            return error.JavaScript;
+        }
+    }
+
+    return answer;
 }
 
 /// What a page's script handed over, read as it lies: an object or array walked part by

@@ -121,9 +121,7 @@ fn chosen(ctx: *Ctx, amounts: Amounts, listed: []const model_money.Entry) Error!
 
     return .{
         .amount = amount,
-        .entry = site_currencies.entry_of(listed, code) orelse .{
-            .code = code,
-        },
+        .entry = site_currencies.written(ctx, listed, code),
     };
 }
 
@@ -157,7 +155,8 @@ pub const Main = struct {
         const digits: u8 = if (currency.find(listed[0].code)) |found| found.digits else 2;
         const amount = std.math.powi(i64, 10, digits) catch 1;
 
-        const example_text = model_money.format(&buffer, 1234 * amount, listed[0]);
+        const entry = site_currencies.written(ctx, listed, listed[0].code);
+        const example_text = model_money.format(&buffer, 1234 * amount, entry);
 
         return .{
             .currency = listed[0].code,
@@ -206,7 +205,7 @@ pub const Read = struct {
 
 pub const operations = [_]type{ Text, Texts, Main, Read };
 
-test "money.text writes the amount's currency with its code when the site lists none" {
+test "money.text writes the amount's currency with its sign when the site lists none" {
     const TestSDK = sdk.SDK(.{
         .operations = &operations,
     });
@@ -227,8 +226,43 @@ test "money.text writes the amount's currency with its code when the site lists 
         .amount = .{},
     });
 
-    try std.testing.expectEqualStrings("GBP1,234.56", out.text);
+    try std.testing.expectEqualStrings("£1,234.56", out.text);
     try std.testing.expectEqualStrings("", none.text);
+}
+
+test "money.text writes in the page's language: separators and where the symbol goes" {
+    const TestSDK = sdk.SDK(.{
+        .operations = &operations,
+    });
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var ctx = harness.ctx(.anonymous);
+    ctx.address_code = "pl";
+
+    const euros = try TestSDK.dispatch(&ctx, Text, .{
+        .amount = .{
+            .amounts = &.{.{
+                .currency = "EUR",
+                .minor = 650,
+            }},
+        },
+    });
+    const yen = try TestSDK.dispatch(&ctx, Text, .{
+        .amount = .{
+            .amounts = &.{.{
+                .currency = "JPY",
+                .minor = 12000,
+            }},
+        },
+    });
+
+    try std.testing.expectEqualStrings("6,50" ++ model_money.no_break ++ "€", euros.text);
+    try std.testing.expectEqualStrings(
+        "12" ++ model_money.no_break ++ "000" ++ model_money.no_break ++ "¥",
+        yen.text,
+    );
 }
 
 test "money.text and money.main answer a visitor nobody knows" {
@@ -250,7 +284,7 @@ test "money.text and money.main answer a visitor nobody knows" {
     });
     const main = try TestSDK.dispatch(&ctx, Main, .{});
 
-    try std.testing.expectEqualStrings("GBP9.95", out.text);
+    try std.testing.expectEqualStrings("£9.95", out.text);
     try std.testing.expectEqualStrings("", main.currency);
     // Reading what someone typed stays with signed-in callers.
     try std.testing.expectError(error.Denied, TestSDK.dispatch(&ctx, Read, .{

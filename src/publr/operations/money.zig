@@ -28,8 +28,9 @@ pub const Text = struct {
         \\An amount by currency, in each currency's minor units (`{ "GBP": 1745 }` is
         \\£17.45), written in the site's main currency with its entry: `£1,234.56`,
         \\`1 234,56 zł`, as pages write money. Without the main currency the amount's first
-        \\one is written, with the site's entry or its code. Changes nothing;
-        \\anyone may call it, visitors included.
+        \\one is written. A currency no plugin describes is written with its sign (else its
+        \\code) and the separators of the page's language, else the site's: `¥12,000`, or
+        \\`6,50 €` on a Polish site. Changes nothing; anyone may call it, visitors included.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {
@@ -48,7 +49,7 @@ pub const Text = struct {
         },
     };
     pub const example_out: Out = .{
-        .text = "GBP1,234.56",
+        .text = "£1,234.56",
     };
     pub const field_docs: operation.Docs(In) = .{
         .amount = "By ISO 4217 code, in minor units: `{ \"GBP\": 1745, \"EUR\": 2000 }`",
@@ -86,7 +87,7 @@ pub const Texts = struct {
         }},
     };
     pub const example_out: Out = .{
-        .texts = &.{"GBP1,234.56"},
+        .texts = &.{"£1,234.56"},
     };
     pub const field_docs: operation.Docs(In) = .{
         .amounts = "Each by ISO 4217 code, in minor units: `{ \"GBP\": 1745 }`; at most 200",

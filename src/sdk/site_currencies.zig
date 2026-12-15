@@ -83,6 +83,45 @@ fn copied(memory: std.mem.Allocator, entry: Entry) error{OutOfMemory}!Entry {
     };
 }
 
+/// `code` as the site writes it, ready for `model.money.format`: the site's entry for it
+/// when a plugin lists one, what that leaves empty (and any currency nobody lists) filled
+/// the way the call's language writes money (`language`).
+pub fn written(ctx: *Ctx, listed: []const Entry, code: []const u8) Entry {
+    std.debug.assert(listed.len <= currencies_max);
+    std.debug.assert(code.len > 0);
+
+    const entry = entry_of(listed, code) orelse Entry{
+        .code = code,
+    };
+
+    return model.money.written_in(entry, language(ctx));
+}
+
+/// The language money is written in: the page's (its address's), else the site's main
+/// one, whoever reads it (staff see amounts as visitors do). Empty for English.
+pub fn language(ctx: *Ctx) []const u8 {
+    std.debug.assert(ctx.address_code.len <= 64);
+
+    if (ctx.address_code.len > 0) {
+        return ctx.address_code;
+    }
+
+    if (ctx.visitor_language) |known| {
+        return known;
+    }
+
+    const user_language = @import("../operations/user/language.zig");
+    // Dropped error: said; an amount is still written, the English way, rather than none.
+    const read = user_language.visitor_speaks(ctx) catch |err| {
+        std.log.warn("money: the site's language not read: {t}", .{err});
+        return "";
+    };
+
+    ctx.visitor_language = read;
+
+    return read;
+}
+
 /// The default currency, or one the site lists by its code; null when there is none.
 pub fn entry_of(listed: []const Entry, code: ?[]const u8) ?Entry {
     std.debug.assert(listed.len <= currencies_max);

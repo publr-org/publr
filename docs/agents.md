@@ -37,7 +37,9 @@ admin. An app that needs logic of its own brings a plugin for it.
   zł`), are the `currencies` plugin's, from Publr's marketplace: `publr plugin install
   --name currencies`, then `publr currencies save` (`--help` shows it) or
   Settings › System › Currencies (Shop settings once a shop is there), the default first.
-  Without it a `money` field takes any ISO 4217 code. Amounts are minor units:
+  Without it a `money` field takes any ISO 4217 code, and core writes each amount with the
+  currency's sign and the page language's separators (`¥12,000`, `6,50 €` on a Polish
+  site). Amounts are minor units:
   `{ "PLN": 12300 }` is 123,00 zł.
   Find: currency, currencies, site currencies, shop currency, set currencies, main currency,
   default currency, sell in euros, dollars, zloty, pounds, prices in, multi currency

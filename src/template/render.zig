@@ -262,6 +262,7 @@ pub fn Renderer(comptime Ctx: type) type {
                     frame,
                     writer,
                     try renderer.eval(frame, expr),
+                    expr.text_only,
                 ),
                 .raw => |raw| try Bridge.write_raw(
                     frame.execution.vm.?,

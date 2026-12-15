@@ -12,6 +12,7 @@ const term_operations = @import("../../../operations/term.zig");
 const user_operations = @import("../../../operations/user.zig");
 const list = @import("list.zig");
 const view_columns = @import("view_columns.zig");
+const site_currencies = @import("../../../sdk/site_currencies.zig");
 
 const Error = admin.Error;
 const Value = std.json.Value;
@@ -273,9 +274,13 @@ fn text_of(page: *const Page, kind: []const u8, value: Value, day_only: bool) Er
 
     const session = page.session;
     const arena = session.arena;
+    const money = std.mem.eql(u8, kind, "money");
+    // Amounts as the site writes them: its currencies, in its language.
     const shown: view_columns.TextOptions = .{
         .zone = session.zone.rule,
         .day_only = day_only,
+        .currencies = if (money) try currencies_of(session) else &.{},
+        .language = if (money) site_currencies.language(&session.ctx) else "",
     };
 
     // A plugin's kind reads as its `.text` says.
@@ -290,7 +295,7 @@ fn text_of(page: *const Page, kind: []const u8, value: Value, day_only: bool) Er
     }
 
     if (value == .object) {
-        return object_text(arena, kind, value);
+        return object_text(arena, kind, value, shown);
     }
 
     if (value == .array) {
@@ -314,12 +319,27 @@ fn text_of(page: *const Page, kind: []const u8, value: Value, day_only: bool) Er
     return view_columns.text_of(arena, kind, value, shown);
 }
 
+/// The site's currencies; none when they cannot be read, as the money field shows them.
+fn currencies_of(session: *admin.Session) Error![]const model.money.Entry {
+    std.debug.assert(session.signed_in());
+
+    return site_currencies.of(&session.ctx) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => &.{},
+    };
+}
+
 /// A link's label or address, a place's address, a group's first words, money.
-fn object_text(arena: std.mem.Allocator, kind: []const u8, value: Value) Error![]const u8 {
+fn object_text(
+    arena: std.mem.Allocator,
+    kind: []const u8,
+    value: Value,
+    shown: view_columns.TextOptions,
+) Error![]const u8 {
     std.debug.assert(value == .object);
 
     if (std.mem.eql(u8, kind, "money")) {
-        return view_columns.text_of(arena, kind, value, .{});
+        return view_columns.text_of(arena, kind, value, shown);
     }
 
     for ([_][]const u8{ "label", "address", "title", "name", "url" }) |key| {

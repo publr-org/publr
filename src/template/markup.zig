@@ -443,6 +443,11 @@ fn tag(compiler: *Compiler) Error!void {
     }
 
     if (!self_closing) {
+        const text_only = @import("javascript/render.zig").text_only(name);
+
+        compiler.text_only_depth += @intFromBool(text_only);
+        defer compiler.text_only_depth -= @intFromBool(text_only);
+
         try parse_children(compiler, name);
     }
 

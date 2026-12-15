@@ -1906,7 +1906,9 @@ test "money: a field written as the site writes it; anything else writes nothing
             \\const price = Publr.build.money(post.price);
             \\const euros = Publr.build.money(post.price, 'EUR');
             \\---
-            \\<b>{price}</b><i>{euros}</i>
+            \\<title>{price}</title><b>{price}</b><i>{euros}</i>
+            \\<s aria-label={price}>{`${price}`}</s>
+            \\<code>{JSON.stringify({ price })}</code>
         ),
         source("content/index.publr",
             \\---
@@ -1923,11 +1925,19 @@ test "money: a field written as the site writes it; anything else writes nothing
     };
     const page_index = program.find("content/posts/[slug].publr").?;
     const page = try render_test(arena, program, page_index, &ctx);
-    try testing.expectEqualStrings("<b>£925</b><i></i>", page);
+    try testing.expectEqualStrings(
+        "<title>£925</title><b><data value=\"9.25\" data-currency=\"GBP\">£925</data></b>" ++
+            "<i></i>\n<s aria-label=\"£925\">£925</s>\n" ++
+            "<code>{&quot;price&quot;:&quot;£925&quot;}</code>",
+        page,
+    );
 
     const index = program.find("content/index.publr").?;
     const listing = try render_test(arena, program, index, &ctx);
-    try testing.expect(contains(listing, "<li>£925</li>"));
+    try testing.expect(contains(
+        listing,
+        "<li><data value=\"9.25\" data-currency=\"GBP\">£925</data></li>",
+    ));
 
     const cheap = try load_test(&.{
         source("content/index.publr",

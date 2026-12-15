@@ -516,10 +516,16 @@ A money field is written with `money(product.price)`: the amount in the site's
 default currency, with the symbol, format and separators the site set for it
 (`money.currencies`), `£1,234.56` or `1 234,56 €`; a field without that currency is
 written in its first one, as `money text` writes an amount. A second argument names
-another of the site's currencies. Until a plugin names the site's currencies (the
-`currencies` plugin), an amount is written with its code, `EUR6.50`: install it to set a
-symbol and format. A page that writes money depends on the currencies, so changing them
-rebuilds it.
+another of the site's currencies. A currency no plugin describes, and all of them while
+no plugin names the site's currencies, is written with its sign (else its code) and the
+separators of the page's language, else the site's main language: `¥12,000` and `€6.50` on
+an English page, `6,50 €` on a Polish one. A page that writes money depends on the
+currencies, so changing them rebuilds it.
+
+On an HTML page the amount carries its value and currency, so a script reads the amount
+without reading its text back: `<data value="12.40" data-currency="PLN">12,40 zł</data>`.
+Inside `<title>`, `<textarea>` and `<option>`, in an attribute, in a string built from it
+and in JSON it is the text alone.
 
 A page that follows a tree of references costs one `record.get` per record it
 reaches, and each of those is tens of kilobytes of arena: a page reaching five

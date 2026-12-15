@@ -6,6 +6,9 @@ const std = @import("std");
 /// A `{...}` expression: the index of its function in the template's program.
 pub const Expr = struct {
     index: u32,
+    /// Written inside an element whose content is only text (`<title>`, `<textarea>`,
+    /// `<option>`): an amount there is its text alone, never `<data>`.
+    text_only: bool = false,
 };
 
 /// `Publr.<build|request>.getEntry(...)` as the template wrote it, when its type is a literal

@@ -130,10 +130,13 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             frame: *Frame,
             writer: *std.Io.Writer,
             value: Value,
+            /// Inside an element whose content is only text (`<title>`, `<textarea>`,
+            /// `<option>`): an amount is written as its text alone.
+            plain: bool,
         ) !void {
             std.debug.assert(frame.execution.vm != null);
             var buffer: std.Io.Writer.Allocating = .init(renderer.arena);
-            try write_node(renderer, frame, &buffer, value, 0);
+            try write_node(renderer, frame, &buffer, value, 0, plain);
             try writer.writeAll(buffer.written());
         }
 
@@ -143,6 +146,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             buffer: *std.Io.Writer.Allocating,
             value: Value,
             depth: u32,
+            plain: bool,
         ) anyerror!void {
             std.debug.assert(!api.JS_IsException(value));
             const vm = frame.execution.vm.?;
@@ -165,23 +169,62 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 for (0..size) |index| {
                     const item = try vm.item(value, @intCast(index));
                     defer vm.free(item);
-                    try write_node(renderer, frame, buffer, item, depth + 1);
+                    try write_node(renderer, frame, buffer, item, depth + 1, plain);
                 }
             } else {
                 if (!api.JS_IsObject(value)) {
                     return error.InvalidJavaScriptChild;
                 }
 
-                if (try kind_text(vm, value)) |text| {
+                if (!plain and try write_amount(vm, frame, &buffer.writer, value)) {
+                    // An amount, written with its value and code on it.
+                } else if (try kind_text(vm, value)) |text| {
                     try write_text(frame, &buffer.writer, text);
                 } else {
-                    try descriptor(renderer, frame, buffer, value, depth + 1);
+                    try descriptor(renderer, frame, buffer, value, depth + 1, plain);
                 }
             }
 
             if (buffer.written().len > engine.output_bytes_max) {
                 return error.JavaScriptOutputLimit;
             }
+        }
+
+        /// `money(price)` on an HTML page: its text inside `<data>` holding its value and
+        /// currency, `<data value="9.25" data-currency="GBP">£9.25</data>`, so a script on
+        /// the page reads the amount without reading its text back. False for anything
+        /// else, and on a page of another format, which writes the text alone.
+        fn write_amount(vm: *VM, frame: *const Frame, writer: *std.Io.Writer, value: Value) !bool {
+            std.debug.assert(api.JS_IsObject(value));
+
+            if (!page_types.is_html(page_types.of_template(frame.template.rel))) {
+                return false;
+            }
+
+            const found = try vm.helper("amountOf", &.{value});
+            defer vm.free(found);
+
+            if (!api.JS_IsObject(found)) {
+                return false;
+            }
+
+            const text = try kind_text(vm, value) orelse return false;
+            const code_value = try vm.get(found, "code");
+            defer vm.free(code_value);
+            const amount_value = try vm.get(found, "value");
+            defer vm.free(amount_value);
+            const code = try vm.text(code_value);
+            const amount = try vm.text(amount_value);
+
+            try writer.writeAll("<data value=\"");
+            try escape(writer, amount);
+            try writer.writeAll("\" data-currency=\"");
+            try escape(writer, code);
+            try writer.writeAll("\">");
+            try escape(writer, text);
+            try writer.writeAll("</data>");
+
+            return true;
         }
 
         /// Text in markup is escaped; a page of another format (JSON, plain text, CSV) is
@@ -203,6 +246,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             buffer: *std.Io.Writer.Allocating,
             value: Value,
             depth: u32,
+            plain: bool,
         ) anyerror!void {
             std.debug.assert(api.JS_IsObject(value));
             const vm = frame.execution.vm.?;
@@ -276,7 +320,11 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                     .ctx = frame.ctx,
                     .kind = if (set_markdown) .markdown else .html,
                 });
-            } else try write_node(renderer, frame, buffer, children, depth);
+            } else {
+                const inner_plain = plain or text_only(name);
+
+                try write_node(renderer, frame, buffer, children, depth, inner_plain);
+            }
 
             if (std.mem.eql(u8, name, "head")) {
                 try frame.ctx.head_assets(&buffer.writer);
@@ -320,7 +368,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             var inner: std.Io.Writer.Allocating = .init(renderer.arena);
-            try write_node(renderer, frame, &inner, children, depth);
+            try write_node(renderer, frame, &inner, children, depth, false);
             defer bind(vm, frame);
             try renderer.render_at(&buffer.writer, index, frame.ctx, .{
                 .javascript = props.items,
@@ -379,7 +427,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             var inner: std.Io.Writer.Allocating = .init(renderer.arena);
 
             if (count > 0) {
-                try write_node(renderer, frame, &inner, children, depth);
+                try write_node(renderer, frame, &inner, children, depth, false);
             }
 
             const drawn = renderer.pjsx[index];
@@ -672,6 +720,20 @@ fn valid_name(name: []const u8) bool {
     }
 
     return true;
+}
+
+/// An element whose content is only text: an element inside shows as its tags (`<title>`,
+/// `<textarea>`) or is dropped (`<option>`).
+pub fn text_only(name: []const u8) bool {
+    std.debug.assert(name.len > 0);
+
+    for ([_][]const u8{ "title", "textarea", "option" }) |item| {
+        if (std.mem.eql(u8, name, item)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 fn is_void(name: []const u8) bool {

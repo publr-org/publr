@@ -840,6 +840,230 @@ pub const all = [_]Currency{
     },
 };
 
+/// A currency's own sign, where it has one people know: `$`, `€`, `zł`. A sign other
+/// currencies share takes the country before it (`CA$`, `A$`), and a currency without
+/// one here is written with its code.
+pub const Symbol = struct {
+    code: []const u8,
+    symbol: []const u8,
+};
+
+pub const symbols = [_]Symbol{
+    .{
+        .code = "AMD",
+        .symbol = "֏",
+    },
+    .{
+        .code = "AUD",
+        .symbol = "A$",
+    },
+    .{
+        .code = "AZN",
+        .symbol = "₼",
+    },
+    .{
+        .code = "BDT",
+        .symbol = "৳",
+    },
+    .{
+        .code = "BRL",
+        .symbol = "R$",
+    },
+    .{
+        .code = "CAD",
+        .symbol = "CA$",
+    },
+    .{
+        .code = "CNY",
+        .symbol = "CN¥",
+    },
+    .{
+        .code = "CRC",
+        .symbol = "₡",
+    },
+    .{
+        .code = "CZK",
+        .symbol = "Kč",
+    },
+    .{
+        .code = "DKK",
+        .symbol = "kr",
+    },
+    .{
+        .code = "EGP",
+        .symbol = "E£",
+    },
+    .{
+        .code = "EUR",
+        .symbol = "€",
+    },
+    .{
+        .code = "GBP",
+        .symbol = "£",
+    },
+    .{
+        .code = "GEL",
+        .symbol = "₾",
+    },
+    .{
+        .code = "GHS",
+        .symbol = "GH₵",
+    },
+    .{
+        .code = "HKD",
+        .symbol = "HK$",
+    },
+    .{
+        .code = "HUF",
+        .symbol = "Ft",
+    },
+    .{
+        .code = "IDR",
+        .symbol = "Rp",
+    },
+    .{
+        .code = "ILS",
+        .symbol = "₪",
+    },
+    .{
+        .code = "INR",
+        .symbol = "₹",
+    },
+    .{
+        .code = "ISK",
+        .symbol = "kr",
+    },
+    .{
+        .code = "JPY",
+        .symbol = "¥",
+    },
+    .{
+        .code = "KHR",
+        .symbol = "៛",
+    },
+    .{
+        .code = "KRW",
+        .symbol = "₩",
+    },
+    .{
+        .code = "KZT",
+        .symbol = "₸",
+    },
+    .{
+        .code = "LAK",
+        .symbol = "₭",
+    },
+    .{
+        .code = "MNT",
+        .symbol = "₮",
+    },
+    .{
+        .code = "MXN",
+        .symbol = "MX$",
+    },
+    .{
+        .code = "MYR",
+        .symbol = "RM",
+    },
+    .{
+        .code = "NGN",
+        .symbol = "₦",
+    },
+    .{
+        .code = "NOK",
+        .symbol = "kr",
+    },
+    .{
+        .code = "NZD",
+        .symbol = "NZ$",
+    },
+    .{
+        .code = "PHP",
+        .symbol = "₱",
+    },
+    .{
+        .code = "PLN",
+        .symbol = "zł",
+    },
+    .{
+        .code = "PYG",
+        .symbol = "₲",
+    },
+    .{
+        .code = "RON",
+        .symbol = "lei",
+    },
+    .{
+        .code = "RUB",
+        .symbol = "₽",
+    },
+    .{
+        .code = "SEK",
+        .symbol = "kr",
+    },
+    .{
+        .code = "SGD",
+        .symbol = "S$",
+    },
+    .{
+        .code = "THB",
+        .symbol = "฿",
+    },
+    .{
+        .code = "TRY",
+        .symbol = "₺",
+    },
+    .{
+        .code = "TWD",
+        .symbol = "NT$",
+    },
+    .{
+        .code = "UAH",
+        .symbol = "₴",
+    },
+    .{
+        .code = "USD",
+        .symbol = "$",
+    },
+    .{
+        .code = "VND",
+        .symbol = "₫",
+    },
+    .{
+        .code = "XAF",
+        .symbol = "FCFA",
+    },
+    .{
+        .code = "XCD",
+        .symbol = "EC$",
+    },
+    .{
+        .code = "XOF",
+        .symbol = "F CFA",
+    },
+    .{
+        .code = "XPF",
+        .symbol = "CFPF",
+    },
+    .{
+        .code = "ZAR",
+        .symbol = "R",
+    },
+};
+
+/// The currency's sign (`€` for EUR), or its code when it has none here.
+pub fn symbol(code: []const u8) []const u8 {
+    std.debug.assert(symbols.len > 0);
+
+    for (symbols) |known| {
+        if (std.mem.eql(u8, known.code, code)) {
+            return known.symbol;
+        }
+    }
+
+    return code;
+}
+
 /// The currency with this code, or null when ISO 4217 has none.
 pub fn find(code: []const u8) ?Currency {
     std.debug.assert(all.len > 100);
@@ -864,4 +1088,15 @@ test "currencies: codes and their digits" {
     try std.testing.expect(find("XAU") == null);
     try std.testing.expect(find("ZZZ") == null);
     try std.testing.expect(find("gbp") == null);
+}
+
+test "currencies: each written with its sign, or its code" {
+    try std.testing.expectEqualStrings("¥", symbol("JPY"));
+    try std.testing.expectEqualStrings("zł", symbol("PLN"));
+    try std.testing.expectEqualStrings("CHF", symbol("CHF"));
+
+    for (symbols) |known| {
+        try std.testing.expect(find(known.code) != null);
+        try std.testing.expect(known.symbol.len <= 8);
+    }
 }

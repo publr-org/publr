@@ -853,7 +853,7 @@ fn money_instances(context: Context, def: Def, current: ?Value) Error![]const In
             .control = "number",
             .value = amount,
             .step = try step_of(context.arena, digits),
-            .prefix = if (entry.symbol.len > 0) entry.symbol else code,
+            .prefix = model.money.symbol_of(entry),
         };
     }
 

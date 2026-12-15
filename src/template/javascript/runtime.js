@@ -16,6 +16,18 @@ globalThis.__publr = (() => {
     Object.defineProperty(value, "toString", { value: () => words });
     return value;
   };
+  // `money(price)`: its text as a String, printing as the text everywhere, its code and value
+  // kept beside it for the writer.
+  const amounts = new WeakMap();
+  const amount = answer => {
+    if (!Array.isArray(answer)) return answer;
+    const [words, code, value] = answer;
+    const written = new String(words);
+    texts.set(written, words);
+    amounts.set(written, { code, value });
+    Object.defineProperty(written, "toJSON", { value: () => words });
+    return written;
+  };
   const moment_ms = moment => typeof moment === "number" ? moment
     : typeof moment === "string" ? Date.parse(moment)
     : typeof moment?.getTime === "function" ? moment.getTime() : NaN;
@@ -33,7 +45,9 @@ globalThis.__publr = (() => {
     base: () => host(scope + ".base", []),
     baseUrl: () => host(scope + ".baseUrl", []),
     managed: () => host(scope + ".managed", []),
-    money: (price, currency) => host(scope + ".money", [price, currency]),
+    // The amount as the site writes it, a text that keeps its code and value: a page of
+    // markup writes it as `<data value="9.25" data-currency="GBP">£9.25</data>`.
+    money: (price, currency) => amount(host(scope + ".money", [price, currency])),
     // A moment (ms, a Date or an ISO text) on a zone's clock, the site's unless one is named:
     // date(post.publishedAt, { zone: "Europe/Warsaw", format: "D MMMM YYYY, HH:mm" }).
     date: (moment, options) => host(scope + ".date", [moment_ms(moment), `${options?.zone ?? ""}`,
@@ -68,7 +82,7 @@ globalThis.__publr = (() => {
   const tn = (one, other, count, values) =>
     host("build.t", ["", one, other, Number(count), true, words(values)]);
   return Object.freeze({ element, text, component, interactive, isNode: value => nodes.has(value),
-    texted, textOf: value => texts.get(value),
+    texted, textOf: value => texts.get(value), amountOf: value => amounts.get(value),
     api: Object.freeze({ build: api("build"), request: api("request"), t, tn, tx }) });
 })();
 // "Now" is the clock the page is drawn by: the build's for a page built ahead, the
