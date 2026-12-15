@@ -40,6 +40,18 @@ fn run(init: std.process.Init) !u8 {
         return 0;
     }
 
+    // What the `publr` command reads: this release, and the oldest command its guide expects.
+    const version_json = builtin.os.tag != .wasi and args.len == 2 and
+        std.mem.eql(u8, args[0], "--version") and std.mem.eql(u8, args[1], "--json");
+
+    if (version_json) {
+        try out.print("{{\"version\": \"{s}\", \"command\": \"{s}\"}}\n", .{
+            version,
+            core.agents.command_expected,
+        });
+        return 0;
+    }
+
     var db_path: [:0]const u8 = db_path_default;
     var rest = args;
 
@@ -240,7 +252,7 @@ fn tool(
     // Who a device or session is changes nothing for the guide or a plugin's source: an
     // agent's `publr --device <id> agents` prints it all the same.
     const bare = without_identity(rest);
-    const agents = bare.len == 1 and std.mem.eql(u8, bare[0], "agents");
+    const agents = bare.len > 0 and std.mem.eql(u8, bare[0], "agents");
     const agent = std.mem.eql(u8, rest[0], "agent");
     // As the local operator; `apps.load` is the operation a device or `--as` reaches.
     const apps_load = rest.len > 1 and std.mem.eql(u8, rest[0], "apps") and
@@ -262,7 +274,7 @@ fn tool(
         }
     } else {
         if (agents) {
-            return try core.agents.run(init, out, db_path);
+            return try core.agents.run(init, out, db_path, bare[1..]);
         }
 
         if (agent) {

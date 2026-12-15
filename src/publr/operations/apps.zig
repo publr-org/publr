@@ -178,7 +178,13 @@ pub const Load = struct {
         \\do not load, the failure says why, and a running server's apps are unavailable
         \\(the admin stays up) until a load succeeds. An app that loads but does not build
         \\(a template that throws while its pages are built) fails the load too, saying which
-        \\app and why; its pages answer 503 until a build succeeds. When they load, `warnings`
+        \\app and why; its pages answer 503 until a build succeeds. Before the swap, one page
+        \\of each template that changed in this load is drawn aside (a `[slug]` page for its
+        \\first record), as every dynamic page is: a template that throws there (an object
+        \\in an attribute) refuses the load, naming the template, element and attribute, and
+        \\what loaded before keeps serving. Pages are then built in the background: one that
+        \\fails there, as it depends on the data, is written to the errors list
+        \\(`errors.list`, operation `apps.build`) with why. When they load, `warnings`
         \\names what they do that loads but is likely not meant, such as `Math.random()` in a
         \\page built ahead: change it, or say on the line before that it is meant.
     ;

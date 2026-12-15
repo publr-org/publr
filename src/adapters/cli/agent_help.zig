@@ -23,7 +23,8 @@ pub const block =
     \\  publr find "<what you want to do>"
     \\It answers the five commands and guide entries that fit best, as JSON. Then run
     \\`publr <namespace> <verb> --help` on the one you pick. Describe the action and what
-    \\it is on, never names, emails or ids. The guide is `publr agents`.
+    \\it is on, in English (translate your person's words: it matches English only), never
+    \\names, emails or ids. The guide is `publr agents`; start with `publr agents start`.
     \\When your person says something is wrong or wants to give feedback: `publr report
     \\--help`, then report it the way it says, sending only once they agree.
     \\=== End ===

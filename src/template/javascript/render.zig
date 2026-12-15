@@ -10,6 +10,8 @@ const printed_markup = @import("../render.zig").printed_markup;
 const media_of = @import("../render.zig").media_of;
 const json_script = @import("../json_script.zig");
 const address = @import("../../model/app/address.zig");
+const srcset = @import("../../model/app/srcset.zig");
+const report = @import("../../lib/report.zig");
 
 pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
     return struct {
@@ -295,7 +297,10 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             try buffer.writer.print("<{s}", .{name});
-            try write_attributes(vm, &buffer.writer, attributes, frame.ctx);
+            try write_attributes(vm, &buffer.writer, attributes, frame.ctx, .{
+                .element = name,
+                .template = frame.template.rel,
+            });
             try buffer.writer.writeAll(">");
 
             const writes_html = page_types.is_html(page_types.of_template(frame.template.rel));
@@ -556,6 +561,10 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             /// The host a `class` is written through, by the names the app's sheet styles
             /// it by.
             ctx: ?*const Ctx = null,
+            /// The element it is on, for a message; empty when not known.
+            element: []const u8 = "",
+            /// The template it is in, for a message; empty when not known.
+            template: []const u8 = "",
         };
 
         pub fn attribute(vm: *VM, writer: *std.Io.Writer, named: Named, value: Value) !void {
@@ -583,7 +592,10 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 return;
             }
 
-            const text = try scalar(vm, value);
+            const text = scalar(vm, value) catch |err| switch (err) {
+                error.InvalidJavaScriptScalar => return refused(vm, named, value),
+                else => return err,
+            };
 
             if (@hasDecl(Ctx, "write_classes") and std.mem.eql(u8, name, "class")) {
                 if (named.ctx) |ctx| {
@@ -594,6 +606,13 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             try writer.print(" {s}=\"", .{name});
+
+            if (srcset.attribute(name)) {
+                const media = if (named.ctx) |ctx| try media_of(ctx, text) else "";
+
+                try write_srcset(writer, named.base, media, text);
+                return writer.writeByte('"');
+            }
 
             if (address.url_attribute(name)) {
                 if (address.runs_script(text)) {
@@ -609,11 +628,58 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             try writer.writeByte('"');
         }
 
+        /// Where attributes are written: their element and template, for a message.
+        const Place = struct {
+            element: []const u8,
+            template: []const u8,
+        };
+
+        /// A value an attribute cannot hold: said to whoever runs the site, with the fix.
+        fn refused(vm: *VM, named: Named, value: Value) error{InvalidJavaScriptScalar} {
+            std.debug.assert(named.name.len > 0);
+            std.debug.assert(!api.JS_IsException(value));
+
+            const kind = if (api.JS_IsArray(value))
+                "a list"
+            else if (api.JS_IsFunction(vm.context, value))
+                "a function"
+            else if (api.JS_IsObject(value))
+                "an object"
+            else
+                "a value that is not text";
+            var buffer: [512]u8 = undefined;
+            const on = if (named.element.len > 0) " on <" else "";
+            const close = if (named.element.len > 0) ">" else "";
+            const in = if (named.template.len > 0) " in " else "";
+            const message = report.format_bounded(&buffer, "attribute `{s}`{s}{s}{s}{s}{s} got " ++
+                "{s}; an attribute holds text, a number or true/false. Write the part you " ++
+                "mean (`{{item.title}}`), or text made of it (`{{JSON.stringify(value)}}`); " ++
+                "structured data goes in <script type=\"application/ld+json\" " ++
+                "set:json={{value}} />", .{
+                named.name,
+                on,
+                named.element,
+                close,
+                in,
+                named.template,
+                kind,
+            });
+
+            if (@hasDecl(Ctx, "report_javascript_error")) {
+                if (named.ctx) |ctx| {
+                    ctx.report_javascript_error(message);
+                }
+            }
+
+            return error.InvalidJavaScriptScalar;
+        }
+
         fn write_attributes(
             vm: *VM,
             writer: *std.Io.Writer,
             attributes: Value,
             ctx: *const Ctx,
+            place: Place,
         ) !void {
             std.debug.assert(api.JS_IsObject(attributes));
 
@@ -630,10 +696,33 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                     .name = name,
                     .base = base,
                     .ctx = ctx,
+                    .element = place.element,
+                    .template = place.template,
                 }, value);
             }
         }
     };
+}
+
+/// A `srcset` value escaped, each candidate's root path under `base` (a media address under
+/// `media` when a plugin gave one), as a single address is.
+fn write_srcset(
+    writer: *std.Io.Writer,
+    base: []const u8,
+    media: []const u8,
+    text: []const u8,
+) !void {
+    std.debug.assert(base.len == 0 or base[0] == '/');
+    std.debug.assert(media.len == 0 or media[0] != '/');
+
+    var each = srcset.candidates_of(text);
+
+    while (each.next()) |candidate| {
+        try escape(writer, candidate.before);
+        try writer.writeAll(address.prefix_of(base, media, candidate.url));
+        try escape(writer, candidate.url);
+        try escape(writer, candidate.after);
+    }
 }
 
 fn scalar(vm: *VM, value: Value) ![]const u8 {

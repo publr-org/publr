@@ -281,6 +281,8 @@ pub fn Renderer(comptime Ctx: type) type {
                         .name = attr.name,
                         .base = frame.ctx.url_base(),
                         .ctx = frame.ctx,
+                        .element = attr.element,
+                        .template = frame.template.rel,
                     },
                     try renderer.eval(frame, attr.expr),
                 ),

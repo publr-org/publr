@@ -2,6 +2,7 @@
 //! time, for a build elsewhere that builds against it.
 const std = @import("std");
 const public = @import("../../publr/operations/plugin/module.zig");
+const model = @import("../../model.zig");
 const sdk = @import("../../sdk.zig");
 const state = @import("state.zig");
 const lifecycle = @import("lifecycle.zig");
@@ -10,7 +11,15 @@ const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
 const Error = sdk.Error;
 
-const piece_bytes_max = public.piece_bytes_max;
+/// The most one answer carries, before base64. A piece is read from the file alone and
+/// answered within one request's working memory: the piece, its base64 and that written out
+/// as JSON (twice when a command beside the server asked for it) take about five times it,
+/// so a sixteenth of the request's memory leaves room for the rest of the request.
+pub const piece_bytes_max: u32 = model.limits.request_arena_bytes / 16;
+
+comptime {
+    std.debug.assert(piece_bytes_max >= 256 << 10);
+}
 
 pub const Module = struct {
     pub const shape = public.Module;
@@ -30,28 +39,21 @@ pub const Module = struct {
         std.debug.assert(ctx.now_ms >= 0);
 
         const decoded = try state.load(ctx, in.name);
-        const bytes = try (try lifecycle.sandboxed(ctx)).module(ctx.arena, decoded.row.hash);
-
-        if (in.offset > bytes.len) {
-            return error.Invalid;
-        }
-
-        // A module is at most 16 MiB, so where a piece starts fits in 32 bits.
-        const from: u32 = @intCast(in.offset);
-        const to: u32 = @intCast(@min(bytes.len, from + piece_bytes_max));
-        const piece = bytes[from..to];
+        const sandboxed = try lifecycle.sandboxed(ctx);
+        const piece = try sandboxed.module(ctx.arena, decoded.row.hash, in.offset, piece_bytes_max);
         const encoder = std.base64.standard.Encoder;
-        const data = try ctx.arena.alloc(u8, encoder.calcSize(piece.len));
+        const data = try ctx.arena.alloc(u8, encoder.calcSize(piece.bytes.len));
 
-        std.debug.assert(to - from <= piece_bytes_max);
+        std.debug.assert(piece.bytes.len <= piece_bytes_max);
+        std.debug.assert(in.offset + piece.bytes.len <= piece.size);
 
         return .{
             .name = decoded.row.name,
             .version = decoded.row.version,
-            .size = bytes.len,
+            .size = piece.size,
             .offset = in.offset,
-            .data = encoder.encode(data, piece),
-            .more = to < bytes.len,
+            .data = encoder.encode(data, piece.bytes),
+            .more = in.offset + piece.bytes.len < piece.size,
         };
     }
 };

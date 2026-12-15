@@ -52,24 +52,34 @@ pub fn consume(context: *anyopaque, file: []const u8) void {
     }
 }
 
-/// The stored module `hash`, read whole into `arena`; not found when no file holds it.
+/// Up to `length` bytes of the stored module `hash` from `offset`, in `arena`; not found
+/// when no file holds it.
 pub fn read_module(
     context: *anyopaque,
     arena: std.mem.Allocator,
     hash: []const u8,
-) sdk.Error![]const u8 {
+    offset: u64,
+    length: u32,
+) sdk.Error!sdk.sandboxed_plugins.ModulePiece {
     const host = host_of(context);
 
     std.debug.assert(hash.len > 0);
+    std.debug.assert(length > 0);
 
     if (hash.len != hash_len or !files_module.valid_hash(hash)) {
         return error.NotFound;
     }
 
-    return host.files.read(arena, hash) catch |err| switch (err) {
-        error.FileNotFound => error.NotFound,
-        error.OutOfMemory => error.OutOfMemory,
-        else => error.Unavailable,
+    const piece = host.files.read_piece(arena, hash, offset, length) catch |err| switch (err) {
+        error.FileNotFound => return error.NotFound,
+        error.OutOfMemory => return error.OutOfMemory,
+        error.PastEnd => return error.Invalid,
+        else => return error.Unavailable,
+    };
+
+    return .{
+        .bytes = piece.bytes,
+        .size = piece.size,
     };
 }
 

@@ -8,6 +8,9 @@ pub const Pick = struct {
     name: []const u8,
     label: []const u8 = "",
     summary: []const u8 = "",
+    /// What it is not for, in the catalog's words (`Has no purchase flow of its own`): read
+    /// before installing it, so a plugin is installed only for what it gives.
+    scope: []const u8 = "",
     requires: []const []const u8 = &.{},
     /// How sure the marketplace is that it gives the request something it needs, 0 to 1.
     fit: f64 = 0,
@@ -21,8 +24,9 @@ pub const Find = struct {
         \\marketplace (Publr's own, at plugins.publr.app, deciding with its own model) is
         \\asked in the background, and this answers at once with an id: `job answer` reads
         \\`{ plugins }` once it lands, the plugins that give the request something it needs,
-        \\best first, leaving out those installed here. Install each with `plugin install`;
-        \\build only what none of them gives. With `PUBLR_PLUGIN_CATALOG` naming a folder,
+        \\best first, leaving out those installed here, each with its `scope` (what it is not
+        \\for). Install each the request needs with `plugin install`; build only what none of
+        \\them gives. With `PUBLR_PLUGIN_CATALOG` naming a folder,
         \\or when the marketplace cannot be asked or does not answer in time, every catalog
         \\plugin that builds something is listed instead, for the caller to choose from.
         \\Fails `CatalogUnreachable` only when the catalog itself cannot be read.

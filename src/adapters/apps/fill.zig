@@ -18,6 +18,7 @@ const context_module = @import("context.zig");
 const model_dimension = @import("../../model/dimension.zig");
 const identity = @import("../rest/identity.zig");
 const background_work = @import("../../sdk/background_work.zig");
+const store = @import("../../store.zig");
 const Project = @import("../../server/project.zig").Project;
 const App = @import("state.zig").App;
 const Place = model_dimension.Place;
@@ -222,10 +223,7 @@ fn write(
 
         write_page(project, page, result) catch |err| {
             result.failed += 1;
-            // Dropped error: said; the run still ends as failed, from its count.
-            background_work.fail_item(&ctx, id, page.url, @errorName(err)) catch |kept| {
-                std.log.warn("pages: {s}: failure not kept: {t}", .{ page.url, kept });
-            };
+            failed_page(&ctx, id, page, err);
         };
 
         // Dropped error: progress not said; the run's end says it.
@@ -237,6 +235,45 @@ fn write(
     _ = step_arena.reset(.retain_capacity);
     ctx.now_ms = sdk.context.wall_clock_ms(project.io);
     try background_work.finish(&ctx, id, if (result.stopped) .stopped else .done);
+}
+
+/// A page that did not build: why, on the run's item and in the errors list (`publr errors
+/// list`), where an agent that loaded the apps looks for it.
+fn failed_page(ctx: *sdk.Ctx, id: i64, page: Page, err: anyerror) void {
+    std.debug.assert(id > 0);
+    std.debug.assert(page.url.len > 0);
+
+    const said = if (page.app.options.diagnostic) |reason| reason.text() else "";
+    const why = if (said.len > 0) said else @errorName(err);
+
+    // Dropped error: said in the log; the run still ends as failed, from its count.
+    background_work.fail_item(ctx, id, page.url, why) catch |kept| {
+        std.log.warn("pages: {s}: failure not kept: {t}", .{ page.url, kept });
+    };
+
+    var buffer: [report.message_len_max]u8 = undefined;
+    const message = report.format_bounded(&buffer, "page {s} did not build: {s}", .{
+        page.url,
+        why,
+    });
+
+    const appended = store.errors.append(ctx.db, .{
+        .id = 0,
+        .at = ctx.now_ms,
+        .actor = "system",
+        .app = page.app.spec.name,
+        .operation = "apps.build",
+        .input = "",
+        .calls = "[]",
+        .@"error" = @errorName(err),
+        .message = message,
+        .failed_in = "",
+    });
+
+    // Dropped error: said in the log; the run item above keeps it too.
+    appended catch |kept| {
+        std.log.warn("pages: {s}: not written to the errors list: {t}", .{ page.url, kept });
+    };
 }
 
 /// The generation a page was drawn under: it is written only while that one holds.

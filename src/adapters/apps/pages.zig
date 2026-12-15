@@ -518,7 +518,11 @@ fn render(
         }
 
         // The visitor gets a plain 500; whoever runs the site reads which page and why.
-        std.log.warn("page {s}: {t}", .{ app.pages().templates[route.template].rel, err });
+        const said = if (app.options.diagnostic) |reason| reason.text() else "";
+        const separator = if (said.len > 0) ": " else "";
+        const rel = app.pages().templates[route.template].rel;
+
+        std.log.warn("page {s}: {t}{s}{s}", .{ rel, err, separator, said });
 
         return err;
     };

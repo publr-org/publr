@@ -25,8 +25,17 @@ pub const usage =
     \\
     \\The five commands and guide entries that fit the task best, as JSON, best first:
     \\core's, the installed plugins' and the guide's (`publr agents`). Describe the action
-    \\and what it is on, in plain words: `publr find "group posts into categories"`. Then run
+    \\and what it is on, in plain words and in English (translate your person's words): it
+    \\matches English words only. `publr find "group posts into categories"`. Then run
     \\`publr <namespace> <verb> --help` on the command it found.
+    \\
+;
+
+/// Said on stderr when nothing matched; the answer on stdout stays `[]`.
+pub const nothing_found =
+    \\publr find: nothing matched. Describe the task in English, the action and what it is
+    \\on ("add a price field to products"): find matches English words only, so translate
+    \\your person's words. Or pick from the guide's topics: `publr agents topics`.
     \\
 ;
 

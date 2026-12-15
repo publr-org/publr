@@ -431,6 +431,44 @@ pub fn focal(connection: *db.Db, arena: std.mem.Allocator, record: []const u8) d
     return try select.read(Focal, arena);
 }
 
+/// The title and alt text written on a file's live record: in the page's language
+/// (`title@language=pl`, `alt@language=pl`) and the main one; null for one not written.
+pub const Words = struct {
+    title: ?[]const u8,
+    alt: ?[]const u8,
+    main_title: ?[]const u8,
+    main_alt: ?[]const u8,
+};
+
+/// `Words` of `record`, under the field keys of the page's language (`title_key`,
+/// `alt_key`; the main ones when the page is in the main language). One statement.
+pub fn words(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    record: []const u8,
+    title_key: []const u8,
+    alt_key: []const u8,
+) db.Error!Words {
+    std.debug.assert(record.len > 0 and record.len <= 128);
+    std.debug.assert(title_key.len > 0 and alt_key.len > 0);
+
+    const one = "(SELECT value FROM record_values WHERE record = ?1 AND slot = 'live' " ++
+        "AND kind = 'text' AND ordinal = 0 AND field = ";
+    var select = try connection.prepare("SELECT " ++ one ++ "?2), " ++ one ++ "?3), " ++
+        one ++ "'title'), " ++ one ++ "'alt')");
+    defer select.finalize();
+
+    try select.bind_text(1, record);
+    try select.bind_text(2, title_key);
+    try select.bind_text(3, alt_key);
+
+    const stepped = try select.step();
+
+    std.debug.assert(stepped);
+
+    return try select.read(Words, arena);
+}
+
 /// The files filed straight in a folder, not through one below it.
 /// The first `limit` files filed in a folder.
 pub fn filed_in(

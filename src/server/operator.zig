@@ -380,7 +380,11 @@ pub fn handle(
             .translations = if (project.languages) |languages| languages.view() else null,
         },
     ) catch |failure| blk: {
-        err.writer.print("publr: {s}\n", .{@errorName(failure)}) catch {
+        // `out` only fails when the request's memory runs out: said so, not as WriteFailed.
+        const named = if (failure == error.WriteFailed) "OutOfMemory: the answer did not fit " ++
+            "in the request's memory" else @errorName(failure);
+
+        err.writer.print("publr: {s}\n", .{named}) catch {
             return response.text(.internal_server_error, @errorName(failure));
         };
         break :blk 1;

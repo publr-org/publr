@@ -365,6 +365,7 @@ fn listed(ctx: *Ctx, installed: []const []const u8) Error![]const Pick {
             .name = entry.name,
             .label = entry.label,
             .summary = entry.summary,
+            .scope = entry.scope,
             .requires = entry.requires,
         }) catch return error.OutOfMemory;
     }
@@ -547,7 +548,11 @@ fn runnable(ctx: *Ctx, picks: []const Pick) Error![]const Pick {
         const entry = entry_of(file, one.name) orelse continue;
 
         if (entry.needs_publr.len == 0) {
-            kept.append(ctx.arena, one) catch return error.OutOfMemory;
+            var picked = one;
+
+            // The catalog's words for what it is not for, whatever the marketplace answered.
+            picked.scope = entry.scope;
+            kept.append(ctx.arena, picked) catch return error.OutOfMemory;
         }
     }
 

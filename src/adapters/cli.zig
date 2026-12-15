@@ -337,6 +337,11 @@ pub fn CLI(comptime SDK: type) type {
 
             try find.print(found, out);
 
+            // The answer stays JSON; what to do next goes beside it.
+            if (found.len == 0) {
+                std.debug.print("{s}", .{find.nothing_found});
+            }
+
             return 0;
         }
 
@@ -781,9 +786,9 @@ const help_header =
     \\Making, cloning, packing, deploying sites and building plugins is the `publr` command's:
     \\`brew install publr-org/tap/publr` or `curl -fsSL https://publr.dev/install.sh | sh`.
     \\
-    \\An agent building on Publr: first `publr find "<what you want to do>"`, the commands
-    \\and guide entries for the task. The guide: `publr agents`. Every command with its flags,
-    \\on one line each: `publr --commands`.
+    \\An agent building on Publr: first `publr find "<what you want to do, in English>"`,
+    \\the commands and guide entries for the task. The guide: `publr agents`.
+    \\Every command with its flags, on one line each: `publr --commands`.
     \\
     \\Options:
     \\
@@ -820,16 +825,34 @@ pub const Problem = struct {
         std.debug.assert(problem.len > 0);
     }
 
-    /// A flag the command does not take; `--env` named where it goes, before the command.
-    pub fn unknown_flag(problem: *Problem, flag: []const u8) void {
+    /// A flag the command does not take, with the ones it takes (`takes`, its input's
+    /// fields); `--env` named where it goes, before the command.
+    pub fn unknown_flag(problem: *Problem, flag: []const u8, takes: []const []const u8) void {
         std.debug.assert(flag.len > 0);
+        std.debug.assert(takes.len <= sdk.operation.fields_max);
 
         if (std.mem.eql(u8, flag, "--env")) {
             problem.set("unknown flag \"--env\"; it goes before the command: " ++
                 "publr --env <branch> <command>", .{});
-        } else {
-            problem.set("unknown flag \"{s}\"", .{flag});
+            return;
         }
+
+        if (takes.len == 0) {
+            problem.set("unknown flag \"{s}\"; this command takes none", .{flag});
+            return;
+        }
+
+        var list_buffer: [message_len_max]u8 = undefined;
+        var list: std.Io.Writer = .fixed(&list_buffer);
+
+        for (takes, 0..) |name, index| {
+            const separator = if (index == 0) "" else ", ";
+
+            // Dropped error: a full buffer only cuts the list short; the message stands.
+            list.print("{s}--{s}", .{ separator, name }) catch break;
+        }
+
+        problem.set("unknown flag \"{s}\"; this command takes {s}", .{ flag, list.buffered() });
     }
 
     pub fn text(problem: *const Problem) []const u8 {
@@ -1152,7 +1175,7 @@ pub fn parse_in(
         }
 
         if (!matched and !try gathered(In, arena, &in, &seen, flag[2..], value)) {
-            problem.unknown_flag(flag);
+            problem.unknown_flag(flag, comptime input_names(In));
             return error.UnknownFlag;
         }
     }
@@ -1189,6 +1212,25 @@ pub fn parse_in(
 
 /// Whether `--flag` names the field: as written, or with `-` for each `_`
 /// (`--user-has-role` for `user_has_role`).
+/// The names of `In`'s fields: the flags a command with that input takes.
+fn input_names(comptime In: type) []const []const u8 {
+    comptime {
+        const fields = std.meta.fieldNames(In);
+
+        std.debug.assert(fields.len <= sdk.operation.fields_max);
+
+        var names: [fields.len][]const u8 = undefined;
+
+        for (fields, 0..) |name, index| {
+            names[index] = name;
+        }
+
+        const done = names;
+
+        return &done;
+    }
+}
+
 fn flag_names(flag: []const u8, field: []const u8) bool {
     std.debug.assert(field.len > 0);
 
@@ -1528,7 +1570,8 @@ test "parse_in fills fields from flags and applies defaults" {
     try std.testing.expectEqualStrings("missing required --name (text)", problem.text());
     const nope = [_][]const u8{ "--nope", "1" };
     try std.testing.expectError(error.UnknownFlag, parse_in(In, arena, &nope, &problem, .{}));
-    try std.testing.expectEqualStrings("unknown flag \"--nope\"", problem.text());
+    try std.testing.expectEqualStrings("unknown flag \"--nope\"; this command takes " ++
+        "--name, --times, --tags, --loud", problem.text());
     const missing_value = parse_in(In, arena, &.{"--name"}, &problem, .{});
     const bad_int = parse_in(In, arena, &.{ "--times", "x" }, &problem, .{});
     try std.testing.expectError(error.MissingValue, missing_value);

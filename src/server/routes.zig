@@ -49,11 +49,30 @@ pub const native_forwards = if (builtin.os.tag == .wasi)
 else
     @import("forward.zig").Forwarding(registry.forwards);
 
+/// Signing in, out and up: the site's own accounts and the sign-in Publr shares.
+fn register_auth(router: *http.Router) void {
+    std.debug.assert(router.routes_len > 0);
+
+    router.post("/api/auth/sign-in", &rest_auth.sign_in);
+    router.post("/api/auth/sign-out", &rest_auth.sign_out);
+    router.post("/api/auth/set-password", &rest_auth.set_password);
+    router.post("/api/auth/sign-up", &member_auth.sign_up);
+    router.post("/api/auth/reset", &member_auth.reset);
+    router.get("/api/auth/session", &rest_auth.whoami);
+    router.get("/auth/sign-on", &rest_auth.sign_on);
+    router.post("/auth/sign-on", &rest_auth.sign_on);
+}
+
 pub fn register(router: *http.Router) void {
     std.debug.assert(router.routes_len == 0);
 
     // Before the core's own: a path another server answers goes there and back untouched.
     native_forwards.register(router);
+
+    // On this computer, while a session runs, the address shows its branch.
+    if (builtin.os.tag != .wasi) {
+        router.use(&@import("branches/address.zig").showing);
+    }
 
     // Then, so it runs last: under a base path, the addresses sent back get it.
     router.use(&base.under_base);
@@ -68,14 +87,7 @@ pub fn register(router: *http.Router) void {
     const first_core = router.routes_len;
 
     router.get("/api/health", &health);
-    router.post("/api/auth/sign-in", &rest_auth.sign_in);
-    router.post("/api/auth/sign-out", &rest_auth.sign_out);
-    router.post("/api/auth/set-password", &rest_auth.set_password);
-    router.post("/api/auth/sign-up", &member_auth.sign_up);
-    router.post("/api/auth/reset", &member_auth.reset);
-    router.get("/api/auth/session", &rest_auth.whoami);
-    router.get("/auth/sign-on", &rest_auth.sign_on);
-    router.post("/auth/sign-on", &rest_auth.sign_on);
+    register_auth(router);
     // A CLI runs beside a native server only; the browser build carries no CLI.
     if (builtin.os.tag != .wasi) {
         router.post(operator.route, &operator.handle);

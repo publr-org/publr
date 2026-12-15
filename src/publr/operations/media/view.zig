@@ -8,8 +8,9 @@ pub const View = struct {
         \\By the id a media field holds. Anyone may ask about a public file, as anyone may
         \\load it from `/media/<key>`; a private one answers not found to callers who are not
         \\signed in, as one that does not exist. `url` takes `?w=`, `?h=`, `?fit=cover` and
-        \\`?q=` to resize. Light enough for a page to ask for dozens: the alt text is not
-        \\read (a page writes its own, from the record it shows); `alt` is empty.
+        \\`?q=` to resize. Light enough for a page to ask for dozens: `alt` and `title` are
+        \\what the file's record says in the page's language, else in the main one; a file
+        \\with no title is named by its file name.
     ;
     pub const kind: operation.Kind = .read;
     pub const open = true;

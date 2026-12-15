@@ -126,6 +126,48 @@ pub fn has_entry_page(
     return false;
 }
 
+/// Whether `start`'s render draws `target`: itself, or a template it embeds at any depth.
+/// Islands are fragments of their own: not followed.
+pub fn draws(
+    arena: std.mem.Allocator,
+    program: *const Program,
+    start: u32,
+    target: u32,
+) Error!bool {
+    std.debug.assert(start < program.templates.len);
+    std.debug.assert(target < program.templates.len);
+
+    var visited = std.StaticBitSet(templates_max).empty;
+    var queue: [templates_max]u32 = undefined;
+    var head: u32 = 0;
+    var tail: u32 = 1;
+
+    queue[0] = start;
+    visited.set(start);
+
+    while (head < tail) : (head += 1) {
+        const index = queue[head];
+
+        if (index == target) {
+            return true;
+        }
+
+        for (try embeds_of(arena, &program.templates[index])) |callee| {
+            if (visited.isSet(callee)) {
+                continue;
+            }
+
+            visited.set(callee);
+            queue[tail] = callee;
+            tail += 1;
+        }
+    }
+
+    std.debug.assert(tail <= program.templates.len);
+
+    return false;
+}
+
 const Found = struct {
     reads: Reads,
     via: []const u8,

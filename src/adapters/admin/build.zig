@@ -23,6 +23,9 @@ const Preset = admin.views.Build.PresetsItem;
 const Question = admin.views.Build.QuestionsItem;
 const AgentItem = admin.views.Build.AgentsItem;
 const SessionItem = admin.views.Build.SessionsItem;
+const PlanBlock = admin.views.Build.PlanItem;
+const PlanRun = admin.views.Build.RunsItem;
+const plan_markdown = @import("../../model/ai_markdown.zig");
 
 /// `GET /admin/build`: Build, with words handed over from a site page (`?ask=`, `?page=`) in
 /// its prompt.
@@ -63,8 +66,62 @@ pub fn props_of(session: *admin.Session) admin.Error!Props {
         .sessions_href = @import("merge/sessions.zig").path,
         .asked = admin.query_param(session, "ask") orelse "",
         .asked_on = admin.query_param(session, "page") orelse "",
+        .plan = try plan_of(session),
     };
 }
+
+/// The plan the agent keeps in the site's folder (`publr new --for` writes it), read for Build
+/// to show as it stands: nothing is stored. Empty with no folder (the browser build), no file,
+/// or one that cannot be read or is longer than `plan_bytes_max`.
+fn plan_of(session: *admin.Session) admin.Error![]const PlanBlock {
+    std.debug.assert(session.signed_in());
+
+    const folder = session.project.folder;
+
+    if (folder.len == 0) {
+        return &.{};
+    }
+
+    const arena = session.arena;
+    const path = try std.fs.path.join(arena, &.{ folder, plan_path });
+    const limit: std.Io.Limit = .limited(plan_bytes_max);
+    const read = std.Io.Dir.cwd().readFileAlloc(session.project.io, path, arena, limit);
+    const text = read catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.FileNotFound => return &.{},
+        else => {
+            std.log.warn("build: {s} could not be read: {t}", .{ plan_path, err });
+
+            return &.{};
+        },
+    };
+    const blocks = try plan_markdown.read(arena, text);
+    const shown = try arena.alloc(PlanBlock, blocks.len);
+
+    for (blocks, shown) |block, *item| {
+        const runs = try arena.alloc(PlanRun, block.runs.len);
+
+        for (block.runs, runs) |run, *piece| {
+            piece.* = .{
+                .text = run.text,
+                .style = run.style,
+            };
+        }
+
+        item.* = .{
+            .kind = block.kind,
+            .number = @floatFromInt(block.number),
+            .runs = runs,
+        };
+    }
+
+    return shown;
+}
+
+/// The plan's file in the site's folder, as the publr command writes it.
+const plan_path = ".publr/plan.md";
+/// A plan longer than this is not shown: it is no plan a person reads at a glance.
+const plan_bytes_max: u32 = 64 << 10;
 
 /// The sessions Build shows; Build › Sessions lists them all.
 const sessions_shown_max: u32 = 3;

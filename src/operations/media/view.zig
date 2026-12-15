@@ -4,6 +4,7 @@ const public = @import("../../publr/operations/media/view.zig");
 const store = @import("../../store.zig");
 const library = @import("library.zig");
 const media_base = @import("../../sdk/media_base.zig");
+const site_dimensions = @import("../dimensions.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -39,23 +40,38 @@ pub const View = struct {
             return error.NotFound;
         }
 
-        // One row, nothing more: a page may show dozens of files within its render's
-        // memory, so what is written about the file (its alt text) is not read here.
+        // The row and two words of its record, nothing more: a page may show dozens of
+        // files within its render's memory.
         const url = try media_base.url(ctx, row.storage_key);
         const dot = std.mem.lastIndexOfScalar(u8, row.filename, '.') orelse row.filename.len;
+        const written = try words_of(ctx, row.record);
 
         return .{
             .id = row.record,
             .url = url,
             .key = row.storage_key,
-            .alt = "",
-            .title = row.filename[0..dot],
+            .alt = written.alt orelse written.main_alt orelse "",
+            .title = written.title orelse written.main_title orelse row.filename[0..dot],
             .mime_type = row.mime_type,
             .width = row.width,
             .height = row.height,
         };
     }
 };
+
+/// The file's title and alt text as its record holds them, in the page's language
+/// (`ctx.address_code`), the main one for what that language leaves unwritten.
+fn words_of(ctx: *Ctx, record_id: []const u8) Error!store.media.Words {
+    std.debug.assert(record_id.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
+    const code = ctx.address_code;
+    const keyed = code.len > 0;
+    const title_key = if (keyed) try site_dimensions.key_in(ctx, "title", code) else "title";
+    const alt_key = if (keyed) try site_dimensions.key_in(ctx, "alt", code) else "alt";
+
+    return store.media.words(ctx.db, ctx.arena, record_id, title_key, alt_key);
+}
 
 test "a page shows a public file to anyone, a private one only to signed-in people" {
     const registry = @import("../../server/registry.zig");
@@ -98,6 +114,21 @@ test "a page shows a public file to anyone, a private one only to signed-in peop
     try std.testing.expectEqualStrings(added.key, seen.key);
     try std.testing.expect(std.mem.startsWith(u8, seen.url, "/media/"));
     try std.testing.expectEqual(@as(?i64, 8), seen.width);
+    try std.testing.expectEqualStrings("", seen.alt);
+
+    // What is written about the file is what a page shows.
+    _ = try registry.SDK.dispatch(&system, @import("edit.zig").Update, .{
+        .id = added.id,
+        .alt = "A stack of pancakes",
+        .title = "Breakfast",
+    });
+
+    const described = try registry.SDK.dispatch(&visitor, View, .{
+        .id = added.id,
+    });
+
+    try std.testing.expectEqualStrings("A stack of pancakes", described.alt);
+    try std.testing.expectEqualStrings("Breakfast", described.title);
 
     try store.media.set_private(&harness.fixture.connection, added.id, true);
     try std.testing.expectError(error.NotFound, registry.SDK.dispatch(&visitor, View, .{

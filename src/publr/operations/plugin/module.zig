@@ -2,17 +2,15 @@
 //! elsewhere that builds against it (`plugin build --with <name>.wasm`).
 const operation = @import("../../operation.zig");
 
-/// The most one answer carries, before base64: a larger module comes in more pieces.
-pub const piece_bytes_max: u32 = 8 << 20;
-
 pub const Module = struct {
     pub const name = "plugin.module";
     pub const description = "Read an installed plugin's module, the bytes this site runs";
     pub const details =
         \\The installed version's `.wasm`, as the site keeps it, base64 in `data`: what
         \\`publr plugin build --with <name>.wasm` takes to build a plugin that depends on it
-        \\where it is not installed. Up to 8 MiB a piece: with `more`, ask again from
-        \\`offset` plus the piece's length until `more` is false. Not found for a plugin
+        \\where it is not installed. A piece at a time (1 MiB on a default build): with
+        \\`more`, ask again from `offset` plus the piece's length until `more` is false.
+        \\Not found for a plugin
         \\built into this Publr (a build has it already) and for one not installed.
     ;
     pub const kind: operation.Kind = .read;

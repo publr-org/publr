@@ -99,7 +99,7 @@ pub const Entry = struct {
     /// The site's own folder, which every other copy was made from, directly or not: never
     /// removed.
     root: bool = false,
-    /// Other names plugins give it (`branch.entries`).
+    /// Its aliases (`branch.alias`), and other names plugins give it (`branch.entries`).
     aliases: []const []const u8 = &.{},
     /// The copy it was made from; empty for production.
     from: []const u8 = "",
@@ -495,7 +495,8 @@ const entry_output_docs: operation.Docs(Entry) = .{
     .role = "An environment's purpose; `none` for a branch",
     .live = "The site's own address serves it",
     .root = "The site's own folder, never removed",
-    .aliases = "Other names plugins give it",
+    .aliases = "Other names for it: `master` on the live copy, `address` on the branch " ++
+        "this computer's address shows, and any an environment is given",
     .from = "The copy it was made from; empty for production",
     .created_at_ms = "When it was made, Unix milliseconds",
     .current = "It is the copy answering",
@@ -538,5 +539,90 @@ pub const Exchange = struct {
         .subject = "The email",
         .email = "The email",
         .verified = "Always true",
+    };
+};
+
+pub const not_aliasable: operation.Failure = .{
+    .name = "NotAliasable",
+    .status = 422,
+    .message = "`master` names an environment, `address` a branch, and any other alias an " ++
+        "environment, never under a name a copy has",
+};
+
+/// A site served anywhere but on this computer (Publr Cloud, a server of your own) never
+/// shows a branch at its own address.
+pub const not_on_this_computer: operation.Failure = .{
+    .name = "NotOnThisComputer",
+    .status = 409,
+    .message = "Only a site served on this computer shows a branch at its address; a site " ++
+        "served elsewhere never does: give your person the branch's address instead",
+};
+
+pub const Alias = struct {
+    pub const name = "branch.alias";
+    pub const description = "Give a copy another name: the live one, the one this " ++
+        "computer's address shows, or one of your own";
+    pub const details =
+        \\Administrators only. Takes effect at once, restarting nothing. Two names mean
+        \\different things. `master` names the live copy: what visitors get, where people sign
+        \\in, the one a device never writes; it names production unless an environment is
+        \\made live (only where a plugin offers environments); the environment it named
+        \\before becomes `staging`. `address` names the branch the site's own address and its
+        \\admin show on this computer while an agent works in it: pages and admin open there,
+        \\with the slim bar and its way back to the live site, and what visitors get stays as
+        \\it is; `branch create` sets it on this computer and deleting the branch (a merge
+        \\closing it, or a discard) gives it back. It is refused on a site served elsewhere.
+        \\Any other alias is a stable name for an environment that `--env` and every
+        \\operation naming a copy take.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const failures = [_]operation.Failure{
+        not_aliasable,
+        not_on_this_computer,
+        unavailable_here,
+    };
+    pub const In = struct {
+        alias: []const u8 = "master",
+        name: []const u8,
+    };
+    pub const Out = Entry;
+    pub const example: In = .{
+        .alias = "address",
+        .name = "add-courses",
+    };
+    pub const example_out: Out = example_entry;
+    pub const field_docs: operation.Docs(In) = .{
+        .alias = "`master` (the default), `address`, or a slug of your own (`preview`)",
+        .name = "The copy it names: its slug",
+    };
+    pub const output_docs: operation.Docs(Out) = entry_output_docs;
+};
+
+pub const Unalias = struct {
+    pub const name = "branch.unalias";
+    pub const description = "Remove another name for a copy";
+    pub const details =
+        \\Administrators only. The copy it named stays as it is. Without `master`, production
+        \\is live; without `address`, the site's own address shows the live site again.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const failures = [_]operation.Failure{unavailable_here};
+    pub const In = struct {
+        alias: []const u8,
+    };
+    pub const Out = struct {
+        removed: bool,
+    };
+    pub const example: In = .{
+        .alias = "address",
+    };
+    pub const example_out: Out = .{
+        .removed = true,
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .alias = "The alias: `master`, `address` or one of your own",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .removed = "False when there was no such alias",
     };
 };

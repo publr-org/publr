@@ -60,7 +60,13 @@ pub fn fill(
 
         const text = args[index + 1];
         const field = field_named(found.fields, flag[2..]) orelse {
-            problem.unknown_flag(flag);
+            var names: [sdk.operation.fields_max][]const u8 = undefined;
+
+            for (found.fields, 0..) |known, field_index| {
+                names[field_index] = known.name;
+            }
+
+            problem.unknown_flag(flag, names[0..found.fields.len]);
             return error.UnknownFlag;
         };
         const value = value_of(arena, field, text) catch {

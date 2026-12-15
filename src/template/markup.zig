@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const address = @import("../model/app/address.zig");
+const srcset = @import("../model/app/srcset.zig");
 const ast = @import("ast.zig");
 const compile = @import("compile.zig");
 const expression = @import("expression.zig");
@@ -651,7 +652,7 @@ fn write_attributes(
             continue;
         }
 
-        try attribute_expression(compiler, attr.name, attr.expression.?);
+        try attribute_expression(compiler, name, attr.name, attr.expression.?);
     }
 
     return set_content;
@@ -684,6 +685,10 @@ fn write_literal_attribute(compiler: *Compiler, attr: Attr, verbatim: []const u8
     }
 
     if (attr.literal) |value| {
+        if (srcset.attribute(attr.name)) {
+            return write_literal_srcset(compiler, attr.name, value);
+        }
+
         if (address.url_attribute(attr.name) and root_path(value)) {
             if (stylesheet_input(value)) {
                 return compiler.fail("{s}: public/style.css is not a file of its own: Publr " ++
@@ -733,6 +738,34 @@ fn stylesheet_input(value: []const u8) bool {
 }
 
 /// `/posts`, not `//cdn.example` (another host), `#top` or `https://…`.
+/// A literal `srcset`: each candidate's root path under the site's base, a media address
+/// under the media base, as a literal `src` is.
+fn write_literal_srcset(compiler: *Compiler, name: []const u8, value: []const u8) Error!void {
+    std.debug.assert(srcset.attribute(name));
+    std.debug.assert(value.len <= 1 << 16);
+
+    var each = srcset.candidates_of(value);
+
+    try compiler.static(" ");
+    try compiler.static(name);
+    try compiler.static("=\"");
+
+    while (each.next()) |candidate| {
+        try compiler.static(candidate.before);
+
+        if (root_path(candidate.url)) {
+            const media = std.mem.startsWith(u8, candidate.url, "/media/");
+
+            try compiler.push(if (media) .media_base else .url_base);
+        }
+
+        try compiler.static(candidate.url);
+        try compiler.static(candidate.after);
+    }
+
+    try compiler.static("\"");
+}
+
 fn root_path(value: []const u8) bool {
     std.debug.assert(value.len <= 1 << 16);
 
@@ -831,8 +864,13 @@ fn class_like(word: []const u8) bool {
     return true;
 }
 
-/// ` name="..."` from an expression, as JSX writes one (`ast.Node.attr`).
-fn attribute_expression(compiler: *Compiler, name: []const u8, text: []const u8) Error!void {
+/// ` name="..."` on `element` from an expression, as JSX writes one (`ast.Node.attr`).
+fn attribute_expression(
+    compiler: *Compiler,
+    element: []const u8,
+    name: []const u8,
+    text: []const u8,
+) Error!void {
     std.debug.assert(name.len > 0);
     std.debug.assert(text.len > 0);
 
@@ -840,6 +878,7 @@ fn attribute_expression(compiler: *Compiler, name: []const u8, text: []const u8)
         .attr = .{
             .name = name,
             .expr = try expression.expression(compiler, text),
+            .element = element,
         },
     });
 }

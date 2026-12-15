@@ -43,6 +43,8 @@ pub const Entry = struct {
     name: []const u8,
     label: []const u8 = "",
     summary: []const u8 = "",
+    /// What it is not for, in its own words.
+    scope: []const u8 = "",
     kind: []const u8 = "",
     version: []const u8 = "",
     /// The built module, relative to the catalog.

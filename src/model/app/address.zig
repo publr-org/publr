@@ -1,5 +1,6 @@
 const std = @import("std");
 const app = @import("../app.zig");
+const srcset = @import("srcset.zig");
 
 const Mount = app.Mount;
 const base_path = app.base_path;
@@ -379,11 +380,22 @@ pub fn markup_under(
 
         try out.appendSlice(arena, rest[0..value_start]);
 
-        if (name.len > 0 and url_attribute(name)) {
-            try out.appendSlice(arena, prefix_of(base, media, value));
-        }
+        if (name.len > 0 and srcset.attribute(name)) {
+            var each = srcset.candidates_of(value);
 
-        try out.appendSlice(arena, value);
+            while (each.next()) |candidate| {
+                try out.appendSlice(arena, candidate.before);
+                try out.appendSlice(arena, prefix_of(base, media, candidate.url));
+                try out.appendSlice(arena, candidate.url);
+                try out.appendSlice(arena, candidate.after);
+            }
+        } else {
+            if (name.len > 0 and url_attribute(name)) {
+                try out.appendSlice(arena, prefix_of(base, media, value));
+            }
+
+            try out.appendSlice(arena, value);
+        }
         rest = rest[value_end..];
     }
 
@@ -576,4 +588,15 @@ test "an app's address: its mount under the site's origin" {
             .subdomain = "shop",
         },
     ));
+}
+
+test "every candidate of a srcset carries the base" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const markup = "<img srcset=\"/media/a.jpg 1x, /media/b.jpg 2x, https://e.com/c.jpg 3x\">";
+    const under = try markup_under(arena, "/branches/menu", "", markup);
+
+    try std.testing.expectEqualStrings("<img srcset=\"/branches/menu/media/a.jpg 1x, " ++
+        "/branches/menu/media/b.jpg 2x, https://e.com/c.jpg 3x\">", under);
 }

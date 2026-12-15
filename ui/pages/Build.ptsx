@@ -5,6 +5,10 @@ import { Heading } from "@publr/ui/Heading.ptsx";
 import { IsoField } from "@publr/ui/IsoField.ptsx";
 import { PageTabs } from "../components/PageTabs.ptsx";
 import { AiSettingsLink } from "../components/AiSettingsLink.ptsx";
+import { Card } from "@publr/ui/Card.ptsx";
+import { CardBody } from "@publr/ui/CardBody.ptsx";
+import { Code } from "@publr/ui/Code.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
 
 export type BuildProps = {
   /** Build's tabs the viewer may open, this one lit. */
@@ -82,6 +86,10 @@ export type BuildProps = {
   asked?: string;
   /** The page they were said on (`?page=`), sent with them. */
   asked_on?: string;
+  /** The agent's plan, read from `.publr/plan.md` in the site's folder while it is there: its
+   * headings, items and paragraphs, in runs of plain, bold, italic or code. Empty with no file
+   * or no folder, and then nothing is shown. */
+  plan: Array<{ kind: string; number: number; runs: Array<{ text: string; style: string }> }>;
 };
 
 /** Build: the one place to build. What to build, in one box: a kind to start from, the
@@ -99,6 +107,7 @@ export function Build({
   sessions_href,
   asked = "",
   asked_on = "",
+  plan,
 }: BuildProps) {
   return (
     <IndexPage
@@ -129,6 +138,53 @@ export function Build({
             asked={asked}
             asked_on={asked_on}
           />}
+          {plan.length > 0 && (
+            <Card classes="w-full max-w-3xl">
+              <CardBody classes="flex flex-col gap-3" id="build-plan">
+                <div class="flex flex-col gap-1">
+                  <Heading level={2} size="sm">
+                    {Publr.t("The agent's plan")}
+                  </Heading>
+                  <Text as="p" variant="body-sm" tone="muted">
+                    {Publr.t("As it stands in .publr/plan.md, in the site's folder.")}
+                  </Text>
+                </div>
+                {plan.map((block) => (
+                  <div class="flex items-baseline gap-2">
+                    {block.kind === "bullet" && (
+                      <Text as="span" variant="body-md" tone="muted">
+                        •
+                      </Text>
+                    )}
+                    {block.kind === "numbered" && (
+                      <Text as="span" variant="body-md" tone="muted">
+                        {`${block.number}.`}
+                      </Text>
+                    )}
+                    <Text
+                      as="p"
+                      variant={block.kind === "heading" ? "heading-xs" : "body-md"}
+                      classes="min-w-0 flex-1"
+                    >
+                      {block.runs.map((run) =>
+                        run.style === "code" ? (
+                          <Code>{run.text}</Code>
+                        ) : run.style === "bold" ? (
+                          <Text as="strong" variant="heading-xs">
+                            {run.text}
+                          </Text>
+                        ) : run.style === "italic" ? (
+                          <em>{run.text}</em>
+                        ) : (
+                          run.text
+                        ),
+                      )}
+                    </Text>
+                  </div>
+                ))}
+              </CardBody>
+            </Card>
+          )}
         </div>
       </div>
     </IndexPage>

@@ -66,6 +66,48 @@ pub const Files = struct {
         return files.dir.readFileAlloc(files.io, name, gpa, .limited(sandboxed_plugin.bytes_max));
     }
 
+    /// Up to `length` bytes of the stored module `hash` from `offset`, and its whole length:
+    /// a large module is handed on a piece at a time, never read whole into one request.
+    pub fn read_piece(
+        files: *const Files,
+        arena: std.mem.Allocator,
+        hash: []const u8,
+        offset: u64,
+        length: u32,
+    ) !Piece {
+        std.debug.assert(hash.len == hash_len);
+        std.debug.assert(valid_hash(hash));
+        std.debug.assert(length > 0);
+
+        var name_buffer: [hash_len + 5]u8 = undefined;
+        const name = std.fmt.bufPrint(&name_buffer, "{s}.wasm", .{hash}) catch unreachable;
+        var file = try files.dir.openFile(files.io, name, .{});
+        defer file.close(files.io);
+
+        const size = (try file.stat(files.io)).size;
+
+        if (offset > size) {
+            return error.PastEnd;
+        }
+
+        const buffer = try arena.alloc(u8, @intCast(@min(length, size - offset)));
+        const count = try file.readPositionalAll(files.io, buffer, offset);
+
+        if (count != buffer.len) {
+            return error.ShortRead;
+        }
+
+        return .{
+            .bytes = buffer,
+            .size = size,
+        };
+    }
+
+    pub const Piece = struct {
+        bytes: []const u8,
+        size: u64,
+    };
+
     /// How long the stored module `hash` is, in bytes; 0 when it is not there.
     pub fn bytes_of(files: *const Files, hash: []const u8) u64 {
         std.debug.assert(hash.len == hash_len);

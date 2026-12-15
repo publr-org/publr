@@ -161,7 +161,8 @@ pub const AppsHost = struct {
         };
     }
 
-    /// Each app's dynamic pages and islands rendered once aside, for a visitor nobody knows
+    /// Each app's dynamic pages and islands rendered once aside, for a visitor nobody knows, and
+    /// one page of each template that changed since the app was served
     /// (`apps/tried.zig`): one that throws refuses the folder, the apps before still serving.
     fn try_dynamic(
         host: *AppsHost,
@@ -188,7 +189,27 @@ pub const AppsHost = struct {
             if (!try apps_adapter.tried.dynamic_templates(host.project, &app, &host.reason)) {
                 return error.AppsRefused;
             }
+
+            const before = host.served(app_spec.name);
+            const tried = apps_adapter.tried;
+
+            if (!try tried.changed_static_templates(host.project, &app, before, &host.reason)) {
+                return error.AppsRefused;
+            }
         }
+    }
+
+    /// The app of that name as it is served now; null when none is.
+    fn served(host: *const AppsHost, name: []const u8) ?*const apps_adapter.App {
+        std.debug.assert(name.len > 0);
+
+        for (host.apps) |*app| {
+            if (std.mem.eql(u8, app.spec.name, name)) {
+                return app;
+            }
+        }
+
+        return null;
     }
 
     /// This site's entries of `addresses.zon` at the top of the apps folder: the apps given

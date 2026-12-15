@@ -128,6 +128,13 @@ pub const Staged = struct {
     refused: []const u8 = "",
 };
 
+/// A piece of a stored module: its bytes from an offset, and the whole module's length.
+pub const ModulePiece = struct {
+    bytes: []const u8,
+    /// The whole module's length in bytes.
+    size: u64,
+};
+
 /// A site component a plugin brings (`components/<Name>.publr`): apps import it as
 /// `plugin:<plugin>/<name>`.
 pub const Component = struct {
@@ -185,12 +192,15 @@ pub const SandboxedPlugins = struct {
             file: []const u8,
             anywhere: bool,
         ) Error!Staged,
-        /// The bytes of the stored module `hash`, in `arena`.
+        /// Up to `length` bytes of the stored module `hash` from `offset`, in `arena`, and
+        /// the whole module's length: a module is read a piece at a time, never whole.
         module: *const fn (
             context: *anyopaque,
             arena: std.mem.Allocator,
             hash: []const u8,
-        ) Error![]const u8,
+            offset: u64,
+            length: u32,
+        ) Error!ModulePiece,
         /// Why the enabled plugin `name` is not running; empty when it is.
         problem: *const fn (context: *anyopaque, name: []const u8) []const u8,
         find: *const fn (context: *anyopaque, name: []const u8) ?Operation,
@@ -479,16 +489,25 @@ pub const SandboxedPlugins = struct {
         return sandboxed.vtable.stage(sandboxed.context, arena, file, anywhere);
     }
 
-    /// The bytes of the stored module `hash`: an installed version, as `plugins/` keeps it.
+    /// Up to `length` bytes of the stored module `hash` from `offset`: an installed version,
+    /// as `plugins/` keeps it. Invalid when `offset` is past its end.
     pub fn module(
         sandboxed: *const SandboxedPlugins,
         arena: std.mem.Allocator,
         hash: []const u8,
-    ) Error![]const u8 {
+        offset: u64,
+        length: u32,
+    ) Error!ModulePiece {
         std.debug.assert(hash.len > 0);
         std.debug.assert(hash.len <= 128);
+        std.debug.assert(length > 0);
 
-        return sandboxed.vtable.module(sandboxed.context, arena, hash);
+        const piece = try sandboxed.vtable.module(sandboxed.context, arena, hash, offset, length);
+
+        std.debug.assert(piece.bytes.len <= length);
+        std.debug.assert(offset + piece.bytes.len <= piece.size);
+
+        return piece;
     }
 
     /// Why the enabled plugin `name` is not running here; empty when it is.

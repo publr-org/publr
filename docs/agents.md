@@ -2,7 +2,37 @@
 
 You are working in a Publr project for someone. This guide is built into the Publr release
 the site runs (`publr agents` prints it), so it describes exactly the Publr in front of
-you. Read it whole before changing anything.
+you. Start with its first section, Start (`publr agents start` prints only that); read the
+rest as the task needs it: `publr find` names the part, `publr agents topics` lists them
+all, and `publr agents <topic>` prints one (`publr agents selling`).
+
+## Start
+
+A site is a folder: `data/publr.db` holds its content and accounts, `apps/<name>/` its
+pages (`.publr` templates), `plugins/<name>/` code of your own. `publr start` runs it in the
+background; from then on every `publr` command in the folder goes to it at once.
+
+1. **Ask first.** Before you build, ask your person what the site is for, what it must do
+   (sell, take bookings, send mail?) and, when the command said the site has no admin of
+   theirs yet, the email they sign in with. Write what the visitor and the admin will see
+   in `.publr/plan.md` and agree it.
+2. **Make a branch:** `publr branch create --name "<what you build>"`. Give your person its
+   preview link (`address`) at once: it shows your work as you go. On a site on this
+   computer the site's own address and its admin show the branch from then on, until it is
+   merged or discarded; nothing to do for it. Write files in its folder (`publr branch
+   locate --name <name>`), run commands with `--env <name>` first.
+3. **Core first.** The website starter already has `pages`, for the site's pages. Content
+   types (`publr content_type create`), settings, media and prices (`money` fields) need no
+   plugin. Install any other plugin only when the request names what it does (selling,
+   bookings, sending mail, several languages); tell your person each one and why.
+4. **Look at it:** `publr --env <name> screenshot /<path>` and open the PNG; `publr --env
+   <name> errors list` for a page that failed.
+5. **Finish:** `publr --env <name> done "<what you built, one or two lines>"` and end your
+   last message with what it prints, as it is. Never write the links yourself.
+
+Anything else: `publr find "<what you want to do, in English>"` answers the commands and
+the parts of this guide that fit; `publr agents topics` lists its topics, `publr agents
+<topic>` prints one, `publr agents` the whole guide.
 
 ## The project
 
@@ -33,14 +63,12 @@ admin. An app that needs logic of its own brings a plugin for it.
   `datetime`; categories and tags are a taxonomy (`publr taxonomy create`).
   Find: new content type, add a type, model content, store products, fields, price field,
   photo field, settings type
-- **Currencies.** Which currencies a site prices in, and how it writes amounts (`1 234,56
-  zł`), are the `currencies` plugin's, from Publr's marketplace: `publr plugin install
-  --name currencies`, then `publr currencies save` (`--help` shows it) or
-  Settings › System › Currencies (Shop settings once a shop is there), the default first.
-  Without it a `money` field takes any ISO 4217 code, and core writes each amount with the
-  currency's sign and the page language's separators (`¥12,000`, `6,50 €` on a Polish
-  site). Amounts are minor units:
-  `{ "PLN": 12300 }` is 123,00 zł.
+- **Currencies.** A `money` field takes any ISO 4217 code, and core writes every amount
+  with its sign and the site language's separators (`1 234,56 zł`, `$12.00`): prices on a
+  page need no plugin. Amounts are minor units: `{ "PLN": 12300 }` is 123,00 zł. A shop's
+  currency, the one it charges in, is set on `orders` (Shop settings › Currency), which
+  comes with selling. The `currencies` plugin only shows visitors prices in their own
+  currency as estimates; install it only when your person asks for that.
   Find: currency, currencies, site currencies, shop currency, set currencies, main currency,
   default currency, sell in euros, dollars, zloty, pounds, prices in, multi currency
 
@@ -54,7 +82,8 @@ it waits, then goes on by itself; a call to the API that writes answers `503` wi
 (`publr plugin list` names the plugins). `publr <namespace> --help` lists a
 namespace's commands, either kind, and `publr <namespace> <verb> --help` explains one.
 To find the command for a task, run `publr find "<what you want to do>"` first: the five
-commands and guide entries that fit best, the installed plugins' included, as JSON.
+commands and guide entries that fit best, the installed plugins' included, as JSON. It
+matches English words only: describe the task in English, translating your person's words.
 Answers that change a type carry `hints`: a field another API probably fits better (a
 `category` text field is a taxonomy's). They are notes; the change was made as asked.
 From an agent, every command runs as the site's agent device: on this computer the `publr`
@@ -87,6 +116,19 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
 
 - Name the branch after what your person asked. `create` answers its slug (`name`), its
   preview (`address`, the site as it will be) and its `review`.
+- **Give your person the preview link at once**, in your first message after `create`, not
+  only at the end: it shows your work as you go, so they can watch it and stop or redirect
+  you halfway.
+- **On this computer the site's address shows your branch.** On a site served on this
+  computer, `create` also makes the site's own address and its admin show the branch
+  (`aliases` in its answer lists `address`): your person opens the site or its admin as
+  always, and sees your work with a bar saying it is your session, "Not live", Review and
+  Back to live site. What they change in that admin goes into your session and merges with
+  it. The live site stays live: visitors get it, you never write it, and Back opens it.
+  Merging or discarding the branch gives the address back (a newer session's branch takes
+  it over); `publr branch unalias --alias address` gives it back by hand. A site served
+  anywhere else (Publr Cloud, a server) never does this: there the preview link is how
+  your person watches.
 - **Files** live in the branch's folder (`folder` in `branch locate`'s answer, under
   `data/branches/`): every `apps/`, `plugins/` and `publr.zon` this guide names is there,
   not in the site's own folder. Run commands from the site's folder, never from the
@@ -118,11 +160,18 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   branch and makes none: work in it, and `publr push` sends it up and answers its review
   link, which you end with.
 
-## Publr's marketplace first
+## Core first, then Publr's marketplace
 
-Before you build a feature (pages, a blog, a shop, bookings), ask Publr's marketplace
-whether plugins give it already. It decides on its side which of its plugins what your
-person asked needs, and answers them best first, leaving out those installed:
+Core first. The website starter already has `pages`, for the site's pages. Content types,
+settings, media and prices need no plugin. Install any other plugin only when the request
+names what it does (selling, bookings, sending mail, several
+languages or currencies), never because it may be needed later. Tell your person each one
+you install and why, in their words.
+
+The marketplace is for what the request needs and a plugin gives: do not rebuild it. Before
+you build such a feature (a shop, bookings, a newsletter), ask Publr's marketplace whether
+plugins give it already. It decides on its side which of its plugins what your person
+asked needs, and answers them best first, leaving out those installed:
 
 ```sh
 publr plugin find --request "A shop with tea in several sizes, and orders I can manage"
@@ -138,7 +187,8 @@ here; `--version 0.2.3` installs an earlier one, as the marketplace keeps every 
 Both ask another server, so both answer at once with an id (`asked`) and do the work in
 the background; `job answer` reads what landed. Each answer says what the plugin gives and
 what it requires. When the marketplace cannot decide, the answer lists every plugin it
-offers; pick from them by their summaries. Install the ones that fit; their content types, admin sections and
+offers; pick from them by their summaries and scopes (a scope says what a plugin is not
+for). Install the ones the request needs; their content types, admin sections and
 operations are then yours to use. Build only what none of them gives: the pages that show
 them, the fields and taxonomies a site adds, a plugin of your own for behaviour nobody
 offers. High permissions a plugin asks for wait for your person under Settings › Plugins.
@@ -1168,8 +1218,14 @@ costs. Check the result without `--dev` before you call it done.
   template that throws while its pages are built leaves its app's pages answering 503. To
   see the reason yourself, or to wait for a change before you check a page, run `publr
   --env <branch> apps load`: it fails and says why when an app did not load or did not
-  build, and `publr errors list` keeps it. `publr logs --env <branch>` shows the end of the
-  branch's server log, everything its server printed.
+  build. It also draws one page of each template that changed, a layout or a component
+  through a page that uses it: a template fault there (an object in an attribute) refuses
+  the load, naming the template, element and attribute, and the version before keeps
+  serving. Pages are then built in the background: one that fails there, as it depends on
+  the data, is in `publr --env <branch> errors list` with why (`page /menu did not build:
+  …`), so check it after a load.
+  `publr logs --env <branch>` shows the end of the branch's server log, everything its
+  server printed.
   Find: page fails, page does not build, build error, build failed, 503, temporarily
   unavailable, preview down, why a page fails, see the error, server log, logs, debug a
   template
@@ -2039,8 +2095,9 @@ site's release and sends the module; into a branch, name it as on every command:
 `publr --site <address> --env <branch> plugin build --name <name>`. A site builds nothing
 itself.
 
-Where the `publr` command may not write in your home folder (a sandbox), point its cache at
-the project: `PUBLR_CACHE_DIR=$PWD/.publr/cache`.
+Where the `publr` command may not write in your home folder (a sandbox), run it outside the
+sandbox, or point its config and cache at the project:
+`PUBLR_CONFIG=$PWD/.publr/config PUBLR_CACHE_DIR=$PWD/.publr/cache publr ...`.
 
 ## Feedback: report a problem to Publr
 

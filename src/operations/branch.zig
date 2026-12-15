@@ -12,6 +12,8 @@ const place = @import("../server/branches/place.zig");
 const host_module = @import("../server/branches/host.zig");
 const process = @import("../server/branches/process.zig");
 const pulled = @import("../server/merge/pulled.zig");
+const aliased = @import("branch_alias.zig");
+const aliases_file = @import("../server/branches/aliases.zig");
 const HostApi = @import("../sdk/plugin/context.zig").HostApi;
 
 const Ctx = sdk.Ctx;
@@ -44,13 +46,18 @@ pub fn host(ctx: *Ctx) Error!*Host {
     return state.of_ctx(ctx) orelse return ctx.fail(unavailable_here);
 }
 
-/// The copy the site's own address serves: production, unless a plugin moves it
-/// (`branch.live`, the copy's name). Never stopped or deleted, and the copy that signs
-/// people in to the others.
+/// The live copy: the one visitors get at the site's address, the one `master` names
+/// (production unless an environment was made live), as plugins leave it (`branch.live`).
+/// Never stopped or deleted, the copy that signs people in to the others, and the one a
+/// device never writes. Which copy this computer's address shows (`address`) never moves it.
 pub fn live_of(ctx: *Ctx) Error![]const u8 {
     std.debug.assert(ctx.now_ms >= 0);
 
-    const named = try modded(ctx, public.live_mod, []const u8, &.{place.production});
+    const master = if (state.of_ctx(ctx)) |keeper|
+        (try aliased.read(keeper, ctx.arena)).master_target()
+    else
+        place.production;
+    const named = try modded(ctx, public.live_mod, []const u8, &.{master});
 
     if (named[0].len == 0) {
         return place.production;
@@ -82,12 +89,17 @@ pub fn shown(ctx: *Ctx, entries: []Entry) Error![]Entry {
     const keeper = state.of_ctx(ctx);
     const admin = if (keeper) |one| process.live_admin(one.addresses) else null;
     const origin = std.mem.trimEnd(u8, admin orelse "", "/");
+    const names = if (keeper) |one| try aliased.read(one, ctx.arena) else null;
 
     for (entries) |*entry| {
         if (entry.kind == .branch and entry.review.len == 0) {
             const path = try std.fmt.allocPrint(ctx.arena, review_path, .{entry.name});
 
             entry.review = try std.mem.concat(ctx.arena, u8, &.{ origin, path });
+        }
+
+        if (names) |aliases| {
+            entry.aliases = try aliases.naming(ctx.arena, entry.name);
         }
     }
 
@@ -125,6 +137,13 @@ pub fn bar_of(ctx: *Ctx) Error!?public.Bar {
     const entry = keeper.entry_of(arena, name, found orelse return null, live) catch
         return error.Unavailable;
     const live_admin = process.live_admin(keeper.addresses) orelse "";
+    const site = process.project_address(arena) orelse keeper.addresses.site;
+    // Where this computer's address shows this branch, the way back steps past it.
+    const shown_here = (try aliased.read(keeper, arena)).target_of(aliases_file.address);
+    const past = if (shown_here != null and std.mem.eql(u8, shown_here.?, name))
+        aliases_file.past_query
+    else
+        "";
     const core: public.Bar = .{
         .shown = entry.kind == .branch and !entry.live,
         .copy = entry.name,
@@ -137,10 +156,17 @@ pub fn bar_of(ctx: *Ctx) Error!?public.Bar {
         else
             "",
         .back_admin = if (live_admin.len > 0)
-            try std.mem.concat(arena, u8, &.{ std.mem.trimEnd(u8, live_admin, "/"), "/admin" })
+            try std.mem.concat(arena, u8, &.{
+                std.mem.trimEnd(u8, live_admin, "/"),
+                "/admin",
+                past,
+            })
         else
             "",
-        .back_site = process.project_address(arena) orelse keeper.addresses.site,
+        .back_site = if (past.len > 0 and site.len > 0)
+            try std.mem.concat(arena, u8, &.{ std.mem.trimEnd(u8, site, "/"), "/", past })
+        else
+            site,
     };
     const changed = try modded(ctx, public.bar_mod, public.Bar, &.{core});
 
@@ -273,6 +299,9 @@ pub const Create = struct {
             else => err,
         };
 
+        // On this computer the site's own address shows the work from now on.
+        try aliased.show_at_address(ctx, made);
+
         return shown_one(ctx, made);
     }
 };
@@ -375,11 +404,20 @@ pub const Delete = struct {
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
         const keeper = try host(ctx);
+        const copy = try aliased.resolved(ctx, in.name);
 
-        actions.delete(keeper, ctx.arena, in.name, try live_of(ctx)) catch |err| switch (err) {
+        // A copy an alias of its own names stays; the address showing a branch does not
+        // keep it, and shows the live site again once it is gone.
+        if (try aliased.kept_for(ctx, copy)) {
+            return ctx.fail(public.kept);
+        }
+
+        actions.delete(keeper, ctx.arena, copy, try live_of(ctx)) catch |err| switch (err) {
             error.Conflict, error.Invalid => return ctx.fail(public.kept),
             else => return err,
         };
+
+        try aliased.release(ctx, copy);
 
         return .{
             .deleted = true,
@@ -405,7 +443,8 @@ pub const Open = struct {
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
         const keeper = try host(ctx);
-        const opened = try actions.open(keeper, ctx.arena, in.name, try live_of(ctx));
+        const copy = try aliased.resolved(ctx, in.name);
+        const opened = try actions.open(keeper, ctx.arena, copy, try live_of(ctx));
 
         return shown_one(ctx, opened);
     }
@@ -431,7 +470,12 @@ pub const Stop = struct {
         const keeper = try host(ctx);
 
         return .{
-            .stopped = try actions.stop(keeper, ctx.arena, in.name, try live_of(ctx)),
+            .stopped = try actions.stop(
+                keeper,
+                ctx.arena,
+                try aliased.resolved(ctx, in.name),
+                try live_of(ctx),
+            ),
         };
     }
 };
@@ -463,13 +507,14 @@ pub const Switch = struct {
         std.debug.assert(email.len > 0);
 
         const live = try live_of(ctx);
+        const copy = try aliased.resolved(ctx, in.name);
         const path = if (local_path(in.path)) in.path else "/admin";
 
         // Back to the live copy from a copy whose requests the live server passes on: it
         // waits for this answer, so it is never asked for a link. The person reached this
         // copy through it, signed in there, and the page opens there as it is.
         const back_to_live = process.live_forwards(keeper.addresses) and
-            std.mem.eql(u8, in.name, live) and !std.mem.eql(u8, live, keeper.current_name());
+            std.mem.eql(u8, copy, live) and !std.mem.eql(u8, live, keeper.current_name());
 
         if (back_to_live) {
             return .{
@@ -480,7 +525,7 @@ pub const Switch = struct {
             };
         }
 
-        const url = try actions.handoff(keeper, ctx.arena, in.name, email, live);
+        const url = try actions.handoff(keeper, ctx.arena, copy, email, live);
 
         // The copy answering hands back `/admin`: the page is simply this one.
         if (std.mem.eql(u8, url, "/admin")) {
@@ -564,7 +609,8 @@ pub const Locate = struct {
 
         const keeper = try host(ctx);
         const live = try live_of(ctx);
-        var found = located(keeper, ctx.arena, in.name, live) catch |err| switch (err) {
+        const copy = try aliased.resolved(ctx, in.name);
+        var found = located(keeper, ctx.arena, copy, live) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.NotFound => return error.NotFound,
             else => {
@@ -711,6 +757,8 @@ pub const operations = [_]type{
     Locate,
     Room,
     Exchange,
+    aliased.Alias,
+    aliased.Unalias,
 };
 
 test "a local path is one slash deep, with nothing that ends a line" {

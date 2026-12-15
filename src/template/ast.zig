@@ -91,6 +91,8 @@ pub const Node = union(enum) {
     pub const Attr = struct {
         name: []const u8,
         expr: Expr,
+        /// The element it is on, for a message.
+        element: []const u8 = "",
     };
     pub const Raw = struct {
         expr: Expr,
