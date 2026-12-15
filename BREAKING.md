@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.11.1 (2026-12-15)
+
 ## 0.11.0 (2026-12-14)
 
 ### `call:update.rollback`
