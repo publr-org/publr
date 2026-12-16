@@ -2143,6 +2143,11 @@ row starts from each item field's default. `.suggest` (a read, no input, answeri
 step as people type. Pages, their top bar counts, panels, row actions and
 Settings pages may name operations made with `publr.operation.define`.
 
+`.setup = publr.t("What the step asks")` on a `.form` page makes it an onboarding step: the
+admin's Set up flow asks it once, when the plugin is first enabled, merged with the steps
+of plugins enabled with it; skippable, and the option stays on its page (up to 300
+characters; a compile error on any other page).
+
 A page that says `.tabs = true` is a tabbed page the admin draws; a page naming it in
 `.parent` (`&.{ "products.settings", "core.system" }`, the first that exists, else System
 settings; Users is `core.users`, AI `core.ai`) is one of its tabs: a form, or drawn by its operation in

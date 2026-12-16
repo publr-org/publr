@@ -435,6 +435,7 @@ fn pages_of(comptime Plugin: type) []const sandboxed_plugin.Page {
                     .action_label = if (page.action) |action| action.label else "",
                     .action_href = if (page.action) |action| action.href else "",
                     .top_bar = top_bar_of(page),
+                    .setup = page.setup,
                 }};
             } else if (takes(page.operation.?.run)) {
                 list = list ++ &[_]sandboxed_plugin.Page{.{

@@ -393,6 +393,8 @@ pub const Page = struct {
     record: []const u8 = "",
     /// Also in the top bar, for whoever may see the page.
     top_bar: ?TopBar = null,
+    /// A form page that is an onboarding step: what the Set up flow asks over its fields.
+    setup: []const u8 = "",
 };
 
 /// A page's place in the top bar: `count`, a read of the plugin's own answering `count`,

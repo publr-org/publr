@@ -221,7 +221,8 @@ pub const routes_count: u32 = 178 + encryption_key_page.routes_count + assets.ro
     @import("admin/merge.zig").routes_count + @import("admin/plugins/manage.zig").routes_count +
     @import("admin/plugins/webhooks.zig").routes_count +
     @import("admin/plugins/scripts.zig").routes_count +
-    @import("admin/background_work.zig").routes_count;
+    @import("admin/background_work.zig").routes_count +
+    @import("admin/onboarding.zig").routes_count;
 pub const assets = @import("admin/assets.zig");
 
 const store = @import("../store.zig");
@@ -273,6 +274,7 @@ pub fn register(router: *http.Router) void {
     @import("admin/branches.zig").register(router);
     register_settings_pages(router);
     @import("admin/plugins.zig").register(router);
+    @import("admin/onboarding.zig").register(router);
     @import("admin/connect.zig").register(router);
     @import("admin/ledger.zig").register(router);
     @import("admin/frame.zig").register(router);
@@ -689,6 +691,11 @@ pub fn screen(
 ) Error!void {
     std.debug.assert(session.response.body.len == 0);
     std.debug.assert(@hasDecl(View, "render"));
+
+    // Plugins just enabled ask their onboarding steps first, on the admin's main pages.
+    if (status == .ok and try @import("admin/onboarding.zig").opened(session)) {
+        return;
+    }
 
     const request = try chrome.request_of(session, options);
 

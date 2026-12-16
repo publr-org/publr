@@ -1,0 +1,109 @@
+import { Publr } from "publr-jsx";
+import { FormPage } from "../layouts/FormPage.ptsx";
+import { IndexHeader } from "../components/IndexHeader.ptsx";
+import { OperationForm } from "../components/OperationForm.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type PluginSetupProps = {
+  /** The plugin this step sets up, as people read its name: Orders. */
+  plugin: string;
+  /** Which step of how many in this flow, from 1. */
+  at: number;
+  of: number;
+  /** What the step asks, in the plugin's words. */
+  question: string;
+  /** The plugin's write saving the step's form, and its read previewing a save. */
+  operation: string;
+  preview: string;
+  fields: Array<{
+    name: string;
+    label: string;
+    kind: string;
+    required: boolean;
+    help: string;
+    value: string;
+    choices: Array<{ value: string; label: string }>;
+    columns: Array<{
+      name: string;
+      label: string;
+      kind: string;
+      choices: Array<{ value: string; label: string }>;
+      initial: string;
+      blank: string;
+    }>;
+    rows: Array<{
+      cells: Array<{ kind: string; label: string; value: string; choices: Array<{ value: string; label: string }> }>;
+    }>;
+    suggestions: Array<{ label: string; values: string[] }>;
+  }>;
+  /** Where the same option lives for good: its settings page's place and address. */
+  place: string;
+  place_href: string;
+  /** The step, as the answered post names it. */
+  step_plugin: string;
+  step_page: string;
+  /** Steps answered before this one in the flow, and where the flow ends. */
+  done: number;
+  back: string;
+  done_action: string;
+  skip_action: string;
+};
+
+/** Set up: the onboarding steps of plugins just enabled, one at a time, each its plugin's
+ * own settings form with what it asks over it. Continue saves through the plugin's own
+ * save, then the step is answered and the next one opens; Skip setup closes the flow and
+ * leaves a notification leading back. Nothing here is required: every plugin works with no
+ * step answered. */
+export function PluginSetup({ plugin, at, of, question, operation, preview, fields, place, place_href,
+  step_plugin, step_page, done, back, done_action, skip_action }: PluginSetupProps) {
+  const csrf = Publr.request.session.csrf;
+
+  return (
+    <FormPage
+      title={Publr.t("Set up your plugins")}
+      editor={
+        <div class="flex grow flex-col" data-part="plugin-setup">
+          <OperationForm
+            title={question}
+            operation={operation}
+            fields={fields}
+            preview={preview}
+            save_label={Publr.t("Continue")}
+            next_form="plugin-setup-answered"
+            note={Publr.t("You can change this later in {place}.", { place })}
+            header={
+              <div data-part="plugin-setup-header">
+                <IndexHeader
+                  title={Publr.t("Setting up {plugin} · {at} of {of}", { plugin, at: `${at}`, of: `${of}` })}
+                  description={question}
+                  actions={
+                    <form method="post" action={skip_action}>
+                      <input type="hidden" name="csrf" value={csrf} />
+                      <input type="hidden" name="back" value={back} />
+                      <Button type="submit" hierarchy="secondary">{Publr.t("Skip setup")}</Button>
+                    </form>
+                  }
+                />
+                <div class="px-5 pb-2">
+                  <Text as="p" variant="body-sm" tone="muted">
+                    {Publr.t("Optional: {plugin} works without it. Also in", { plugin })}{" "}
+                    <Link href={place_href}>{place}</Link>
+                  </Text>
+                </div>
+              </div>
+            }
+          />
+          <form id="plugin-setup-answered" method="post" action={done_action} hidden>
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="plugin" value={step_plugin} />
+            <input type="hidden" name="page" value={step_page} />
+            <input type="hidden" name="done" value={`${done + 1}`} />
+            <input type="hidden" name="back" value={back} />
+          </form>
+        </div>
+      }
+    />
+  );
+}

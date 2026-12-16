@@ -42,6 +42,8 @@ pub const Page = struct {
     action_href: []const u8 = "",
     /// The type whose records it draws in place of the admin's form; empty for none.
     record: []const u8 = "",
+    /// A form that is an onboarding step: what the Set up flow asks over its fields.
+    setup: []const u8 = "",
 
     pub fn declared(page: Page) bool {
         std.debug.assert(page.path.len > 0);
@@ -470,6 +472,11 @@ pub fn all(session: *const Session) admin.Error![]const Page {
                 .action_label = page.action_label,
                 .action_href = page.action_href,
                 .record = page.record,
+                // Only a form is a step, as a compiled-in plugin's build checks.
+                .setup = if (page.save.len > 0 and page.setup.len <= admin_slots.setup_len_max)
+                    page.setup
+                else
+                    "",
             };
             const may = page.tabs or registry.SDK.may_named(&session.ctx, shown.gate());
 
@@ -507,6 +514,7 @@ fn native(comptime owned: @import("../../../sdk/plugin.zig").OwnedPage) Page {
             .action_label = if (page.action) |action| action.label else "",
             .action_href = if (page.action) |action| action.href else "",
             .record = page.record,
+            .setup = page.setup,
         };
     }
 }

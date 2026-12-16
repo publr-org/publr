@@ -1521,6 +1521,17 @@ each named by its `name`; `.preview = Preview`, a read taking `Save`'s
 input and answering as `Read`, keeps the shown columns in sync as people type. It works the same for an installed plugin, which draws
 nothing else in the admin yet.
 
+A form page can be an onboarding step: `.setup = publr.t("Which currency does the shop
+charge in?")` says what the admin's Set up flow asks over the form's fields. The first time
+the plugin is enabled, its steps wait for the next administrator who opens Content, Media,
+Structure, Settings, General or Plugins: Set up (`/admin/plugin-setup`) shows them one at a
+time, "Setting up Orders · 1 of 2", the steps of plugins enabled together in one flow, each
+plugin's in its `.pages` order. Continue saves through the form's `save` and opens the next;
+Skip setup closes it and leaves a notification leading back to the steps not answered. A
+step is never required: the plugin must work with none answered, and the option stays on
+its page. Only a `.form` page is a step, its text up to 300 characters; enabled again or
+updated, a plugin asks nothing more, and removed, it asks again when it comes back.
+
 A page with `.tabs = true` is a tabbed page: the admin draws its title and a tab bar, and
 other pages fill it by naming it in `.parent` (`&.{ "products.settings", "core.system" }`,
 the first that exists, else General). Core has three: General

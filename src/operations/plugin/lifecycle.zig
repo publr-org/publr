@@ -23,6 +23,7 @@ const Ctx = sdk.Ctx;
 const Error = sdk.Error;
 const sandboxed_plugin = model.sandboxed_plugin;
 const statuses = @import("statuses.zig");
+const onboarding = @import("onboarding.zig");
 const groq = @import("../../lib/groq.zig");
 
 pub fn sandboxed(ctx: *Ctx) Error!*const sdk.sandboxed_plugins.SandboxedPlugins {
@@ -772,6 +773,8 @@ pub fn enable_among(
 
     decoded.row.enabled = true;
     try state.save(ctx, decoded);
+    // First enabled: its onboarding steps wait for the admin's Set up flow.
+    try onboarding.queue(ctx, &decoded.manifest);
 
     return decoded;
 }
@@ -891,6 +894,7 @@ pub fn remove(ctx: *Ctx, name: []const u8) Error!void {
     try statuses.leave(ctx, name, null);
     try runs_stopped(ctx, name);
     try store.sandboxed_plugins.delete(ctx.db, name);
+    try onboarding.forget(ctx, name);
 }
 
 pub const Change = enum { grant, revoke, deny };
