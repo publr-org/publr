@@ -63,3 +63,22 @@ test "choosing the site's zone raises its key, so pages that wrote a moment rebu
     try std.testing.expectEqualStrings(dependency_key, raised.keys[0]);
     try std.testing.expectEqualStrings("CET-1CEST,M3.5.0,M10.5.0/3", try rule(&system));
 }
+
+test "an older name kept as a link is taken as its zone, and kept by that zone's name" {
+    const registry = @import("../server/registry.zig");
+    const job = @import("../operations/job.zig");
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try registry.SDK.bootstrap(&system);
+
+    _ = try registry.SDK.dispatch(&system, job.SetTimeZone, .{
+        .time_zone = "US/Pacific",
+    });
+    const chosen = try registry.SDK.dispatch(&system, job.TimeZone, .{});
+
+    try std.testing.expectEqualStrings("America/Los_Angeles", chosen.name);
+    try std.testing.expectEqualStrings("PST8PDT,M3.2.0,M11.1.0", try rule(&system));
+}

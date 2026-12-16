@@ -1023,7 +1023,9 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 
 - **Show records on a page.** A page lists records with `Publr.build.getCollection({ type:
   'product', limit: 50 })` in its frontmatter (`apps/<app>/content/index.publr` is the
-  app's home page); each entry's fields are in `data`. A `money` field is written with
+  app's home page); each entry is its record's fields (`item.title`) and `_id`, the id
+  operations take (`app.orders.add`'s `item`), with `_type`, `_createdAt` and `_updatedAt`:
+  there is no `id` or `data`. A `money` field is written with
   `Publr.build.money(item.price)`, a `media` field's picture is
   `Publr.build.mediaUrl(item.photo, { w: 600 })`, a reference is followed with
   `Publr.build.getReferences(item, 'field')`. Visitors read only types open to them
@@ -2031,7 +2033,8 @@ buyer's status and VAT number; the country's law decides.
 
 `checkout` is the shop's own flow; any other calls the same public operations, from pages
 at `<mount>/_actions/app.orders.<verb>`. Each answers the whole calculated cart: draw what
-you get.
+you get. A script (or `curl`) posts JSON with the header `Publr-Request: 1`; a form posts
+its fields and needs none.
 
 | Operation | Does |
 |---|---|
@@ -2044,6 +2047,17 @@ you get.
 | `app.orders.preview` | price and availability of many items without a cart (a seat map, a calendar) |
 | `app.orders.place` | place the cart; paying starts with `payments.start` (`app.checkout.place` does both) |
 | `app.orders.last`, `app.payments.last` | the confirmation page's order and what the buyer was told |
+
+- **A pickup time.** When the buyer collects the order (order ahead, click and collect), or
+  a delivery slot, is `shipping`'s, never a fixed window written on the page: under Shop ›
+  Settings › Shipping a delivery method priced as pickup in the shop gets slots, each a time
+  and how many orders it takes, held through `inventory` (install it too: without it no slot
+  can be chosen). `app.orders.options` marks a method that has them (`slots`);
+  `app.shipping.slots` (`{ "method": "<id>" }`) lists the ones to come with the room left,
+  and after the method `app.shipping.choose` (`{ "name": "slot", "value": "<slot>" }`)
+  holds one. The order keeps it.
+  Find: pickup time, pickup slot, collection time, order ahead, click and collect, delivery
+  slot, delivery time, time slot, schedule pickup
 
 Staff: `orders.draft`, the same operations on the draft, `orders.override` (a price, with a
 reason), `orders.place_for`. A sale made elsewhere (a till offline, a marketplace) comes in

@@ -219,7 +219,8 @@ pub const SetTimeZone = struct {
     pub const details =
         \\Administrators only. A zone's name (`Europe/Warsaw`), `UTC` by default: repeating
         \\jobs run at their times on its clock, summer time included, and their waiting runs
-        \\move to match.
+        \\move to match. An older name kept as a link (`US/Pacific`) is taken as its zone
+        \\(`America/Los_Angeles`).
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {

@@ -1,10 +1,12 @@
 //! Time zones by name (`Europe/Warsaw`), each with its current rule as a POSIX TZ string
-//! (`CET-1CEST,M3.5.0,M10.5.0/3`), from `zone/zones.txt` (`scripts/zones.sh` writes it). What
-//! a site's clock reads at a moment: the zone's offset, summer time included. Only the rule
-//! in force now; past changes of a zone's rules are not kept, as only times to come are asked.
+//! (`CET-1CEST,M3.5.0,M10.5.0/3`), from `zone/zones.txt`, and the older names kept as links
+//! (`zone/links.txt`; `scripts/zones.sh` writes both). What a site's clock reads at a moment:
+//! the zone's offset, summer time included. Only the rule in force now; past changes of a
+//! zone's rules are not kept, as only times to come are asked.
 const std = @import("std");
 
 const zones_text = @embedFile("zone/zones.txt");
+const links_text = @embedFile("zone/links.txt");
 
 pub const name_len_max: u32 = 64;
 
@@ -28,15 +30,37 @@ pub fn names(arena: std.mem.Allocator) error{OutOfMemory}![]const []const u8 {
     return list.items;
 }
 
-/// The rule of the zone named `name`; null for a name no zone has.
+/// The rule of the zone named `name`, or of the zone an older name links to (`US/Pacific`);
+/// null for a name no zone has.
 pub fn rule_of(name: []const u8) ?[]const u8 {
     std.debug.assert(zones_text.len > 0);
+
+    const zone = canonical(name) orelse return null;
+
+    return second_of(zones_text, zone);
+}
+
+/// The zone's name as `names` lists it: `name` itself, or the zone an older name tzdata keeps
+/// as a link stands for (`US/Pacific` is `America/Los_Angeles`); null for a name no zone has.
+pub fn canonical(name: []const u8) ?[]const u8 {
+    std.debug.assert(links_text.len > 0);
 
     if (name.len == 0 or name.len > name_len_max) {
         return null;
     }
 
-    var lines = std.mem.tokenizeScalar(u8, zones_text, '\n');
+    if (second_of(zones_text, name) != null) {
+        return name;
+    }
+
+    return second_of(links_text, name);
+}
+
+/// In `text`'s lines of `<name> <value>`, the value of the line named `name`.
+fn second_of(text: []const u8, name: []const u8) ?[]const u8 {
+    std.debug.assert(text.len > 0);
+
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
 
     while (lines.next()) |line| {
         const space = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
@@ -344,4 +368,13 @@ test "Warsaw's clock: an hour ahead in winter, two in summer, changing on the la
     defer arena_state.deinit();
 
     try std.testing.expectEqualStrings("UTC", (try names(arena_state.allocator()))[0]);
+}
+
+test "older names tzdata keeps as links are the zones they stand for" {
+    try std.testing.expectEqualStrings("America/Los_Angeles", canonical("US/Pacific").?);
+    try std.testing.expectEqualStrings("Asia/Kolkata", canonical("Asia/Calcutta").?);
+    try std.testing.expectEqualStrings("UTC", canonical("Etc/UTC").?);
+    try std.testing.expectEqualStrings("Europe/Warsaw", canonical("Europe/Warsaw").?);
+    try std.testing.expectEqual(null, canonical("Mars/Olympus"));
+    try std.testing.expectEqualStrings(rule_of("America/Los_Angeles").?, rule_of("US/Pacific").?);
 }

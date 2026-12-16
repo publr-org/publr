@@ -257,11 +257,10 @@ pub const SetTimeZone = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        if (zone.rule_of(in.time_zone) == null) {
-            return error.Invalid;
-        }
+        // An older name tzdata keeps as a link (`US/Pacific`) is stored as its zone's.
+        const chosen = zone.canonical(in.time_zone) orelse return error.Invalid;
 
-        try store.settings.set(ctx.db, jobs.zone_key, in.time_zone, ctx.now_ms);
+        try store.settings.set(ctx.db, jobs.zone_key, chosen, ctx.now_ms);
         site_zone.changed(ctx);
         try registry.SDK.jobs.reschedule(ctx, null, "");
 
