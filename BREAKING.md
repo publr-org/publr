@@ -17,17 +17,20 @@ release renames it to its version and day.
 ### `call:money.text`
 
 With `money.texts`, `money.main`'s example and a template's `money(price)`: a currency no
-plugin describes is written with its sign and the separators of the page's language, else the
-site's main language, no longer with its code. Before: `EUR6.50`, `JPY12,000`. After:
-`€6.50`, `¥12,000` on an English site, `6,50 €` on a Polish one (a no-break space before the
-symbol). A currency with no sign in core's list is still written with its code (`CHF 6.50`).
-Code that compared the text should compare the amount instead.
+plugin describes is written with its symbol and the separators of the page's language, else
+the site's main language, as CLDR has them, no longer with the code run into the amount.
+Before: `EUR6.50`, `JPY12,000`, `PLN12.00`. After: `€6.50`, `¥12,000`, `PLN 12.00` on an
+English site, `6,50 €` and `12,00 zł` on a Polish one, `12,00 PLN` on a German one (a no-break
+space between a code or a word and the amount). A local sign (`zł`, `Kč`) is written only in
+its own language, the code elsewhere. Code that compared the text should compare the amount
+instead.
 
 ### `sdk:money.Entry`
 
-`format` and `decimal` are empty unless set, and an empty `symbol` is the currency's sign: what
-an entry leaves empty is written the page language's way (`publr.money.written_in(entry,
-language)`; `format` alone writes it the English way). An entry that sets `decimal` keeps its
+`format` and `decimal` are empty unless set, and an empty `symbol` is the currency's symbol in
+the page's language (CLDR's, `publr.currency.symbol(code, language)`): what an entry leaves
+empty is written the page language's way (`publr.money.written_in(entry, language)`; `format`
+alone writes it the English way). An entry that sets `decimal` keeps its
 `thousands` (`,` unless set); one that does not takes the language's pair. Set every field to
 keep an exact way of writing.
 

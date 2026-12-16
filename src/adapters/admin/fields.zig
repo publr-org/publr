@@ -107,6 +107,9 @@ pub const Context = struct {
     declared: bool = false,
     /// The site's currencies, the default first: one input each on a money field.
     currencies: []const model.money.Entry = &.{},
+    /// The language amounts are written in (`site_currencies.language`): the money input's
+    /// symbol, `zł` in Polish, `PLN` in English.
+    money_language: []const u8 = "",
     /// The record edited, empty for a new one: what its virtual fields list for.
     record_id: []const u8 = "",
     /// A reference set by the virtual field that opened this new record: posted, not shown.
@@ -853,7 +856,7 @@ fn money_instances(context: Context, def: Def, current: ?Value) Error![]const In
             .control = "number",
             .value = amount,
             .step = try step_of(context.arena, digits),
-            .prefix = model.money.symbol_of(entry),
+            .prefix = model.money.symbol_of(entry, context.money_language),
         };
     }
 

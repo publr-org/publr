@@ -259,10 +259,31 @@ test "money.text writes in the page's language: separators and where the symbol 
     });
 
     try std.testing.expectEqualStrings("6,50" ++ model_money.no_break ++ "€", euros.text);
+    // CLDR's Polish writes the yen by its code.
     try std.testing.expectEqualStrings(
-        "12" ++ model_money.no_break ++ "000" ++ model_money.no_break ++ "¥",
+        "12" ++ model_money.no_break ++ "000" ++ model_money.no_break ++ "JPY",
         yen.text,
     );
+
+    const zloty: Amounts = .{
+        .amounts = &.{.{
+            .currency = "PLN",
+            .minor = 2900,
+        }},
+    };
+    const polish = try TestSDK.dispatch(&ctx, Text, .{
+        .amount = zloty,
+    });
+
+    ctx.address_code = "en";
+
+    const english = try TestSDK.dispatch(&ctx, Text, .{
+        .amount = zloty,
+    });
+
+    // `zł` only in Polish: an English page writes the code, as CLDR has it.
+    try std.testing.expectEqualStrings("29,00" ++ model_money.no_break ++ "zł", polish.text);
+    try std.testing.expectEqualStrings("PLN" ++ model_money.no_break ++ "29.00", english.text);
 }
 
 test "money.text and money.main answer a visitor nobody knows" {

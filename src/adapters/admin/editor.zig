@@ -1323,6 +1323,7 @@ pub fn Editor(comptime domain: Domain) type {
                 .live = live,
                 .declared = def.system,
                 .currencies = try currencies_of(session),
+                .money_language = @import("../../sdk/site_currencies.zig").language(&session.ctx),
                 .record_id = if (shape.loaded) |full| full.row.id else "",
                 .fixed = if (shape.loaded == null) fixed_of(session, def) else "",
                 .delete_notes = try delete_notes_of(session, def),

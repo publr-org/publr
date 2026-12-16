@@ -840,228 +840,71 @@ pub const all = [_]Currency{
     },
 };
 
-/// A currency's own sign, where it has one people know: `$`, `€`, `zł`. A sign other
-/// currencies share takes the country before it (`CA$`, `A$`), and a currency without
-/// one here is written with its code.
-pub const Symbol = struct {
-    code: []const u8,
-    symbol: []const u8,
-};
+/// Each currency's symbol by language, from CLDR (`scripts/currency_symbols.zig`).
+pub const symbols = @import("currency_symbols.zig");
 
-pub const symbols = [_]Symbol{
-    .{
-        .code = "AMD",
-        .symbol = "֏",
-    },
-    .{
-        .code = "AUD",
-        .symbol = "A$",
-    },
-    .{
-        .code = "AZN",
-        .symbol = "₼",
-    },
-    .{
-        .code = "BDT",
-        .symbol = "৳",
-    },
-    .{
-        .code = "BRL",
-        .symbol = "R$",
-    },
-    .{
-        .code = "CAD",
-        .symbol = "CA$",
-    },
-    .{
-        .code = "CNY",
-        .symbol = "CN¥",
-    },
-    .{
-        .code = "CRC",
-        .symbol = "₡",
-    },
-    .{
-        .code = "CZK",
-        .symbol = "Kč",
-    },
-    .{
-        .code = "DKK",
-        .symbol = "kr",
-    },
-    .{
-        .code = "EGP",
-        .symbol = "E£",
-    },
-    .{
-        .code = "EUR",
-        .symbol = "€",
-    },
-    .{
-        .code = "GBP",
-        .symbol = "£",
-    },
-    .{
-        .code = "GEL",
-        .symbol = "₾",
-    },
-    .{
-        .code = "GHS",
-        .symbol = "GH₵",
-    },
-    .{
-        .code = "HKD",
-        .symbol = "HK$",
-    },
-    .{
-        .code = "HUF",
-        .symbol = "Ft",
-    },
-    .{
-        .code = "IDR",
-        .symbol = "Rp",
-    },
-    .{
-        .code = "ILS",
-        .symbol = "₪",
-    },
-    .{
-        .code = "INR",
-        .symbol = "₹",
-    },
-    .{
-        .code = "ISK",
-        .symbol = "kr",
-    },
-    .{
-        .code = "JPY",
-        .symbol = "¥",
-    },
-    .{
-        .code = "KHR",
-        .symbol = "៛",
-    },
-    .{
-        .code = "KRW",
-        .symbol = "₩",
-    },
-    .{
-        .code = "KZT",
-        .symbol = "₸",
-    },
-    .{
-        .code = "LAK",
-        .symbol = "₭",
-    },
-    .{
-        .code = "MNT",
-        .symbol = "₮",
-    },
-    .{
-        .code = "MXN",
-        .symbol = "MX$",
-    },
-    .{
-        .code = "MYR",
-        .symbol = "RM",
-    },
-    .{
-        .code = "NGN",
-        .symbol = "₦",
-    },
-    .{
-        .code = "NOK",
-        .symbol = "kr",
-    },
-    .{
-        .code = "NZD",
-        .symbol = "NZ$",
-    },
-    .{
-        .code = "PHP",
-        .symbol = "₱",
-    },
-    .{
-        .code = "PLN",
-        .symbol = "zł",
-    },
-    .{
-        .code = "PYG",
-        .symbol = "₲",
-    },
-    .{
-        .code = "RON",
-        .symbol = "lei",
-    },
-    .{
-        .code = "RUB",
-        .symbol = "₽",
-    },
-    .{
-        .code = "SEK",
-        .symbol = "kr",
-    },
-    .{
-        .code = "SGD",
-        .symbol = "S$",
-    },
-    .{
-        .code = "THB",
-        .symbol = "฿",
-    },
-    .{
-        .code = "TRY",
-        .symbol = "₺",
-    },
-    .{
-        .code = "TWD",
-        .symbol = "NT$",
-    },
-    .{
-        .code = "UAH",
-        .symbol = "₴",
-    },
-    .{
-        .code = "USD",
-        .symbol = "$",
-    },
-    .{
-        .code = "VND",
-        .symbol = "₫",
-    },
-    .{
-        .code = "XAF",
-        .symbol = "FCFA",
-    },
-    .{
-        .code = "XCD",
-        .symbol = "EC$",
-    },
-    .{
-        .code = "XOF",
-        .symbol = "F CFA",
-    },
-    .{
-        .code = "XPF",
-        .symbol = "CFPF",
-    },
-    .{
-        .code = "ZAR",
-        .symbol = "R",
-    },
-};
+/// The currency's symbol on a page in `language` (`pl`, `en-GB`, empty for English), as
+/// CLDR writes it: a local sign only in its own language (`zł` in Polish, `PLN` in English
+/// and German), the widely known ones kept with the language's own variants (`$` in
+/// English, `US$` in British English, `USD` in Australian English, `CA$` outside Canada).
+/// The code when the language has no symbol for it; a language CLDR's table here does not
+/// name writes English's.
+pub fn symbol(code: []const u8, language: []const u8) []const u8 {
+    std.debug.assert(symbols.languages.len > 0);
+    std.debug.assert(code.len > 0);
 
-/// The currency's sign (`€` for EUR), or its code when it has none here.
-pub fn symbol(code: []const u8) []const u8 {
-    std.debug.assert(symbols.len > 0);
+    var lower: [16]u8 = undefined;
+    const fitting = language.len > 0 and language.len <= lower.len;
+    const whole = if (fitting) std.ascii.lowerString(&lower, language) else "en";
+    const first = whole[0 .. std.mem.indexOfAny(u8, whole, "-_") orelse whole.len];
+    var region: [16]u8 = undefined;
+    const dashed = region[0..whole.len];
 
-    for (symbols) |known| {
-        if (std.mem.eql(u8, known.code, code)) {
-            return known.symbol;
+    // `pt_BR` is named `pt-br` in the table.
+    @memcpy(dashed, whole);
+    std.mem.replaceScalar(u8, dashed, '_', '-');
+
+    if (!std.mem.eql(u8, dashed, first)) {
+        if (listed_in(dashed)) |listed| {
+            if (symbol_in(listed, code)) |found| {
+                return found;
+            }
         }
     }
 
-    return code;
+    const listed = listed_in(first) orelse listed_in("en").?;
+
+    return symbol_in(listed, code) orelse code;
+}
+
+/// The symbols a language (or a region) writes otherwise than by the code.
+fn listed_in(language: []const u8) ?[]const u8 {
+    std.debug.assert(language.len > 0);
+
+    for (symbols.languages) |known| {
+        if (std.mem.eql(u8, known.code, language)) {
+            return known.symbols;
+        }
+    }
+
+    return null;
+}
+
+/// `code`'s symbol in a language's `PLN=zł|EUR=€` list, or null when it lists none.
+fn symbol_in(listed: []const u8, code: []const u8) ?[]const u8 {
+    std.debug.assert(code.len > 0);
+
+    var pairs = std.mem.tokenizeAny(u8, listed, "|\n");
+
+    while (pairs.next()) |pair| {
+        const equals = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
+
+        if (std.mem.eql(u8, pair[0..equals], code)) {
+            return pair[equals + 1 ..];
+        }
+    }
+
+    return null;
 }
 
 /// The currency with this code, or null when ISO 4217 has none.
@@ -1090,13 +933,48 @@ test "currencies: codes and their digits" {
     try std.testing.expect(find("gbp") == null);
 }
 
-test "currencies: each written with its sign, or its code" {
-    try std.testing.expectEqualStrings("¥", symbol("JPY"));
-    try std.testing.expectEqualStrings("zł", symbol("PLN"));
-    try std.testing.expectEqualStrings("CHF", symbol("CHF"));
+test "currencies: each written with the page language's symbol, as CLDR has it" {
+    const cases = [_][3][]const u8{
+        .{ "PLN", "", "PLN" },
+        .{ "PLN", "en", "PLN" },
+        .{ "PLN", "pl", "zł" },
+        .{ "PLN", "pl-PL", "zł" },
+        .{ "PLN", "de", "PLN" },
+        .{ "USD", "en", "$" },
+        .{ "USD", "en-GB", "US$" },
+        .{ "USD", "en_gb", "US$" },
+        .{ "USD", "en-AU", "USD" },
+        .{ "AUD", "en-AU", "$" },
+        .{ "USD", "pl", "USD" },
+        .{ "USD", "de", "$" },
+        .{ "CAD", "en", "CA$" },
+        .{ "CAD", "en-CA", "$" },
+        .{ "EUR", "pl", "€" },
+        .{ "EUR", "en-AU", "EUR" },
+        .{ "JPY", "en", "¥" },
+        .{ "JPY", "en-GB", "JP¥" },
+        .{ "GBP", "en-GB", "£" },
+        .{ "CHF", "en", "CHF" },
+        .{ "CZK", "cs", "Kč" },
+        .{ "CZK", "en", "CZK" },
+        .{ "BRL", "pt-BR", "R$" },
+        // A language the table does not name writes English's symbols.
+        .{ "USD", "ja", "$" },
+        .{ "EUR", "a-language-name-too-long", "€" },
+    };
 
-    for (symbols) |known| {
-        try std.testing.expect(find(known.code) != null);
-        try std.testing.expect(known.symbol.len <= 8);
+    for (cases) |case| {
+        try std.testing.expectEqualStrings(case[2], symbol(case[0], case[1]));
+    }
+
+    for (symbols.languages) |language| {
+        var pairs = std.mem.tokenizeAny(u8, language.symbols, "|\n");
+
+        while (pairs.next()) |pair| {
+            const equals = std.mem.indexOfScalar(u8, pair, '=').?;
+
+            try std.testing.expect(find(pair[0..equals]) != null);
+            try std.testing.expect(pair.len - equals - 1 <= 8);
+        }
     }
 }

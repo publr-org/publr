@@ -517,9 +517,10 @@ default currency, with the symbol, format and separators the site set for it
 (`money.currencies`), `£1,234.56` or `1 234,56 €`; a field without that currency is
 written in its first one, as `money text` writes an amount. A second argument names
 another of the site's currencies. A currency no plugin describes, and all of them while
-no plugin names the site's currencies, is written with its sign (else its code) and the
-separators of the page's language, else the site's main language: `¥12,000` and `€6.50` on
-an English page, `6,50 €` on a Polish one. A page that writes money depends on the
+no plugin names the site's currencies, is written with its symbol and separators in the
+page's language, else the site's main language, as CLDR has them: `¥12,000`, `€6.50` and
+`PLN 29.00` on an English page, `6,50 €` and `29,00 zł` on a Polish one (a local sign only in
+its own language, the code elsewhere). A page that writes money depends on the
 currencies, so changing them rebuilds it.
 
 On an HTML page the amount carries its value and currency, so a script reads the amount

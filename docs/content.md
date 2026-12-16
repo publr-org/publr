@@ -48,10 +48,12 @@ plugin charges in nothing: it shows visitors estimates of prices in their own cu
 A plugin naming a currency may also say how it is written:
 a symbol, a format such as `{symbol}{amount}` or `{amount} {code}`, the decimal separator
 (`.` or `,`) and the thousands one (`,`, `.`, `'`, a space or none). What it leaves empty,
-and every currency no plugin describes, is written with the currency's sign (else its code)
-and the separators and symbol place of the page's language, else the site's main language:
-`¥12,000` and `€6.50` in English, `6,50 €` in Polish. The number of decimals is the
-currency's own (JPY none, KWD three).
+and every currency no plugin describes, is written with the currency's symbol in, and the
+separators and symbol place of, the page's language, else the site's main language:
+`¥12,000`, `€6.50` and `PLN 29.00` in English, `6,50 €` and `29,00 zł` in Polish, `99,00 PLN`
+in German, `US$99.00` in British English. The symbols are CLDR's, as browsers write money: a
+local sign (`zł`, `Kč`) only in its own language, the ISO code elsewhere. The number of
+decimals is the currency's own (JPY none, KWD three).
 The admin shows one input per currency, and templates write an amount with
 `money(product.price)`.
 

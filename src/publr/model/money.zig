@@ -11,7 +11,8 @@ const currency = @import("currency.zig");
 /// `6,50 €` on a Polish one.
 pub const Entry = struct {
     code: []const u8,
-    /// Empty: the currency's own sign (`currency.symbol`), else its code.
+    /// Empty: the currency's symbol in the page's language (`currency.symbol`: `zł` in
+    /// Polish, `PLN` in English), else its code.
     symbol: []const u8 = "",
     /// `{symbol}`, `{amount}` and `{code}` are replaced; `{amount}` must be there. Empty:
     /// where the language puts the symbol.
@@ -145,7 +146,8 @@ pub fn way_of(language: []const u8) Way {
 }
 
 /// The entry with what it leaves empty filled in the way `language` writes money: its
-/// symbol, where the symbol goes and the separators. What the entry says stays.
+/// symbol in that language (`currency.symbol`), where the symbol goes and the separators.
+/// What the entry says stays.
 pub fn written_in(entry: Entry, language: []const u8) Entry {
     std.debug.assert(entry.code.len > 0);
 
@@ -153,7 +155,7 @@ pub fn written_in(entry: Entry, language: []const u8) Entry {
     var out = entry;
 
     if (out.symbol.len == 0) {
-        out.symbol = currency.symbol(entry.code);
+        out.symbol = currency.symbol(entry.code, language);
     }
 
     if (out.decimal.len == 0) {
@@ -177,11 +179,12 @@ pub fn written_in(entry: Entry, language: []const u8) Entry {
     return out;
 }
 
-/// The symbol an entry writes: its own, else the currency's sign, else its code.
-pub fn symbol_of(entry: Entry) []const u8 {
+/// The symbol an entry writes on a page in `language`: its own, else the currency's symbol
+/// in that language (`zł` in Polish, `PLN` in English), else its code.
+pub fn symbol_of(entry: Entry, language: []const u8) []const u8 {
     std.debug.assert(entry.code.len > 0);
 
-    return if (entry.symbol.len > 0) entry.symbol else currency.symbol(entry.code);
+    return if (entry.symbol.len > 0) entry.symbol else currency.symbol(entry.code, language);
 }
 
 /// Whether a symbol ends in a currency sign (`$`, `CN¥`, `₹`), which is written against
@@ -493,13 +496,41 @@ test "money: every currency written the way the page's language writes it" {
             .code = "BRL",
         }, "pt-BR")),
     );
-    // A symbol that is a word is set apart; a currency with no sign is written by its code.
+    // A symbol that is a word is set apart; a local sign (`zł`) is written only in its own
+    // language, the code elsewhere, as CLDR has it.
     try std.testing.expectEqualStrings("CHF" ++ no_break ++ "6.50", format(&buffer, 650, .{
         .code = "CHF",
     }));
-    try std.testing.expectEqualStrings("zł" ++ no_break ++ "6.50", format(&buffer, 650, .{
+    try std.testing.expectEqualStrings("PLN" ++ no_break ++ "29.00", format(&buffer, 2900, .{
         .code = "PLN",
     }));
+    try std.testing.expectEqualStrings(
+        "99,00" ++ no_break ++ "PLN",
+        format(&buffer, 9900, written_in(.{
+            .code = "PLN",
+        }, "de")),
+    );
+    try std.testing.expectEqualStrings("US$99.00", format(&buffer, 9900, written_in(.{
+        .code = "USD",
+    }, "en-GB")));
+    try std.testing.expectEqualStrings(
+        "USD" ++ no_break ++ "99.00",
+        format(&buffer, 9900, written_in(.{
+            .code = "USD",
+        }, "en-AU")),
+    );
+    try std.testing.expectEqualStrings("$99.00", format(&buffer, 9900, written_in(.{
+        .code = "AUD",
+    }, "en-AU")));
+    try std.testing.expectEqualStrings("CA$99.00", format(&buffer, 9900, written_in(.{
+        .code = "CAD",
+    }, "en")));
+    try std.testing.expectEqualStrings(
+        "99,00" ++ no_break ++ "USD",
+        format(&buffer, 9900, written_in(.{
+            .code = "USD",
+        }, "pl")),
+    );
     try std.testing.expect(entry_problem(euro) == null);
 }
 
@@ -539,8 +570,11 @@ test "money: what a plugin declares wins over the language's way" {
         "1" ++ no_break ++ "234,56" ++ no_break ++ "PLN",
         format(&buffer, 123456, written_in(symbol_only, "pl")),
     );
-    try std.testing.expectEqualStrings("PLN", symbol_of(symbol_only));
+    try std.testing.expectEqualStrings("PLN", symbol_of(symbol_only, "pl"));
     try std.testing.expectEqualStrings("zł", symbol_of(.{
         .code = "PLN",
-    }));
+    }, "pl"));
+    try std.testing.expectEqualStrings("PLN", symbol_of(.{
+        .code = "PLN",
+    }, "en"));
 }
