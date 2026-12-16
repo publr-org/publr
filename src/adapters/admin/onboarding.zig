@@ -90,6 +90,10 @@ fn shown_of(session: *const Session) Failed![]const Shown {
 /// no one has seen wait for this person, the flow opens instead. True once redirected. A
 /// step that cannot be read never stands in the way of the page asked for.
 pub fn opened(session: *const Session) Error!bool {
+    std.debug.assert(session.response.body.len == 0);
+
+    // Dropped error: the flow is optional; when its steps cannot be read the page asked
+    // for opens as it is. Memory and the response's own failures still return.
     return opening(session) catch |err| switch (err) {
         error.OutOfMemory,
         error.WriteFailed,
@@ -103,6 +107,8 @@ pub fn opened(session: *const Session) Error!bool {
 }
 
 fn opening(session: *const Session) Failed!bool {
+    std.debug.assert(session.ctx.now_ms > 0);
+
     const request = session.request;
 
     if (request.method() != .get or !session.signed_in()) {
@@ -134,8 +140,11 @@ fn opening(session: *const Session) Failed!bool {
 }
 
 fn back_of(asked: ?[]const u8) []const u8 {
+    std.debug.assert(back_default.len > 0 and back_default[0] == '/');
+
     const back = asked orelse return back_default;
-    const in_admin = std.mem.startsWith(u8, back, "/admin/") and !std.mem.startsWith(u8, back, path);
+    const in_admin = std.mem.startsWith(u8, back, "/admin/") and
+        !std.mem.startsWith(u8, back, path);
     const plain = std.mem.indexOfAny(u8, back, "\r\n\\") == null;
 
     return if (in_admin and plain and back.len <= 500) back else back_default;
@@ -148,6 +157,8 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     var session = try admin.require(request, response, ctx) orelse return;
     const back = back_of(admin.query_param(&session, "back"));
     const done_text = admin.query_param(&session, "done") orelse "0";
+    // Dropped error: `done` only counts the steps answered, for "2 of 3"; an address whose
+    // count is not a number counts from the first.
     const done = std.fmt.parseInt(u32, done_text, 10) catch 0;
     const shown = shown_of(&session) catch |err| return failed(&session, err, back);
 
@@ -159,7 +170,8 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     const page = first.page;
     const fields = try form.fields_of(&session, page, View.FieldsItem) orelse return;
     const summary = labels.summary_of(&session.ctx, page.plugin);
-    const plugin = try session.declared_by(page.plugin, model.plugin_label.of(page.plugin, summary));
+    const named = model.plugin_label.of(page.plugin, summary);
+    const plugin = try session.declared_by(page.plugin, named);
 
     try admin.screen(&session, .ok, View, .{
         .plugin = plugin,
@@ -190,7 +202,8 @@ fn place_of(session: *Session, page: pages.Page) Error![]const u8 {
     const label = try session.declared_by(page.plugin, page.label);
     const all = try pages.all(session);
     const parent = pages.parent_of(all, page) orelse return label;
-    const header = try pages.header_of(admin.views.PluginFormPage.TabsItem, session, all, page, parent);
+    const Tab = admin.views.PluginFormPage.TabsItem;
+    const header = try pages.header_of(Tab, session, all, page, parent);
 
     return std.fmt.allocPrint(session.arena, "{s} › {s}", .{ header.title, label });
 }
@@ -204,6 +217,7 @@ fn answered(request: *Request, response: *Response, ctx: *Context) Error!void {
     const session = &post.session;
     const plugin = post.form.text("plugin") orelse "";
     const page_path = post.form.text("page") orelse "";
+    // Dropped error: as on the page, a count that is not a number counts from the first.
     const done = std.fmt.parseInt(u32, post.form.text("done") orelse "0", 10) catch 0;
     const back = back_of(post.form.text("back"));
 
@@ -221,7 +235,11 @@ fn answered(request: *Request, response: *Response, ctx: *Context) Error!void {
         written(session, plugin, page_path, null) catch |err| return failed(session, err, back);
     }
 
-    const next = try std.fmt.allocPrint(session.arena, "{s}?done={d}&back={s}", .{ path, done, back });
+    const next = try std.fmt.allocPrint(session.arena, "{s}?done={d}&back={s}", .{
+        path,
+        done,
+        back,
+    });
 
     return session.response.redirect(.see_other, next);
 }
@@ -240,8 +258,10 @@ fn skip(request: *Request, response: *Response, ctx: *Context) Error!void {
     if (shown.len > 0 and person.len > 0) {
         const title = try session.translated("Finish setting up your plugins", .{});
         const text = try session.translated_count(
-            "{count} step is waiting. Every step is optional, and also on its plugin's settings page.",
-            "{count} steps are waiting. Every step is optional, and also on its plugin's settings page.",
+            "{count} step is waiting. Every step is optional, and also on its " ++
+                "plugin's settings page.",
+            "{count} steps are waiting. Every step is optional, and also on its " ++
+                "plugin's settings page.",
             shown.len,
         );
 
@@ -276,6 +296,8 @@ fn written(
 
 /// The admin's own failures as they are; a step's read or write that failed, said on a page.
 fn failed(session: *Session, err: Failed, back: []const u8) Error!void {
+    std.debug.assert(back.len > 0);
+
     return switch (err) {
         error.OutOfMemory,
         error.WriteFailed,

@@ -274,7 +274,6 @@ pub fn register(router: *http.Router) void {
     @import("admin/branches.zig").register(router);
     register_settings_pages(router);
     @import("admin/plugins.zig").register(router);
-    @import("admin/onboarding.zig").register(router);
     @import("admin/connect.zig").register(router);
     @import("admin/ledger.zig").register(router);
     @import("admin/frame.zig").register(router);
@@ -381,6 +380,7 @@ fn register_settings_pages(router: *http.Router) void {
     health_pages.register(router);
     rail_pages.register(router);
     @import("admin/updates.zig").register(router);
+    @import("admin/onboarding.zig").register(router);
 }
 
 fn register_schemas(router: *http.Router) void {

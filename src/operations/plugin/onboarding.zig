@@ -87,7 +87,9 @@ pub fn forget(ctx: *Ctx, plugin: []const u8) Error!void {
 
     for (try waiting(ctx.db, ctx.arena)) |step| {
         if (std.mem.eql(u8, step.plugin, plugin)) {
-            try store.settings.delete(ctx.db, try key_of(ctx.arena, step_prefix, plugin, step.page));
+            const key = try key_of(ctx.arena, step_prefix, plugin, step.page);
+
+            try store.settings.delete(ctx.db, key);
         }
     }
 
@@ -205,17 +207,24 @@ fn key_of(
 fn written(arena: std.mem.Allocator, step: Step) Error![]const u8 {
     std.debug.assert(step.plugin.len > 0 and step.page.len > 0);
 
+    const state = if (step.fresh) "fresh" else "seen";
+
     return std.fmt.allocPrint(arena, "{d} {s} {s} {s}", .{
         step.order,
-        if (step.fresh) "fresh" else "seen",
+        state,
         step.plugin,
         step.page,
     }) catch error.OutOfMemory;
 }
 
+/// A kept value as a step; null for one no version of `written` wrote.
 fn read(value: []const u8) ?Step {
+    std.debug.assert(value.len <= store.settings.value_len_max);
+
     var parts = std.mem.splitScalar(u8, value, ' ');
-    const order = std.fmt.parseInt(u64, parts.next() orelse return null, 10) catch return null;
+    const first = parts.next() orelse return null;
+    // Dropped error: a value whose order is not a number is no step; it is passed over.
+    const order = std.fmt.parseInt(u64, first, 10) catch return null;
     const state = parts.next() orelse return null;
     const plugin = parts.next() orelse return null;
     const page = parts.next() orelse return null;
