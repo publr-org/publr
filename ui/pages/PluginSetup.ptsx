@@ -3,13 +3,8 @@ import { FlowPage } from "../layouts/FlowPage.ptsx";
 import { PluginSetupFlow } from "../components/PluginSetupFlow.ptsx";
 
 export type PluginSetupProps = {
-  plugins: Array<{ label: string; asks: string; more: number }>;
   steps: Array<{
     key: string;
-    plugin: string;
-    plugin_label: string;
-    at: number;
-    of: number;
     title: string;
     description: string;
     save: string;
@@ -26,14 +21,15 @@ export type PluginSetupProps = {
   }>;
   back: string;
   closed_action: string;
+  site: string;
 };
 
-/** Set up: the onboarding steps of plugins just enabled, full screen with none of the admin
- * around it (`PluginSetupFlow` draws it). */
-export function PluginSetup({ plugins, steps, back, closed_action }: PluginSetupProps) {
+/** Set up: the first questions about the site, full screen with none of the admin around it
+ * (`PluginSetupFlow` draws it). */
+export function PluginSetup({ steps, back, closed_action, site }: PluginSetupProps) {
   return (
-    <FlowPage title={Publr.t("Set up your plugins")}>
-      <PluginSetupFlow plugins={plugins} steps={steps} back={back} closed_action={closed_action} />
+    <FlowPage title={Publr.t("Set up your site")}>
+      <PluginSetupFlow steps={steps} back={back} closed_action={closed_action} site={site} />
     </FlowPage>
   );
 }

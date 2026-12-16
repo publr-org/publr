@@ -1528,10 +1528,12 @@ the fields of `save`'s input (`.fields = &.{"currency"}` for some of them), fill
 `read` answers, and it must save through the same write as one of the plugin's `.form`
 pages, so the option lives there too (the build refuses one that does not). The admin asks
 the steps of the plugins enabled together in one full-screen Set up flow
-(`/admin/plugin-setup`): a welcome naming them, one question per screen ("Orders · 1 of 2"),
-a field of up to six choices as cards, a longer one (choices from the form's `.suggest`) as a
-list to search, then All set. An answer saves at once through `save`, and on a wide screen
-the site beside the flow shows the pages it changed. Enabled by a person in the admin, the
+(`/admin/plugin-setup`): one question per screen, never naming the plugin that asks, a
+field of up to six choices as cards, a longer one (choices from the form's `.suggest`) as a
+list to search that shows the chosen value as a card with Change, then All set. Two steps
+saving through the same write never ask the same field (the build refuses it).
+An answer saves at once through `save`, and on a wide screen the site beside the flow shows
+the pages it changed; a site with no front end shows none. Enabled by a person in the admin, the
 flow opens on their next page; by an agent or a command, it waits until the work is done
 (`publr done` runs `plugin setup_ready`), then opens on the next admin page or the branch's
 review. Skipping leaves a notification leading back. A step is never required: the plugin

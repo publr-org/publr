@@ -2146,7 +2146,8 @@ Settings pages may name operations made with `publr.operation.define`.
 `.onboarding = &.{ .{ .title, .description, .read, .save, .fields } }` in `define`: steps the
 admin's full-screen Set up flow asks once, when the plugin is first enabled, merged with the
 steps of plugins enabled with it; skippable. `save` must be a `.form` page's own, so the
-option stays there (a compile error otherwise); `fields` picks some of its input. Up to 8
+option stays there (a compile error otherwise); `fields` picks some of its input, and two
+steps with the same `save` never ask the same field. Up to 8
 steps, a title up to 120 characters, a description up to 300.
 
 A page that says `.tabs = true` is a tabbed page the admin draws; a page naming it in

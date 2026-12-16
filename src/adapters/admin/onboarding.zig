@@ -14,7 +14,6 @@ const std = @import("std");
 const admin = @import("../admin.zig");
 const model = @import("../../model.zig");
 const onboarding = @import("../../operations/plugin/onboarding.zig");
-const labels = @import("../../operations/plugin/labels.zig");
 const pages = @import("frame/pages.zig");
 const form = @import("frame/form.zig");
 
@@ -151,7 +150,9 @@ fn opening(session: *const Session) Failed!bool {
 
     const request = session.request;
 
-    if (request.method() != .get or !session.signed_in()) {
+    // Never inside a frame: a preview or a workspace showing an admin page is not where the
+    // person goes, and the flow would show itself inside its own preview.
+    if (request.method() != .get or !session.signed_in() or admin.chrome.framed(session)) {
         return false;
     }
 
@@ -211,15 +212,15 @@ fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     try admin.screen(&session, .ok, View, .{
-        .plugins = try plugins_of(&session, steps),
         .steps = steps,
         .back = back,
         .closed_action = path ++ "/closed",
+        .site = site_of(&session),
     }, .{});
 }
 
-/// One step as the view draws it: its plugin, where it is among the plugin's steps, its
-/// question and its fields filled; null once a failure is shown.
+/// One step as the view draws it: its question and its fields filled; null once a failure
+/// is shown.
 fn step_of(session: *Session, shown: []const Shown, index: u32) Error!?StepItem {
     std.debug.assert(index < shown.len);
 
@@ -229,22 +230,9 @@ fn step_of(session: *Session, shown: []const Shown, index: u32) Error!?StepItem 
     page.read = one.declared.read;
 
     const all_fields = try form.fields_of(session, page, PageField) orelse return null;
-    var at: u32 = 0;
-    var of: u32 = 0;
-
-    for (shown, 0..) |other, place| {
-        if (std.mem.eql(u8, other.step.plugin, one.step.plugin)) {
-            of += 1;
-            at += @intFromBool(place <= index);
-        }
-    }
 
     return .{
         .key = try onboarding.name_of(session.arena, one.step),
-        .plugin = one.step.plugin,
-        .plugin_label = try label_of(session, one.step.plugin),
-        .at = at,
-        .of = of,
         .title = try session.declared_by(one.step.plugin, one.declared.title),
         .description = try session.declared_by(one.step.plugin, one.declared.description),
         .save = one.declared.save,
@@ -310,35 +298,6 @@ fn choices_of(
     return out;
 }
 
-fn label_of(session: *const Session, plugin: []const u8) Error![]const u8 {
-    std.debug.assert(plugin.len > 0);
-
-    const summary = labels.summary_of(&session.ctx, plugin);
-
-    return session.declared_by(plugin, model.plugin_label.of(plugin, summary));
-}
-
-/// The plugins the flow covers, in its order, each with what it asks first.
-fn plugins_of(session: *Session, steps: []const StepItem) Error![]const View.PluginsItem {
-    std.debug.assert(steps.len > 0);
-
-    var plugins: std.ArrayList(View.PluginsItem) = .empty;
-
-    for (steps) |step| {
-        if (step.at != 1) {
-            continue;
-        }
-
-        try plugins.append(session.arena, .{
-            .label = step.plugin_label,
-            .asks = step.title,
-            .more = step.of - 1,
-        });
-    }
-
-    return plugins.items;
-}
-
 /// The flow closed, at its end or skipped: the steps it names as answered wait no more,
 /// the rest are left for later and the bell leads back to them.
 fn closed(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -385,7 +344,7 @@ fn written(
     const left = steps.len -| answered.len;
     const notice: onboarding.Notice = .{
         .person = person,
-        .title = try session.translated("Finish setting up your plugins", .{}),
+        .title = try session.translated("Finish setting up your site", .{}),
         .text = try session.translated_count(
             "{count} question is waiting. You can answer it any time.",
             "{count} questions are waiting. You can answer them any time.",
@@ -413,4 +372,20 @@ fn failed(session: *Session, err: Failed, back: []const u8) Error!void {
         => |kept| kept,
         else => admin.fail(session, err, back),
     };
+}
+
+/// Where the preview beside the flow starts: the site of the app the admin shows, else the
+/// site's root; empty when the site has no front end, so the flow stands alone.
+fn site_of(session: *const Session) []const u8 {
+    std.debug.assert(session.signed_in());
+
+    if (session.project.apps.len == 0) {
+        return "";
+    }
+
+    const shown = admin.app_scope.site_href(session);
+
+    std.debug.assert(shown.len <= 4096);
+
+    return if (shown.len > 0) shown else "/";
 }

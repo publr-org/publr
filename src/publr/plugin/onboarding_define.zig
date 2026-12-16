@@ -43,8 +43,12 @@ pub fn steps_of(comptime Plugin: type) []const Step {
             @compileError("plugin " ++ name ++ ": `onboarding` holds 1 to 8 steps");
         }
 
-        for (steps) |step| {
+        for (steps, 0..) |step, index| {
             check(name, step, admin_slots.pages_of(Plugin));
+
+            for (steps[0..index]) |earlier| {
+                asked_once(name, earlier, step);
+            }
         }
 
         return steps;
@@ -94,6 +98,40 @@ fn check(comptime name: []const u8, comptime step: Step, comptime pages: anytype
                     " does not take");
             }
         }
+    }
+}
+
+/// Refuses a field two steps both ask: a person answers each question once. Steps saving
+/// through different writes never share a field.
+fn asked_once(comptime name: []const u8, comptime earlier: Step, comptime later: Step) void {
+    comptime {
+        if (!std.mem.eql(u8, earlier.save.name, later.save.name)) {
+            return;
+        }
+
+        for (asked_of(later)) |field| {
+            for (asked_of(earlier)) |before| {
+                if (std.mem.eql(u8, field, before)) {
+                    @compileError("plugin " ++ name ++ ": onboarding steps \"" ++
+                        earlier.title ++ "\" and \"" ++ later.title ++ "\" both ask `" ++
+                        field ++ "`: a question is asked once. Name each step's own " ++
+                        "fields with `.fields = &.{\"...\"}`");
+                }
+            }
+        }
+    }
+}
+
+/// The fields a step asks: those `.fields` names, else every field of its save's input.
+fn asked_of(comptime step: Step) []const []const u8 {
+    comptime {
+        std.debug.assert(step.title.len > 0);
+
+        if (step.fields.len > 0) {
+            return step.fields;
+        }
+
+        return std.meta.fieldNames(step.save.In);
     }
 }
 
