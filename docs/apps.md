@@ -786,10 +786,71 @@ touched (`Publr-Changed`), and the islands that read one are fetched again: the 
 the mini cart and the cart page's totals, whichever the page holds, with no island named.
 While the page's calls are on their way, every redraw they cause, and every one the server
 pushes to a `live` island meanwhile, waits; once the last call settles, each island is
-drawn again once. So a page can show the result at once (an optimistic update: the line,
-the count and the total as the server will make them, not a "loading" line), and the
-server's view replaces it only when it includes every call, matching what was shown. If a
-call is refused, the page puts back its own change.
+drawn again once. So the page shows the result at once (the line, the count and the total
+as the server will make them, not a "loading" line: the operation's guess, below), and the
+server's view replaces it only when it includes every call, matching what was shown.
+
+### Guesses
+
+A guess paints what one operation will change, the moment `Publr.call` starts and before the
+request is sent, so the page answers a click on a slow connection too. The plugin that owns
+the operation ships it, in its site script; the site writes none. A site gets a plugin's
+guesses by building its islands from the plugin's blocks, or from its own markup carrying the
+plugin's hooks: attributes `data-<plugin>-<name>` (`data-orders-line`, `data-orders-count`).
+The hooks say what an element is, never how it looks: the classes, the markup and the look
+stay the site's.
+
+```html
+<ul data-orders-lines class="cart">
+  <li data-orders-line="tea-1">Sencha × <span data-orders-quantity>2</span>
+    <data data-orders-amount value="24.80" data-currency="PLN">24,80 zł</data></li>
+</ul>
+<!-- a line not in the cart yet, cloned by the guess -->
+<template data-orders-new-line><li data-orders-line>…</li></template>
+```
+
+A plugin registers one guess per operation, named as `Publr.call` names it:
+
+```js
+Publr.guess('orders.add', (input, page) => {
+  const line = page.all('line').find((one) => page.hook(one, 'line') === input.item)
+    ?? page.clone('new-line', page.one('lines'));
+  const quantity = page.one('quantity', line);
+  page.text(quantity, String(Number(quantity.textContent) + input.quantity));
+  // …the amount, the count and the subtotal the same way
+});
+```
+
+`page` sees and writes only elements with the plugin's own hooks: `all(name, within?)`,
+`one(name, within?)`, `closest(element, name)` and `hook(element, name)` find and read them;
+`text(element, text)` writes the text of one that holds no elements; `attr(element, name,
+value)` writes `hidden`, `value`, `checked`, `selected`, `disabled`, `min`, `max`, `title`,
+`datetime`, `aria-*` and the plugin's own `data-<plugin>-*` (`null` removes one), and on a
+hooked `<img>` or `<source>` also `src`, `srcset`, `sizes` and `alt`, so a new line can show a
+picture the page already loaded (a product card's);
+`amount(element)` reads the `{ value, currency }` of the amount it is or holds;
+`setAmount(element, value)` and `format(value, currency)` write an amount the way the page
+already writes that currency, learnt from an amount on the page; `clone(name, into,
+before?)` puts a copy of the site's own `<template data-<plugin>-<name>>` into a hooked
+element; a guess puts the copy where the server's view will have it (a new cart line last), and
+the site keeps its template outside the list or first in it, so a rule on the last child (a
+divider between lines) reads the guess and the server's view alike. Anything else (a class, a
+style, markup of its own) is refused, and the call goes on
+unguessed. Any lookup may find nothing: a page shows only the parts of the cart it wants.
+
+Everything a guess writes through `page` is taken back by itself; the function may also
+return an `undo` for anything else. A refused call is taken back, and the guesses of calls
+made after it are painted again on what is left, so three quick clicks with the second
+refused show the first and the third. An island that arrives while calls are on their way
+gets their guesses painted on it again. Once every call settled, the islands that read what
+the calls changed are drawn again and the server's view replaces every guess on them; a
+guess on an element outside such an island stays, so keep hooked elements inside the islands
+that read the plugin's records. A guess only paints: prices, stock and totals are the
+server's, and the guess reads what it needs from the page.
+
+A guess registered again replaces the first (`Publr.guess(name, null)` removes it), so a site
+replaces a plugin's guess by registering its own once the page has loaded
+(`DOMContentLoaded`). Registered before the island loader arrived, a guess is kept and used.
 
 ### Islands that wait
 
@@ -843,8 +904,10 @@ Templates are written with Tailwind classes; the page carries short names, one p
 declaration. When the app loads, every declaration of the classes its templates and
 interactive components name gets one, a class is written as its declarations' names, and
 the stylesheet holds each declaration once. The stores import the same names
-(`_app/class-book.js`). The classes found are those in `class` attributes and every whole
-class in the quoted strings of templates and helper modules, as Tailwind finds them: a class
+(`_app/class-book.js`). The classes found are those in `class` attributes, in a component's
+props written as plain attributes named `classes` or ending in `_class` or `_classes`
+(`<CartLines line_classes="grid gap-3" />`), and every whole class in the quoted strings of
+templates and helper modules, as Tailwind finds them: a class
 a value picks (`class={done ? 'bg-lime-500' : tone}`, `tone` from a helper) is styled on
 every page and island; one built from pieces (`` `bg-${color}-500` ``) is not. A class the
 stylesheet does not make is written as it is, and so is a class the app's own `style.css`

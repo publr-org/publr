@@ -856,6 +856,31 @@ test "classes in strings: chosen by a value, kept in a helper, a helper at the r
     try testing.expect(!has_class(program.classes, "${dot}"));
 }
 
+test "classes handed to a component as plain attributes: classes, *_class and *_classes" {
+    // The apostrophe opens a quoted string that never closes, so the search of quoted
+    // strings stops there; the props are read as classes all the same.
+    const program = try load_test(&.{
+        source("components/line.publr",
+            \\<li class={props.line_classes}><b class={props.title_class}>{props.text}</b></li>
+        ),
+        source("content/index.publr",
+            \\---
+            \\import Line from '../components/line.publr';
+            \\---
+            \\<p>Today's teas</p>
+            \\<ul><Line text="Tea" line_classes="grid col-start-1" title_class="truncate" /></ul>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    for ([_][]const u8{ "grid", "col-start-1", "truncate" }) |class| {
+        if (!has_class(program.classes, class)) {
+            std.debug.print("missing class {s}\n", .{class});
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
 fn has_class(classes: []const []const u8, wanted: []const u8) bool {
     std.debug.assert(wanted.len > 0);
     std.debug.assert(classes.len <= std.math.maxInt(u32));

@@ -233,10 +233,9 @@ fn asked(ctx: *Ctx, provider: Registered) Error!Json {
     // the grants of whoever's request reached it first (a visitor's cart).
     var system = ctx.*;
 
-    system.caller = .system;
+    _ = system.as_system();
     system.plugin = "";
     system.plugin_code = false;
-    system.app_plugins = null;
 
     // Asked with an empty value and answered with one: no JSON either way.
     const answer = try registry.SDK.call_named(&system, operation, Json, Json, Json.object);

@@ -113,6 +113,8 @@
     } else if (!dynamic && live_island) {
       live.watch_built(roots[0]);
     }
+    // Fetched before the page's calls on their way: their guesses go on it again.
+    if (guesses.waiting()) guesses.arrived(roots[0]);
   };
 
   // An island drawn again: a placeholder takes its place, showing what it showed until the
@@ -222,20 +224,308 @@
     else redraw(root, true);
   };
   const settle = () => {
+    guesses.settled();
     for (const root of held) redraw(root, true);
     held.clear();
   };
 
+  // ---- guesses: what a call will change, painted before it is sent ---------
+  //
+  // `Publr.guess(name, fn)` registers the guess for one operation, named as `Publr.call`
+  // names it: `'orders.add'` (`'app.orders.add'` is the same). One guess per operation; a
+  // later registration replaces it, `Publr.guess(name, null)` removes it. A plugin's site
+  // script registers its own; a site replaces one by registering after it (from
+  // `DOMContentLoaded`). Registered before the loader arrived, it is kept and used.
+  //
+  // `fn(input, page)` runs synchronously when `Publr.call(name, input)` starts, before the
+  // request is sent, and may return an `undo` function. `page` is scoped to the plugin the
+  // name starts with: for `orders.*` it sees and writes only elements carrying one of that
+  // plugin's hooks, attributes `data-orders-<name>` (a "hooked" element):
+  //
+  //   page.all(name, within?)      hooked elements `[data-orders-<name>]`, in document order,
+  //                                inside `within` (an element) or everywhere the guess paints
+  //   page.one(name, within?)      the first of them, or null
+  //   page.closest(element, name)  the element itself or its nearest ancestor with that hook
+  //   page.hook(element, name)     the hook's value (`data-orders-line="tea-1"` → 'tea-1'),
+  //                                or null
+  //   page.text(element, text)     the hooked element's text; refused on one that holds
+  //                                elements (the site's markup inside it)
+  //   page.attr(element, name, v)  an attribute of a hooked element: `hidden`, `value`,
+  //                                `checked`, `selected`, `disabled`, `min`, `max`, `title`,
+  //                                `datetime`, `aria-*` and the plugin's own `data-orders-*`;
+  //                                on a hooked `<img>` or `<source>` also `src`, `srcset`,
+  //                                `sizes` and `alt` (to copy a picture already on the page);
+  //                                `null`/`false` removes it, `true` sets it empty
+  //   page.amount(element)         `{ value, currency }` of the amount the element is or holds
+  //                                (`<data value="12.40" data-currency="PLN">`), or null
+  //   page.setAmount(element, value)  that amount's value and text, written like the amounts
+  //                                in that currency already on the page (`page.format`)
+  //   page.format(value, currency) the amount as text, by example of an amount in that
+  //                                currency on the page (its sign, separators, decimals); null
+  //                                when the page shows none
+  //   page.clone(name, into, before?)  a copy of the site's `<template data-orders-<name>>`
+  //                                put into the hooked element `into` (before its child
+  //                                `before`, else at the end); returns the copy's first
+  //                                element. The copy is the site's markup, filled in with
+  //                                `text`, `attr` and `setAmount` through its own hooks
+  //
+  // Anything else is refused with an error (and the call goes on unguessed): a guess never
+  // writes classes, styles or markup of its own. Everything a guess writes through `page` is
+  // taken back by itself; the returned `undo` is for anything else it did.
+  //
+  // A refused call (or one that never arrives) is taken back: the guesses made after it are
+  // taken back first, newest first, then it, then those after it are painted again on what
+  // is left, so each still stands on the calls before it. While calls are on their way, an
+  // island that arrives (one fetched before them) gets their guesses painted on it again.
+  // Once every call settled, the islands that read what they changed are drawn again (see
+  // `when_settled`), and the server's view replaces every guess on them.
+  const guesses = (() => {
+    const registered = new Map();
+    // One entry per call made while calls are on their way: { name, input, refused, undos }.
+    let stack = [];
+    const operation_of = (name) => String(name).replace(/^app\./, '');
+
+    // A picture's source and words only on a picture: `<img>` and `<source>`.
+    const pictures = ['img', 'source'];
+    const allowed = (plugin, attribute, element) => [
+      'hidden', 'value', 'checked', 'selected', 'disabled', 'min', 'max', 'title', 'datetime',
+    ].includes(attribute) || attribute.startsWith('aria-') ||
+      attribute.startsWith(`data-${plugin}-`) ||
+      (['src', 'srcset', 'sizes', 'alt'].includes(attribute) && pictures.includes(element.localName));
+
+    // `page` for one plugin, painting inside `scope`, recording how to take back each write.
+    const page_for = (plugin, scope, undos) => {
+      const prefix = `data-${plugin}-`;
+      const hooked = (element) => element instanceof Element &&
+        element.getAttributeNames().some((name) => name.startsWith(prefix));
+      const check = (element, what) => {
+        if (!hooked(element)) {
+          throw new Error(`publr: a guess of "${plugin}" may ${what} only elements with a ${prefix}* hook`);
+        }
+      };
+      const selector = (name) => `[${prefix}${CSS.escape(name)}]`;
+      const inside = (within) => {
+        if (within === undefined || within === null) return scope;
+        if (!(within instanceof Element)) throw new Error('publr: `within` must be an element');
+        return within;
+      };
+      const amount_in = (element) => element.matches('data[data-currency]')
+        ? element
+        : element.querySelector('data[data-currency]');
+      const set_attribute = (element, name, value) => {
+        const had = element.getAttribute(name);
+        undos.push(() => {
+          if (had === null) element.removeAttribute(name);
+          else element.setAttribute(name, had);
+        });
+        if (value === null || value === false || value === undefined) element.removeAttribute(name);
+        else element.setAttribute(name, value === true ? '' : String(value));
+        // A field shows its value and ticks from the property once touched.
+        if (name === 'value' && 'value' in element && element.localName !== 'data') {
+          const shown = element.value;
+          element.value = value ?? '';
+          undos.push(() => { element.value = shown; });
+        }
+        if ((name === 'checked' || name === 'selected') && name in element) {
+          const was = element[name];
+          element[name] = Boolean(value) || value === '';
+          undos.push(() => { element[name] = was; });
+        }
+      };
+      const set_text = (element, text) => {
+        const had = element.textContent;
+        undos.push(() => { element.textContent = had; });
+        element.textContent = String(text);
+      };
+      const page = {
+        // Inside an island painted again, the island's own root counts too.
+        all: (name, within) => {
+          const where = inside(within);
+          const found = Array.from(where.querySelectorAll(selector(name)));
+          return where === scope && scope instanceof Element && scope.matches(selector(name))
+            ? [scope, ...found]
+            : found;
+        },
+        one: (name, within) => page.all(name, within)[0] ?? null,
+        closest: (element, name) => element?.closest?.(selector(name)) ?? null,
+        hook: (element, name) => element?.getAttribute?.(prefix + name) ?? null,
+        text(element, text) {
+          check(element, 'write');
+          if (element.firstElementChild) {
+            throw new Error(`publr: a guess may write text only where no element is inside (${prefix}*)`);
+          }
+          set_text(element, text);
+        },
+        attr(element, name, value) {
+          check(element, 'write');
+          const attribute = String(name).toLowerCase();
+          if (!allowed(plugin, attribute, element)) {
+            throw new Error(`publr: a guess may not write the attribute "${attribute}"`);
+          }
+          set_attribute(element, attribute, value);
+        },
+        amount(element) {
+          check(element, 'read');
+          const amount = amount_in(element);
+          if (!amount) return null;
+          const value = Number(amount.getAttribute('value'));
+          return Number.isFinite(value) ? { value, currency: amount.dataset.currency } : null;
+        },
+        format: (value, currency) => format(value, currency),
+        setAmount(element, value) {
+          check(element, 'write');
+          const amount = amount_in(element);
+          if (!amount) throw new Error(`publr: no amount in this ${prefix}* element`);
+          if (amount.firstElementChild) throw new Error('publr: an amount holds only its text');
+          const currency = amount.dataset.currency;
+          const text = format(value, currency, amount);
+          set_attribute(amount, 'value', fixed(value, decimals_of(currency, amount)));
+          if (text !== null) set_text(amount, text);
+        },
+        clone(name, into, before) {
+          check(into, 'fill');
+          const template = document.querySelector(`template${selector(name)}`);
+          if (!template) throw new Error(`publr: the site has no <template ${prefix}${name}>`);
+          if (before && before.parentNode !== into) {
+            throw new Error('publr: `before` must be a child of `into`');
+          }
+          const copy = template.content.cloneNode(true);
+          const nodes = Array.from(copy.childNodes);
+          into.insertBefore(copy, before ?? null);
+          undos.push(() => { for (const node of nodes) node.remove(); });
+          return nodes.find((node) => node instanceof Element) ?? null;
+        },
+      };
+      return Object.freeze(page);
+    };
+
+    // Amounts as the page writes them, learnt from one already there: the server writes
+    // every amount of a currency the same way (`12,40 zł`), so the browser needs no
+    // formatter of its own. The decimals come from the example's value, the decimal mark
+    // from its text, the grouping mark from one that shows it, else from the page's language.
+    const number_run = /\d(?:[\d.,'    ]*\d)?/g;
+    const examples_of = (currency, first) => {
+      const all = Array.from(document.querySelectorAll('data[data-currency]'))
+        .filter((amount) => amount.dataset.currency === currency && !amount.firstElementChild);
+      if (first) all.unshift(first);
+      return all;
+    };
+    const decimals_of = (currency, first) => {
+      const example = examples_of(currency, first)[0];
+      const value = example?.getAttribute('value') ?? '';
+      return value.includes('.') ? value.length - value.indexOf('.') - 1 : 0;
+    };
+    const fixed = (value, decimals) => Number(value).toFixed(decimals);
+    const longest_run = (text) => (text.match(number_run) ?? [])
+      .reduce((best, run) => (run.length > best.length ? run : best), '');
+    const format = (value, currency, first) => {
+      if (!Number.isFinite(Number(value))) return null;
+      const examples = examples_of(currency, first)
+        .map((amount) => ({ text: amount.dataset.currenciesText ?? amount.textContent, value: amount.getAttribute('value') ?? '' }))
+        .filter((example) => longest_run(example.text));
+      if (!examples.length) return null;
+      const decimals = decimals_of(currency, first);
+      const marks = (example) => {
+        const run = longest_run(example.text);
+        const point = decimals > 0 ? run[run.length - decimals - 1] : '';
+        const whole = decimals > 0 ? run.slice(0, run.length - decimals - 1) : run;
+        return { point, group: whole.replace(/\d/g, '')[0] ?? '' };
+      };
+      const { point } = marks(examples[0]);
+      let group = examples.map(marks).find((found) => found.group)?.group ?? '';
+      if (!group) {
+        const language = document.documentElement.lang || navigator.language;
+        try {
+          group = new Intl.NumberFormat(language).formatToParts(10000)
+            .find((part) => part.type === 'group')?.value ?? '';
+        } catch { /* a language the browser does not know */ }
+      }
+      const [whole, part] = fixed(Math.abs(Number(value)), decimals).split('.');
+      const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+      const number = (Number(value) < 0 ? '-' : '') + grouped + (part ? point + part : '');
+      const text = examples[0].text;
+      return text.replace(longest_run(text), number);
+    };
+
+    const paint = (entry, scope) => {
+      const fn = registered.get(entry.name);
+      if (!fn) return;
+      const plugin = entry.name.slice(0, entry.name.indexOf('.'));
+      const undos = [];
+      try {
+        const undo = fn(entry.input, page_for(plugin, scope, undos));
+        if (typeof undo === 'function') undos.push(undo);
+      } catch (error) {
+        console.warn(`publr: the guess for "${entry.name}" failed; the call goes on unguessed`, error);
+      }
+      entry.undos.push(...undos);
+    };
+    const take_back = (entry) => {
+      for (const undo of entry.undos.splice(0).reverse()) {
+        try {
+          undo();
+        } catch (error) {
+          console.warn(`publr: taking back the guess for "${entry.name}" failed`, error);
+        }
+      }
+    };
+
+    return {
+      register(name, fn) {
+        const operation = operation_of(name);
+        if (!/^[a-z0-9_]+\.[a-z0-9_.]+$/i.test(operation)) {
+          throw new Error(`publr: a guess is named as its operation, '<plugin>.<verb>' (got "${name}")`);
+        }
+        if (fn === null) registered.delete(operation);
+        else if (typeof fn === 'function') registered.set(operation, fn);
+        else throw new Error('publr: a guess is a function (input, page) => undo');
+      },
+      // Before the call is sent.
+      started(name, input) {
+        const entry = { name: operation_of(name), input, refused: false, undos: [] };
+        stack.push(entry);
+        paint(entry, document);
+        return entry;
+      },
+      // Refused: the guesses after it come off, newest first, then its own, then those
+      // after it go back on.
+      refused(entry) {
+        const at = stack.indexOf(entry);
+        if (at < 0) return;
+        const after = stack.slice(at + 1).filter((later) => !later.refused);
+        for (const later of after.slice().reverse()) take_back(later);
+        take_back(entry);
+        entry.refused = true;
+        for (const later of after) paint(later, document);
+      },
+      // An island that arrived while calls are on their way: their guesses again, on it.
+      arrived(root) {
+        for (const entry of stack) if (!entry.refused) paint(entry, root);
+      },
+      // Every call settled: the server's view is on its way to replace what was guessed.
+      settled() {
+        stack = [];
+      },
+      waiting: () => stack.length > 0,
+    };
+  })();
+
   // `Publr.call('cart.add', input)`: one of the app's operations, as the visitor
   // (`<mount>/_actions/app.<plugin>.<verb>`). Its answer comes back; a refusal throws, with
   // the plugin's `error`, `message` and `problems`. Once it wrote, every dynamic island on
-  // the page that read what it changed is drawn again: no island is named.
+  // the page that read what it changed is drawn again: no island is named. The operation's
+  // guess (`Publr.guess`) is painted before it is sent.
   const mount = new URL(import.meta.url).pathname.replace(/\/_app\/[^/]*$/, '');
   const call = async (name, input = {}) => {
     const operation = name.startsWith('app.') ? name : 'app.' + name;
     in_flight += 1;
+    // Its guess is painted before it is sent, and taken back if it is refused.
+    const guessed = guesses.started(operation, input);
     try {
       return await call_once(operation, input);
+    } catch (error) {
+      guesses.refused(guessed);
+      throw error;
     } finally {
       in_flight -= 1;
       if (in_flight === 0) settle();
@@ -272,6 +562,17 @@
   window.Publr.islands.refresh = refresh;
   window.Publr.call = call;
   for (const target of asked_early) refresh(target);
+  // Guesses registered before the loader arrived (held by the page's first script).
+  const guessed_early = window.Publr.guessed ?? [];
+  window.Publr.guessed = [];
+  window.Publr.guess = guesses.register;
+  for (const [name, fn] of guessed_early) {
+    try {
+      guesses.register(name, fn);
+    } catch (error) {
+      console.warn('publr: a guess was not registered', error);
+    }
+  }
 
   // One request, then every placeholder it answers. A response carries one
   // `<template patchfor>` per island, so a batch and a single fetch are read

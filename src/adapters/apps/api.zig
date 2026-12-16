@@ -849,6 +849,31 @@ test "a visitor's call: in the sandbox as that visitor, kept for the app, fenced
     try std.testing.expect(std.meta.isError(refused));
 }
 
+test "core reading for a page asks as the system, never fenced by the app's plugins" {
+    const internal = @import("../../operations/internal.zig");
+    var project: internal.TestProject = undefined;
+    try project.init();
+    defer project.deinit();
+
+    // A page of an app that lists another plugin: what core reads on its way (the site's
+    // languages, a page's site pieces) is still answered.
+    var page = project.ctx(.anonymous);
+    page.app = "www";
+    page.app_plugins = &.{"sampler"};
+
+    var kept_fence = page;
+    kept_fence.caller = .system;
+    const refused = registry.SDK.call_json(&kept_fence, "greeter.count", "{}");
+    try std.testing.expect(std.meta.isError(refused));
+
+    const before = page.as_system();
+    _ = try registry.SDK.call_json(&page, "greeter.count", "{}");
+    page.ask_as(before);
+
+    try std.testing.expect(page.caller == .anonymous);
+    try std.testing.expectEqualStrings("sampler", page.app_plugins.?[0]);
+}
+
 test "untrusted callers: an installed operation says so itself; the rest never are" {
     const internal = @import("../../operations/internal.zig");
     var project: internal.TestProject = undefined;

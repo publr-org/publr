@@ -356,10 +356,9 @@ fn system_read(
 
     // On the request's own context: a copy would set aside a scratch of its own on every
     // call.
-    const saved = ctx.caller;
+    const saved = ctx.as_system();
 
-    ctx.caller = .system;
-    defer ctx.caller = saved;
+    defer ctx.ask_as(saved);
 
     // Asked with the struct, answered in one: no JSON, compiled in or installed.
     return registry.SDK.call_named(ctx, operation, @TypeOf(input), Answer, input);

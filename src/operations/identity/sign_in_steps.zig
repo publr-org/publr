@@ -32,10 +32,9 @@ pub fn call(
 
     var system = ctx.*;
 
-    system.caller = .system;
+    _ = system.as_system();
     system.plugin = provider.plugin;
     system.plugin_code = false;
-    system.app_plugins = null;
     system.reads = null;
 
     const output = try registry.SDK.call_named(&system, operation, In, Out, input);

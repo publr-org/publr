@@ -521,8 +521,14 @@ never content: `getEntry` and `getCollection` refuse it.
 - **Islands that stay current, never by polling.** `<X dynamic live />` is drawn again the
   moment what it read changes, whoever changed it (the server tells the page over one
   WebSocket). From the page: `await Publr.call('cart.add', input)` runs the app's
-  operation and redraws every island that read what it changed (show the change at once in
-  an interactive component if you like; that redraw settles it), and
+  operation and redraws every island that read what it changed, once every call settled.
+  The change shows at once through the operation's guess, which its plugin ships: build the
+  island from the plugin's blocks, or from your own markup carrying its hooks
+  (`data-orders-line`, `data-orders-count`; the classes and look stay yours), and write no
+  guess of your own. A plugin adds one in its site script with
+  `Publr.guess('<plugin>.<verb>', (input, page) => undo)`, writing only text and allowed
+  attributes of its own hooked elements or cloning the site's `<template
+  data-<plugin>-<name>>`; a refusal takes it back (`apps.md`, "Guesses"). And
   `Publr.islands.refresh('cart')` draws an island again on demand (in an effect when a prop
   changes). Never write a `setInterval` that asks the server again.
 - **Time.** `ctx.now()` is a `publr.Time`; `try ctx.time_zone()` the site's zone, for
@@ -1141,7 +1147,8 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **Styles.** Templates take Tailwind classes, and the page carries a short name for each.
   `public/style.css` is the app's own stylesheet: a class it styles (`.grid`, `.card`) is
   written on the page as it is, and a utility of the same name (`grid`) still applies,
-  beneath your rule.
+  beneath your rule. A component's class props (`classes`, `line_classes`) are styled
+  written as plain attributes too.
 - **Computed markup.** JavaScript expressions can generate arrays of JSX elements,
   including SVG patterns. Relative `.js` and `.ts` helpers use ES module imports.
   Static pages save the HTML; no browser JavaScript or Node installation is needed.

@@ -298,10 +298,9 @@ fn call_as_plugin(
 
     var system = ctx.*;
 
-    system.caller = .system;
+    _ = system.as_system();
     system.plugin = plugin;
     system.plugin_code = false;
-    system.app_plugins = null;
     system.reads = null;
 
     // Asked with the struct and answered in one: no JSON, whether the plugin is compiled in

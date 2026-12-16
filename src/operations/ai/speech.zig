@@ -157,10 +157,9 @@ fn heard(ctx: *Ctx, plugin: []const u8, speech: sdk_ai.Speech) Error![]const u8 
     const SDK = @import("../../server/registry.zig").SDK;
     const found = try providers.registered(ctx, plugin) orelse return error.NotFound;
     const operation = found.operation_of("transcribe") orelse return error.NotFound;
-    const saved = ctx.caller;
+    const saved = ctx.as_system();
 
-    ctx.caller = .system;
-    defer ctx.caller = saved;
+    defer ctx.ask_as(saved);
 
     const Said = struct {
         text: []const u8,

@@ -165,10 +165,9 @@ fn chosen(ctx: *Ctx, def: Def, document: std.json.Value) Error!?Vault {
     };
     var plugin = ctx.*;
 
-    plugin.caller = .system;
+    _ = plugin.as_system();
     plugin.plugin = def.vault_rule[0..dot];
     plugin.plugin_code = false;
-    plugin.app_plugins = null;
     plugin.reads = null;
 
     const answer = try registry.SDK.call_named(&plugin, def.vault_rule, Asked, Chosen, .{

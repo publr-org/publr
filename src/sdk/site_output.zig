@@ -72,7 +72,7 @@ fn gathered(page_ctx: *sdk.Ctx, page: Page, which: Which) sdk.Error!Output {
     // and what the providers read is still recorded as the page's reads.
     var asking = page_ctx.*;
 
-    asking.caller = .system;
+    _ = asking.as_system();
 
     const ctx = &asking;
     // Every provider of an enabled plugin, in the order they were installed: none replaces

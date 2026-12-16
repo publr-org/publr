@@ -238,10 +238,9 @@ fn asked(ctx: *Ctx, visibility: model.field.Visibility, record_id: []const u8) b
     }) catch return false;
     var plugin = ctx.*;
 
-    plugin.caller = .system;
+    _ = plugin.as_system();
     plugin.plugin = visibility.plugin;
     plugin.plugin_code = false;
-    plugin.app_plugins = null;
     plugin.reads = null;
     plugin.view_as = null;
 

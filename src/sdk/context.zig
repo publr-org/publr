@@ -722,6 +722,37 @@ pub const Ctx = struct {
         };
     }
 
+    /// Who asks and through which app: what `as_system` sets aside and `ask_as` puts back.
+    pub const Asking = struct {
+        caller: Caller,
+        app_plugins: ?[]const []const u8,
+    };
+
+    /// Core asks from here on, not the request's caller: as the system and through no app,
+    /// so an app's `.plugins` never fences what core reads for itself on the way (a page's
+    /// site pieces, the site's languages). Returns who asked before, for `ask_as`; a copy
+    /// made to ask on drops it.
+    pub fn as_system(ctx: *Ctx) Asking {
+        const before: Asking = .{
+            .caller = ctx.caller,
+            .app_plugins = ctx.app_plugins,
+        };
+
+        ctx.caller = .system;
+        ctx.app_plugins = null;
+        std.debug.assert(ctx.caller == .system);
+
+        return before;
+    }
+
+    /// Puts back who asked before `as_system`.
+    pub fn ask_as(ctx: *Ctx, asking: Asking) void {
+        std.debug.assert(ctx.caller == .system);
+
+        ctx.caller = asking.caller;
+        ctx.app_plugins = asking.app_plugins;
+    }
+
     /// Refuses queueing work while a read runs: a read has no effects, whoever calls it.
     pub fn may_queue(ctx: *Ctx) error{Failed}!void {
         std.debug.assert(ctx.now_ms >= 0);
@@ -921,6 +952,23 @@ test "who must leave what visitors see alone" {
     try std.testing.expect(token(.write, false));
     try std.testing.expect(!token(.write, true));
     try std.testing.expect(!token(.publish, false));
+}
+
+test "core asks as the system through no app, then as the caller through theirs again" {
+    var ctx: Ctx = undefined;
+
+    ctx.caller = .anonymous;
+    ctx.app_plugins = &.{"orders"};
+
+    const before = ctx.as_system();
+
+    try std.testing.expect(ctx.caller == .system);
+    try std.testing.expect(ctx.app_plugins == null);
+
+    ctx.ask_as(before);
+
+    try std.testing.expect(ctx.caller == .anonymous);
+    try std.testing.expectEqualStrings("orders", ctx.app_plugins.?[0]);
 }
 
 test "what is kept for the call is never kept in a scratch given back before it ends" {

@@ -1891,13 +1891,15 @@ fn write_preloads(writer: *std.Io.Writer, base: []const u8, page: *const engine.
 /// own hint, kept in sync with the session by the server) already there; and `whenReady`,
 /// which the loader runs its conditional islands through once every script on the page
 /// has run, so a condition is never judged missing only because its script came later; and
-/// `refresh`, held until the loader (an async script) arrives and draws the islands again.
+/// `refresh`, held until the loader (an async script) arrives and draws the islands again; and
+/// `Publr.guess`, held the same way, so a plugin's site script registers its guesses before it.
 const island_conditions =
     "<script>(()=>{{const publr=window.Publr??={{}};const islands=publr.islands??={{}};" ++
     "const conditions=islands.conditions??={{}};let ready=false;const waiting=[];" ++
     "islands.condition=(name,test)=>{{conditions[name]=test}};" ++
     "islands.whenReady=(run)=>ready?run():waiting.push(run);" ++
     "islands.refresh??=(target)=>(islands.held??=[]).push(target);" ++
+    "publr.guess??=(name,guess)=>(publr.guessed??=[]).push([name,guess]);" ++
     "document.addEventListener('DOMContentLoaded',()=>{{ready=true;" ++
     "for(const run of waiting.splice(0))run()}});" ++
     "islands.condition('signedIn',()=>document.cookie.split('; ')" ++

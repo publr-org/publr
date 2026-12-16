@@ -175,7 +175,7 @@ fn read_attribute(
     }
 
     if (attr.literal) |text| {
-        if (std.mem.eql(u8, attr.name, "class") or std.mem.eql(u8, attr.name, "classes")) {
+        if (class_prop(attr.name)) {
             try markup.collect_classes(compiler, text);
         }
 
@@ -202,6 +202,16 @@ fn read_attribute(
 
     try expression_prop(compiler, site, attr.name, text);
     try site.literals.append(compiler.arena, "");
+}
+
+/// Whether a prop written as a plain attribute holds the app's classes, so the stylesheet
+/// styles them: `class`, `classes`, or a name ending in `_class` or `_classes`
+/// (`line_classes="grid gap-3"` on a plugin's block).
+fn class_prop(name: []const u8) bool {
+    std.debug.assert(name.len <= 1 << 16);
+
+    return std.mem.eql(u8, name, "class") or std.mem.eql(u8, name, "classes") or
+        std.mem.endsWith(u8, name, "_class") or std.mem.endsWith(u8, name, "_classes");
 }
 
 /// `name={expr}`: whatever the expression gives, the component reads as `props.<name>`.
@@ -712,9 +722,8 @@ fn pjsx_attribute(
             },
         });
 
-        // A PJSX component spells its class prop `classes`; what a call site passes is
-        // the app's, so the JIT has to see it.
-        if (std.mem.eql(u8, attr.name, "classes")) {
+        // What a call site passes as classes is the app's, so the JIT has to see it.
+        if (class_prop(attr.name)) {
             try markup.collect_classes(compiler, text);
         }
 
