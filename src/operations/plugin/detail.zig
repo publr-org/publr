@@ -69,9 +69,7 @@ fn shown_requests(arena: std.mem.Allocator, decoded: state.Decoded) Error![]cons
 
     if (!decoded.row.enabled) {
         const manifest = &decoded.manifest;
-        const asked = model.sandboxed_plugin.requests(manifest, arena) catch {
-            return error.Invalid;
-        };
+        const asked = try model.sandboxed_plugin.requests(manifest, arena);
 
         granted = try versions.carried(arena, asked, decoded.granted, decoded.denied, false);
     }
@@ -219,9 +217,7 @@ fn next_of(ctx: *Ctx, decoded: state.Decoded) Error!?Detail.Next {
 
     const text = decoded.row.next_manifest orelse return null;
     const next = try state.parse_manifest(ctx.arena, text);
-    const asked = model.sandboxed_plugin.requests(&next, ctx.arena) catch {
-        return error.Invalid;
-    };
+    const asked = try model.sandboxed_plugin.requests(&next, ctx.arena);
     const granted = try versions.carried(ctx.arena, asked, decoded.granted, decoded.denied, true);
     const effects = try contracts.update_effects(ctx, &next);
     const sandboxed_plugin = model.sandboxed_plugin;

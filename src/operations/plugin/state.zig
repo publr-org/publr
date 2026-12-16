@@ -53,18 +53,22 @@ pub fn decode(arena: std.mem.Allocator, row: store.sandboxed_plugins.Row) Error!
     return .{
         .row = row,
         .manifest = try parse_manifest(arena, row.manifest),
-        // JSON at the edge: the plugin's grants as its row stores them.
-        .granted = json.parse([]const []const u8, arena, row.granted, parse_options) catch {
-            return error.Invalid;
-        },
-        // JSON at the edge: the plugin's grants as its row stores them.
-        .denied = json.parse([]const []const u8, arena, row.denied, parse_options) catch {
-            return error.Invalid;
-        },
-        // JSON at the edge: the plugin's grants as its row stores them.
-        .grants = json.parse([]const permission.Held, arena, row.grants, parse_options) catch {
-            return error.Invalid;
-        },
+        .granted = try stored_part([]const []const u8, arena, row.granted),
+        .denied = try stored_part([]const []const u8, arena, row.denied),
+        .grants = try stored_part([]const permission.Held, arena, row.grants),
+    };
+}
+
+/// A part of a plugin's row stored as JSON: `Invalid` when it does not read, never in place
+/// of running out of memory.
+fn stored_part(comptime Part: type, arena: std.mem.Allocator, text: []const u8) Error!Part {
+    std.debug.assert(text.len > 0);
+    std.debug.assert(@typeInfo(Part) == .pointer);
+
+    // JSON at the edge: the plugin's grants as its row stores them.
+    return json.parse(Part, arena, text, parse_options) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Invalid,
     };
 }
 
@@ -133,7 +137,22 @@ pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
         dimensions: @FieldType(sandboxed_plugin.Manifest, "dimensions") = &.{},
         custom_fields: @FieldType(sandboxed_plugin.Manifest, "custom_fields") = &.{},
     };
-    // JSON at the edge: a manifest as its plugin's row stores it.
+
+    // The store reads only these keys of a manifest (`provided_of`): each one read here.
+    comptime {
+        const keys = store.sandboxed_plugins.provided_keys;
+        const Listed = std.meta.Child(@FieldType(Provided, "operations"));
+
+        for (std.meta.fieldNames(Provided)) |name| {
+            std.debug.assert(keys.has(name, false));
+        }
+
+        for (std.meta.fieldNames(Listed)) |name| {
+            std.debug.assert(keys.has(name, true));
+        }
+    }
+
+    // JSON at the edge: a manifest as its plugin's row stores it, or only what it provides.
     const provided = json.parse(Provided, arena, text, .{
         .allocate = .alloc_if_needed,
         .ignore_unknown_fields = true,
@@ -418,6 +437,118 @@ test "a plugin with many operations sharing a large answer is read as a provider
     const whole = try parse_manifest(arena, text);
 
     try std.testing.expectEqual(@as(usize, 200), whole.operations[0].output.len);
+}
+
+test "what a plugin provides, read from the store alone, parses as the whole manifest does" {
+    var fixture: @import("../../lib/db.zig").testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const shared_answer = [_]model.contract.Node{
+        .{
+            .parent = -1,
+            .kind = .object,
+        },
+        .{
+            .parent = 0,
+            .name = "total",
+            .kind = .integer,
+        },
+    };
+    const own_input = [_]model.contract.Node{.{
+        .parent = -1,
+        .kind = .string,
+    }};
+    const help = try arena.alloc(u8, 64 << 10);
+
+    @memset(help, 'h');
+
+    var manifest: sandboxed_plugin.Manifest = .{
+        .name = "shop",
+        .version = "0.1.0",
+        .summary = "A shop",
+        .operations = &.{
+            .{
+                .name = "shop.total",
+                .kind = .read,
+                .description = "The total",
+                .help = help,
+                .output = &shared_answer,
+            },
+            .{
+                .name = "shop.again",
+                .kind = .write,
+                .description = "The total again",
+                .help = help,
+                .input = &own_input,
+                .output = &shared_answer,
+            },
+        },
+        .custom_fields = &.{.{
+            .handle = "shop_menu",
+            .name = "Menu",
+            .fields = &.{},
+        }},
+    };
+
+    try sandboxed_plugin.share_shapes(arena, &manifest);
+
+    // JSON at the edge: the manifest as a plugin's row stores it.
+    const text = try std.json.Stringify.valueAlloc(arena, manifest, .{
+        .emit_null_optional_fields = false,
+    });
+
+    try store.sandboxed_plugins.put(&fixture.connection, .{
+        .name = "shop",
+        .version = "0.1.0",
+        .hash = "aa",
+        .manifest = text,
+        .enabled = true,
+        .granted = "[]",
+        .denied = "[]",
+        .grants = "[]",
+        .next_version = null,
+        .next_hash = null,
+        .next_manifest = null,
+        .previous_version = null,
+        .previous_hash = null,
+        .previous_manifest = null,
+        .installed_at = 1,
+        .updated_at = 1,
+    });
+
+    const provided_text = (try store.sandboxed_plugins.provided_of(
+        &fixture.connection,
+        arena,
+        "shop",
+    )).?;
+    const provided = try parse_provided(arena, provided_text);
+    const whole = try parse_provided(arena, text);
+
+    // The help stays in the database.
+    try std.testing.expect(provided_text.len < 4 << 10);
+    try std.testing.expect(text.len > 128 << 10);
+    try std.testing.expectEqualStrings(whole.name, provided.name);
+    try std.testing.expectEqual(whole.shapes.len, provided.shapes.len);
+    try std.testing.expectEqual(@as(usize, 2), provided.operations.len);
+    try std.testing.expectEqual(@as(usize, 1), provided.custom_fields.len);
+
+    for (whole.operations, provided.operations) |expected, read| {
+        try std.testing.expectEqualStrings(expected.name, read.name);
+        try std.testing.expectEqual(expected.kind, read.kind);
+        try std.testing.expectEqual(expected.input.len, read.input.len);
+        try std.testing.expectEqual(expected.output.len, read.output.len);
+    }
+
+    try std.testing.expectEqualStrings("total", provided.operations[1].output[1].name);
+    try std.testing.expect(try store.sandboxed_plugins.provided_of(
+        &fixture.connection,
+        arena,
+        "none",
+    ) == null);
 }
 
 test "a plugin read as a provider keeps its field groups: a remote record may list one" {

@@ -30,7 +30,8 @@ const taken = [_][]const u8{
 };
 
 /// Every plugin's interface the site answers, a page at a time. `asker.ask(words, out)` runs
-/// a command against the site and writes its answer.
+/// a command against the site and writes its answer; a command the site refuses, it names and
+/// returns as an error.
 pub fn asked(arena: std.mem.Allocator, asker: anytype) ![]const published.Interface {
     const Page = struct {
         interfaces: []const published.Interface = &.{},
@@ -47,18 +48,18 @@ pub fn asked(arena: std.mem.Allocator, asker: anytype) ![]const published.Interf
         const limit = try std.fmt.allocPrint(arena, "{d}", .{page_size});
         const words = [_][]const u8{ "plugin", "interfaces", "--limit", limit, "--offset", at };
 
-        if (try asker.ask(&words, &answer.writer) != 0) {
-            report.err("publr plugin build: the site did not list its plugins' interfaces", .{});
-            return error.Unavailable;
-        }
+        try asker.ask(&words, &answer.writer);
 
         // JSON at the edge: what `plugin interfaces` prints, run as the CLI runs it.
         const page = std.json.parseFromSliceLeaky(Page, arena, answer.written(), .{
             .ignore_unknown_fields = true,
             .allocate = .alloc_always,
-        }) catch {
-            report.err("publr plugin build: the site's interfaces could not be read", .{});
-            return error.Unavailable;
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                report.err("publr plugin build: the site's interfaces could not be read", .{});
+                return error.Unavailable;
+            },
         };
 
         try found.appendSlice(arena, page.interfaces);
@@ -80,6 +81,10 @@ pub fn from_file(init: std.process.Init, path: []const u8) ![]const published.In
     const arena = init.arena.allocator();
     const limit: std.Io.Limit = .limited(answer_bytes_max);
     const text = std.Io.Dir.cwd().readFileAlloc(init.io, path, arena, limit) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
         report.err("publr plugin prepare: --interfaces {s}: {t}", .{ path, err });
         return error.Unavailable;
     };
@@ -90,9 +95,12 @@ pub fn from_file(init: std.process.Init, path: []const u8) ![]const published.In
     const listing = std.json.parseFromSliceLeaky(Listing, arena, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
-    }) catch {
-        report.err("publr plugin prepare: --interfaces {s} could not be read", .{path});
-        return error.Unavailable;
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            report.err("publr plugin prepare: --interfaces {s} could not be read", .{path});
+            return error.Unavailable;
+        },
     };
 
     return listing.interfaces;

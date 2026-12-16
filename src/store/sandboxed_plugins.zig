@@ -55,8 +55,12 @@ pub fn get(connection: *db.Db, arena: std.mem.Allocator, name: []const u8) Error
     return try select.read(Row, arena);
 }
 
-/// An installed plugin's manifest alone, read without the rest of its row.
-pub fn manifest_of(
+/// Of an installed plugin's manifest, only what it provides other plugins, as
+/// `state.parse_provided` reads it (`provided_keys`): its operations' names, kinds and shapes,
+/// its shapes, records, events, contracts, dimensions and field groups. Its words, help,
+/// examples and pages stay in the database: an orders plugin's manifest is 630 KB, what it
+/// provides 200 KB.
+pub fn provided_of(
     connection: *db.Db,
     arena: std.mem.Allocator,
     name: []const u8,
@@ -69,7 +73,7 @@ pub fn manifest_of(
     std.debug.assert(name.len > 0);
     std.debug.assert(name.len <= sandboxed_plugin.name_len_max);
 
-    var select = try connection.prepare("SELECT manifest FROM sandboxed_plugins WHERE name = ?1");
+    var select = try connection.prepare(provided_select);
     defer select.finalize();
 
     try select.bind_text(1, name);
@@ -79,11 +83,75 @@ pub fn manifest_of(
     }
 
     const row = try select.read(struct {
-        manifest: []const u8,
+        provided: []const u8,
     }, arena);
 
-    return row.manifest;
+    return row.provided;
 }
+
+/// The keys `provided_of` reads: of the manifest, and of each of its operations. A value is
+/// copied as it is, or null when missing; a list is copied, or empty when missing.
+pub const provided_keys = struct {
+    pub const values = [_][]const u8{ "format", "name", "version" };
+    pub const lists = [_][]const u8{
+        "shapes",
+        "content_types",
+        "internal_records",
+        "events",
+        "contracts",
+        "dimensions",
+        "custom_fields",
+    };
+    pub const operation_values = [_][]const u8{ "name", "kind", "input_shape", "output_shape" };
+    pub const operation_lists = [_][]const u8{ "input", "output" };
+
+    /// Whether `key` is read, of the manifest or (`operation`) of an operation.
+    pub fn has(comptime key: []const u8, comptime operation: bool) bool {
+        std.debug.assert(key.len > 0);
+
+        const all = if (operation)
+            operation_values ++ operation_lists
+        else
+            values ++ lists ++ [_][]const u8{"operations"};
+
+        for (all) |known| {
+            if (std.mem.eql(u8, known, key)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+};
+
+const provided_select = blk: {
+    var operation: []const u8 = "";
+
+    for (provided_keys.operation_values) |key| {
+        operation = operation ++ "'" ++ key ++ "', operation.value -> '$." ++ key ++ "', ";
+    }
+
+    for (provided_keys.operation_lists) |key| {
+        operation = operation ++ "'" ++ key ++ "', " ++
+            "coalesce(operation.value -> '$." ++ key ++ "', json('[]')), ";
+    }
+
+    var object: []const u8 = "";
+
+    for (provided_keys.values) |key| {
+        object = object ++ "'" ++ key ++ "', manifest -> '$." ++ key ++ "', ";
+    }
+
+    for (provided_keys.lists) |key| {
+        object = object ++ "'" ++ key ++ "', coalesce(manifest -> '$." ++ key ++ "', json('[]')), ";
+    }
+
+    break :blk "SELECT json_object(" ++ object ++
+        "'operations', json((SELECT json_group_array(json_object(" ++
+        operation[0 .. operation.len - 2] ++ ")) " ++
+        "FROM json_each(manifest, '$.operations') AS operation))) " ++
+        "FROM sandboxed_plugins WHERE name = ?1";
+};
 
 /// How long an installed plugin's manifest is, in bytes; 0 when there is no such plugin.
 pub fn manifest_bytes(connection: *db.Db, name: []const u8) Error!u32 {

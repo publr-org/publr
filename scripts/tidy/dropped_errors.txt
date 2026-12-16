@@ -28,7 +28,7 @@
 1 src/server/merge/shown_types.zig
 1 src/server/plugin_build/examples.zig
 1 src/server/plugin_build/types.zig
-3 src/server/plugin_build/published.zig
+1 src/server/plugin_build/published.zig
 8 src/server/agent.zig
 1 src/server/gate.zig
 4 src/server/relay.zig
@@ -147,13 +147,10 @@
 1 src/operations/health/translations.zig
 6 src/operations/link.zig
 1 src/operations/plugin/dependents.zig
-1 src/operations/plugin/native.zig
 1 src/operations/plugin/scaffold.zig
-2 src/operations/plugin/detail.zig
 3 src/operations/plugin/market.zig
 1 src/operations/plugin/data.zig
 2 src/operations/plugin/lifecycle.zig
-3 src/operations/plugin/state.zig
 1 src/operations/internal/computed_reads.zig
 6 src/operations/internal/computed.zig
 3 src/operations/internal/computed_operations.zig

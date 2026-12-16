@@ -51,8 +51,9 @@ pub fn providers(ctx: *Ctx, options: ProvidersOptions) Error![]const fit.Provide
     return list.items;
 }
 
-/// An enabled installed plugin as a provider, its manifest read in the request's scratch and
-/// only what a provider holds kept: a loop over every plugin takes one manifest's memory.
+/// An enabled installed plugin as a provider: only what its manifest provides read, in the
+/// request's scratch, and only what a provider holds kept, so a loop over every plugin takes
+/// the largest one's provided part, never its words and help.
 fn provider_of(ctx: *Ctx, name: []const u8) Error!fit.Provider {
     std.debug.assert(name.len > 0);
 
@@ -62,7 +63,7 @@ fn provider_of(ctx: *Ctx, name: []const u8) Error!fit.Provider {
 
     // Inside a loop already working in the scratch, what is kept would go with the rewind.
     const working = if (scratch.holds(ctx.arena)) ctx.arena else scratch.allocator();
-    const text = try store.sandboxed_plugins.manifest_of(ctx.db, working, name) orelse {
+    const text = try store.sandboxed_plugins.provided_of(ctx.db, working, name) orelse {
         return error.NotFound;
     };
     const manifest = try state.parse_provided(working, text);

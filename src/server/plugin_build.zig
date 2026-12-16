@@ -67,15 +67,29 @@ fn site_of(init: std.process.Init, db_path: [:0]const u8) !Site {
 const Asker = struct {
     commands: *operator.Commands,
 
-    pub fn ask(asker: Asker, words: []const []const u8, out: *std.Io.Writer) !u8 {
+    /// The site's answer to `words` in `out`. A command it refuses or cannot answer said why
+    /// on stderr; this says which command it was, and the build stops with
+    /// `error.SiteRefused`, which ends it with 1, never another error in its place.
+    pub fn ask(asker: Asker, words: []const []const u8, out: *std.Io.Writer) !void {
         var as_admin: [8][]const u8 = undefined;
 
         std.debug.assert(words.len < as_admin.len);
+        std.debug.assert(words.len > 0);
 
         as_admin[0] = "--as-admin";
         @memcpy(as_admin[1 .. words.len + 1], words);
 
-        return asker.commands.run(as_admin[0 .. words.len + 1], out);
+        const code = try asker.commands.run(as_admin[0 .. words.len + 1], out);
+
+        if (code != 0) {
+            const arena = asker.commands.init.arena.allocator();
+            const command = try std.mem.join(arena, " ", words);
+
+            report.err("publr plugin build: the site could not answer `{s}` (why is above), " ++
+                "so the build stopped", .{command});
+
+            return error.SiteRefused;
+        }
     }
 };
 
@@ -107,9 +121,7 @@ fn installed_modules(
         const limit = try std.fmt.allocPrint(arena, "{d}", .{list_page});
         const words = [_][]const u8{ "plugin", "list", "--limit", limit, "--offset", at };
 
-        if (try asker.ask(&words, &answer.writer) != 0) {
-            return error.Unavailable;
-        }
+        try asker.ask(&words, &answer.writer);
 
         // JSON at the edge: what `plugin list` prints, run as the CLI runs it.
         const page = try std.json.parseFromSliceLeaky(Page, arena, answer.written(), .{
@@ -147,9 +159,7 @@ fn hash_of(arena: std.mem.Allocator, asker: Asker, name: []const u8) ![]const u8
     };
     var answer: std.Io.Writer.Allocating = .init(arena);
 
-    if (try asker.ask(&.{ "plugin", "get", "--name", name }, &answer.writer) != 0) {
-        return error.Unavailable;
-    }
+    try asker.ask(&.{ "plugin", "get", "--name", name }, &answer.writer);
 
     // JSON at the edge: what `plugin get` prints, run as the CLI runs it.
     const detail = try std.json.parseFromSliceLeaky(Detail, arena, answer.written(), .{
@@ -454,7 +464,10 @@ pub fn check_file(init: std.process.Init, db_path: [:0]const u8, args: []const [
         std.Io.Dir.cwd().access(init.io, db_path, .{}) catch break :blk false;
         break :blk true;
     };
-    const site: Site = if (has_site) try site_of(init, db_path) else .{
+    const site: Site = if (has_site) (site_of(init, db_path) catch |err| switch (err) {
+        error.SiteRefused => return 1,
+        else => |other| return other,
+    }) else .{
         .interfaces = @import("registry.zig").published_interfaces,
     };
     const request: Request = .{
@@ -542,7 +555,10 @@ pub fn prepare(
     };
     const site: Site = if (interfaces_file) |file| .{
         .interfaces = published_dir.from_file(init, file) catch return 1,
-    } else if (has_site) try site_of(init, db_path) else .{
+    } else if (has_site) (site_of(init, db_path) catch |err| switch (err) {
+        error.SiteRefused => return 1,
+        else => |other| return other,
+    }) else .{
         .interfaces = @import("registry.zig").published_interfaces,
     };
     const request: Request = .{
