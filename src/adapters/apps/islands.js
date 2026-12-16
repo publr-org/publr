@@ -433,15 +433,18 @@
       };
       const { point } = marks(examples[0]);
       let group = examples.map(marks).find((found) => found.group)?.group ?? '';
-      if (!group) {
-        const language = document.documentElement.lang || navigator.language;
-        try {
-          group = new Intl.NumberFormat(language).formatToParts(10000)
-            .find((part) => part.type === 'group')?.value ?? '';
-        } catch { /* a language the browser does not know */ }
-      }
+      const language = document.documentElement.lang || navigator.language;
+      // CLDR's minimum grouping digits: Polish, Spanish and others leave `1234` whole.
+      let four_grouped = true;
+      try {
+        const parts_of = (number) => new Intl.NumberFormat(language).formatToParts(number);
+        if (!group) group = parts_of(10000).find((part) => part.type === 'group')?.value ?? '';
+        four_grouped = parts_of(1000).some((part) => part.type === 'group');
+      } catch { /* a language the browser does not know */ }
       const [whole, part] = fixed(Math.abs(Number(value)), decimals).split('.');
-      const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+      const grouped = whole.length === 4 && !four_grouped
+        ? whole
+        : whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
       const number = (Number(value) < 0 ? '-' : '') + grouped + (part ? point + part : '');
       const text = examples[0].text;
       return text.replace(longest_run(text), number);

@@ -3,5 +3,5 @@ const public = @import("../publr/model/currency.zig");
 pub const Currency = public.Currency;
 pub const all = public.all;
 pub const find = public.find;
-pub const symbols = public.symbols;
+pub const cldr = public.cldr;
 pub const symbol = public.symbol;

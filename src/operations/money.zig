@@ -45,11 +45,11 @@ fn written(
 
     const shown = try chosen(ctx, amounts, listed) orelse return "";
     var buffer: [128]u8 = undefined;
-    const digits: u8 = if (currency.find(shown.entry.code)) |found| found.digits else 2;
+    const digits: u8 = if (currency.find(shown.code)) |found| found.digits else 2;
     const text = if (plain)
         model_money.format_minor(&buffer, shown.amount, digits)
     else
-        model_money.format(&buffer, shown.amount, shown.entry);
+        site_currencies.written(ctx, &buffer, listed, shown.code, shown.amount);
 
     std.debug.assert(text.len > 0);
 
@@ -98,7 +98,7 @@ const Amounts = @import("../publr/money.zig").Money;
 
 const Shown = struct {
     amount: i64,
-    entry: model_money.Entry,
+    code: []const u8,
 };
 
 /// The currency the amount is written in, as pages choose it (`site_currencies.shown`); null
@@ -121,7 +121,7 @@ fn chosen(ctx: *Ctx, amounts: Amounts, listed: []const model_money.Entry) Error!
 
     return .{
         .amount = amount,
-        .entry = site_currencies.written(ctx, listed, code),
+        .code = code,
     };
 }
 
@@ -154,9 +154,8 @@ pub const Main = struct {
         var buffer: [128]u8 = undefined;
         const digits: u8 = if (currency.find(listed[0].code)) |found| found.digits else 2;
         const amount = std.math.powi(i64, 10, digits) catch 1;
-
-        const entry = site_currencies.written(ctx, listed, listed[0].code);
-        const example_text = model_money.format(&buffer, 1234 * amount, entry);
+        const code = listed[0].code;
+        const example_text = site_currencies.written(ctx, &buffer, listed, code, 1234 * amount);
 
         return .{
             .currency = listed[0].code,
@@ -274,6 +273,20 @@ test "money.text writes in the page's language: separators and where the symbol 
     const polish = try TestSDK.dispatch(&ctx, Text, .{
         .amount = zloty,
     });
+    // CLDR's Polish groups an amount from 5 digits: `1234,56 zł`, `12 345,67 zł`.
+    const four = try TestSDK.dispatch(&ctx, Text, .{
+        .amount = .{
+            .amounts = &.{.{
+                .currency = "PLN",
+                .minor = 123456,
+            }},
+        },
+    });
+
+    try std.testing.expectEqualStrings(
+        "1234,56" ++ model_money.no_break ++ "zł",
+        four.text,
+    );
 
     ctx.address_code = "en";
 

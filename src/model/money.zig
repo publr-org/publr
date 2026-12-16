@@ -12,5 +12,4 @@ pub const parse_decimal = public.parse_decimal;
 pub const no_break = public.no_break;
 pub const Way = public.Way;
 pub const way_of = public.way_of;
-pub const written_in = public.written_in;
 pub const symbol_of = public.symbol_of;

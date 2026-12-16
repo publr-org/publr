@@ -83,10 +83,16 @@ fn copied(memory: std.mem.Allocator, entry: Entry) error{OutOfMemory}!Entry {
     };
 }
 
-/// `code` as the site writes it, ready for `model.money.format`: the site's entry for it
-/// when a plugin lists one, what that leaves empty (and any currency nobody lists) filled
-/// the way the call's language writes money (`language`).
-pub fn written(ctx: *Ctx, listed: []const Entry, code: []const u8) Entry {
+/// `amount` of `code`, in its minor units, as the site writes it: with the site's entry for
+/// it when a plugin lists one, and what that leaves empty (or the whole of a currency
+/// nobody lists) the way the call's language writes money (`language`), as CLDR has it.
+pub fn written(
+    ctx: *Ctx,
+    buffer: []u8,
+    listed: []const Entry,
+    code: []const u8,
+    amount: i64,
+) []const u8 {
     std.debug.assert(listed.len <= currencies_max);
     std.debug.assert(code.len > 0);
 
@@ -94,7 +100,7 @@ pub fn written(ctx: *Ctx, listed: []const Entry, code: []const u8) Entry {
         .code = code,
     };
 
-    return model.money.written_in(entry, language(ctx));
+    return model.money.format(buffer, amount, entry, language(ctx));
 }
 
 /// The language money is written in: the page's (its address's), else the site's main

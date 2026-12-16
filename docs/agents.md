@@ -64,7 +64,7 @@ admin. An app that needs logic of its own brings a plugin for it.
   Find: new content type, add a type, model content, store products, fields, price field,
   photo field, settings type
 - **Currencies.** A `money` field takes any ISO 4217 code, and core writes every amount
-  with its sign and the site language's separators (`1 234,56 zł`, `$12.00`): prices on a
+  as CLDR writes it in the site's language (`1234,56 zł`, `$12.00`, `PLN 12.00`): prices on a
   page need no plugin. Amounts are minor units: `{ "PLN": 12300 }` is 123,00 zł. A shop's
   currency, the one it charges in, is set on `orders` (Shop settings › Currency), which
   comes with selling. The `currencies` plugin only shows visitors prices in their own

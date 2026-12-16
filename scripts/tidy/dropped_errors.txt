@@ -431,7 +431,7 @@
 1 src/publr/ai/speech.zig
 1 src/publr/model/vault.zig
 9 src/publr/model/sign_on_token.zig
-11 src/publr/model/money.zig
+4 src/publr/model/money.zig
 1 src/publr/provider_ref.zig
 1 src/store/devices.zig
 1 src/store/sessions.zig

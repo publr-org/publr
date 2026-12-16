@@ -417,7 +417,8 @@ pub const Account = @import("account_ref.zig").Account;
 /// `settings_grant`, `owner_core`, and the `Declared` shape `.roles` takes.
 pub const role = @import("model/role.zig");
 /// A site currency as people see it (`publr.money.Entry`) and an amount written with it:
-/// `publr.money.format(&buffer, 123456, entry)` is `£1,234.56`.
+/// `publr.money.format(&buffer, 123456, .{ .code = "GBP" }, "en")` is `£1,234.56`, in
+/// `"pl"` `1234,56 GBP`, as CLDR writes money.
 pub const money = @import("model/money.zig");
 /// ISO 4217: `publr.currency.find("GBP").?.digits` is 2.
 pub const currency = @import("model/currency.zig");

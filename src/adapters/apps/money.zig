@@ -27,10 +27,10 @@ pub fn write(ctx: *const Context, amount: i64, currency: []const u8) ![]const u8
 
     var sdk_ctx = ctx.sdk_context();
     const listed = try listed_in(ctx, &sdk_ctx);
-    const entry = currencies.written(&sdk_ctx, listed, currency);
     var buffer: [96]u8 = undefined;
+    const text = currencies.written(&sdk_ctx, &buffer, listed, currency, amount);
 
-    return ctx.arena.dupe(u8, model.money.format(&buffer, amount, entry));
+    return ctx.arena.dupe(u8, text);
 }
 
 fn listed_of(ctx: *const Context) ![]const model.money.Entry {

@@ -26,11 +26,12 @@ pub const Text = struct {
     pub const description = "Write an amount as the site writes it";
     pub const details =
         \\An amount by currency, in each currency's minor units (`{ "GBP": 1745 }` is
-        \\£17.45), written in the site's main currency with its entry: `£1,234.56`,
-        \\`1 234,56 zł`, as pages write money. Without the main currency the amount's first
-        \\one is written. A currency no plugin describes is written with its symbol and the
-        \\separators of the page's language, else the site's, as CLDR has them: `¥12,000` or
-        \\`PLN 29.00` on an English site, `6,50 €` or `29,00 zł` on a Polish one. Changes
+        \\£17.45), written in the site's main currency with its entry, as pages write money:
+        \\`£1,234.56`. Without the main currency the amount's first one is written. What no
+        \\plugin describes is written the way the page's language writes money, else the
+        \\site's, exactly as CLDR (and browsers' `Intl.NumberFormat`) has it: its symbol,
+        \\separators, grouping and minus sign. `¥12,000`, `PLN 29.00` or `-$6.50` on an
+        \\English site; `6,50 €`, `1234,56 zł` or `12 345,67 zł` on a Polish one. Changes
         \\nothing; anyone may call it, visitors included.
     ;
     pub const kind: operation.Kind = .read;

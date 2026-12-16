@@ -308,13 +308,13 @@ fn money_text(arena: std.mem.Allocator, value: Value, options: TextOptions) Erro
         if (entry.value_ptr.* != .integer) continue;
 
         const declared = declared_entry(options.currencies, currency.code);
-        const written = model.money.written_in(declared, options.language);
         var buffer: [96]u8 = undefined;
 
         if (!first) out.writer.writeAll(", ") catch return error.OutOfMemory;
         first = false;
 
-        const text = model.money.format(&buffer, entry.value_ptr.integer, written);
+        const amount = entry.value_ptr.integer;
+        const text = model.money.format(&buffer, amount, declared, options.language);
 
         out.writer.writeAll(text) catch return error.OutOfMemory;
     }

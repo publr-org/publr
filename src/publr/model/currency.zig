@@ -840,8 +840,9 @@ pub const all = [_]Currency{
     },
 };
 
-/// Each currency's symbol by language, from CLDR (`scripts/currency_symbols.zig`).
-pub const symbols = @import("currency_symbols.zig");
+/// How each language writes money, from CLDR (`scripts/cldr_money.zig`): its symbols here,
+/// its separators and patterns for `money.zig`.
+pub const cldr = @import("cldr_money.zig");
 
 /// The currency's symbol on a page in `language` (`pl`, `en-GB`, empty for English), as
 /// CLDR writes it: a local sign only in its own language (`zł` in Polish, `PLN` in English
@@ -850,7 +851,7 @@ pub const symbols = @import("currency_symbols.zig");
 /// The code when the language has no symbol for it; a language CLDR's table here does not
 /// name writes English's.
 pub fn symbol(code: []const u8, language: []const u8) []const u8 {
-    std.debug.assert(symbols.languages.len > 0);
+    std.debug.assert(cldr.languages.len > 0);
     std.debug.assert(code.len > 0);
 
     var lower: [16]u8 = undefined;
@@ -881,7 +882,7 @@ pub fn symbol(code: []const u8, language: []const u8) []const u8 {
 fn listed_in(language: []const u8) ?[]const u8 {
     std.debug.assert(language.len > 0);
 
-    for (symbols.languages) |known| {
+    for (cldr.languages) |known| {
         if (std.mem.eql(u8, known.code, language)) {
             return known.symbols;
         }
@@ -967,7 +968,7 @@ test "currencies: each written with the page language's symbol, as CLDR has it" 
         try std.testing.expectEqualStrings(case[2], symbol(case[0], case[1]));
     }
 
-    for (symbols.languages) |language| {
+    for (cldr.languages) |language| {
         var pairs = std.mem.tokenizeAny(u8, language.symbols, "|\n");
 
         while (pairs.next()) |pair| {

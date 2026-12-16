@@ -516,12 +516,14 @@ A money field is written with `money(product.price)`: the amount in the site's
 default currency, with the symbol, format and separators the site set for it
 (`money.currencies`), `£1,234.56` or `1 234,56 €`; a field without that currency is
 written in its first one, as `money text` writes an amount. A second argument names
-another of the site's currencies. A currency no plugin describes, and all of them while
-no plugin names the site's currencies, is written with its symbol and separators in the
-page's language, else the site's main language, as CLDR has them: `¥12,000`, `€6.50` and
-`PLN 29.00` on an English page, `6,50 €` and `29,00 zł` on a Polish one (a local sign only in
-its own language, the code elsewhere). A page that writes money depends on the
-currencies, so changing them rebuilds it.
+another of the site's currencies. What no plugin describes, and every currency while no
+plugin names the site's currencies, is written exactly as CLDR (and browsers'
+`Intl.NumberFormat`) writes money in the page's language, else the site's main language:
+its symbol, separators, grouping, minus sign and where the symbol goes. `¥12,000`, `€6.50`,
+`PLN 29.00` and `-$6.50` on an English page; `6,50 €`, `29,00 zł`, `1234,56 zł` and
+`12 345,67 zł` on a Polish one (a local sign only in its own language, the code elsewhere;
+Polish groups digits only from five). A page that writes money depends on the currencies,
+so changing them rebuilds it.
 
 On an HTML page the amount carries its value and currency, so a script reads the amount
 without reading its text back: `<data value="12.40" data-currency="PLN">12,40 zł</data>`.

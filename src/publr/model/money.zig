@@ -1,21 +1,28 @@
 //! Amounts in minor units and the site's currencies: how one is written for people and
-//! read back from what they type.
+//! read back from what they type. An amount is written as CLDR (and so ICU and browsers'
+//! `Intl.NumberFormat` with `style: "currency"`) writes it in the page's language:
+//! `PLN 1,234.56` in English, `1234,56 zł` and `12 345,67 zł` in Polish, `1.234,56 €` in
+//! German, `-$6.50`, `€ -6,50` in Dutch.
 
 const std = @import("std");
 const currency = @import("currency.zig");
+const cldr = currency.cldr;
 
 /// A currency as the site shows it: `{ code: "GBP", symbol: "£", format: "{symbol}{amount}" }`,
 /// or for euros in France `{ code: "EUR", symbol: "€", format: "{amount} {symbol}",
 /// decimal: ",", thousands: " " }`. Only the code is needed: what is left empty is written
-/// the way the page's language writes money (`written_in`), `¥12,000` on an English page,
-/// `6,50 €` on a Polish one.
+/// the way the page's language writes money (`format`), `¥12,000` on an English page,
+/// `6,50 €` on a Polish one. How digits are grouped (`1234,56` but `12 345,67` in Polish,
+/// `1,23,456.00` in Indian English) and the minus sign are always the language's.
 pub const Entry = struct {
     code: []const u8,
     /// Empty: the currency's symbol in the page's language (`currency.symbol`: `zł` in
     /// Polish, `PLN` in English), else its code.
     symbol: []const u8 = "",
-    /// `{symbol}`, `{amount}` and `{code}` are replaced; `{amount}` must be there. Empty:
-    /// where the language puts the symbol.
+    /// `{symbol}`, `{amount}` and `{code}` are replaced; `{amount}` must be there; a
+    /// negative amount's minus sign comes first. Empty: the language's pattern, where it puts
+    /// the symbol and the minus sign, with a no-break space between a symbol that ends in a
+    /// letter and the digits (`PLN 6.50`, `$6.50`).
     format: []const u8 = "",
     /// Empty: the language's separators, the thousands one too.
     decimal: []const u8 = "",
@@ -32,151 +39,41 @@ pub const thousands_separators = [_][]const u8{ ",", ".", " ", no_break, "'", ""
 /// where a language groups them with a space.
 pub const no_break = "\u{a0}";
 
-/// How a language writes money: its separators, and whether the symbol comes first.
-pub const Way = struct {
-    /// A language code's first part (`pl` for `pl-PL`), or the whole code for a region
-    /// that writes otherwise (`pt-br`).
-    language: []const u8,
-    decimal: []const u8,
-    thousands: []const u8,
-    /// `$6.50`; else `6,50 $`, the symbol after a space.
-    before: bool,
-    /// A space between a symbol that comes first and the amount (`€ 6,50` in Dutch). A
-    /// symbol that is a word (`CHF`) always has one.
-    spaced: bool = false,
-};
+/// How a language writes money: its separators, grouping, minus sign and where the symbol
+/// goes, from CLDR (`cldr_money.zig`).
+pub const Way = cldr.Way;
 
-/// English's way, and every language this list does not name.
-pub const english: Way = .{
-    .language = "en",
-    .decimal = ".",
-    .thousands = ",",
-    .before = true,
-};
-
-/// The languages that write money otherwise than English, by the common usage of each.
-pub const ways = [_]Way{
-    way_after("bg", ",", no_break),
-    way_after("cs", ",", no_break),
-    way_after("da", ",", "."),
-    way_after("de", ",", "."),
-    way_after("el", ",", "."),
-    way_after("es", ",", "."),
-    way_after("et", ",", no_break),
-    way_after("fi", ",", no_break),
-    way_after("fr", ",", no_break),
-    way_after("hr", ",", "."),
-    way_after("hu", ",", no_break),
-    .{
-        .language = "id",
-        .decimal = ",",
-        .thousands = ".",
-        .before = true,
-    },
-    way_after("it", ",", "."),
-    way_after("lt", ",", no_break),
-    way_after("lv", ",", no_break),
-    way_after("nb", ",", no_break),
-    .{
-        .language = "nl",
-        .decimal = ",",
-        .thousands = ".",
-        .before = true,
-        .spaced = true,
-    },
-    way_after("nn", ",", no_break),
-    way_after("no", ",", no_break),
-    way_after("pl", ",", no_break),
-    way_after("pt", ",", "."),
-    .{
-        .language = "pt-br",
-        .decimal = ",",
-        .thousands = ".",
-        .before = true,
-        .spaced = true,
-    },
-    way_after("ro", ",", "."),
-    way_after("ru", ",", no_break),
-    way_after("sk", ",", no_break),
-    way_after("sl", ",", "."),
-    way_after("sr", ",", "."),
-    way_after("sv", ",", no_break),
-    .{
-        .language = "tr",
-        .decimal = ",",
-        .thousands = ".",
-        .before = true,
-    },
-    way_after("uk", ",", no_break),
-    way_after("vi", ",", "."),
-};
-
-fn way_after(language: []const u8, decimal: []const u8, thousands: []const u8) Way {
-    return .{
-        .language = language,
-        .decimal = decimal,
-        .thousands = thousands,
-        .before = false,
-    };
-}
-
-/// How `language` (`pl`, `pt-BR`, empty for English) writes money.
-pub fn way_of(language: []const u8) Way {
-    std.debug.assert(ways.len > 0);
+/// How `language` (`pl`, `pt-BR`, `en_IN`, empty for English) writes money: its region's
+/// way where CLDR's table names the region (`pt-br`, `en-in`), else its language's, else
+/// English's.
+pub fn way_of(language: []const u8) *const Way {
+    std.debug.assert(cldr.ways.len > 0);
 
     var lower: [16]u8 = undefined;
+    const english = &cldr.ways[0];
+
+    std.debug.assert(std.mem.eql(u8, english.code, "en"));
 
     if (language.len == 0 or language.len > lower.len) {
         return english;
     }
 
     const code = std.ascii.lowerString(&lower, language);
-    const first = code[0 .. std.mem.indexOfAny(u8, code, "-_") orelse code.len];
 
-    // A region's own way first (`pt-br`), then the language's.
+    // `pt_BR` is named `pt-br` in the table.
+    std.mem.replaceScalar(u8, code, '_', '-');
+
+    const first = code[0 .. std.mem.indexOfScalar(u8, code, '-') orelse code.len];
+
     for ([_][]const u8{ code, first }) |wanted| {
-        for (ways) |way| {
-            if (std.mem.eql(u8, way.language, wanted)) {
+        for (&cldr.ways) |*way| {
+            if (std.mem.eql(u8, way.code, wanted)) {
                 return way;
             }
         }
     }
 
     return english;
-}
-
-/// The entry with what it leaves empty filled in the way `language` writes money: its
-/// symbol in that language (`currency.symbol`), where the symbol goes and the separators.
-/// What the entry says stays.
-pub fn written_in(entry: Entry, language: []const u8) Entry {
-    std.debug.assert(entry.code.len > 0);
-
-    const way = way_of(language);
-    var out = entry;
-
-    if (out.symbol.len == 0) {
-        out.symbol = currency.symbol(entry.code, language);
-    }
-
-    if (out.decimal.len == 0) {
-        out.decimal = way.decimal;
-        out.thousands = way.thousands;
-    }
-
-    if (out.format.len == 0) {
-        const spaced = way.spaced or !is_sign(out.symbol);
-
-        out.format = if (!way.before)
-            "{amount}" ++ no_break ++ "{symbol}"
-        else if (spaced)
-            "{symbol}" ++ no_break ++ "{amount}"
-        else
-            "{symbol}{amount}";
-    }
-
-    std.debug.assert(out.format.len > 0 and out.decimal.len > 0);
-
-    return out;
 }
 
 /// The symbol an entry writes on a page in `language`: its own, else the currency's symbol
@@ -187,27 +84,48 @@ pub fn symbol_of(entry: Entry, language: []const u8) []const u8 {
     return if (entry.symbol.len > 0) entry.symbol else currency.symbol(entry.code, language);
 }
 
-/// Whether a symbol ends in a currency sign (`$`, `CN¥`, `₹`), which is written against
-/// the amount; a word (`CHF`, `zł`) is set apart by a space.
-fn is_sign(symbol: []const u8) bool {
+/// Whether a code point is a sign or a space (Unicode's S and Z categories, the signs a
+/// currency symbol may end in): CLDR's currency spacing puts no space between such an end
+/// and the digits (`$6.50`, `CN¥6.50`), and a no-break space after any other (`PLN 6.50`,
+/// `Kč 6.50`, `Cg. 6.50`).
+fn sign_or_space(point: u21) bool {
+    std.debug.assert(point <= 0x10FFFF);
+
+    const ascii_signs = "$+<=>^`|~ ";
+    const latin_signs = [_]u21{ 0xA0, 0xA6, 0xA8, 0xA9, 0xAC, 0xAE, 0xAF, 0xB0, 0xB1, 0xB4 } ++
+        [_]u21{ 0xB8, 0xD7, 0xF7, 0x58F, 0x60B, 0x9F2, 0x9F3, 0x9FB, 0xAF1, 0xBF9, 0xE3F } ++
+        [_]u21{ 0x17DB, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xA838, 0xFDFC } ++
+        [_]u21{ 0xFE69, 0xFF04, 0xFFE0, 0xFFE1, 0xFFE5, 0xFFE6 };
+
+    if (point < 0x80) {
+        return std.mem.indexOfScalar(u8, ascii_signs, @intCast(point)) != null;
+    }
+
+    return std.mem.indexOfScalar(u21, &latin_signs, point) != null or
+        (point >= 0xA2 and point <= 0xA5) or
+        (point >= 0x7FE and point <= 0x7FF) or
+        (point >= 0x2000 and point <= 0x200A) or
+        (point >= 0x20A0 and point <= 0x20C0);
+}
+
+/// A symbol's first or last code point; 0 (a letter's place) for one that is not UTF-8.
+fn end_of(symbol: []const u8, last: bool) u21 {
     std.debug.assert(symbol.len > 0);
 
-    var last: u21 = 0;
-    // Dropped error: a symbol that is not UTF-8 is no sign; it is set apart like a word.
-    var view = std.unicode.Utf8View.init(symbol) catch return false;
+    var found: u21 = 0;
+    // Dropped error: a symbol that is not UTF-8 is set apart like a word.
+    var view = std.unicode.Utf8View.init(symbol) catch return 0;
     var points = view.iterator();
 
     while (points.nextCodepoint()) |point| {
-        last = point;
+        found = point;
+
+        if (!last) {
+            break;
+        }
     }
 
-    return last == '$' or
-        (last >= 0xA2 and last <= 0xA5) or
-        (last >= 0x20A0 and last <= 0x20CF) or
-        last == 0x058F or
-        last == 0x09F3 or
-        last == 0x0E3F or
-        last == 0x17DB;
+    return found;
 }
 
 /// Why an entry cannot be a site currency, or null.
@@ -258,78 +176,123 @@ fn listed(choices: []const []const u8, separator: []const u8) bool {
     return false;
 }
 
-/// An amount in minor units as the entry writes it: 123456 GBP is `£1,234.56`. What the
-/// entry leaves empty is written the English way; `written_in` fills it for a language.
-pub fn format(buffer: []u8, amount: i64, given: Entry) []const u8 {
+/// An amount in minor units as the entry writes it on a page in `language` (`pl`, `en-GB`,
+/// empty for English): 123456 GBP is `£1,234.56` in English. What the entry leaves empty is
+/// written the way the language writes money, as CLDR has it.
+pub fn format(buffer: []u8, amount: i64, entry: Entry, language: []const u8) []const u8 {
     std.debug.assert(buffer.len >= 64);
-    std.debug.assert(given.code.len > 0);
+    std.debug.assert(entry.code.len > 0);
 
-    const entry = written_in(given, "");
-    const digits: u8 = if (currency.find(entry.code)) |found| found.digits else 2;
-    var number_buffer: [48]u8 = undefined;
-    const magnitude: i64 = @intCast(@abs(amount));
-    const number = grouped(&number_buffer, magnitude, digits, entry);
-    const symbol = entry.symbol;
     var writer = std.Io.Writer.fixed(buffer);
-    var rest = entry.format;
 
-    if (amount < 0) {
-        writer.writeByte('-') catch return buffer[0..0];
-    }
-
-    while (rest.len > 0) {
-        const placeholders = [_][2][]const u8{
-            .{ "{symbol}", symbol },
-            .{ "{amount}", number },
-            .{ "{code}", entry.code },
-        };
-        var replaced = false;
-
-        for (placeholders) |placeholder| {
-            if (std.mem.startsWith(u8, rest, placeholder[0])) {
-                writer.writeAll(placeholder[1]) catch return buffer[0..writer.end];
-                rest = rest[placeholder[0].len..];
-                replaced = true;
-                break;
-            }
-        }
-
-        if (!replaced) {
-            writer.writeByte(rest[0]) catch return buffer[0..writer.end];
-            rest = rest[1..];
-        }
-    }
+    // Dropped error: a buffer too small keeps what fits. 64 bytes hold any amount with a
+    // symbol of `symbol_len_max` in a language's pattern; a longer declared format is cut.
+    write_amount(&writer, amount, entry, language) catch return buffer[0..writer.end];
 
     return buffer[0..writer.end];
 }
 
-/// A positive amount's digits with the entry's separators: `1,234.56`, `1 234,56`.
-fn grouped(buffer: *[48]u8, amount: i64, digits: u8, entry: Entry) []const u8 {
-    std.debug.assert(digits <= 4);
+fn write_amount(
+    writer: *std.Io.Writer,
+    amount: i64,
+    entry: Entry,
+    language: []const u8,
+) std.Io.Writer.Error!void {
+    std.debug.assert(entry.code.len > 0);
 
-    std.debug.assert(amount >= 0);
+    const way = way_of(language);
+    const symbol = symbol_of(entry, language);
+    const declared = entry.format.len > 0;
+    const negative = amount < 0;
+    // The language's own pattern for a negative amount places the sign itself (`€ -6,50`).
+    const placed = !declared and negative and way.negative.len > 0;
+    const pattern = if (declared) entry.format else if (placed) way.negative else way.positive;
+    // CLDR's currency spacing, for the language's patterns only: a no-break space between
+    // the digits and a symbol whose end next to them is not a sign (`PLN 6.50`, `$6.50`).
+    const space_after_symbol = !declared and !sign_or_space(end_of(symbol, true));
+    const space_before_symbol = !declared and !sign_or_space(end_of(symbol, false));
+    var rest = pattern;
 
+    if (negative and !placed) {
+        try writer.writeAll(way.minus);
+    }
+
+    while (rest.len > 0) {
+        if (taken(&rest, "{symbol}")) {
+            try writer.writeAll(symbol);
+
+            if (space_after_symbol and std.mem.startsWith(u8, rest, "{amount}")) {
+                try writer.writeAll(no_break);
+            }
+        } else if (taken(&rest, "{amount}")) {
+            try grouped(writer, amount, entry, way);
+
+            if (space_before_symbol and std.mem.startsWith(u8, rest, "{symbol}")) {
+                try writer.writeAll(no_break);
+            }
+        } else if (taken(&rest, "{code}")) {
+            try writer.writeAll(entry.code);
+        } else if (placed and taken(&rest, "{minus}")) {
+            try writer.writeAll(way.minus);
+        } else {
+            try writer.writeByte(rest[0]);
+            rest = rest[1..];
+        }
+    }
+}
+
+/// Whether `rest` starts with `placeholder`, which is then taken off it.
+fn taken(rest: *[]const u8, placeholder: []const u8) bool {
+    std.debug.assert(placeholder.len > 0);
+
+    if (!std.mem.startsWith(u8, rest.*, placeholder)) {
+        return false;
+    }
+
+    rest.* = rest.*[placeholder.len..];
+
+    return true;
+}
+
+/// An amount's digits without its sign, with the entry's separators, else the language's,
+/// grouped the language's way: `1,234.56`, `1234,56` and `12 345,67` in Polish,
+/// `1,23,456.00` in Indian English.
+fn grouped(
+    writer: *std.Io.Writer,
+    amount: i64,
+    entry: Entry,
+    way: *const Way,
+) std.Io.Writer.Error!void {
+    std.debug.assert(way.group_first > 0 and way.group_rest > 0);
+
+    const digits: u8 = if (currency.find(entry.code)) |found| found.digits else 2;
+    const decimal = if (entry.decimal.len > 0) entry.decimal else way.decimal;
+    const group = if (entry.decimal.len > 0) entry.thousands else way.group;
     var plain_buffer: [32]u8 = undefined;
-    const unsigned = format_minor(&plain_buffer, amount, digits);
+    const plain = format_minor(&plain_buffer, amount, digits);
+    const unsigned = if (amount < 0) plain[1..] else plain;
     const dot = std.mem.indexOfScalar(u8, unsigned, '.') orelse unsigned.len;
-    var writer = std.Io.Writer.fixed(buffer);
+    // CLDR's minimum grouping digits: with 2, `1234` stays whole.
+    const grouping = dot >= @as(usize, way.group_first) + way.group_min;
+
+    std.debug.assert(unsigned.len > 0);
 
     for (unsigned[0..dot], 0..) |char, index| {
         const left = dot - index;
+        const boundary = left == way.group_first or
+            (left > way.group_first and (left - way.group_first) % way.group_rest == 0);
 
-        if (index > 0 and left % 3 == 0) {
-            writer.writeAll(entry.thousands) catch return buffer[0..writer.end];
+        if (grouping and index > 0 and boundary) {
+            try writer.writeAll(group);
         }
 
-        writer.writeByte(char) catch return buffer[0..writer.end];
+        try writer.writeByte(char);
     }
 
     if (dot < unsigned.len) {
-        writer.writeAll(entry.decimal) catch return buffer[0..writer.end];
-        writer.writeAll(unsigned[dot + 1 ..]) catch return buffer[0..writer.end];
+        try writer.writeAll(decimal);
+        try writer.writeAll(unsigned[dot + 1 ..]);
     }
-
-    return buffer[0..writer.end];
 }
 
 /// An amount in minor units as people write it: 850 with 2 digits is `8.50`, 850 with 0 is
@@ -427,20 +390,20 @@ test "entries: the site's symbol, format and separators" {
         .thousands = " ",
     };
 
-    try std.testing.expectEqualStrings("£9.25", format(&buffer, 925, pound));
-    try std.testing.expectEqualStrings("£1,234.56", format(&buffer, 123456, pound));
-    try std.testing.expectEqualStrings("1 234,56 €", format(&buffer, 123456, euro));
+    try std.testing.expectEqualStrings("£9.25", format(&buffer, 925, pound, ""));
+    try std.testing.expectEqualStrings("£1,234.56", format(&buffer, 123456, pound, ""));
+    try std.testing.expectEqualStrings("1 234,56 €", format(&buffer, 123456, euro, ""));
     try std.testing.expectEqualStrings("¥1,500", format(&buffer, 1500, .{
         .code = "JPY",
-    }));
+    }, ""));
     try std.testing.expectEqualStrings(
         "9.25 GBP",
         format(&buffer, 925, .{
             .code = "GBP",
             .format = "{amount} {code}",
-        }),
+        }, ""),
     );
-    try std.testing.expectEqualStrings("-£0.05", format(&buffer, -5, pound));
+    try std.testing.expectEqualStrings("-£0.05", format(&buffer, -5, pound, ""));
     try std.testing.expect(entry_problem(pound) == null);
     try std.testing.expect(entry_problem(.{
         .code = "GBP",
@@ -462,90 +425,104 @@ test "entries: the site's symbol, format and separators" {
     try std.testing.expect(entry_problem(euro) == null);
 }
 
-test "money: every currency written the way the page's language writes it" {
-    var buffer: [64]u8 = undefined;
-    const yen: Entry = .{
-        .code = "JPY",
-    };
-    const euro: Entry = .{
-        .code = "EUR",
-    };
+/// `text` with `_` as a no-break space and `^` as a narrow one, as CLDR writes them.
+fn spaced(comptime text: []const u8) []const u8 {
+    comptime std.debug.assert(text.len > 0);
 
-    try std.testing.expectEqualStrings("¥12,000", format(&buffer, 12000, written_in(yen, "en")));
-    try std.testing.expectEqualStrings("€6.50", format(&buffer, 650, written_in(euro, "")));
-    try std.testing.expectEqualStrings("$6.50", format(&buffer, 650, .{
-        .code = "USD",
-    }));
-    try std.testing.expectEqualStrings(
-        "6,50" ++ no_break ++ "€",
-        format(&buffer, 650, written_in(euro, "pl")),
-    );
-    try std.testing.expectEqualStrings(
-        "1" ++ no_break ++ "234,56" ++ no_break ++ "zł",
-        format(&buffer, 123456, written_in(.{
-            .code = "PLN",
-        }, "pl-PL")),
-    );
-    try std.testing.expectEqualStrings(
-        "12.000" ++ no_break ++ "¥",
-        format(&buffer, 12000, written_in(yen, "de")),
-    );
-    try std.testing.expectEqualStrings(
-        "R$" ++ no_break ++ "6,50",
-        format(&buffer, 650, written_in(.{
-            .code = "BRL",
-        }, "pt-BR")),
-    );
-    // A symbol that is a word is set apart; a local sign (`zł`) is written only in its own
-    // language, the code elsewhere, as CLDR has it.
-    try std.testing.expectEqualStrings("CHF" ++ no_break ++ "6.50", format(&buffer, 650, .{
-        .code = "CHF",
-    }));
-    try std.testing.expectEqualStrings("PLN" ++ no_break ++ "29.00", format(&buffer, 2900, .{
-        .code = "PLN",
-    }));
-    try std.testing.expectEqualStrings(
-        "99,00" ++ no_break ++ "PLN",
-        format(&buffer, 9900, written_in(.{
-            .code = "PLN",
-        }, "de")),
-    );
-    try std.testing.expectEqualStrings("US$99.00", format(&buffer, 9900, written_in(.{
-        .code = "USD",
-    }, "en-GB")));
-    try std.testing.expectEqualStrings(
-        "USD" ++ no_break ++ "99.00",
-        format(&buffer, 9900, written_in(.{
-            .code = "USD",
-        }, "en-AU")),
-    );
-    try std.testing.expectEqualStrings("$99.00", format(&buffer, 9900, written_in(.{
-        .code = "AUD",
-    }, "en-AU")));
-    try std.testing.expectEqualStrings("CA$99.00", format(&buffer, 9900, written_in(.{
-        .code = "CAD",
-    }, "en")));
-    try std.testing.expectEqualStrings(
-        "99,00" ++ no_break ++ "USD",
-        format(&buffer, 9900, written_in(.{
-            .code = "USD",
-        }, "pl")),
-    );
-    try std.testing.expect(entry_problem(euro) == null);
+    comptime var out: []const u8 = "";
+
+    inline for (text) |char| {
+        out = out ++ switch (char) {
+            '_' => no_break,
+            '^' => "\u{202f}",
+            else => &[_]u8{char},
+        };
+    }
+
+    return out;
 }
 
-test "money: a negative amount keeps its sign in front" {
+test "money: written as CLDR (ICU, Intl.NumberFormat) writes it in each language" {
+    var buffer: [64]u8 = undefined;
+    // Language, currency, amount in minor units, the text.
+    const Case = struct {
+        []const u8,
+        []const u8,
+        i64,
+        []const u8,
+    };
+    // Each as `new Intl.NumberFormat(language, { style: "currency", currency: code })`
+    // writes it: the patterns, separators, grouping and minus signs of CLDR 49.
+    const cases = [_]Case{
+        .{ "en", "PLN", 123456, spaced("PLN_1,234.56") },
+        .{ "", "USD", -650, "-$6.50" },
+        .{ "en", "PLN", -650, spaced("-PLN_6.50") },
+        .{ "en", "JPY", 12000, "¥12,000" },
+        .{ "en", "CAD", 9900, "CA$99.00" },
+        .{ "en", "CHF", 650, spaced("CHF_6.50") },
+        .{ "en-GB", "USD", 9900, "US$99.00" },
+        .{ "en-AU", "USD", 9900, spaced("USD_99.00") },
+        .{ "en-AU", "AUD", 9900, "$99.00" },
+        .{ "en-IN", "INR", 1234567890, "₹1,23,45,678.90" },
+        .{ "pl", "PLN", 123456, spaced("1234,56_zł") },
+        .{ "pl-PL", "PLN", 1234567, spaced("12_345,67_zł") },
+        .{ "pl", "EUR", -650, spaced("-6,50_€") },
+        .{ "pl", "USD", 9900, spaced("99,00_USD") },
+        .{ "pl", "JPY", 12000, spaced("12_000_JPY") },
+        .{ "pl", "JPY", 1500, spaced("1500_JPY") },
+        .{ "de", "EUR", 123456, spaced("1.234,56_€") },
+        .{ "de", "JPY", 12000, spaced("12.000_¥") },
+        .{ "de", "PLN", 9900, spaced("99,00_PLN") },
+        .{ "pt", "EUR", 123456, spaced("1234,56_€") },
+        .{ "pt-PT", "EUR", 1234567, spaced("12_345,67_€") },
+        .{ "pt-BR", "BRL", -650, spaced("-R$_6,50") },
+        .{ "pt_BR", "BRL", 123456, spaced("R$_1.234,56") },
+        .{ "fr", "EUR", 123456, spaced("1^234,56_€") },
+        .{ "fr-CA", "CAD", 123456, spaced("1_234,56_$") },
+        .{ "es", "EUR", 123450, spaced("1234,50_€") },
+        .{ "es-MX", "MXN", 123450, "$1,234.50" },
+        .{ "nl", "EUR", -650, spaced("€_-6,50") },
+        .{ "nl", "EUR", 123456, spaced("€_1.234,56") },
+        .{ "fi", "EUR", -650, spaced("−6,50_€") },
+        .{ "tr", "TRY", 123450, "₺1.234,50" },
+        .{ "cs", "CZK", 123450, spaced("1_234,50_Kč") },
+        // A language the table does not name writes English's way.
+        .{ "ja", "USD", 123456, "$1,234.56" },
+    };
+
+    for (cases) |case| {
+        const entry: Entry = .{
+            .code = case[1],
+        };
+
+        try std.testing.expectEqualStrings(
+            case[3],
+            format(&buffer, case[2], entry, case[0]),
+        );
+    }
+}
+
+test "money: every language CLDR's table names writes a whole amount" {
     var buffer: [64]u8 = undefined;
 
-    try std.testing.expectEqualStrings("-¥12,000", format(&buffer, -12000, .{
-        .code = "JPY",
-    }));
-    try std.testing.expectEqualStrings(
-        "-6,50" ++ no_break ++ "€",
-        format(&buffer, -650, written_in(.{
+    for (cldr.ways) |way| {
+        try std.testing.expectEqualStrings(way.code, way_of(way.code).code);
+        try std.testing.expect(std.mem.indexOf(u8, way.positive, "{amount}") != null);
+        try std.testing.expect(std.mem.indexOf(u8, way.positive, "{symbol}") != null);
+        try std.testing.expect(way.negative.len == 0 or
+            std.mem.indexOf(u8, way.negative, "{minus}") != null);
+
+        // The largest amount there is fits, its symbol and every digit written.
+        const text = format(&buffer, std.math.minInt(i64), .{
             .code = "EUR",
-        }, "pl")),
-    );
+        }, way.code);
+        const symbol = currency.symbol("EUR", way.code);
+        const digits_at = std.mem.indexOfAny(u8, text, "0123456789").?;
+
+        try std.testing.expect(std.mem.indexOf(u8, text, symbol) != null);
+        try std.testing.expect(std.mem.startsWith(u8, text[digits_at..], "92"));
+        try std.testing.expect(std.mem.indexOf(u8, text, "08") != null);
+    }
 }
 
 test "money: what a plugin declares wins over the language's way" {
@@ -563,12 +540,18 @@ test "money: what a plugin declares wins over the language's way" {
     };
 
     try std.testing.expectEqualStrings(
-        "EUR 1'234.56",
-        format(&buffer, 123456, written_in(declared, "pl")),
+        "EUR 123'456.78",
+        format(&buffer, 12345678, declared, "pl"),
+    );
+    // Grouping and the minus sign stay the language's: Polish leaves 4 digits whole.
+    try std.testing.expectEqualStrings("EUR 1234.56", format(&buffer, 123456, declared, "pl"));
+    try std.testing.expectEqualStrings(
+        "−EUR 1'234.56",
+        format(&buffer, -123456, declared, "fi"),
     );
     try std.testing.expectEqualStrings(
-        "1" ++ no_break ++ "234,56" ++ no_break ++ "PLN",
-        format(&buffer, 123456, written_in(symbol_only, "pl")),
+        spaced("12_345,67_PLN"),
+        format(&buffer, 1234567, symbol_only, "pl"),
     );
     try std.testing.expectEqualStrings("PLN", symbol_of(symbol_only, "pl"));
     try std.testing.expectEqualStrings("zł", symbol_of(.{
