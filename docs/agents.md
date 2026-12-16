@@ -20,7 +20,9 @@ background; from then on every `publr` command in the folder goes to it at once.
    preview link (`address`) at once: it shows your work as you go. On a site on this
    computer the site's own address and its admin show the branch from then on, until it is
    merged or discarded; nothing to do for it. Write files in its folder (`publr branch
-   locate --name <name>`), run commands with `--env <name>` first.
+   locate --name <name>`), run commands with `--env <name>` first. When your person cannot
+   open this computer (a server, a machine over SSH, a hosted agent), run `publr deploy`
+   instead (`publr find "no screen"` says how); never a tunnel.
 3. **Core first.** The website starter already has `pages`, for the site's pages. Content
    types (`publr content_type create`), settings, media and prices (`money` fields) need no
    plugin. Install any other plugin only when the request names what it does (selling,
@@ -159,6 +161,16 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
 - **A copy of a site elsewhere** (a folder with `.publr/clone.json`, below) is already a
   branch and makes none: work in it, and `publr push` sends it up and answers its review
   link, which you end with.
+- **No screen: your person cannot open this computer** (the site runs on a server, a
+  machine over SSH or a hosted agent's computer), so `localhost` links are no use to them.
+  Before you make a branch, run `publr deploy` in the site's folder: it prints a link your
+  person opens, wherever they are, to approve this computer, then puts the site on Publr
+  Cloud (free, at an address under `.publr.app`) and answers the site's address and admin.
+  From then on the folder is a copy of that site (above): work in it, `publr push`, and end
+  with the review link it prints. Never open a tunnel (cloudflared, ngrok) to show the site:
+  it puts the site and its admin on the internet.
+  Find: no screen, server, ssh, remote machine, hosted agent, show the site to my person,
+  share a link, open it elsewhere, tunnel, cloudflared, localhost not reachable
 
 ## Core first, then Publr's marketplace
 
