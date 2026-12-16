@@ -761,6 +761,14 @@ pub fn Merged(comptime plugins: anytype) type {
             routes = routes ++ route.routes_of(Plugin, owned_of(Plugin));
             row_actions = row_actions ++ admin_slots.row_actions_of(Plugin);
 
+            // Built in, it has no install moment to ask them; checked all the same.
+            for (@import("../publr/plugin/onboarding_define.zig").steps_of(Plugin)) |step| {
+                if (!owns_operation(Plugin, step.read) or !owns_operation(Plugin, step.save)) {
+                    @compileError("plugin " ++ Plugin.manifest.name ++ ": onboarding step \"" ++
+                        step.title ++ "\" uses an operation not its own");
+                }
+            }
+
             for (admin_slots.pages_of(Plugin)) |page| {
                 const used: []const type = if (page.tabs)
                     &.{}

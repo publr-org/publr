@@ -19,6 +19,7 @@ pub const layouts = [_][]const u8{
     "WorkspacePage",
     "AroundPage",
     "PanelPage",
+    "FlowPage",
 };
 const chrome_parts = [_][]const u8{ "Chrome", "Document" };
 /// The spacing a layout owns: a page's own top-level elements set none of it.
@@ -29,7 +30,7 @@ const spacing_prefixes = [_][]const u8{
 
 pub fn check(modules: []const *const Module) !void {
     std.debug.assert(modules.len > 0);
-    std.debug.assert(layouts.len == 10);
+    std.debug.assert(layouts.len == 11);
 
     for (modules) |module| {
         try check_imports(module);

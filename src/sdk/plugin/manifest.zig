@@ -98,6 +98,7 @@ pub fn of(comptime Plugin: type) Manifest {
             .providers = @import("../contract.zig").registered_of(Plugin),
             .contracts = @import("../contract.zig").owned_of(Plugin),
             .pages = pages_of(Plugin),
+            .onboarding = steps_of(Plugin),
             .menu = @import("menus.zig").entries_of(Plugin),
             .icons = @import("menus.zig").icons_of(Plugin),
             .panels = panels_of(Plugin),
@@ -392,6 +393,32 @@ fn operations_of(comptime Plugin: type) []const Operation {
     }
 }
 
+/// The plugin's onboarding steps, each naming its read and save; one whose operations take
+/// the host's context is left out with them.
+fn steps_of(comptime Plugin: type) []const sandboxed_plugin.Step {
+    comptime {
+        const declared = @import("../../publr/plugin/onboarding_define.zig").steps_of(Plugin);
+        const takes = @import("context.zig").takes_plugin_ctx;
+        var list: []const sandboxed_plugin.Step = &.{};
+
+        std.debug.assert(declared.len <= 8);
+
+        for (declared) |step| {
+            if (takes(step.read.run) and takes(step.save.run)) {
+                list = list ++ &[_]sandboxed_plugin.Step{.{
+                    .title = step.title,
+                    .description = step.description,
+                    .read = step.read.name,
+                    .save = step.save.name,
+                    .fields = step.fields,
+                }};
+            }
+        }
+
+        return list;
+    }
+}
+
 /// The plugin's pages whose operation runs in the sandbox; one that takes the host's
 /// context is left out with its operation.
 fn pages_of(comptime Plugin: type) []const sandboxed_plugin.Page {
@@ -435,7 +462,6 @@ fn pages_of(comptime Plugin: type) []const sandboxed_plugin.Page {
                     .action_label = if (page.action) |action| action.label else "",
                     .action_href = if (page.action) |action| action.href else "",
                     .top_bar = top_bar_of(page),
-                    .setup = page.setup,
                 }};
             } else if (takes(page.operation.?.run)) {
                 list = list ++ &[_]sandboxed_plugin.Page{.{

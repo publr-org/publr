@@ -10,8 +10,6 @@ pub const Blank = @import("../model/sandboxed_plugin.zig").Blank;
 pub const row_actions_max: u32 = 8;
 pub const pages_max: u32 = 8;
 pub const page_path_len_max: u32 = 48;
-/// What a setup step asks (`Page.setup`), at most.
-pub const setup_len_max: u32 = 300;
 
 /// A page of the plugin's own, at `/admin/plugin/<plugin>/<path>`, listed in the Settings
 /// sidebar and shown in the plugin frame: a sandboxed iframe with an opaque origin that
@@ -56,12 +54,6 @@ pub const Page = struct {
     /// `?id=<id>` in its query, and the panels plugins add to the type are drawn beside it.
     /// Drawn by its `operation`; left out of the menu.
     record: []const u8 = "",
-    /// An onboarding step: what the Set up flow asks, shown over this form's fields after
-    /// the plugin is first enabled (`publr.t("Which currency does the shop charge in?")`).
-    /// Only a `.form` page is a step, so its option stays here too; the steps of plugins
-    /// enabled together are one flow, in each plugin's `.pages` order. Skipping is always
-    /// allowed: the plugin works with no step answered. Up to 300 characters.
-    setup: []const u8 = "",
 
     /// The operation that decides who sees the page: the drawing read, or the form's.
     pub fn gate(comptime page: Page) type {
@@ -218,7 +210,9 @@ pub const Form = struct {
     /// saying what it is instead: `&.{.{ .column = "address", .says = "The site's own" }}`.
     blank_in_one: []const Blank = &.{},
     /// A read of the plugin's own, no input, answering items people often add to the
-    /// form's lists, by list (`.{ .languages = ... }`): each list offers them to pick.
+    /// form's lists, by list (`.{ .languages = ... }`): each list offers them to pick. For a
+    /// field taking one text value it answers the values to pick it from, each `.{ .value =
+    /// "PLN", .label = "Polish zloty" }` (`.{ .currency = ... }`): the field is a choice.
     suggest: ?type = null,
     /// A read of the plugin's own taking `save`'s input and answering as `read` does: a
     /// list's columns `save` does not take (an example) follow what people type.
@@ -305,16 +299,6 @@ pub fn pages_of(comptime Plugin: type) []const Page {
             if (page.top_bar) |shown| {
                 in_top_bar += 1;
                 assert_top_bar(name, page, shown);
-            }
-
-            if (page.setup.len > 0 and page.form == null) {
-                @compileError("plugin " ++ name ++ ": page " ++ page.path ++
-                    " is a setup step only as a `form`: the step's option stays on its page");
-            }
-
-            if (page.setup.len > setup_len_max) {
-                @compileError("plugin " ++ name ++ ": page " ++ page.path ++
-                    "'s `setup` says what the step asks in up to 300 characters");
             }
 
             if (page.tabs) {

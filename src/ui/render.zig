@@ -187,6 +187,7 @@ pub const layouts = [_][]const u8{
     "WorkspacePage",
     "AroundPage",
     "PanelPage",
+    "FlowPage",
 };
 
 /// A page's root as an error names it: `<Name>`, or markup.
@@ -198,7 +199,7 @@ fn root_named(comptime root_component: []const u8) []const u8 {
 
 fn is_layout(comptime name: []const u8) bool {
     comptime {
-        std.debug.assert(layouts.len == 10);
+        std.debug.assert(layouts.len == 11);
 
         for (layouts) |layout| {
             if (std.mem.eql(u8, layout, name)) {

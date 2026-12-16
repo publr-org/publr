@@ -1,0 +1,348 @@
+import { Publr } from "publr-jsx";
+import { Refused, send } from "publr/operations";
+import { Button } from "@publr/ui/Button.ptsx";
+import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
+import { Heading } from "@publr/ui/Heading.ptsx";
+import { Mark } from "./Mark.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
+import { SearchField } from "@publr/ui/SearchField.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type PluginSetupFlowProps = {
+  /** The plugins the flow covers, in its order: each one's name and what it asks first,
+   * and how many more questions it has. */
+  plugins: Array<{ label: string; asks: string; more: number }>;
+  /** Every step, each plugin's together. `key` names it when the flow ends (`orders.1`);
+   * `at` of `of` is its place among its plugin's steps; `save` the plugin's write its
+   * answers go through. A field's `kind`: string, number, boolean or choice (one of
+   * `choices`). */
+  steps: Array<{
+    key: string;
+    plugin: string;
+    plugin_label: string;
+    at: number;
+    of: number;
+    title: string;
+    description: string;
+    save: string;
+    fields: Array<{
+      asked: boolean;
+      name: string;
+      label: string;
+      kind: string;
+      required: boolean;
+      help: string;
+      value: string;
+      choices: Array<{ value: string; label: string }>;
+    }>;
+  }>;
+  /** Where the flow ends: the page the person was going to. */
+  back: string;
+  closed_action: string;
+};
+
+type Step = PluginSetupFlowProps["steps"][number];
+
+/** A choice of up to this many is drawn as cards; a longer one as a list to search. */
+const cards_max = 6;
+
+export const state = Publr.reactive({
+  /** 0 the welcome, then each step from 1, then All set. */
+  screen: 0,
+  steps: [] as Step[],
+  /** The steps answered, by key: the flow's end names them. */
+  answered: [] as string[],
+  /** What the last save's refusal said. */
+  problem: "",
+  /** What is typed to search a long list. */
+  query: "",
+  /** The site's page the preview shows, and the published log's revision it last read. */
+  preview: "/",
+  revision: 0,
+});
+
+const frame = Publr.ref();
+
+/** A value as the save takes it: numbers and switches typed. */
+const typed_value = (kind: string, text: string): unknown =>
+  kind === "number" ? Number(text) : kind === "boolean" ? text === "true" : text;
+
+const changed = (index: number, name: string, value: string) => {
+  state.steps = state.steps.map((step, at) => at !== index ? step : {
+    ...step,
+    fields: step.fields.map((field) => (field.name !== name ? field : {
+      ...field,
+      value,
+      // A long list shows what is chosen first.
+      choices: field.choices.length > cards_max
+        ? [...field.choices.filter((one) => one.value === value), ...field.choices.filter((one) => one.value !== value)]
+        : field.choices,
+    })),
+  });
+};
+
+/** The preview shows `state.preview` again, as built now. */
+const reload = () => {
+  (frame.current as HTMLIFrameElement | null)?.contentWindow?.location.replace(state.preview);
+};
+
+let following = 0;
+
+/** After a save, the site's pages built anew show where the answer surfaces: the preview
+ * goes to the first; when none changes for a while it shows its page again. */
+const follow = () => {
+  const mine = ++following;
+  let tries = 0;
+  const ask = () => {
+    send("plugin.setup_changed", { since: state.revision }).then((answer) => {
+      if (mine !== following) return;
+      const found = answer as { revision: number; pages: string[] };
+      state.revision = found.revision;
+      if (found.pages.length > 0) {
+        state.preview = found.pages[0];
+        reload();
+      } else if (++tries < 10) {
+        setTimeout(ask, 500);
+      } else {
+        reload();
+      }
+    }).catch(() => reload());
+  };
+  setTimeout(ask, 300);
+};
+
+/** Saves the step's answers through its plugin's own save; true once saved. */
+const saved = (index: number): Promise<boolean> => {
+  const step = state.steps[index];
+  if (!step || step.fields.length === 0) return Promise.resolve(true);
+  state.problem = "";
+  const input = Object.fromEntries(step.fields.map((field) => [field.name, typed_value(field.kind, field.value)]));
+  return send(step.save, input).then(() => {
+    follow();
+    return true;
+  }, (error: unknown) => {
+    state.problem = error instanceof Refused && error.problems.length > 0
+      ? error.problems[0].message
+      : Publr.t("Not saved: {reason}", { reason: (error as Error).message });
+    return false;
+  });
+};
+
+/** Get started: the first step, the preview reading the log from here. */
+export const start = () => {
+  state.screen = 1;
+  send("plugin.setup_changed", {}).then((answer) => {
+    state.revision = (answer as { revision: number }).revision;
+  }).catch(() => {});
+};
+
+/** A card picked, or a switch turned: saved at once, so the preview shows it. */
+export const picked = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const [index, name] = input.name.split(":");
+  changed(Number(index), name, input.value);
+  saved(Number(index));
+};
+
+/** A long list's item chosen: saved at once. */
+export const chosen = (event: MouseEvent) => {
+  const button = event.currentTarget as HTMLButtonElement;
+  const index = Number(button.dataset.step);
+  changed(index, button.dataset.field ?? "", button.value);
+  state.query = "";
+  saved(index);
+};
+
+export const searched = (event: Event) => {
+  state.query = (event.target as HTMLInputElement).value;
+};
+
+/** A line typed: kept as it is typed, saved once the field is left. */
+export const typed = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const [index, name] = input.name.split(":");
+  changed(Number(index), name, input.value);
+  if (event.type === "change") saved(Number(index));
+};
+
+/** Continue: the answers saved, the step answered, the next screen. */
+export const next = () => {
+  const index = state.screen - 1;
+  saved(index).then((done) => {
+    if (!done) return;
+    const key = state.steps[index].key;
+    if (!state.answered.includes(key)) state.answered = [...state.answered, key];
+    state.query = "";
+    state.screen += 1;
+  });
+};
+
+/** Skip this step: left as it is, for later. */
+export const skipped = () => {
+  state.problem = "";
+  state.query = "";
+  state.screen += 1;
+};
+
+/** Set up: the onboarding steps of plugins just enabled, full screen. A welcome naming the
+ * plugins, then one question at a time ("Orders · 1 of 2"), its fields drawn large and calm,
+ * then All set, which goes on to where the person was going. Every answer saves at once
+ * through the plugin's own save, and the site beside the flow shows where it surfaces.
+ * Nothing here is required: skipping leaves a notification leading back. */
+export function PluginSetupFlow({ plugins, steps, back, closed_action }: PluginSetupFlowProps) {
+  state.steps = steps;
+  const csrf = Publr.request.session.csrf;
+
+  return (
+    <div class="flex min-h-screen flex-1 flex-col" data-part="plugin-setup">
+      <div class="h-1 w-full bg-muted" role="presentation">
+        <div class="h-full bg-primary transition-[width] duration-300" style={`width: ${Math.round((100 * state.screen) / (steps.length + 1))}%`}></div>
+      </div>
+      <form id="plugin-setup-closed" method="post" action={closed_action} hidden>
+        <input type="hidden" name="csrf" value={csrf} />
+        <input type="hidden" name="back" value={back} />
+        {state.answered.map((key) => <input type="hidden" name="answered" value={key} />)}
+      </form>
+      <div class="flex min-h-0 flex-1">
+        <div class="flex w-full min-w-0 flex-col lg:w-[34rem] lg:shrink-0 lg:border-r lg:border-border">
+          <header class="flex items-center justify-between gap-4 px-5 py-4 sm:px-8 sm:py-5">
+            <span class="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Mark classes="size-[18px]" />
+            </span>
+            {state.screen > 0 && state.screen <= steps.length && (
+              <Button type="button" hierarchy="tertiary" size="sm" onClick={skipped}>{Publr.t("Skip this step")}</Button>
+            )}
+          </header>
+          <main class="flex flex-1 flex-col px-5 pb-10 sm:px-8">
+            <div class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-8 py-8">
+        {state.screen === 0 && (
+          <div class="flex flex-col gap-8" data-part="plugin-setup-welcome">
+            <div class="flex flex-col gap-3">
+              <Heading level={1} size="2xl">{Publr.t("Let's set up your plugins")}</Heading>
+              <Text as="p" variant="body-lg" tone="muted">
+                {Publr.t("A few questions so they fit your site. Every one is optional, and you can change any answer later.")}
+              </Text>
+            </div>
+            <ul class="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
+              {plugins.map((plugin) => (
+                <li class="flex items-start gap-3 px-5 py-4">
+                  <span class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+                    <Icon name="package" size="sm" />
+                  </span>
+                  <span class="flex min-w-0 flex-col gap-0.5">
+                    <Text as="span" variant="heading-xs">{plugin.label}</Text>
+                    <Text as="span" variant="body-sm" tone="muted">
+                      {plugin.more > 0 ? Publr.t("{asks} And {more} more.", { asks: plugin.asks, more: `${plugin.more}` }) : plugin.asks}
+                    </Text>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div class="flex flex-col items-stretch gap-3">
+              <Button type="button" size="lg" classes="w-full" onClick={start}>{Publr.t("Get started")}</Button>
+              <Button type="submit" form="plugin-setup-closed" hierarchy="tertiary" size="lg" classes="w-full">
+                {Publr.t("Skip setup")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {state.steps.map((step, index) => state.screen === index + 1 && (
+          <div class="flex flex-col gap-8" data-part="plugin-setup-step">
+            <div class="flex flex-col gap-3">
+              <Text as="p" variant="eyebrow-xs" tone="muted">
+                {Publr.t("{plugin} · {at} of {of}", { plugin: step.plugin_label, at: `${step.at}`, of: `${step.of}` })}
+              </Text>
+              <Heading level={1} size="2xl">{step.title}</Heading>
+              {step.description !== "" && <Text as="p" variant="body-lg" tone="muted">{step.description}</Text>}
+            </div>
+            <div class="flex flex-col gap-6">
+              {step.fields.map((field) => field.asked && (
+                <div class="flex flex-col gap-3" data-part="plugin-setup-field">
+                  {step.fields.filter((one) => one.asked).length > 1 && <Text as="span" variant="label-md-strong">{field.label}</Text>}
+                  {field.kind === "choice" && field.choices.length <= cards_max && (
+                    <div class="flex flex-col gap-3" role="radiogroup" aria-label={field.label}>
+                      {field.choices.map((choice) => (
+                        <ChoiceCard name={`${index}:${field.name}`} value={choice.value} checked={choice.value === field.value}
+                          title={choice.label} classes="px-6 py-5" onChange={picked} />
+                      ))}
+                    </div>
+                  )}
+                  {field.kind === "choice" && field.choices.length > cards_max && (
+                    <div class="flex flex-col gap-2">
+                      <SearchField value={state.query} label={field.label} onInput={searched} />
+                      <div class="max-h-80 overflow-y-auto rounded-xl border border-border bg-card p-1" role="listbox" aria-label={field.label}>
+                        {field.choices.map((choice) => (choice.label + " " + choice.value).toLowerCase().includes(state.query.toLowerCase()) && (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={choice.value === field.value ? "true" : "false"}
+                            class={["flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-3 text-left text-sm hover:bg-muted", choice.value === field.value ? "bg-ui-accent font-medium" : ""]}
+                            data-step={index}
+                            data-field={field.name}
+                            value={choice.value}
+                            onClick={chosen}
+                          >
+                            <span class="truncate">{choice.label}</span>
+                            {choice.value === field.value && <Icon name="check" size="sm" />}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {field.kind === "boolean" && (
+                    <div class="flex flex-col gap-3" role="radiogroup" aria-label={field.label}>
+                      <ChoiceCard name={`${index}:${field.name}`} value="true" checked={field.value === "true"}
+                        title={Publr.t("Yes")} classes="px-6 py-5" onChange={picked} />
+                      <ChoiceCard name={`${index}:${field.name}`} value="false" checked={field.value !== "true"}
+                        title={Publr.t("No")} classes="px-6 py-5" onChange={picked} />
+                    </div>
+                  )}
+                  {(field.kind === "string" || field.kind === "number") && (
+                    <Input name={`${index}:${field.name}`} value={field.value} type={field.kind === "number" ? "number" : "text"}
+                      label={field.label} onInput={typed} onChange={typed} />
+                  )}
+                  {field.help !== "" && step.fields.filter((one) => one.asked).length > 1 && <Text as="p" variant="body-sm" tone="muted">{field.help}</Text>}
+                </div>
+              ))}
+              {state.problem !== "" && <Text as="p" variant="body-sm" tone="error">{state.problem}</Text>}
+            </div>
+            <div class="flex flex-col gap-3">
+              <Button type="button" size="lg" classes="w-full" onClick={next}>{Publr.t("Continue")}</Button>
+              <Text as="p" variant="body-sm" tone="muted" classes="text-center">{Publr.t("You can change this later.")}</Text>
+            </div>
+          </div>
+        ))}
+        {state.screen > steps.length && (
+          <div class="flex flex-col gap-8" data-part="plugin-setup-done">
+            <div class="flex flex-col gap-3">
+              <span class="inline-flex size-10 items-center justify-center rounded-full bg-success/15 text-success">
+                <Icon name="check" size="md" />
+              </span>
+              <Heading level={1} size="2xl">{Publr.t("All set")}</Heading>
+              <Text as="p" variant="body-lg" tone="muted">
+                {Publr.t("Your answers are saved. You can change them any time.")}
+              </Text>
+            </div>
+            <Button type="submit" form="plugin-setup-closed" size="lg" classes="w-full">{Publr.t("Continue")}</Button>
+          </div>
+        )}
+        {state.screen > 0 && state.screen <= steps.length && (
+          <Button type="submit" form="plugin-setup-closed" hierarchy="tertiary" size="sm" classes="self-center">
+            {Publr.t("Skip setup")}
+          </Button>
+        )}
+            </div>
+          </main>
+        </div>
+        <aside class="hidden min-w-0 flex-1 flex-col bg-muted/40 p-6 lg:flex" aria-label={Publr.t("Your site")} data-part="plugin-setup-preview">
+          <div class="flex items-center gap-2 pb-3">
+            <Icon name="globe" size="sm" classes="text-muted-foreground" />
+            <Text as="span" variant="body-sm" tone="muted" classes="truncate">{state.preview}</Text>
+          </div>
+          <iframe ref={frame} title={Publr.t("Your site")} src="/" class="min-h-0 w-full flex-1 rounded-xl border border-border bg-background shadow-sheet"></iframe>
+        </aside>
+      </div>
+    </div>
+  );
+}

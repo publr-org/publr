@@ -266,7 +266,7 @@ fn holds_more(manifest: *const sandboxed_plugin.Manifest) bool {
         manifest.menu.len,                manifest.icons.len,
         manifest.panels.len,              manifest.columns.len,
         manifest.row_actions.len,         manifest.queries.len,
-        manifest.dimensions.len,
+        manifest.dimensions.len,          manifest.onboarding.len,
     };
 
     for (lists) |len| {

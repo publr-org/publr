@@ -57,10 +57,6 @@ export type OperationFormProps = {
   note?: string;
   /** A header in place of the title band: a tabbed page's title and tabs. */
   header?: JSX.Element;
-  /** What the save button says: Save, or a flow's Continue. */
-  save_label?: string;
-  /** The id of a form on the page, submitted once a save succeeds: a flow's next step. */
-  next_form?: string;
 };
 
 type Field = OperationFormProps["fields"][number];
@@ -75,8 +71,6 @@ export const state = Publr.reactive({
   busy: false,
   /** What the last save's refusal said of each field, by its name. */
   problems: {} as Record<string, string>,
-  /** The form submitted once a save succeeds; empty for none. */
-  next_form: "",
 });
 
 const saveForm = call(() => state.save);
@@ -191,10 +185,7 @@ const input = (): Record<string, unknown> => {
 };
 
 export const save = () => {
-  saveForm(input()).then(() => {
-    if (saveForm.isError || state.next_form === "") return;
-    (document.getElementById(state.next_form) as HTMLFormElement | null)?.requestSubmit();
-  });
+  saveForm(input());
 };
 
 let asked = 0;
@@ -226,10 +217,8 @@ const previewed = () => {
 
 /** A plugin's form by declaration: its fields drawn with the admin's controls, saved
  * through one operation, the status line and the save as on every editor. */
-export function OperationForm({ title, operation, fields, preview = "", note = "", header, save_label = "",
-  next_form = "" }: OperationFormProps) {
+export function OperationForm({ title, operation, fields, preview = "", note = "", header }: OperationFormProps) {
   state.save = operation;
-  state.next_form = next_form;
   state.preview = preview;
   state.fields = fields;
   state.status = Publr.t("All changes saved");
@@ -248,7 +237,7 @@ export function OperationForm({ title, operation, fields, preview = "", note = "
         aside={
           !wide && (
             <EditorAsideSection>
-              <Button classes="w-full" disabled={state.busy} onClick={save}>{save_label !== "" ? save_label : Publr.t("Save")}</Button>
+              <Button classes="w-full" disabled={state.busy} onClick={save}>{Publr.t("Save")}</Button>
               {note !== "" && <Text as="p" variant="body-xs" tone="muted">{note}</Text>}
             </EditorAsideSection>
           )
@@ -359,7 +348,7 @@ export function OperationForm({ title, operation, fields, preview = "", note = "
           ))}
           {wide && (
             <div class="flex flex-wrap items-center gap-3">
-              <Button disabled={state.busy} onClick={save}>{save_label !== "" ? save_label : Publr.t("Save")}</Button>
+              <Button disabled={state.busy} onClick={save}>{Publr.t("Save")}</Button>
               {note !== "" && <Text as="p" variant="body-xs" tone="muted">{note}</Text>}
             </div>
           )}

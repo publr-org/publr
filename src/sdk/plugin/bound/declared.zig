@@ -6,6 +6,8 @@ const Page = @import("../../../publr/plugin/admin_slots.zig").Page;
 const Panel = @import("../../../publr/plugin/admin_slots.zig").Panel;
 const Bar = @import("../../../publr/plugin/admin_slots.zig").Bar;
 const RowAction = @import("../../../publr/plugin/admin_slots.zig").RowAction;
+const onboarding_define = @import("../../../publr/plugin/onboarding_define.zig");
+const Step = onboarding_define.Step;
 const admin_described = @import("../admin_described.zig");
 const host_define = @import("../../../publr/extend/host.zig");
 const ContentTypeDef = @import("../../../model/content_type.zig").Def;
@@ -22,6 +24,7 @@ pub const resolvers = .{
     .{ "middleware", type, declared_hooks },
     .{ "namespaces", Namespace, declared_namespaces },
     .{ "pages", Page, declared_pages },
+    .{ "onboarding", Step, declared_steps },
     .{ "panels", Panel, described_panels },
     .{ "bars", Bar, described_bars },
     .{ "row_actions", RowAction, described_row_actions },
@@ -309,6 +312,33 @@ fn declared_field_groups(comptime Plugin: type) []const ContentTypeDef {
 }
 
 /// A bound plugin's pages, each operation they name given its words and its plugin's name.
+/// A plugin's onboarding steps, their reads and saves given their words.
+fn declared_steps(comptime Plugin: type) []const Step {
+    comptime {
+        var list: []const Step = &.{};
+
+        std.debug.assert(Plugin.manifest.name.len > 0);
+
+        // `&.{ .{ .title = ... }, ... }`: each written as a step, whatever list holds them.
+        const given = Plugin.options.onboarding;
+        const info = @typeInfo(@TypeOf(given));
+        const items = if (info == .pointer and info.pointer.size == .one) given.* else given;
+
+        for (items) |one| {
+            const step = onboarding_define.written(Plugin.manifest.name, one);
+            var made = step;
+
+            made.read = admin_described.described(Plugin, step.read);
+            made.save = admin_described.described(Plugin, step.save);
+            list = list ++ [_]Step{made};
+        }
+
+        const done = list;
+
+        return done;
+    }
+}
+
 fn declared_pages(comptime Plugin: type) []const Page {
     comptime {
         var list: []const Page = &.{};

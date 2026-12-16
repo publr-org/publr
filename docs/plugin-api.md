@@ -2138,15 +2138,16 @@ field. Each field's `///` is its help; an enum is a dropdown, each value named b
 reordered, and its columns only `Read` answers are shown. `.only_one = &.{"main"}` names a
 list's boolean columns true in one row only, drawn as a radio; `.blank_in_one = &.{.{ .column =
 "address", .says = "The site's own" }}` leaves a column empty and disabled in that row. A new
-row starts from each item field's default. `.suggest` (a read, no input, answering items by list) offers items to add, each named by its `name`;
+row starts from each item field's default. `.suggest` (a read, no input, answering items by list) offers items to add, each named by its `name`, and for a one-value text field the values to pick it from (`{ "currency": [{ "value": "PLN", "label": "Zloty (zł)" }] }`);
 `.preview` (a read taking `Save`'s input, answering as `Read`) keeps the shown columns in
 step as people type. Pages, their top bar counts, panels, row actions and
 Settings pages may name operations made with `publr.operation.define`.
 
-`.setup = publr.t("What the step asks")` on a `.form` page makes it an onboarding step: the
-admin's Set up flow asks it once, when the plugin is first enabled, merged with the steps
-of plugins enabled with it; skippable, and the option stays on its page (up to 300
-characters; a compile error on any other page).
+`.onboarding = &.{ .{ .title, .description, .read, .save, .fields } }` in `define`: steps the
+admin's full-screen Set up flow asks once, when the plugin is first enabled, merged with the
+steps of plugins enabled with it; skippable. `save` must be a `.form` page's own, so the
+option stays there (a compile error otherwise); `fields` picks some of its input. Up to 8
+steps, a title up to 120 characters, a description up to 300.
 
 A page that says `.tabs = true` is a tabbed page the admin draws; a page naming it in
 `.parent` (`&.{ "products.settings", "core.system" }`, the first that exists, else System

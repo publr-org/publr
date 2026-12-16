@@ -145,6 +145,8 @@ pub const Manifest = struct {
     /// one builds against and is checked against, its published interface with `dimensions`.
     contracts: []const @import("published.zig").Contract = &.{},
     pages: []const Page = &.{},
+    /// Its onboarding steps, asked once when it is first enabled.
+    onboarding: []const Step = &.{},
     menu: []const MenuEntry = &.{},
     icons: []const PluginIcon = &.{},
     panels: []const Panel = &.{},
@@ -393,8 +395,17 @@ pub const Page = struct {
     record: []const u8 = "",
     /// Also in the top bar, for whoever may see the page.
     top_bar: ?TopBar = null,
-    /// A form page that is an onboarding step: what the Set up flow asks over its fields.
-    setup: []const u8 = "",
+};
+
+/// An onboarding step (`publr.plugin.Step`): its question, a line under it, the read filling
+/// its fields and the save they go through, a `.form` page's own; `fields` the save's input
+/// fields it asks, every one when empty.
+pub const Step = struct {
+    title: []const u8,
+    description: []const u8 = "",
+    read: []const u8,
+    save: []const u8,
+    fields: []const []const u8 = &.{},
 };
 
 /// A page's place in the top bar: `count`, a read of the plugin's own answering `count`,

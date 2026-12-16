@@ -1521,16 +1521,23 @@ each named by its `name`; `.preview = Preview`, a read taking `Save`'s
 input and answering as `Read`, keeps the shown columns in sync as people type. It works the same for an installed plugin, which draws
 nothing else in the admin yet.
 
-A form page can be an onboarding step: `.setup = publr.t("Which currency does the shop
-charge in?")` says what the admin's Set up flow asks over the form's fields. The first time
-the plugin is enabled, its steps wait for the next administrator who opens Content, Media,
-Structure, Settings, General or Plugins: Set up (`/admin/plugin-setup`) shows them one at a
-time, "Setting up Orders · 1 of 2", the steps of plugins enabled together in one flow, each
-plugin's in its `.pages` order. Continue saves through the form's `save` and opens the next;
-Skip setup closes it and leaves a notification leading back to the steps not answered. A
-step is never required: the plugin must work with none answered, and the option stays on
-its page. Only a `.form` page is a step, its text up to 300 characters; enabled again or
-updated, a plugin asks nothing more, and removed, it asks again when it comes back.
+A plugin can ask its first options once, when it is first enabled: `.onboarding = &.{ .{
+.title = publr.t("Which currency does the shop charge in?"), .description = publr.t("…"),
+.read = ReadCurrency, .save = SaveCurrency } }` in `define`. Each step is one question over
+the fields of `save`'s input (`.fields = &.{"currency"}` for some of them), filled from what
+`read` answers, and it must save through the same write as one of the plugin's `.form`
+pages, so the option lives there too (the build refuses one that does not). The admin asks
+the steps of the plugins enabled together in one full-screen Set up flow
+(`/admin/plugin-setup`): a welcome naming them, one question per screen ("Orders · 1 of 2"),
+a field of up to six choices as cards, a longer one (choices from the form's `.suggest`) as a
+list to search, then All set. An answer saves at once through `save`, and on a wide screen
+the site beside the flow shows the pages it changed. Enabled by a person in the admin, the
+flow opens on their next page; by an agent or a command, it waits until the work is done
+(`publr done` runs `plugin setup_ready`), then opens on the next admin page or the branch's
+review. Skipping leaves a notification leading back. A step is never required: the plugin
+must work with none answered. Enabled again or updated, a plugin asks nothing more;
+removed, it asks again when it comes back. Up to 8 steps, a title up to 120 characters, a
+description up to 300.
 
 A page with `.tabs = true` is a tabbed page: the admin draws its title and a tab bar, and
 other pages fill it by naming it in `.parent` (`&.{ "products.settings", "core.system" }`,

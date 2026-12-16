@@ -1,0 +1,18 @@
+import { Document } from "./Document.ptsx";
+
+export type FlowPageProps = {
+  title: string;
+  /** The flow: its progress across the top, the mark and a way past the screen, one calm
+   * column of questions, and on a wide screen what the answers change beside it. */
+  children?: JSX.Element;
+};
+
+/** A guided flow with none of the admin around it: no rail, sidebar or top bar, the window
+ * the flow's own. What changes as it goes is drawn by its component, which fills it. */
+export function FlowPage({ title, children }: FlowPageProps) {
+  return (
+    <Document title={title}>
+      <div class="flex min-h-screen flex-col" data-part="flow-page">{children}</div>
+    </Document>
+  );
+}

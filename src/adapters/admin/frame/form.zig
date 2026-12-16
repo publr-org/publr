@@ -261,7 +261,9 @@ fn items_of(
     var items: std.ArrayList(Item) = .empty;
 
     for (described.fields) |field| {
-        const kind = kind_of(field) orelse continue;
+        const offered = try offered_of(Each(Item, "choices"), arena, field, suggested);
+        const own_kind = kind_of(field) orelse continue;
+        const kind = if (offered.len > 0) "choice" else own_kind;
         const rows = std.mem.eql(u8, kind, "rows");
         const columns: []const model.Field = if (rows)
             try columns_of(arena, field, described.output)
@@ -275,7 +277,10 @@ fn items_of(
             .required = field.required,
             .help = field.doc,
             .value = if (rows) "" else try text_of(arena, field.name, values),
-            .choices = try choices_of(Each(Item, "choices"), arena, field),
+            .choices = if (offered.len > 0)
+                offered
+            else
+                try choices_of(Each(Item, "choices"), arena, field),
             .columns = try view_columns_of(Item, arena, field, columns, drawn),
             .rows = try rows_of(Item, arena, field.name, columns, values, drawn.only_one),
             .suggestions = try suggestions_of(Item, arena, field.name, columns, suggested),
@@ -375,6 +380,42 @@ fn cell_kind(column: model.Field, only_one: []const []const u8) []const u8 {
     }
 
     return if (shown(column)) "shown" else kind_of(column) orelse "string";
+}
+
+/// The values a one-value text field is picked from: what the form's suggest read answers
+/// under its name, each `{ "value": "PLN", "label": "Polish zloty" }`; none for any other
+/// field, or when it answers none.
+fn offered_of(
+    comptime Choice: type,
+    arena: std.mem.Allocator,
+    field: model.Field,
+    suggested: std.json.Value,
+) Error![]const Choice {
+    std.debug.assert(field.name.len > 0);
+
+    if (field.shape != .string or field.values.len > 0) {
+        return &.{};
+    }
+
+    const items = list_in(suggested, field.name);
+    var choices: std.ArrayList(Choice) = .empty;
+
+    for (items) |item| {
+        const value = try text_of(arena, "value", item);
+
+        if (value.len == 0) {
+            continue;
+        }
+
+        const label = try text_of(arena, "label", item);
+
+        try choices.append(arena, .{
+            .value = value,
+            .label = if (label.len > 0) label else value,
+        });
+    }
+
+    return choices.items;
 }
 
 /// An enumeration's values, each in its own words (`1,000`), else its name as people
@@ -701,4 +742,34 @@ test "a list's columns: a choice per enumeration, the read's own fields shown, i
     try std.testing.expectEqualStrings("£1,234.56", items[0].rows[0].cells[2].value);
     try std.testing.expectEqualStrings("PLN", items[0].suggestions[0].label);
     try std.testing.expectEqualStrings("comma", items[0].suggestions[0].values[1]);
+}
+
+test "a one-value text field the suggest read offers values for is a choice among them" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const described = [_]model.Field{.{
+        .name = "currency",
+        .shape = .string,
+        .required = true,
+    }};
+    const values = try std.json.parseFromSliceLeaky(std.json.Value, arena,
+        \\{"currency":"PLN"}
+    , .{});
+    const suggested = try std.json.parseFromSliceLeaky(std.json.Value, arena,
+        \\{"currency":[{"value":"PLN","label":"Zloty (zł)"},{"value":"EUR"},{"label":"none"}]}
+    , .{});
+    const items = try items_of(PageField, arena, .{
+        .fields = &described,
+    }, values, suggested, .{});
+    const plain = try items_of(PageField, arena, .{
+        .fields = &described,
+    }, values, .null, .{});
+
+    try std.testing.expectEqualStrings("choice", items[0].kind);
+    try std.testing.expectEqual(@as(usize, 2), items[0].choices.len);
+    try std.testing.expectEqualStrings("Zloty (zł)", items[0].choices[0].label);
+    try std.testing.expectEqualStrings("EUR", items[0].choices[1].label);
+    try std.testing.expectEqualStrings("PLN", items[0].value);
+    try std.testing.expectEqualStrings("string", plain[0].kind);
 }

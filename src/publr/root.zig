@@ -16,6 +16,7 @@ pub const plugin = struct {
     /// The admin pages, panels and row actions a plugin adds, in `.pages`, `.panels` and
     /// `.row_actions`; `Blank` is what a column an `only_one` row leaves empty says instead.
     pub const Page = @import("plugin/admin_slots.zig").Page;
+    pub const Step = @import("plugin/onboarding_define.zig").Step;
     pub const Panel = @import("plugin/admin_slots.zig").Panel;
     pub const RowAction = @import("plugin/admin_slots.zig").RowAction;
     pub const Blank = @import("plugin/admin_slots.zig").Blank;
