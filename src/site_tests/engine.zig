@@ -42,6 +42,20 @@ pub const Host = struct {
     context: *anyopaque,
     /// One test's result, as JSON.
     report: *const fn (context: *anyopaque, text: []const u8) anyerror!void,
+    /// The copy the tests run against, for the `publr` helpers; null when they run against
+    /// an address (`--url`).
+    site: ?Site = null,
+};
+
+/// What a test asks of the copy it runs against (`server/test_copy_helpers.zig`), answered as
+/// JSON.
+pub const Site = struct {
+    context: *anyopaque,
+    answer: *const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        said: []const u8,
+    ) anyerror![]const u8,
 };
 
 pub const Engine = struct {
@@ -528,6 +542,7 @@ pub const Engine = struct {
             @"page-source",
             @"pixels-source",
             left,
+            site,
         };
         const name = std.meta.stringToEnum(Name, std.mem.span(name_c)) orelse return error.Unknown;
 
@@ -538,6 +553,16 @@ pub const Engine = struct {
             .@"page-source" => return engine.string(page_source),
             .@"pixels-source" => return engine.string(pixels_source),
             .left => engine.left = try std.fmt.parseInt(u32, said, 10),
+            .site => {
+                const site = engine.host.site orelse return engine.string("{\"refused\":" ++
+                    "\"There is no copy here: the tests run against an address (--url)\"}");
+
+                // Asked again and again while a test waits: each answer's memory goes after it.
+                var arena_state = std.heap.ArenaAllocator.init(engine.gpa);
+                defer arena_state.deinit();
+
+                return engine.string(try site.answer(site.context, arena_state.allocator(), said));
+            },
             .print => {
                 try engine.host.out.writeAll(said);
                 try engine.host.out.flush();

@@ -23,6 +23,7 @@ body{font:16px sans-serif;margin:20px}.cover{position:fixed;inset:0;background:#
 <div contenteditable="true" aria-label="Story" role="textbox">old</div>
 <ul><li>Tea <button>Add</button></li><li>Coffee <button>Add</button></li><li>Green tea <button>Add</button></li></ul>
 <button id="ask">Ask</button>
+<p id="filled">Waiting</p><button id="order">Order</button>
 <form id="form"><label>Name <input id="name" required></label><button>Send</button></form>
 <shadow-box></shadow-box>
 <iframe id="inner" title="Card" src="/frame.html" style="width:300px;height:120px;border:3px solid"></iframe>
@@ -37,6 +38,9 @@ setTimeout(()=>document.querySelector("#late").hidden=false,400);
 setTimeout(()=>document.querySelector("#disabled").disabled=false,500);
 if(location.hash==="#covered"){const c=document.createElement("div");c.className="cover";c.id="cover";document.body.append(c);if(location.search!=="?stay")setTimeout(()=>c.remove(),600)}
 let n=0;const r=document.querySelector("#replaced");if(location.hash==="#replaced"){const t=setInterval(()=>{r.innerHTML="<button>Replaced "+(++n)+"</button>";if(n===25)clearInterval(t)},30)}
+let busy=0;window.Publr={islands:{busy:()=>busy}};
+if(location.search==="?island"){busy++;setTimeout(()=>{document.querySelector("#filled").textContent="Filled by the island";busy--},1200)}
+document.querySelector("#order").addEventListener("click",()=>{busy++;setTimeout(()=>{document.querySelector("#filled").textContent="Ordered";busy--},800)});
 document.querySelector("#ask").onclick=()=>say("answered "+confirm("Really?"));
 document.querySelector("#form").onsubmit=(e)=>{e.preventDefault();fetch("/echo",{method:"POST",body:document.querySelector("#name").value}).then(r=>r.text()).then(t=>say("sent "+t))};
 document.querySelector("#cv").onchange=(e)=>say("files "+[...e.target.files].map(f=>f.name+":"+f.size).join(","));

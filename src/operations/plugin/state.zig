@@ -46,13 +46,74 @@ pub fn load(ctx: *Ctx, name: []const u8) Error!Decoded {
     return decode(ctx.arena, row);
 }
 
+/// A plugin's row for moving it to its next version: the manifest of the version before
+/// left unread (the move writes over it), and of the one it runs only what it asks for,
+/// all a move compares. The manifest the plugin moves to is parsed whole by the move.
+pub fn load_moving(ctx: *Ctx, name: []const u8) Error!Decoded {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    if (!sandboxed_plugin.valid_name(name)) {
+        return error.NotFound;
+    }
+
+    const found = try store.sandboxed_plugins.get_moving(ctx.db, ctx.arena, name);
+    const row = found orelse return error.NotFound;
+    std.debug.assert(row.previous_manifest == null);
+
+    return decode_with(ctx.arena, row, try parse_asked(ctx.arena, row.manifest));
+}
+
+/// Of a manifest, only who it is and what it asks for.
+fn parse_asked(arena: std.mem.Allocator, text: []const u8) Error!sandboxed_plugin.Manifest {
+    std.debug.assert(text.len > 0);
+
+    const Asked = struct {
+        format: u32,
+        name: []const u8,
+        version: []const u8,
+        permissions: @FieldType(sandboxed_plugin.Manifest, "permissions") = &.{},
+    };
+    // JSON at the edge: a manifest as its plugin's row stores it.
+    const asked = json.parse(Asked, arena, text, .{
+        .allocate = .alloc_if_needed,
+        .ignore_unknown_fields = true,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Invalid,
+    };
+    const manifest: sandboxed_plugin.Manifest = .{
+        .format = asked.format,
+        .name = asked.name,
+        .version = asked.version,
+        .summary = "",
+        .permissions = asked.permissions,
+    };
+
+    if (!sandboxed_plugin.format_known(&manifest)) {
+        return error.Invalid;
+    }
+
+    return manifest;
+}
+
 pub fn decode(arena: std.mem.Allocator, row: store.sandboxed_plugins.Row) Error!Decoded {
+    std.debug.assert(row.name.len > 0);
+    std.debug.assert(row.manifest.len > 0);
+
+    return decode_with(arena, row, try parse_manifest(arena, row.manifest));
+}
+
+fn decode_with(
+    arena: std.mem.Allocator,
+    row: store.sandboxed_plugins.Row,
+    manifest: sandboxed_plugin.Manifest,
+) Error!Decoded {
     std.debug.assert(row.name.len > 0);
     std.debug.assert(row.manifest.len > 0);
 
     return .{
         .row = row,
-        .manifest = try parse_manifest(arena, row.manifest),
+        .manifest = manifest,
         .granted = try stored_part([]const []const u8, arena, row.granted),
         .denied = try stored_part([]const []const u8, arena, row.denied),
         .grants = try stored_part([]const permission.Held, arena, row.grants),
@@ -110,8 +171,9 @@ pub fn parse_manifest(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
 }
 
 /// Of a manifest, only what the plugin provides other plugins (its operations' shapes, its
-/// records, events, contracts and dimensions): its words, help and pages left unread, so a
-/// loop over every plugin reads a fraction of each.
+/// records, events, contracts and dimensions) and what it uses of them (what it depends on,
+/// calls and registers): its words, help and pages left unread, so a loop over every plugin
+/// reads a fraction of each.
 pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxed_plugin.Manifest {
     std.debug.assert(text.len > 0);
     std.debug.assert(sandboxed_plugin.format > 0);
@@ -135,6 +197,11 @@ pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
         events: @FieldType(sandboxed_plugin.Manifest, "events") = &.{},
         contracts: @FieldType(sandboxed_plugin.Manifest, "contracts") = &.{},
         dimensions: @FieldType(sandboxed_plugin.Manifest, "dimensions") = &.{},
+        depends_on: @FieldType(sandboxed_plugin.Manifest, "depends_on") = &.{},
+        compatible_with: @FieldType(sandboxed_plugin.Manifest, "compatible_with") = &.{},
+        remotes: @FieldType(sandboxed_plugin.Manifest, "remotes") = &.{},
+        providers: @FieldType(sandboxed_plugin.Manifest, "providers") = &.{},
+        taxonomies: @FieldType(sandboxed_plugin.Manifest, "taxonomies") = &.{},
         custom_fields: @FieldType(sandboxed_plugin.Manifest, "custom_fields") = &.{},
     };
 
@@ -187,6 +254,11 @@ pub fn parse_provided(arena: std.mem.Allocator, text: []const u8) Error!sandboxe
         .contracts = provided.contracts,
         .dimensions = provided.dimensions,
         .custom_fields = provided.custom_fields,
+        .depends_on = provided.depends_on,
+        .compatible_with = provided.compatible_with,
+        .remotes = provided.remotes,
+        .providers = provided.providers,
+        .taxonomies = provided.taxonomies,
     };
 
     if (!sandboxed_plugin.format_known(&manifest)) {

@@ -345,7 +345,7 @@ fn leaving(where: []const u8, line: u32, uses: []const u8, gone: fit.Deprecation
     };
 }
 
-const Sort = enum {
+pub const Sort = enum {
     template,
     helper,
     script,
@@ -353,7 +353,7 @@ const Sort = enum {
 };
 
 /// What the file at `path` (inside `apps/`) is read as; null for one that uses nothing.
-fn sort_of(path: []const u8) ?Sort {
+pub fn sort_of(path: []const u8) ?Sort {
     std.debug.assert(path.len > 0);
 
     const ending = std.fs.path.extension(path);

@@ -497,6 +497,9 @@ pub const Ctx = struct {
     /// A test site (`operations/clock.zig`): its clock may move and a job may run on stubbed
     /// outside answers. Never hosted, a copy, or served anywhere but this computer.
     test_clock: bool = false,
+    /// A copy made for a site's tests (`Project.test_copy`): every message is kept for the
+    /// test to read, none handed to a provider.
+    test_copy: bool = false,
     /// Where plugins' outside calls may go: production (the default) refuses local and
     /// private addresses and the server's own hosts; a laptop's `serve` over plain http
     /// lets a listed `localhost` in.

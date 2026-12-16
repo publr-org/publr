@@ -93,6 +93,9 @@
       content.append(holder);
     }
     const roots = Array.from(content.children);
+    // An island drawn again keeps what the visitor did in it (`keep`).
+    const before = drawn_again.has(element) ? element.firstElementChild : null;
+    const view = before && roots.length === 1 ? view_of(before) : null;
     if (roots.length === 1) {
       const root = roots[0];
       root.dataset.island = key_of(element);
@@ -105,6 +108,7 @@
       if (live_island) root.dataset.islandLive = '';
     }
     element.replaceWith(content);
+    if (view) keep(before, roots[0], view);
     // Watched while `live`, or while a `call` in it waits for a job's answer; a static
     // `live` island, its built file.
     if (roots.length !== 1) return;
@@ -117,9 +121,10 @@
     if (guesses.waiting()) guesses.arrived(roots[0]);
   };
 
-  // An island drawn again: a placeholder takes its place, showing what it showed until the
-  // new one arrives, fetched as the visitor through the usual checks. `fresh` asks past
-  // every cache.
+  // An island drawn again: a placeholder takes its place, holding the island itself until
+  // the new one arrives (fetched as the visitor through the usual checks), so the visitor
+  // goes on typing, ticking and scrolling in it meanwhile. `fresh` asks past every cache.
+  const drawn_again = new WeakSet();
   const redraw = (root, fresh) => {
     if (!root.isConnected || !root.dataset.islandSrc) return;
     live.forget(root);
@@ -128,8 +133,161 @@
     if (root.dataset.islandKind === 'dynamic') placeholder.setAttribute('credentials', '');
     if ('islandLive' in root.dataset) placeholder.setAttribute('live', '');
     if (fresh) placeholder.setAttribute('fresh', '');
-    placeholder.append(root.cloneNode(true));
+    drawn_again.add(placeholder);
+    // Moving a node out of the document drops its focus and scroll: both put back at once.
+    const view = view_of(root);
     root.replaceWith(placeholder);
+    placeholder.append(root);
+    look(root, view);
+  };
+
+  // What the visitor did in an island stays when it is drawn again:
+  //
+  // - a field keeps what the visitor changed in it, unless the server changed that field
+  //   too (its new value differs from the one the visitor started from): the server's
+  //   wins then, so a quantity changed in another tab still shows;
+  // - focus, the caret and the selection, open <details>, and scroll stay.
+  //
+  // Fields are matched by id, else by their form (its id, else its action and hidden
+  // fields, which tell a cart's lines apart) and name; other elements by id, else by
+  // where they sit in the island.
+  const typing = (field) => field.localName === 'textarea' || (field.localName === 'input' &&
+    !['checkbox', 'radio', 'hidden', 'file', 'submit', 'button', 'reset', 'image'].includes(field.type));
+  const form_key = (field) => {
+    const form = field.form;
+    if (!form) return '';
+    if (form.id) return `#${form.id}`;
+    const hidden = Array.from(form.querySelectorAll('input[type=hidden]'), (h) => `${h.name}=${h.defaultValue}`);
+    return `${form.getAttribute('action') ?? ''}?${hidden.join('&')}`;
+  };
+  // Each field (a radio group as one) under one key; a key met again is counted.
+  const fields_of = (root) => {
+    const fields = new Map();
+    const seen = new Map();
+    for (const field of root.querySelectorAll('input, textarea, select')) {
+      if (field.type === 'hidden' || field.type === 'file') continue;
+      let key = field.id ? `#${field.id}` : `${form_key(field)} ${field.name}`;
+      if (!field.id && field.type === 'radio') {
+        if (!fields.has(key)) fields.set(key, [field]);
+        else fields.get(key).push(field);
+        continue;
+      }
+      if (!field.id && field.type === 'checkbox') key += `=${field.value}`;
+      const count = seen.get(key) ?? 0;
+      seen.set(key, count + 1);
+      fields.set(count ? `${key} ${count}` : key, field);
+    }
+    return fields;
+  };
+  const path_of = (root, node) => {
+    const steps = [];
+    for (let at = node; at !== root; at = at.parentElement) {
+      steps.push(Array.prototype.indexOf.call(at.parentElement.children, at));
+    }
+    return steps.reverse().join('.');
+  };
+  const at_path = (root, path) => path === ''
+    ? root
+    : path.split('.').reduce((at, index) => at?.children[Number(index)], root);
+  const place_of = (root, node) => node.id ? `#${node.id}` : path_of(root, node);
+  const found = (root, place) => place.startsWith('#')
+    ? root.querySelector(`[id="${CSS.escape(place.slice(1))}"]`) ?? (root.id === place.slice(1) ? root : null)
+    : at_path(root, place);
+
+  // What the page shows of an island beyond its markup: focus, selection, open details,
+  // scroll. Read while it is in the document.
+  const view_of = (root) => {
+    const view = { focus: null, selection: null, open: [], scroll: [] };
+    const active = document.activeElement;
+    if (active && root.contains(active)) {
+      const keyed = Array.from(fields_of(root)).find(([, field]) => field === active ||
+        (Array.isArray(field) && field.includes(active)));
+      view.focus = keyed ? { field: keyed[0], value: active.value } : { place: place_of(root, active) };
+      try {
+        if (typeof active.selectionStart === 'number') {
+          view.selection = [active.selectionStart, active.selectionEnd, active.selectionDirection];
+        }
+      } catch { /* a field with no caret */ }
+    }
+    for (const node of [root, ...root.querySelectorAll('*')]) {
+      if (node.localName === 'details') view.open.push([place_of(root, node), node.open]);
+      if (node.scrollTop || node.scrollLeft) {
+        view.scroll.push([place_of(root, node), node.scrollTop, node.scrollLeft]);
+      }
+    }
+    return view;
+  };
+  const look = (root, view) => {
+    for (const [place, open] of view.open) {
+      const node = found(root, place);
+      if (node?.localName === 'details') node.open = open;
+    }
+    for (const [place, top, left] of view.scroll) {
+      const node = found(root, place);
+      if (node) {
+        node.scrollTop = top;
+        node.scrollLeft = left;
+      }
+    }
+    if (!view.focus) return;
+    let target = null;
+    if (view.focus.field) {
+      const field = fields_of(root).get(view.focus.field);
+      target = Array.isArray(field)
+        ? field.find((radio) => radio.value === view.focus.value) ?? field[0]
+        : field;
+    } else {
+      target = found(root, view.focus.place);
+    }
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (view.selection && typeof target.selectionStart === 'number') {
+      try {
+        target.setSelectionRange(...view.selection);
+      } catch { /* a field with no caret */ }
+    }
+  };
+
+  const chosen_of = (select) => Array.from(select.options)
+    .filter((option) => option.selected).map((option) => option.value).join('\n');
+  const default_of = (select) => {
+    const marked = Array.from(select.options).filter((option) => option.defaultSelected);
+    if (marked.length || select.multiple) return marked.map((option) => option.value).join('\n');
+    return select.options[0]?.value ?? '';
+  };
+  const choose = (select, values) => {
+    const wanted = values.split('\n');
+    for (const option of select.options) option.selected = wanted.includes(option.value);
+  };
+
+  // `before` is the island as the visitor left it, `after` the one drawn now, in its place.
+  const keep = (before, after, view) => {
+    const now = fields_of(after);
+    for (const [key, old] of fields_of(before)) {
+      const next = now.get(key);
+      if (!next) continue;
+      if (Array.isArray(old)) {
+        if (!Array.isArray(next)) continue;
+        const picked = old.find((radio) => radio.checked)?.value;
+        const started = old.find((radio) => radio.defaultChecked)?.value;
+        const drawn = next.find((radio) => radio.defaultChecked)?.value;
+        const target = next.find((radio) => radio.value === picked);
+        if (picked !== started && drawn === started && target) target.checked = true;
+      } else if (old.localName === 'select' && next.localName === 'select') {
+        const picked = chosen_of(old);
+        const started = default_of(old);
+        if (picked !== started && default_of(next) === started) choose(next, picked);
+      } else if (old.type === 'checkbox' && next.type === 'checkbox') {
+        if (old.checked !== old.defaultChecked && next.defaultChecked === old.defaultChecked) {
+          next.checked = old.checked;
+        }
+      } else if (typing(old) && typing(next)) {
+        if (old.value !== old.defaultValue && next.defaultValue === old.defaultValue) {
+          next.value = old.value;
+        }
+      }
+    }
+    look(after, view);
   };
 
   // One WebSocket per page, `<mount>/_live`, open only while an island is watched: the
@@ -564,6 +722,12 @@
   window.Publr.islands.held = [];
   window.Publr.islands.refresh = refresh;
   window.Publr.call = call;
+  // How much the loader still has to do: island fetches on their way, a tier waiting for its
+  // moment, conditions not decided yet, the page's own calls. A site's tests wait until it is
+  // none before they act or read (`publr test`), so no test guesses how long an island takes.
+  let loading = 0;
+  let deciding = 0;
+  window.Publr.islands.busy = () => loading + deciding + in_flight + (pending ? 1 : 0);
   for (const target of asked_early) refresh(target);
   // Guesses registered before the loader arrived (held by the page's first script).
   const guessed_early = window.Publr.guessed ?? [];
@@ -582,6 +746,14 @@
   // the same way; two call sites that share a fragment are answered by the
   // same template, each with its own copy of the nodes.
   const load = async (url, credentials, elements) => {
+    loading += 1;
+    try {
+      await load_now(url, credentials, elements);
+    } finally {
+      loading -= 1;
+    }
+  };
+  const load_now = async (url, credentials, elements) => {
     let response;
     try {
       // A refresh asks past every cache.
@@ -636,7 +808,9 @@
       element.hasAttribute('if') && !decided.has(element));
     if (conditional.length) {
       elements = elements.filter((element) => !conditional.includes(element));
+      deciding += 1;
       when_ready(() => {
+        deciding -= 1;
         for (const element of conditional) decided.add(element);
         const passing = conditional.filter((element) => holds(element.getAttribute('if')));
         if (passing.length) resolve(passing);

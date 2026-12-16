@@ -14,8 +14,8 @@ pub const usage =
     \\                          [--json] [--results <folder>]
     \\
     \\Two running sites with the same content, page by page as a visitor sees them: the pages
-    \\their links lead to, from the address given. Exits 1 when a page is broken after; pages
-    \\that only look different are named and exit 0.
+    \\their links lead to, from the address given, on a wide screen and on a phone. Exits 1 when
+    \\a page is broken after; pages that only look different are named and exit 0.
     \\
     \\  --pages <n>         How many pages at most (40); of many alike, three are looked at
     \\  --report            Both pictures of every page with what differs marked, opened in your
@@ -43,6 +43,23 @@ pub const Asked = struct {
     /// Nothing printed as it goes: the caller says what was found.
     quiet: bool = false,
     results: []const u8 = "test-results",
+    /// Where to start beside the first page, a query kept: the pages drawn per visitor that
+    /// no link reaches (`/checkout/thanks?order=5`).
+    paths: []const []const u8 = &.{},
+    /// People signed in on both sites, each kind of account once: their pages compared too.
+    visitors: []const Visitor = &.{},
+};
+
+/// A person signed in on both sites with the same session.
+pub const Visitor = struct {
+    /// What kind of account: `customer`.
+    name: []const u8,
+    cookies: []const Cookie,
+
+    pub const Cookie = struct {
+        name: []const u8,
+        value: []const u8,
+    };
 };
 
 pub const Answer = struct {
@@ -55,6 +72,10 @@ pub const Answer = struct {
     problems: []const Problem = &.{},
     /// The report's page; empty without `--report`.
     page: []const u8 = "",
+    /// What was found of each page, as the report's page reads it, and what each side is
+    /// called: for a caller that writes the page itself.
+    reports: []const []const u8 = &.{},
+    sides: ?report_page.Sides = null,
 
     pub const Problem = struct {
         path: []const u8,
@@ -223,14 +244,16 @@ pub fn look(init: std.process.Init, out: *std.Io.Writer, asked: Asked) !Answer {
 
     answer.left = engine.left;
     answer.problems = tally.problems.items;
+    answer.reports = reports;
+    answer.sides = sides;
 
     if (asked.json) {
-        try report_page.write_json(out, asked.after, reports, &.{}, sides, init.io);
+        try report_page.write_json(out, asked.after, reports, &.{}, sides, "", init.io);
         try out.writeByte('\n');
     }
 
     if (asked.report and reports.len > 0) {
-        answer.page = try report_page.write(init, dir, asked.after, reports, &.{}, sides);
+        answer.page = try report_page.write(init, dir, asked.after, reports, &.{}, sides, "");
     }
 
     return answer;
@@ -274,7 +297,8 @@ fn options_of(arena: std.mem.Allocator, asked: Asked) ![]const u8 {
         .compare = .{
             .before = asked.before,
             .after = asked.after,
-            .paths = none,
+            .paths = asked.paths,
+            .visitors = asked.visitors,
             .pages = asked.pages,
         },
     }, .{});

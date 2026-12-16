@@ -41,6 +41,15 @@ pub fn add(builder: *std.Build, parts: Parts) void {
     slim.dependOn(parts.fmt);
     slim.dependOn(tidy_check);
 
+    // The test runner in a real browser: passes, and says so, where there is none.
+    const site_tests_browser = @import("site_tests.zig").add_browser_check(
+        builder,
+        parts.target,
+        parts.optimize,
+    );
+
+    slim.dependOn(site_tests_browser);
+
     if (project_plugins(builder, parts)) |both| {
         slim.dependOn(both);
         full.dependOn(both);
@@ -49,6 +58,7 @@ pub fn add(builder: *std.Build, parts: Parts) void {
     const wasm_step = wasm.add_check(builder, parts.from);
 
     full.dependOn(parts.checks.step);
+    full.dependOn(site_tests_browser);
     full.dependOn(wasm_step);
     builder.step("wasm", "Build Publr for the browser's WebAssembly").dependOn(wasm_step);
     full.dependOn(parts.fmt);

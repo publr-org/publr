@@ -124,6 +124,9 @@ pub const Project = struct {
     /// This process serves a copy of the site (an environment or a branch), as whoever made
     /// the copy says (`PUBLR_COPY`, `copy_of_environment`): its messages reach staff alone.
     on_copy: bool = false,
+    /// This copy was made for a site's tests (`PUBLR_COPY=test`, `test_copy.zig`): its clock
+    /// moves, and every message it would send is kept for the test to read, none sent.
+    test_copy: bool = false,
     /// Asked before an app delivers a page or an island: the plugins' gates.
     delivery_gates: []const sdk.delivery.Gate = registry.native_plugins.merged_delivery_gates,
     /// Run before a page is drawn: the plugins' `publr.hook.request`s.
@@ -150,11 +153,12 @@ pub const Project = struct {
     }
 
     /// Whether this is a test site (`operations/clock.zig`): served over plain http at a name for
-    /// this machine, never hosted or a copy.
+    /// this machine, never hosted, and never a copy but one made for a site's tests.
     pub fn test_clock(project: *const Project) bool {
         std.debug.assert(project.connection.transaction_depth == 0);
+        std.debug.assert(!project.test_copy or project.on_copy);
 
-        return project.outside.on_this_computer and !project.on_copy;
+        return project.outside.on_this_computer and (!project.on_copy or project.test_copy);
     }
 
     /// The site's time: the wall clock, moved by the test clock on a test site.
@@ -395,6 +399,18 @@ pub fn copy_of_environment() bool {
     const named = @import("../lib/environment.zig").get(copy_variable) orelse return false;
 
     return named.len > 0;
+}
+
+/// What `PUBLR_COPY` says for a copy made for a site's tests (`test_copy.zig`).
+pub const test_copy_name = "test";
+
+/// Whether this process serves a copy made for a site's tests.
+pub fn test_copy_of_environment() bool {
+    std.debug.assert(test_copy_name.len > 0);
+
+    const named = @import("../lib/environment.zig").get(copy_variable) orelse return false;
+
+    return std.mem.eql(u8, named, test_copy_name);
 }
 
 /// The rule plugins' outside calls follow on a server whose site and admin answer at these

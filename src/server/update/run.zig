@@ -33,6 +33,8 @@ const Run = struct {
     anyway: bool = false,
     /// What the check found, when it stops the update.
     check: ?Report = null,
+    /// Why the site's tests did not run on the copy, when the check passed without them.
+    tests_not_run: []const u8 = "",
 
     fn arena(context: *Run) std.mem.Allocator {
         return context.init.arena.allocator();
@@ -225,6 +227,10 @@ fn stopped_by(context: *Run, binary: []const u8) !?[]const u8 {
     };
 
     if (report_found.ok or (context.anyway and passable(report_found))) {
+        if (report_found.tests) |tests| {
+            context.tests_not_run = tests.not_run;
+        }
+
         if (work != null) {
             try move.ready(context.init.io, arena, db_path, context.target);
         }
@@ -335,6 +341,7 @@ fn swap_and_restart(context: *Run, binary: []const u8) !u8 {
         .to = context.target,
         .previous_binary = kept,
         .previous_version = version,
+        .tests_not_run = context.tests_not_run,
     });
     try state_module.write(io, arena, context.db_path, .{
         .step = "restarting",

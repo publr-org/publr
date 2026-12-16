@@ -6,16 +6,22 @@ const std = @import("std");
 const builtin = @import("builtin");
 const browser_module = @import("browser.zig");
 const Engine = @import("engine.zig").Engine;
+const Site = @import("engine.zig").Site;
 const report_page = @import("report.zig");
 const Past = @import("past.zig").Past;
 
 const usage =
     \\Usage: publr test [<file or folder>...] [--url <site>] [--only <words>] [--report] [--headed]
-    \\                  [--json] [--repeat <times>] [--timeout <ms>] [--slow <ms>]
-    \\                  [--results <folder>]
+    \\                  [--json] [--last] [--repeat <times>] [--timeout <ms>]
+    \\                  [--slow <ms>] [--results <folder>]
     \\
     \\Runs the files ending in .test.ts, .test.js, .spec.ts or .spec.js, in `tests` when none
-    \\are named, against the site here when it runs.
+    \\are named, against a copy of the site here made for the run and thrown away after: it
+    \\reaches no one (no email, webhook or payment leaves it) and keeps none of the site's sign-ins.
+    \\On that copy a test asks for `publr` beside `page`: `publr.emails.waitFor({ to })` (what the
+    \\site would have sent, kept), `publr.signIn(page, "editor")`, `publr.clock.move({ days: 10 })`
+    \\and `publr.jobs.finish()`. Each step waits until the page is done: islands filled, calls
+    \\answered.
     \\
     \\  --url <site>        Another site to test
     \\  --only <words>      Only the tests whose name has the words
@@ -24,6 +30,7 @@ const usage =
     \\  --headed            In a browser window you can watch, slowed down
     \\  --slow <ms>         How long to wait before each action (500 with --headed)
     \\  --json              What happened as JSON
+    \\  --last              What the last run found, run nothing: <results>/last.json
     \\  --repeat <times>    Run them this many times
     \\  --timeout <ms>      How long one test may take (30000)
     \\  --results <folder>  Where pictures go (test-results)
@@ -35,6 +42,9 @@ const source_bytes_max: u32 = 4 << 20;
 const default_timeout_ms: u32 = 30_000;
 /// How long a window to watch waits before each action.
 const headed_slow_ms: u32 = 500;
+/// What the last run found, in the results folder.
+const last_file = "last.json";
+const last_bytes_max: u32 = 16 << 20;
 
 const Asked = struct {
     url: []const u8 = "",
@@ -45,6 +55,8 @@ const Asked = struct {
     report: bool = false,
     headed: bool = false,
     json: bool = false,
+    /// Only what the last run found, as it was kept.
+    last: bool = false,
     help: bool = false,
     slow: ?u32 = null,
     places: []const []const u8 = &.{},
@@ -174,12 +186,13 @@ const Tally = struct {
 };
 
 /// `args` after `test`; `here` the address of the site in this folder, empty when it does not
-/// run.
+/// run; `site` the copy it is, for the tests' `publr` helpers, null for an address.
 pub fn run(
     init: std.process.Init,
     out: *std.Io.Writer,
     args: []const []const u8,
     here: []const u8,
+    site: ?Site,
 ) !u8 {
     const arena = init.arena.allocator();
     var asked = parse(arena, args) catch |err| switch (err) {
@@ -195,6 +208,10 @@ pub fn run(
         try out.writeAll(usage);
         try out.flush();
         return 0;
+    }
+
+    if (asked.last) {
+        return last_run(init, out, asked);
     }
 
     if (asked.url.len == 0) {
@@ -213,6 +230,20 @@ pub fn run(
 
     if (files.len == 0) {
         std.log.err("no test files: they end in .test.ts, .test.js, .spec.ts or .spec.js", .{});
+
+        // A site made before it had tests: what is there to test, and the words for its agent.
+        if (std.mem.eql(u8, asked.url, here)) {
+            if (site) |copy| {
+                const now_ms = std.Io.Timestamp.now(init.io, .real).toMilliseconds();
+                const untested = try untested_of(arena, copy, &.{}, now_ms);
+
+                try keep_last(init, asked, &.{}, untested);
+                try write_untested(arena, out, untested);
+                try out.writeAll("\n" ++ no_tests_prompt);
+                try out.flush();
+            }
+        }
+
         return 2;
     }
 
@@ -243,6 +274,8 @@ pub fn run(
         .results_dir = asked.results,
         .quiet = asked.json,
     };
+    // The copy's helpers, for a run on the copy made here; none for an address named.
+    const copied: ?Site = if (std.mem.eql(u8, asked.url, here)) site else null;
     var engine: Engine = undefined;
     const report_dir = try std.fs.path.join(arena, &.{ asked.results, report_page.folder });
 
@@ -264,6 +297,7 @@ pub fn run(
         .out = out,
         .context = &tally,
         .report = Tally.take,
+        .site = copied,
     });
     defer engine.deinit();
 
@@ -277,27 +311,42 @@ pub fn run(
         };
     }
 
+    const started_ms = std.Io.Timestamp.now(init.io, .real).toMilliseconds();
+
     // Dropped error: said, and the run ends with it.
     engine.run() catch |err| {
         std.log.err("the run ended early ({t}): {s}", .{ err, engine.failure });
         return 1;
     };
 
+    const told = try arena.alloc([]const u8, tally.reports.items.len);
+
+    for (tally.reports.items, told) |report, *one| {
+        one.* = try report_page.without_pieces(arena, report);
+    }
+
+    const untested = if (copied) |copy|
+        try untested_of(arena, copy, tally.reports.items, started_ms)
+    else
+        "";
+
+    try keep_last(init, asked, told, untested);
+
     if (asked.json) {
-        const told = try arena.alloc([]const u8, tally.reports.items.len);
+        var said: std.Io.Writer.Allocating = .init(arena);
 
-        for (tally.reports.items, told) |report, *one| {
-            one.* = try report_page.without_pieces(arena, report);
-        }
-
-        try report_page.write_json(out, asked.url, told, &.{}, null, init.io);
-        try out.writeByte('\n');
+        try report_page.write_json(&said.writer, asked.url, told, &.{}, null, "", init.io);
+        try out.print("{s}\n", .{try with_untested(arena, said.written(), untested)});
     } else {
         try out.print("\n{d} passed, {d} failed, {d} skipped\n", .{
             tally.passed,
             tally.failed,
             tally.skipped,
         });
+
+        if (untested.len > 0) {
+            try write_untested(arena, out, untested);
+        }
     }
 
     try out.flush();
@@ -313,7 +362,7 @@ pub fn run(
             try past.keep(report, report_dir);
         }
 
-        const page = try report_page.write(init, report_dir, asked.url, shown, files, null);
+        const page = try report_page.write(init, report_dir, asked.url, shown, files, null, "");
 
         if (!asked.json) {
             try out.print("\nEvery step, with the page as it was: {s}\n", .{page});
@@ -329,6 +378,88 @@ pub fn run(
     }
 
     return if (tally.failed > 0) 1 else 0;
+}
+
+/// What this run found, kept for whoever asks later (`--last`): Desktop shows it beside the
+/// site's tests.
+fn keep_last(
+    init: std.process.Init,
+    asked: Asked,
+    told: []const []const u8,
+    untested: []const u8,
+) !void {
+    const arena = init.arena.allocator();
+    var said: std.Io.Writer.Allocating = .init(arena);
+    const cwd = std.Io.Dir.cwd();
+
+    try report_page.write_json(&said.writer, asked.url, told, &.{}, null, "", init.io);
+    try cwd.createDirPath(init.io, asked.results);
+    try cwd.writeFile(init.io, .{
+        .sub_path = try std.fs.path.join(arena, &.{ asked.results, last_file }),
+        .data = try with_untested(arena, said.written(), untested),
+    });
+}
+
+/// What the last run found, as `keep_last` kept it; with `--json` as it was, `null` when
+/// nothing ran yet.
+fn last_run(init: std.process.Init, out: *std.Io.Writer, asked: Asked) !u8 {
+    std.debug.assert(asked.last);
+    std.debug.assert(asked.results.len > 0);
+
+    const arena = init.arena.allocator();
+    const path = try std.fs.path.join(arena, &.{ asked.results, last_file });
+    const cwd = std.Io.Dir.cwd();
+    const text = cwd.readFileAlloc(init.io, path, arena, .limited(last_bytes_max)) catch |err| {
+        if (err != error.FileNotFound) {
+            return err;
+        }
+
+        try out.writeAll(if (asked.json) "null\n" else "No run yet: `publr test` runs them.\n");
+        try out.flush();
+
+        return 0;
+    };
+
+    if (asked.json) {
+        try out.print("{s}\n", .{text});
+        try out.flush();
+
+        return 0;
+    }
+
+    const Last = struct {
+        at: i64,
+        tests: []const struct {
+            title: []const u8,
+            status: []const u8,
+        },
+    };
+    // JSON at the edge: the run as it was kept.
+    const last = try std.json.parseFromSliceLeaky(Last, arena, text, .{
+        .ignore_unknown_fields = true,
+    });
+    var passed: u32 = 0;
+    var failed: u32 = 0;
+
+    for (last.tests) |one| {
+        if (std.mem.eql(u8, one.status, "passed")) {
+            passed += 1;
+        } else if (std.mem.eql(u8, one.status, "failed")) {
+            failed += 1;
+            try out.print("  FAIL  {s}\n", .{one.title});
+        }
+    }
+
+    const now = std.Io.Timestamp.now(init.io, .real).toMilliseconds();
+
+    try out.print("{d} passed, {d} failed in the last run, {d} minutes ago\n", .{
+        passed,
+        failed,
+        @divFloor(@max(0, now - last.at), 60_000),
+    });
+    try out.flush();
+
+    return 0;
 }
 
 /// `before`: the last time each test passed, as it was kept.
@@ -380,13 +511,14 @@ fn parse(arena: std.mem.Allocator, args: []const []const u8) !Asked {
             continue;
         }
 
-        const Switch = enum { report, headed, json, help };
+        const Switch = enum { report, headed, json, last, help };
 
         if (std.meta.stringToEnum(Switch, arg[2..])) |on| {
             switch (on) {
                 .report => asked.report = true,
                 .headed => asked.headed = true,
                 .json => asked.json = true,
+                .last => asked.last = true,
                 .help => asked.help = true,
             }
             continue;
@@ -513,3 +645,109 @@ test "flags are read; a count is a number above none" {
     try std.testing.expect(is_test("shop/cart.test.ts"));
     try std.testing.expect(!is_test("shop/helpers.ts"));
 }
+
+/// What no test reached, as the copy answers it (`server/test_copy_untested.zig`), from what
+/// every test asked of the site and what the copy logged since `since_ms`.
+fn untested_of(
+    arena: std.mem.Allocator,
+    site: Site,
+    reports: []const []const u8,
+    since_ms: i64,
+) ![]const u8 {
+    std.debug.assert(since_ms > 0);
+
+    const Reached = struct {
+        reached: []const []const u8 = &.{},
+    };
+    var reached: std.ArrayList([]const u8) = .empty;
+
+    for (reports) |report| {
+        // JSON at the edge: a test's report as the script wrote it.
+        const one = try std.json.parseFromSliceLeaky(Reached, arena, report, .{
+            .ignore_unknown_fields = true,
+        });
+
+        try reached.appendSlice(arena, one.reached);
+    }
+
+    // JSON at the edge: the question, as the copy reads it.
+    const asked = try std.json.Stringify.valueAlloc(arena, .{
+        .do = "untested",
+        .reached = reached.items,
+        .since_ms = since_ms,
+    }, .{});
+
+    return site.answer(site.context, arena, asked);
+}
+
+/// `object` (a JSON object) with `"untested"` added; as it is when there is none.
+fn with_untested(arena: std.mem.Allocator, object: []const u8, untested: []const u8) ![]const u8 {
+    std.debug.assert(object.len >= 2 and object[object.len - 1] == '}');
+
+    if (untested.len == 0) {
+        return object;
+    }
+
+    return std.mem.concat(arena, u8, &.{
+        object[0 .. object.len - 1],
+        ",\"untested\":",
+        untested,
+        "}",
+    });
+}
+
+const Untested = struct {
+    operations: []const struct {
+        name: []const u8,
+        where: []const u8,
+    } = &.{},
+    islands: []const []const u8 = &.{},
+    roles: []const []const u8 = &.{},
+};
+
+/// The list, one line for each sort.
+fn write_untested(arena: std.mem.Allocator, out: *std.Io.Writer, untested: []const u8) !void {
+    // The copy answers with an object, even when nothing is left untested.
+    std.debug.assert(untested.len > 0);
+
+    // JSON at the edge: the copy's answer.
+    const list = try std.json.parseFromSliceLeaky(Untested, arena, untested, .{
+        .ignore_unknown_fields = true,
+    });
+
+    if (list.operations.len + list.islands.len + list.roles.len == 0) {
+        try out.writeAll("Every operation, island and role was reached by a test.\n");
+        return;
+    }
+
+    try out.writeAll("\nNot reached by any test:\n");
+
+    if (list.operations.len > 0) {
+        try out.writeAll("  operations  ");
+
+        for (list.operations, 0..) |one, at| {
+            try out.print("{s}{s} ({s})", .{ if (at > 0) ", " else "", one.name, one.where });
+        }
+
+        try out.writeByte('\n');
+    }
+
+    if (list.islands.len > 0) {
+        try out.print("  islands     {s}\n", .{try std.mem.join(arena, ", ", list.islands)});
+    }
+
+    if (list.roles.len > 0) {
+        try out.print("  roles       {s}\n", .{try std.mem.join(arena, ", ", list.roles)});
+    }
+}
+
+/// What a site with no tests gives its agent: the journeys first, in plain words.
+const no_tests_prompt =
+    \\For the agent that builds this site:
+    \\  This Publr site has no tests yet, so an update cannot tell whether it still works.
+    \\  List the journeys people make on it from start to end, in plain words, and agree them
+    \\  with its owner. Write each as a test in tests/<name>.spec.ts (`publr agents`, "A site's
+    \\  tests"), run `publr test` until they pass, and cover what it lists above as reached by
+    \\  no test, or say why one needs none.
+    \\
+;

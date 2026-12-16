@@ -13,11 +13,13 @@ pub const Kind = enum {
     page,
     /// Opening the copy ended badly: a crash, or longer than a check may take.
     opening,
+    /// One of the site's own tests passes on the release it runs and fails on this one.
+    @"test",
 
     /// Whether the site's owner may move all the same: the rest of the site works.
     pub fn passable(kind: Kind) bool {
         return switch (kind) {
-            .plugin, .app, .page => true,
+            .plugin, .app, .page, .@"test" => true,
             .database, .opening => false,
         };
     }
@@ -66,8 +68,13 @@ pub const Report = struct {
     pages_checked: u32 = 0,
     /// Its pages on both releases, when they were looked at.
     pages: ?Pages = null,
+    /// The site's own tests on both releases, when it has some and they ran.
+    tests: ?Tests = null,
     /// The work to do first, as an agent takes it; empty when nothing stops the move.
     prompt: []const u8 = "",
+    /// The page with what each check found and the pages when they were looked at, written
+    /// with `--report`; empty otherwise.
+    report: []const u8 = "",
 };
 
 /// The site's pages on the release it runs and on the one it would move to, in a browser.
@@ -90,4 +97,18 @@ pub const Prepared = struct {
     /// Who sent it: the device's name.
     by: []const u8,
     at_ms: i64,
+};
+
+/// The site's own tests (`publr test`) run on a copy on each release.
+pub const Tests = struct {
+    /// Pass on both.
+    passed: u32,
+    /// Pass on the release the site runs and fail on this one: each a problem too.
+    failing: u32,
+    /// Fail on both: broken already, each listed with `already`.
+    broken: u32,
+    /// Failed before, pass on this one.
+    fixed: u32 = 0,
+    /// Why they did not run, when they did not: no browser here.
+    not_run: []const u8 = "",
 };

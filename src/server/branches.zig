@@ -100,5 +100,6 @@ test {
     std.testing.refAllDecls(@import("branches/address.zig"));
     std.testing.refAllDecls(@import("../operations/branch_alias.zig"));
     std.testing.refAllDecls(push);
+    std.testing.refAllDecls(@import("branches/tests_run.zig"));
     std.testing.refAllDecls(branch);
 }

@@ -102,39 +102,43 @@ pub const Browser = struct {
         try std.Io.Dir.cwd().createDirPath(init.io, profile);
         errdefer discard(init.io, profile);
 
+        if (headed) {
+            try quiet_profile(init.io, arena, profile);
+        }
+
         const window = if (headed) "--window-size=1280,860" else "--headless=new";
+        const flags = [_][]const u8{
+            window,
+            "--remote-debugging-port=0",
+            try std.fmt.allocPrint(arena, "--user-data-dir={s}", .{profile}),
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--no-service-autorun",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--disable-back-forward-cache",
+            "--disable-background-networking",
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-component-update",
+            "--disable-default-apps",
+            "--disable-extensions",
+            "--disable-sync",
+            "--disable-dev-shm-usage",
+            "--disable-hang-monitor",
+            "--disable-popup-blocking",
+            "--disable-prompt-on-repost",
+            "--metrics-recording-only",
+            "--password-store=basic",
+            "--use-mock-keychain",
+            "--force-color-profile=srgb",
+            "--disable-features=Translate,MediaRouter,OptimizationHints,HttpsUpgrades," ++
+                "AcceptCHFrame,PaintHolding,ThirdPartyStoragePartitioning",
+            "about:blank",
+        };
         var child = try std.process.spawn(init.io, .{
-            .argv = &.{
-                program,
-                window,
-                "--remote-debugging-port=0",
-                try std.fmt.allocPrint(arena, "--user-data-dir={s}", .{profile}),
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--no-service-autorun",
-                "--hide-scrollbars",
-                "--mute-audio",
-                "--disable-back-forward-cache",
-                "--disable-background-networking",
-                "--disable-background-timer-throttling",
-                "--disable-backgrounding-occluded-windows",
-                "--disable-renderer-backgrounding",
-                "--disable-component-update",
-                "--disable-default-apps",
-                "--disable-extensions",
-                "--disable-sync",
-                "--disable-dev-shm-usage",
-                "--disable-hang-monitor",
-                "--disable-popup-blocking",
-                "--disable-prompt-on-repost",
-                "--metrics-recording-only",
-                "--password-store=basic",
-                "--use-mock-keychain",
-                "--force-color-profile=srgb",
-                "--disable-features=Translate,MediaRouter,OptimizationHints,HttpsUpgrades," ++
-                    "AcceptCHFrame,PaintHolding,ThirdPartyStoragePartitioning",
-                "about:blank",
-            },
+            .argv = try argv_of(arena, program, headed, &flags),
             .stdin = .ignore,
             .stdout = .ignore,
             .stderr = .ignore,
@@ -213,6 +217,62 @@ fn address_of(
     }
 
     return error.BrowserDidNotStart;
+}
+
+/// How the browser is started. A window to watch on a Mac is opened by `open`, as a person's
+/// click would: a browser started straight from a terminal stays behind the window in front,
+/// where nobody sees it. `-W` keeps `open` until the browser ends, so it is the child here.
+fn argv_of(
+    arena: std.mem.Allocator,
+    program: []const u8,
+    headed: bool,
+    flags: []const []const u8,
+) ![]const []const u8 {
+    std.debug.assert(program.len > 0);
+
+    const bundle_end = std.mem.indexOf(u8, program, ".app/");
+
+    if (builtin.os.tag != .macos or !headed or bundle_end == null) {
+        return std.mem.concat(arena, []const u8, &.{ &.{program}, flags });
+    }
+
+    const bundle = program[0 .. bundle_end.? + ".app".len];
+
+    return std.mem.concat(arena, []const u8, &.{
+        &.{ "open", "-n", "-W", "-a", bundle, "--args" },
+        flags,
+    });
+}
+
+test "a window to watch on a Mac is opened as a person would open it" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    const watched = try argv_of(arena, chrome, true, &.{"--no-first-run"});
+    const hidden = try argv_of(arena, chrome, false, &.{"--no-first-run"});
+
+    try std.testing.expectEqualStrings(chrome, hidden[0]);
+
+    if (builtin.os.tag == .macos) {
+        try std.testing.expectEqualStrings("open", watched[0]);
+        try std.testing.expectEqualStrings("/Applications/Google Chrome.app", watched[4]);
+        try std.testing.expectEqualStrings("--no-first-run", watched[6]);
+    }
+}
+
+/// A window to watch offers nothing over the page: no offer to translate it.
+fn quiet_profile(io: std.Io, arena: std.mem.Allocator, profile: []const u8) !void {
+    std.debug.assert(profile.len > 0);
+
+    const dir = try std.fs.path.join(arena, &.{ profile, "Default" });
+    const cwd = std.Io.Dir.cwd();
+
+    try cwd.createDirPath(io, dir);
+    try cwd.writeFile(io, .{
+        .sub_path = try std.fs.path.join(arena, &.{ dir, "Preferences" }),
+        .data = "{\"translate\":{\"enabled\":false}}",
+    });
 }
 
 fn discard(io: std.Io, profile: []const u8) void {

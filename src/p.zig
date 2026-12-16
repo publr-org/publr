@@ -48,6 +48,7 @@ pub const signing_key = if (host) @import("server/signing_key.zig") else void;
 pub const database = if (host) @import("server/database.zig") else void;
 pub const bundle = if (host) @import("server/bundle.zig") else void;
 pub const site_check = if (host) @import("server/site_check.zig") else void;
+pub const test_copy = if (host) @import("server/test_copy.zig") else void;
 pub const site_check_asked = if (host) @import("server/site_check/asked.zig") else void;
 pub const merge_manifests = if (host) @import("server/merge/manifests.zig") else void;
 pub const site_fits = if (host) @import("server/site_fits.zig") else void;

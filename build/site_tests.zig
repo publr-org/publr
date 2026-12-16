@@ -9,8 +9,66 @@ pub fn add(
 ) void {
     std.debug.assert(builder.root.sub_path.len == 0);
 
+    const module = runner_module(builder, "src/site_tests.zig", target, optimize);
+
+    const exe = builder.addExecutable(.{
+        .name = "publr-site-tests",
+        .root_module = module,
+    });
+    const step = builder.step("site-tests", "Build the site test runner on its own");
+
+    step.dependOn(&builder.addInstallArtifact(exe, .{}).step);
+
+    const tests = builder.addTest(.{
+        .root_module = module,
+    });
+
+    builder.step("test-site-tests", "Check the site test runner").dependOn(
+        &builder.addRunArtifact(tests).step,
+    );
+}
+
+/// The runner on its own test pages in a real browser, and the walkthrough of a run walked by
+/// it: skipped, and said, where there is no browser.
+pub fn add_browser_check(
+    builder: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.Optimize,
+) *std.Build.Step {
+    std.debug.assert(builder.root.sub_path.len == 0);
+
+    const module = runner_module(builder, "src/site_tests/check.zig", target, optimize);
+
+    const exe = builder.addExecutable(.{
+        .name = "publr-site-tests-check",
+        .root_module = module,
+    });
+    const run = builder.addRunArtifact(exe);
+
+    run.addDirectoryArg(builder.path("fixtures/site_tests"));
+    _ = run.addOutputDirectoryArg("results");
+    // A browser and the pages it is shown are not inputs the cache can see.
+    run.has_side_effects = true;
+
+    const step = builder.step(
+        "test-site-tests-browser",
+        "The site test runner on its own pages in a browser, and its walkthrough",
+    );
+
+    step.dependOn(&run.step);
+
+    return step;
+}
+
+/// The runner's code, from `root`, with the JavaScript engine and the parser it reads tests with.
+fn runner_module(
+    builder: *std.Build,
+    root: []const u8,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.Optimize,
+) *std.Build.Module {
     const module = builder.createModule(.{
-        .root_source_file = builder.path("src/site_tests.zig"),
+        .root_source_file = builder.path(root),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
@@ -29,19 +87,5 @@ pub fn add(
         .optimize = optimize,
     }));
 
-    const exe = builder.addExecutable(.{
-        .name = "publr-site-tests",
-        .root_module = module,
-    });
-    const step = builder.step("site-tests", "Build the site test runner on its own");
-
-    step.dependOn(&builder.addInstallArtifact(exe, .{}).step);
-
-    const tests = builder.addTest(.{
-        .root_module = module,
-    });
-
-    builder.step("test-site-tests", "Check the site test runner").dependOn(
-        &builder.addRunArtifact(tests).step,
-    );
+    return module;
 }

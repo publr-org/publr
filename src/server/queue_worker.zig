@@ -51,6 +51,7 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
         .warnings = no_warnings,
     };
     project.on_copy = @import("project.zig").copy_of_environment();
+    project.test_copy = @import("project.zig").test_copy_of_environment();
 
     var clock: queued_jobs.Clock = .{};
     var loaded = try store.sandboxed_plugins.stamp(&application.connection);

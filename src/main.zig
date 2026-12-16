@@ -143,6 +143,19 @@ fn has_flag(args: []const []const u8, flag: []const u8) bool {
     return false;
 }
 
+/// `publr test` words that need no copy of the site: another address, the last run, the help.
+fn asks_no_copy(args: []const []const u8) bool {
+    std.debug.assert(args.len <= args_max);
+
+    for ([_][]const u8{ "--url", "--last", "--help", "-h" }) |flag| {
+        if (has_flag(args, flag)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /// The command as the plugins' pre-command hooks leave it.
 fn before_command(
     init: std.process.Init,
@@ -342,10 +355,23 @@ fn tool(
         }
 
         if (bare.len > 0 and std.mem.eql(u8, bare[0], "test")) {
-            const serving = try core.operator.find(init.io, init.arena.allocator(), db_path);
-            const here = if (serving) |session| session.url else "";
+            // A site's tests run against a copy of it made for the run, never the site:
+            // they buy, sign in and send email.
+            if (!asks_no_copy(bare[1..]) and server.exists(init.io, db_path)) {
+                var copy = core.test_copy.start(init, db_path) catch |err| {
+                    report.err("publr test: a copy of the site to test did not start: {t}", .{err});
+                    return 2;
+                };
+                defer copy.stop();
+                var helpers = core.test_copy.helpers_of(&copy);
 
-            return try core.site_tests.run(init, out, bare[1..], here);
+                return try core.site_tests.run(init, out, bare[1..], copy.url(), .{
+                    .context = &helpers,
+                    .answer = core.test_copy.answer,
+                });
+            }
+
+            return try core.site_tests.run(init, out, bare[1..], "", null);
         }
 
         if (bare.len > 1 and std.mem.eql(u8, bare[0], "site") and

@@ -64,6 +64,13 @@
   details.why summary { cursor: pointer; color: var(--soft); } details.why[open] summary { margin-bottom: 6px; }
   .bad .mark { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
   .none { color: var(--soft); text-align: center; max-width: 40ch; }
+  .why.note { background: var(--side); }
+  .told { align-self: start; width: min(100%, 720px); max-height: 100%; overflow-y: auto; padding: 24px; border-radius: 8px; background: var(--page); box-shadow: 0 1px 2px #0002; display: grid; gap: 12px; }
+  .told h2 { font-size: 16px; font-weight: 600; } .told h3 { font-size: 13px; font-weight: 600; padding-top: 8px; } .told p { color: var(--soft); }
+  .told .ask { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .told .ask button { height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--side); white-space: nowrap; }
+  .told .ask button:hover { background: var(--on); }
+  .told pre { margin: 0; padding: 12px 16px; border-radius: 6px; background: var(--side); font: 12px/1.6 ui-monospace, "JetBrains Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .code { margin: 0; padding: 12px 16px; background: var(--page); border-top: 1px solid var(--line); font: 12px/1.6 ui-monospace, "JetBrains Mono", Menlo, monospace; overflow-x: auto; max-height: 30cqh; }
   .code:empty { display: none; }
   .code .where { color: var(--soft); } .code .now { background: var(--on); } .code div { white-space: pre; }
@@ -100,6 +107,40 @@
   // Two sites compared page by page, not tests: each step is one difference, with its place in
   // both pictures.
   const sides = run.compare;
+  // Before the pages of an update, what the checks found: each check a test, each finding a step.
+  const checks = run.checks;
+  const checkTests = (() => {
+    if (!checks) return [];
+    const before = checks.against ? `Publr ${checks.against}` : "the Publr it runs";
+    const named = (one) => `${one.where}${one.file ? ` (${one.file})` : ""}`;
+    const findings = (seen) => [
+      ...seen.problems.map((one) => ({ words: named(one), status: "failed", why: one.why })),
+      ...(seen.more ? [{ words: `And ${seen.more} more`, status: "failed" }] : []),
+      ...seen.already.map((one) => ({ words: `${named(one)}, broken on ${before} too`, status: "skipped", why: one.why, note: true })),
+    ];
+    const statusOf = (seen, steps) => (!seen.ok ? "failed" : steps.some((one) => one.status === "changed") ? "changed" : "passed");
+    const fits = checks.fits;
+    const used = [
+      ...findings(fits),
+      ...fits.leaving.map((one) => ({ words: `${one.where}${one.line ? `:${one.line}` : ""} uses ${one.uses || "what goes"}`, status: "changed", why: `${one.why ? `${one.why} ` : ""}Removed on ${one.removed_on}.${one.instead ? ` Write ${one.instead} instead.` : ""}`, note: true })),
+    ];
+    if (!used.length) used.push({ words: `Publr ${checks.publr} has everything the site uses`, status: "passed" });
+    const tests = [{ title: "What the site uses", check: "fits", status: statusOf(fits, used), steps: used, ms: 0 }];
+    const copy = checks.copy;
+    if (!copy) tests.push({ title: "A copy of the site, opened", check: "copy", status: "skipped", steps: [], ms: 0, empty: "Not looked at: the first check stopped the move." });
+    else {
+      // A copy that did not open ran nothing: its problems say why.
+      const ran = copy.plugins_checked + copy.pages_checked > 0;
+      const opened = [
+        ...(ran ? [{ words: `Opened by Publr ${checks.publr}: ${copy.plugins_checked} plugins ran, ${copy.pages_checked} pages and islands drawn`, status: "passed" }] : []),
+        ...copy.plugins.map((one) => ({ words: `${one.name} moves from ${one.from} to ${one.to}`, status: "changed", why: one.asks.length ? `It asks, and waits for you: ${one.asks.join(", ")}` : undefined, note: true })),
+        ...findings(copy),
+      ];
+      tests.push({ title: "A copy of the site, opened", check: "copy", status: statusOf(copy, opened), steps: opened, ms: 0 });
+    }
+    for (const one of tests) one.file = "Checks";
+    return tests;
+  })();
   const time = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
   const make = (tag, name, text) => Object.assign(document.createElement(tag), { className: name ?? "", textContent: text ?? "" });
   // Every step in the order it ran, with how deep it is and which it belongs to.
@@ -157,7 +198,7 @@
     state.setAttribute("aria-label", said[item.status] ?? "Passed");
     const text = make("span", "words", words);
     if (item.tries > 1) text.append(make("span", "tries", ` (${item.tries} tries)`));
-    button.append(state, text, make("span", "ms", item.status === "skipped" || (sides && !item.steps) ? "" : time(item.ms)));
+    button.append(state, text, make("span", "ms", item.status === "skipped" || item.check || (sides && !item.steps) ? "" : time(item.ms)));
     button.setAttribute("aria-current", String(now));
     button.onclick = act;
     return button;
@@ -183,7 +224,7 @@
       const inner = step.steps?.some((one) => one.status === "failed");
       if (step.why && !inner) steps.append(...whyOf(step, earlierOf(now, step)));
     });
-    if (now && all.length === 0) steps.append(make("p", "none", now.status === "skipped" ? "This test was skipped." : "This test took no steps."));
+    if (now && all.length === 0) steps.append(make("p", "none", now.empty ?? (now.status === "skipped" ? "This test was skipped." : "This test took no steps.")));
     steps.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
     show(all, all[at]?.step);
     history.replaceState(null, "", `#${test + 1}/${at + 1}`);
@@ -206,7 +247,7 @@
       const all = make("details", "why");
       all.append(make("summary", "", "What was expected, in full"), step.why);
       shown.push(list, all);
-    } else shown.push(make("p", "why", step.why));
+    } else shown.push(make("p", step.note ? "why note" : "why", step.why));
     return shown;
   };
 
@@ -255,12 +296,47 @@
   };
   addEventListener("resize", fit);
 
+  // What a check found, and the work it leaves for an agent, ready to copy.
+  const told = (one) => {
+    const panel = make("div", "told");
+    const to = `Publr ${checks.publr}`;
+    panel.append(make("h2", "", checks.ok ? `This site can move to ${to}` : `This site can't move yet to ${to}`));
+    panel.append(make("p", "", one.check === "fits" ? `First, at once and with nothing run: what the site's files and plugins use against what ${to} has.` : `Then a copy of the site, opened by ${to}: every plugin started and every page and island drawn. The site itself is only read.`));
+    if (checks.prompt) {
+      const ask = make("div", "ask");
+      const text = make("pre", "", checks.prompt);
+      const button = make("button", "", "Copy prompt");
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(checks.prompt);
+        } catch {
+          getSelection().selectAllChildren(text);
+          document.execCommand("copy");
+        }
+        button.textContent = "Copied";
+        setTimeout(() => (button.textContent = "Copy prompt"), 1500);
+      };
+      ask.append(make("h3", "", "The work for your agent"), button);
+      panel.append(ask, text);
+    } else panel.append(make("p", "", checks.ok ? "Nothing stops the move." : ""));
+    return panel;
+  };
   const show = (all, step) => {
     // A step with no page of its own is shown on the page it was read from.
     const own = step?.picture ? step : flat(step?.steps).map((one) => one.step).findLast((one) => one.picture);
     const pictured = own ?? all.slice(0, at).map((one) => one.step).findLast((one) => one.picture);
     const view = $(".view");
     view.replaceChildren();
+    if (run.tests[test]?.check) {
+      view.append(told(run.tests[test]));
+      $(".modes").hidden = true;
+      $(".url").textContent = "";
+      $("#place").textContent = all.length ? `${at + 1} of ${all.length}` : "";
+      $("#back").disabled = at === 0;
+      $("#next").disabled = at >= all.length - 1;
+      $(".code").replaceChildren();
+      return;
+    }
     const failed = step?.status === "failed";
     const earlier = step?.picture ? earlierOf(run.tests[test], step) : null;
     const look = sides && earlier ? "pair" : earlier ? mode ?? (failed ? "pair" : "now") : "now";
@@ -389,13 +465,19 @@
     const order = ["failed", "changed", "passed"];
     run.tests.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
     for (const one of run.tests) one.file = { failed: "Broken", changed: "Changed", passed: "The same" }[one.status];
+    if (checks) document.title = $("h1").textContent = "Can it update";
   }
-  const parts = sides ? [`${count("passed")} the same`, `${count("changed")} changed`, `${count("failed")} broken`, ...(sides.left ? [`${sides.left} not looked at`] : [])] : [`${count("passed")} passed`, `${count("failed")} failed`, ...(count("skipped") ? [`${count("skipped")} skipped`] : []), time(run.tests.reduce((sum, one) => sum + one.ms, 0))];
+  const pages = run.tests.length;
+  run.tests.unshift(...checkTests);
+  const counted = (status) => run.tests.filter((one) => !one.check && one.status === status).length;
+  const outcome = checks ? [checks.ok ? "Nothing stops the move" : "Something stops the move"] : [];
+  const parts = checks && !pages ? outcome : sides ? [...outcome, `${counted("passed")} the same`, `${counted("changed")} changed`, `${counted("failed")} broken`, ...(sides.left ? [`${sides.left} not looked at`] : [])] : [`${count("passed")} passed`, `${count("failed")} failed`, ...(count("skipped") ? [`${count("skipped")} skipped`] : []), time(run.tests.reduce((sum, one) => sum + one.ms, 0))];
   $(".sum").textContent = parts.join(" · ");
   $(".site").textContent = `${sides ? `${sides.before} and ${sides.after}` : run.site} · ${new Date(run.at).toLocaleString()}`;
   play(false);
   const asked = /^#(\d+)\/(\d+)$/.exec(location.hash);
-  const failed = run.tests.findIndex((one) => one.status === "failed");
+  // What needs a look first: what failed, else the first page.
+  const failed = [run.tests.findIndex((one) => one.status === "failed"), run.tests.findIndex((one) => !one.check)].find((index) => index >= 0) ?? 0;
   if (asked) go(asked[1] - 1, asked[2] - 1);
   else go(Math.max(0, failed), run.tests.length ? first(Math.max(0, failed)) : 0);
 </script>

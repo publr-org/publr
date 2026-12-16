@@ -230,6 +230,11 @@ fn escaped(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}![]cons
 pub fn deliver(ctx: *sdk.Ctx, given: Message) sdk.Error!?[]const u8 {
     std.debug.assert(given.channel.len > 0 and given.channel.len <= channel_len_max);
 
+    // A copy made for a site's tests sends nothing: every message waits there for the test.
+    if (ctx.test_copy) {
+        return try delivery.keep_for_test(ctx, given);
+    }
+
     // A copy of the site mails its staff alone.
     if (ctx.on_copy and !try delivery.staff_address(ctx, given.channel, given.to)) {
         std.log.info("messaging: a copy of the site keeps back a message to a customer", .{});

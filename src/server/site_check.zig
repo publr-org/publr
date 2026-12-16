@@ -106,9 +106,19 @@ pub fn run(
         return 2;
     }
 
-    const answer = try checked(init, db_path, flags);
+    const found = try checked(init, db_path, flags);
+    var answer = found.answer;
 
-    defer if (answer.pages) |pages| if (pages.report.len > 0) report_page.open(init, pages.report);
+    if (flags.report) {
+        answer.report = try page_of(init, db_path, found);
+
+        if (answer.pages) |*pages| {
+            pages.report = answer.report;
+        }
+    }
+
+    // With `--json` whoever asked opens it: it may ask more than once.
+    defer if (!flags.json and answer.report.len > 0) report_page.open(init, answer.report);
 
     if (flags.json) {
         // JSON at the edge: what `--json` prints.
@@ -155,33 +165,117 @@ fn flags_of(args: []const []const u8) ?Flags {
     return flags;
 }
 
+/// What each check found: the report's page shows them one after the other.
+const Found = struct {
+    /// The whole answer.
+    answer: check.Report,
+    /// The first check alone: what the site uses against what this release has.
+    fits: check.Report,
+    /// The second: the copy opened, before its pages were compared; null when the first
+    /// stopped the move.
+    copy: ?check.Report = null,
+    /// Every page on both releases, when they were looked at.
+    pages: ?compare.Answer = null,
+};
+
 /// What the site's files name against what this release has, at once; only a site it has
 /// everything for is worth a copy.
-fn checked(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !check.Report {
+fn checked(init: std.process.Init, db_path: [:0]const u8, flags: Flags) !Found {
     std.debug.assert(db_path.len > 0);
 
     const arena = init.arena.allocator();
     const own = try std.fs.path.join(arena, &.{ flags.with, move.apps });
     const prepared = flags.with.len > 0 and server.exists(init.io, own);
     const fits = try site_fits.look(init, db_path, if (prepared) own else "apps");
+    var first: check.Report = .{
+        .publr = version,
+        .ok = true,
+        .problems = &.{},
+    };
 
     if (!fits.ok) {
-        const answer = try check.compared(arena, .{
+        first = try check.compared(arena, .{
             .publr = version,
             .problems = try site_fits.problems(arena, fits),
             .more = fits.more,
         }, try earlier_fits(init, db_path, flags.against));
+    }
 
-        if (!answer.ok) {
-            return answer;
+    first.leaving = fits.leaving;
+
+    if (!first.ok) {
+        return .{
+            .answer = first,
+            .fits = first,
+        };
+    }
+
+    var found = try checked_copy(init, db_path, flags, fits.broken, first);
+
+    found.answer.leaving = fits.leaving;
+
+    return found;
+}
+
+/// The page of `--report`: what each check found, then every page on both releases when they
+/// were looked at. Beside the pictures of the pages; answers its whole path.
+fn page_of(init: std.process.Init, db_path: [:0]const u8, found: Found) ![]const u8 {
+    std.debug.assert(db_path.len > 0);
+
+    const arena = init.arena.allocator();
+    const answer = found.answer;
+    const site = try gate.backup.Site.of(init.io, arena, db_path, null);
+    const dir = try std.fs.path.join(arena, &.{ site.data_dir, "updates", "compared", "pages" });
+    const Seen = struct {
+        ok: bool,
+        problems: []const check.Problem,
+        already: []const check.Problem,
+        more: u32,
+        plugins: []const check.Moved = &.{},
+        plugins_checked: u32 = 0,
+        pages_checked: u32 = 0,
+    };
+    const copy: ?Seen = if (found.copy) |opened_copy| .{
+        .ok = opened_copy.ok,
+        .problems = opened_copy.problems,
+        .already = opened_copy.already,
+        .more = opened_copy.more,
+        .plugins = opened_copy.plugins,
+        .plugins_checked = opened_copy.plugins_checked,
+        .pages_checked = opened_copy.pages_checked,
+    } else null;
+    // JSON at the edge: what the report's page reads.
+    const checks = try std.json.Stringify.valueAlloc(arena, .{
+        .publr = answer.publr,
+        .against = answer.against,
+        .ok = answer.ok,
+        .prompt = answer.prompt,
+        .fits = .{
+            .ok = found.fits.ok,
+            .problems = found.fits.problems,
+            .already = found.fits.already,
+            .more = found.fits.more,
+            .leaving = found.fits.leaving,
+        },
+        .copy = copy,
+    }, .{});
+
+    if (found.pages) |pages| {
+        if (pages.sides) |sides| {
+            return report_page.write(init, dir, sides.after, pages.reports, &.{}, sides, checks);
         }
     }
 
-    var answer = try checked_copy(init, db_path, flags, fits.broken);
+    // Pictures of an earlier look are not this one's.
+    try std.Io.Dir.cwd().deleteTree(init.io, dir);
 
-    answer.leaving = fits.leaving;
-
-    return answer;
+    return report_page.write(init, dir, answer.publr, &.{}, &.{}, .{
+        .before = if (answer.against.len > 0)
+            try std.fmt.allocPrint(arena, "Publr {s}", .{answer.against})
+        else
+            "The Publr it runs",
+        .after = "Publr " ++ version,
+    }, checks);
 }
 
 /// What the release the site runs lacks of it already: a name no release had stops nothing.
@@ -245,7 +339,9 @@ fn checked_copy(
     db_path: [:0]const u8,
     flags: Flags,
     broken: []const model.site_fits.Item,
-) !check.Report {
+    /// What the first check found.
+    first: check.Report,
+) !Found {
     std.debug.assert(db_path.len > 0);
 
     const arena = init.arena.allocator();
@@ -265,7 +361,7 @@ fn checked_copy(
         std.log.warn("removing the copy {s}: {t}", .{ root, err });
     };
 
-    try copy(site, arena, db_path, root);
+    try copy_site(site, arena, db_path, root);
 
     const here: Copy = .{
         .init = init,
@@ -309,35 +405,84 @@ fn checked_copy(
     }
 
     var answer = try check.compared(arena, found, before);
+    const copied = answer;
+    var pages_found: ?compare.Answer = null;
 
     if (flags.prepare) {
         try keep_plugins(here, db_path, answer);
     }
 
-    // What does not open is said already; only a site that does is worth looking at.
-    if (flags.pages and answer.ok) {
-        const pages = try side_by_side(prepared, site, db_path, flags, binary, updates);
-        const worse = try arena.alloc(check.Problem, pages.problems.len);
+    // What does not open is said already; only a site that does is worth looking at. Its own
+    // tests run on both releases whenever the release it runs is named and it has some.
+    const tests = if (flags.against.len > 0) try tests_folder(init, site) else "";
 
-        for (pages.problems, worse) |one, *problem| {
-            problem.* = .{
-                .kind = .page,
-                .where = one.path,
-                .why = one.why,
-            };
+    if ((flags.pages or tests.len > 0) and flags.against.len > 0 and answer.ok) {
+        const compared = try side_by_side(prepared, site, db_path, flags, binary, updates, tests);
+        var worse: std.ArrayList(check.Problem) = .empty;
+        var already: std.ArrayList(check.Problem) = .empty;
+
+        if (compared.pages) |pages| {
+            for (pages.problems) |one| {
+                try worse.append(arena, .{
+                    .kind = .page,
+                    .where = one.path,
+                    .why = one.why,
+                });
+            }
         }
 
-        answer = try check.compared(arena, try check.with(arena, found, worse), before);
-        answer.pages = .{
-            .same = pages.same,
-            .changed = pages.changed,
-            .broken = pages.broken,
-            .left = pages.left,
-            .report = pages.page,
-        };
+        if (compared.tests) |ran| {
+            for (ran.failing) |one| {
+                try worse.append(arena, .{
+                    .kind = .@"test",
+                    .where = one.title,
+                    .why = one.why,
+                });
+            }
+
+            for (ran.broken) |one| {
+                try already.append(arena, .{
+                    .kind = .@"test",
+                    .where = one.title,
+                    .why = one.why,
+                });
+            }
+        }
+
+        answer = try check.compared(arena, try check.with(arena, found, worse.items), before);
+        answer.already = try std.mem.concat(arena, check.Problem, &.{
+            answer.already,
+            already.items,
+        });
+
+        if (compared.pages) |pages| {
+            answer.pages = .{
+                .same = pages.same,
+                .changed = pages.changed,
+                .broken = pages.broken,
+                .left = pages.left,
+                .report = pages.page,
+            };
+            pages_found = pages;
+        }
+
+        if (compared.tests) |ran| {
+            answer.tests = .{
+                .passed = ran.passed,
+                .failing = @intCast(ran.failing.len),
+                .broken = @intCast(ran.broken.len),
+                .fixed = ran.fixed,
+                .not_run = ran.not_run,
+            };
+        }
     }
 
-    return answer;
+    return .{
+        .answer = answer,
+        .fits = first,
+        .copy = copied,
+        .pages = pages_found,
+    };
 }
 
 /// Every page of the site on the release it runs and on this one. `here` is the copy this one
@@ -349,7 +494,9 @@ fn side_by_side(
     flags: Flags,
     binary: []const u8,
     updates: []const u8,
-) !compare.Answer {
+    /// The site's tests folder, run on both; empty for none.
+    tests: []const u8,
+) !pages_compared.Compared {
     std.debug.assert(flags.against.len > 0);
 
     const arena = here.init.arena.allocator();
@@ -362,12 +509,14 @@ fn side_by_side(
     defer cwd.deleteTree(io, root) catch |err| {
         std.log.warn("removing the copy {s}: {t}", .{ root, err });
     };
-    try copy(site, arena, db_path, root);
+    try copy_site(site, arena, db_path, root);
 
     const named = try here.process(&.{ flags.against, "--version" });
     const release = if (named) |said| earlier_release.release_of(said.stdout) else null;
     const databases = [_][]const u8{ root, "data", site.database };
     const against = try cwd.realPathFileAlloc(io, flags.against, arena);
+    // Copies the site's tests run on keep what they send for the tests to read.
+    const copy_kind = if (tests.len > 0) @import("project.zig").test_copy_name else "check";
 
     return pages_compared.run(here.init, .{
         .binary = against,
@@ -377,17 +526,22 @@ fn side_by_side(
             try std.fmt.allocPrint(arena, "Publr {s}", .{number})
         else
             "The Publr it runs",
+        .copy = copy_kind,
     }, .{
         .binary = binary,
         .database = try arena.dupeSentinel(u8, here.database, 0),
         .folder = here.folder,
         .name = "Publr " ++ version,
+        .copy = copy_kind,
     }, try std.fs.path.join(arena, &.{ updates, "compared" }), .{
-        .report = flags.report,
+        .project = site.project_dir,
+        .look = flags.pages,
+        .tests = tests,
     });
 }
 
-fn copy(
+/// The site whose database is at `db_path` copied into `root`, its data and its project.
+pub fn copy_site(
     site: gate.backup.Site,
     arena: std.mem.Allocator,
     db_path: [:0]const u8,
@@ -404,7 +558,7 @@ fn copy(
 }
 
 /// Where the copy runs: its project folder, which is its data folder when the site's are one.
-fn folder_of(arena: std.mem.Allocator, io: std.Io, root: []const u8) ![]const u8 {
+pub fn folder_of(arena: std.mem.Allocator, io: std.Io, root: []const u8) ![]const u8 {
     std.debug.assert(root.len > 0);
 
     const apart = try std.fs.path.join(arena, &.{ root, "site" });
@@ -450,7 +604,7 @@ const Copy = struct {
         defer cwd.deleteTree(io, root) catch |err| {
             std.log.warn("removing the copy {s}: {t}", .{ root, err });
         };
-        try copy(site, arena, db_path, root);
+        try copy_site(site, arena, db_path, root);
 
         const databases = [_][]const u8{ root, "data", site.database };
 
@@ -713,10 +867,35 @@ fn write(out: *std.Io.Writer, answer: check.Report) !void {
         }
 
         try out.writeByte('\n');
+    }
 
-        if (pages.report.len > 0) {
-            try out.print("           both pictures of each: {s}\n", .{pages.report});
+    if (answer.tests) |tests| written: {
+        if (tests.not_run.len > 0) {
+            try out.print("tests      not run: {s}\n", .{tests.not_run});
+            break :written;
         }
+
+        try out.print("tests      {d} pass on both", .{tests.passed});
+
+        if (tests.failing > 0) {
+            try out.print("; {d} fail only on this release", .{tests.failing});
+        }
+
+        if (tests.broken > 0) {
+            try out.print("; {d} fail on both, broken already", .{tests.broken});
+        }
+
+        if (tests.fixed > 0) {
+            try out.print("; {d} pass now and failed before", .{tests.fixed});
+        }
+
+        try out.writeByte('\n');
+    }
+
+    if (answer.report.len > 0) {
+        try out.print("report     what each check found, in your browser: {s}\n", .{
+            answer.report,
+        });
     }
 
     const said = if (answer.ok) "This site can move to" else "This site can't move yet to";
@@ -798,4 +977,37 @@ test "a release that fails is quoted by its error lines, or by the end of what i
 
     try std.testing.expectEqualStrings("a column is missing", said);
     try std.testing.expectEqualStrings("panic: oh", try errors_of(arena, "panic: oh\n"));
+}
+
+/// The site's tests folder (`tests` in its project), when it holds a test file; empty when not.
+fn tests_folder(init: std.process.Init, site: gate.backup.Site) ![]const u8 {
+    std.debug.assert(site.project_dir.len > 0);
+
+    const arena = init.arena.allocator();
+    const folder = try std.fs.path.join(arena, &.{ site.project_dir, "tests" });
+    var dir = std.Io.Dir.cwd().openDir(init.io, folder, .{
+        .iterate = true,
+    }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir => return "",
+        else => return err,
+    };
+    defer dir.close(init.io);
+    var walker = try dir.walk(arena);
+    defer walker.deinit();
+
+    while (try walker.next(init.io)) |entry| {
+        const name = entry.path;
+        const test_file = std.mem.endsWith(u8, name, ".spec.ts") or
+            std.mem.endsWith(u8, name, ".spec.js") or
+            std.mem.endsWith(u8, name, ".test.ts") or
+            std.mem.endsWith(u8, name, ".test.js");
+
+        const installed = std.mem.indexOf(u8, name, "node_modules") != null;
+
+        if (entry.kind == .file and test_file and !installed) {
+            return folder;
+        }
+    }
+
+    return "";
 }

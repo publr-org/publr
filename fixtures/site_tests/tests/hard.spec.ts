@@ -164,3 +164,13 @@ test("a page that is not there says so", async ({ page }) => {
   const answer = await page.goto("/nothing-here");
   expect(answer?.status()).toBe(404);
 });
+
+test("an island filled late is read once it is there", async ({ page }) => {
+  await page.goto("/?island");
+  expect(await page.locator("#filled").innerText()).toBe("Filled by the island");
+});
+
+test("what a call changes is read once the call is answered", async ({ page }) => {
+  await page.getByRole("button", { name: "Order" }).click();
+  expect(await page.locator("#filled").innerText()).toBe("Ordered");
+});

@@ -444,6 +444,26 @@ test "an installed messaging provider sends what core hands it; with none, nothi
 
     try std.testing.expectEqualStrings("postcard to ada@example.com", id.?);
 
+    // A copy made for a site's tests hands it to no provider: it is kept for the test to read.
+    var testing_copy = scenario.ctx(.system);
+
+    testing_copy.on_copy = true;
+    testing_copy.test_copy = true;
+
+    const delivery = @import("../../sdk/messaging/delivery.zig");
+    const store = @import("../../store.zig");
+    const kept = (try messaging.deliver(&testing_copy, email)).?;
+    const row = (try store.internal_records.get(
+        testing_copy.db,
+        testing_copy.arena,
+        delivery.kept_scope,
+        kept,
+    )).?;
+
+    try std.testing.expect(!std.mem.startsWith(u8, kept, "postcard"));
+    try std.testing.expect(std.mem.indexOf(u8, row.document, "\"subject\":\"Hello\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, row.document, "\"to\":\"ada@example.com\"") != null);
+
     // A channel it does not cover, or files it cannot send: nobody hears it.
     var sms = email;
     sms.channel = "sms";

@@ -517,6 +517,7 @@ fn split_hosts(
         .admin = project.admin_origin,
     });
     project.on_copy = @import("project.zig").copy_of_environment();
+    project.test_copy = @import("project.zig").test_copy_of_environment();
 
     std.debug.assert(project.split());
 }

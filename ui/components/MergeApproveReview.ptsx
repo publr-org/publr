@@ -14,6 +14,7 @@ import { Callout } from "@publr/ui/Callout.ptsx";
 import { MergeApprovePreview } from "./MergeApprovePreview.ptsx";
 import { MergeApproveChanges } from "./MergeApproveChanges.ptsx";
 import { MergeApproveDeploy } from "./MergeApproveDeploy.ptsx";
+import { MergeApproveTests } from "./MergeApproveTests.ptsx";
 import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
 import { DropdownMenuCheckboxItem } from "@publr/ui/DropdownMenuCheckboxItem.ptsx";
 import { DropdownMenuContent } from "@publr/ui/DropdownMenuContent.ptsx";
@@ -53,6 +54,21 @@ export type MergeApproveReviewProps = {
   first_href: string;
   next_href: string;
   tab_counts: { site: number; content: number; structure: number; code: number };
+  /** The branch's last `publr test`, carried up by `publr push` from the folder's
+   * `test-results/last.json`: run on the agent's computer, never again here. */
+  tests_ran: boolean;
+  /** When it ran, `YYYY-MM-DD HH:MM`, UTC. */
+  tests_when: string;
+  tests_passed: number;
+  tests_failed: number;
+  tests_skipped: number;
+  tests_failures: Array<{ title: string; where: string; message: string }>;
+  tests_failures_more: number;
+  /** The run listed what no test reached. */
+  tests_untested_known: boolean;
+  /** `operation`, `island` or `role`, its name, and where an operation is asked for. */
+  tests_untested: Array<{ kind: string; name: string; where: string }>;
+  tests_untested_more: number;
   timeline: Array<{
     kind: string;
     who: string;
@@ -532,6 +548,16 @@ export function MergeApproveReview({
   first_href,
   next_href,
   tab_counts,
+  tests_ran,
+  tests_when,
+  tests_passed,
+  tests_failed,
+  tests_skipped,
+  tests_failures,
+  tests_failures_more,
+  tests_untested_known,
+  tests_untested,
+  tests_untested_more,
   timeline,
   entries,
 }: MergeApproveReviewProps) {
@@ -696,6 +722,19 @@ export function MergeApproveReview({
           </Callout>
         </div>
       )}
+      <MergeApproveTests
+        made_by={made_by}
+        ran={tests_ran}
+        when={tests_when}
+        passed={tests_passed}
+        failed={tests_failed}
+        skipped={tests_skipped}
+        failures={tests_failures}
+        failures_more={tests_failures_more}
+        untested_known={tests_untested_known}
+        untested={tests_untested}
+        untested_more={tests_untested_more}
+      />
       {state.tab === "preview" ? (
         <MergeApprovePreview
           title={title}

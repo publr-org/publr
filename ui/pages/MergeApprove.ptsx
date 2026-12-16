@@ -49,6 +49,21 @@ export type MergeApproveProps = {
   next_href: string;
   /** How many changes each tab holds, every page's together. */
   tab_counts: { site: number; content: number; structure: number; code: number };
+  /** The branch's last `publr test`, carried up by `publr push` from the folder's
+   * `test-results/last.json`: run on the agent's computer, never again here. */
+  tests_ran: boolean;
+  /** When it ran, `YYYY-MM-DD HH:MM`, UTC. */
+  tests_when: string;
+  tests_passed: number;
+  tests_failed: number;
+  tests_skipped: number;
+  tests_failures: Array<{ title: string; where: string; message: string }>;
+  tests_failures_more: number;
+  /** The run listed what no test reached. */
+  tests_untested_known: boolean;
+  /** `operation`, `island` or `role`, its name, and where an operation is asked for. */
+  tests_untested: Array<{ kind: string; name: string; where: string }>;
+  tests_untested_more: number;
   /** What happened on the branch, oldest first. */
   timeline: Array<{
     /** `made` (the branch), `work` (a run of writes) or `review` (a verdict). */
@@ -146,6 +161,16 @@ export function MergeApprove(props: MergeApproveProps) {
         first_href={props.first_href}
         next_href={props.next_href}
         tab_counts={props.tab_counts}
+        tests_ran={props.tests_ran}
+        tests_when={props.tests_when}
+        tests_passed={props.tests_passed}
+        tests_failed={props.tests_failed}
+        tests_skipped={props.tests_skipped}
+        tests_failures={props.tests_failures}
+        tests_failures_more={props.tests_failures_more}
+        tests_untested_known={props.tests_untested_known}
+        tests_untested={props.tests_untested}
+        tests_untested_more={props.tests_untested_more}
         timeline={props.timeline}
         entries={props.entries}
       />

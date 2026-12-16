@@ -744,6 +744,7 @@ pub fn context(project: *const Project, arena: std.mem.Allocator, caller: Caller
     ctx.outside = project.outside;
     ctx.on_copy = project.on_copy;
     ctx.test_clock = project.test_clock();
+    ctx.test_copy = project.test_copy;
 
     return ctx;
 }

@@ -6,6 +6,10 @@
 //! bytes that part already has, and `&more=1` on every part but the last. Another offset is
 //! refused, 409 `{ error: "Offset", bytes }`, so the client sends again from there; a part
 //! that fails partway leaves what arrived. Only the last part of `site` makes the branch.
+//!
+//! `&part=tests`, once the branch is made: the folder's last `publr test` run
+//! (`test-results/last.json`), kept for its review as made on the agent's computer
+//! (`tests_run.zig`); never run again here.
 const std = @import("std");
 const route = @import("../../sdk/plugin/route.zig");
 const role = @import("../../model/role.zig");
@@ -15,6 +19,7 @@ const host_of = @import("../../sdk/plugin/context.zig").host_of;
 const actions = @import("actions.zig");
 const place = @import("place.zig");
 const state = @import("state.zig");
+const tests_run = @import("tests_run.zig");
 const Host = @import("host.zig").Host;
 
 const web = route;
@@ -33,6 +38,8 @@ const Upload = struct {
     buffer: [write_buffer_bytes]u8,
     received: u64,
     site: bool,
+    /// The folder's last test run, for the branch made already.
+    tests: bool,
     /// Sent in parts (`offset` or `more` given): kept on a failure, so the client goes on.
     parted: bool,
     /// Parts follow this one: answered with the bytes so far, nothing made yet.
@@ -74,11 +81,12 @@ fn part_path(
     std.debug.assert(name.len > 0);
     std.debug.assert(part.len > 0);
 
-    return std.fmt.allocPrint(arena, "{s}/{s}/{s}-{s}.site.tar.gz", .{
+    return std.fmt.allocPrint(arena, "{s}/{s}/{s}-{s}{s}", .{
         host.data(),
         uploads_dir,
         name,
         part,
+        if (std.mem.eql(u8, part, "tests")) ".json" else ".site.tar.gz",
     });
 }
 
@@ -93,7 +101,8 @@ fn open(
     const caller = host_of(asking).inner.caller;
     const name = request.query_param(ctx.arena(), "name") orelse "";
     const part = request.query_param(ctx.arena(), "part") orelse "";
-    const known = std.mem.eql(u8, part, "site") or std.mem.eql(u8, part, "base");
+    const known = std.mem.eql(u8, part, "site") or std.mem.eql(u8, part, "base") or
+        std.mem.eql(u8, part, "tests");
     const reads_only = caller.scope() == .read;
 
     if (!caller.holds(role.admin) or reads_only) {
@@ -147,6 +156,7 @@ fn open(
     upload.parted = offset_text != null or more;
     upload.more = more;
     upload.site = std.mem.eql(u8, part, "site");
+    upload.tests = std.mem.eql(u8, part, "tests");
     upload.name_len = @intCast(name.len);
     @memcpy(upload.name_buffer[0..name.len], name);
     const maker = switch (caller) {
@@ -182,7 +192,9 @@ fn write(held: *anyopaque, bytes: []const u8) anyerror!void {
 
     std.debug.assert(bytes.len > 0);
 
-    if (upload.received + bytes.len > bundle_bytes_max) {
+    const max: u64 = if (upload.tests) tests_run.sent_bytes_max else bundle_bytes_max;
+
+    if (upload.received + bytes.len > max) {
         return error.TooLarge;
     }
 
@@ -234,9 +246,13 @@ fn finish(held: *anyopaque, response: *web.Response, ctx: *web.Context) anyerror
         });
     }
 
+    if (upload.tests and !upload.more) {
+        return keep_tests(upload, response, ctx.arena());
+    }
+
     if (upload.more or !upload.site) {
         return response.json(.created, .{
-            .part = if (upload.site) "site" else "base",
+            .part = if (upload.site) "site" else if (upload.tests) "tests" else "base",
             .bytes = upload.received,
         });
     }
@@ -268,5 +284,42 @@ fn finish(held: *anyopaque, response: *web.Response, ctx: *web.Context) anyerror
         .name = entry.name,
         .address = entry.address,
         .review = entry.review,
+    });
+}
+
+/// The folder's last test run kept in the branch it was pushed with; the branch is made by
+/// then (`site` comes first), so a run for no branch is refused.
+fn keep_tests(upload: *Upload, response: *web.Response, arena: std.mem.Allocator) !void {
+    std.debug.assert(upload.tests and !upload.more);
+
+    defer forget(upload.host, upload.file_path());
+
+    const found = try upload.host.locate(arena, upload.name()) orelse {
+        return response.json(.not_found, .{
+            .@"error" = "NotFound",
+        });
+    };
+
+    if (found.kind != .branch or found.production) {
+        return response.json(.conflict, .{
+            .@"error" = "Conflict",
+        });
+    }
+
+    tests_run.keep(upload.host.io, found.folder, upload.file_path()) catch |err| {
+        if (err == error.OutOfMemory) {
+            return err;
+        }
+
+        std.log.warn("branches push: tests {t}", .{err});
+
+        return response.json(.unprocessable_entity, .{
+            .@"error" = @errorName(err),
+        });
+    };
+
+    try response.json(.created, .{
+        .part = "tests",
+        .bytes = upload.received,
     });
 }

@@ -31,15 +31,17 @@ pub fn write(
     reports: []const []const u8,
     files: []const []const u8,
     sides: ?Sides,
+    /// What the checks before an update found, as JSON; empty for none.
+    checks: []const u8,
 ) ![]const u8 {
-    std.debug.assert(reports.len > 0);
+    std.debug.assert(reports.len > 0 or checks.len > 0);
     std.debug.assert(dir.len > 0);
 
     const arena = init.arena.allocator();
     const cwd = std.Io.Dir.cwd();
     var said: std.Io.Writer.Allocating = .init(arena);
 
-    try write_json(&said.writer, site, reports, files, sides, init.io);
+    try write_json(&said.writer, site, reports, files, sides, checks, init.io);
 
     const at = std.mem.indexOf(u8, page_source, slot).?;
     const shared = std.mem.indexOfPos(u8, page_source, at, shared_slot).?;
@@ -78,14 +80,15 @@ pub fn without_pieces(arena: std.mem.Allocator, report: []const u8) ![]const u8 
     return std.json.Stringify.valueAlloc(arena, parsed, .{});
 }
 
-/// `{ site, at, tests, files }`: `reports` as the script wrote them, and the source of each
-/// of `files`, to show the line a step came from.
+/// `{ site, at, compare, checks, tests, files }`: `reports` as the script wrote them, `checks`
+/// as given, and the source of each of `files`, to show the line a step came from.
 pub fn write_json(
     out: *std.Io.Writer,
     site: []const u8,
     reports: []const []const u8,
     files: []const []const u8,
     sides: ?Sides,
+    checks: []const u8,
     io: std.Io,
 ) !void {
     std.debug.assert(site.len > 0);
@@ -102,6 +105,12 @@ pub fn write_json(
     try json.write(std.Io.Timestamp.now(io, .real).toMilliseconds());
     try json.objectField("compare");
     try json.write(sides);
+
+    if (checks.len > 0) {
+        try json.objectField("checks");
+        try json.print("{s}", .{checks});
+    }
+
     try json.objectField("tests");
     try json.beginArray();
 

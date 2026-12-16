@@ -1,0 +1,138 @@
+import { Publr } from "publr-jsx";
+import { Code } from "@publr/ui/Code.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type MergeApproveTestsProps = {
+  /** The device that pushed the branch, whose computer ran them; empty when a person did. */
+  made_by: string;
+  /** A run came with the branch (`publr push` carries `test-results/last.json`). */
+  ran: boolean;
+  /** When it ran, `YYYY-MM-DD HH:MM`, UTC, by that computer's clock. */
+  when: string;
+  passed: number;
+  failed: number;
+  skipped: number;
+  /** The failing tests, the first of them. */
+  failures: Array<{ title: string; where: string; message: string }>;
+  /** Failing tests past those listed. */
+  failures_more: number;
+  /** The run listed what no test reached. */
+  untested_known: boolean;
+  /** What no test reached: `operation`, `island` or `role`, its name, and where an
+   * operation is asked for. */
+  untested: Array<{ kind: string; name: string; where: string }>;
+  untested_more: number;
+};
+
+/** The branch's last `publr test`, as the agent's computer ran it: Publr does not run it
+ * again. A band under the header, opened for the failing tests and what no test reached. */
+export function MergeApproveTests({
+  made_by,
+  ran,
+  when,
+  passed,
+  failed,
+  skipped,
+  failures,
+  failures_more,
+  untested_known,
+  untested,
+  untested_more,
+}: MergeApproveTestsProps) {
+  const where = made_by !== ""
+    ? Publr.t("Tests · run on {device}'s computer", { device: made_by })
+    : Publr.t("Tests · run on the computer it was pushed from");
+  const total = passed + failed + skipped;
+  const left = untested.length + untested_more;
+
+  if (!ran) {
+    return (
+      <div class="flex items-center gap-2 border-b border-border px-5 py-2.5" data-part="merge-tests" data-state="none">
+        <Icon name="info-circle" size="sm" />
+        <Text as="p" variant="body-sm" tone="muted">
+          {Publr.t("No test run came with this branch: `publr test` was not run in the folder it was pushed from.")}
+        </Text>
+      </div>
+    );
+  }
+
+  return (
+    <details
+      class={[
+        "border-b border-border px-5 py-2.5",
+        failed > 0 ? "bg-destructive/5" : total > 0 ? "bg-success/5" : "bg-muted/40",
+      ]}
+      data-part="merge-tests"
+      data-state={failed > 0 ? "failed" : total > 0 ? "passed" : "no-tests"}
+      open={failed > 0}
+    >
+      <summary class="flex cursor-pointer flex-wrap items-center gap-2">
+        <span class={failed > 0 ? "text-destructive" : total > 0 ? "text-success" : "text-muted-foreground"}>
+          {failed > 0 && <Icon name="alert-triangle" size="sm" />}
+          {failed === 0 && total > 0 && <Icon name="check" size="sm" />}
+          {total === 0 && <Icon name="info-circle" size="sm" />}
+        </span>
+        <Text as="span" variant="label-md-strong">{where}</Text>
+        <Text as="span" variant="body-sm">
+          {total === 0
+            ? Publr.t("No tests yet")
+            : skipped > 0
+              ? Publr.t("{passed} passed, {failed} failed, {skipped} skipped", { passed, failed, skipped })
+              : Publr.t("{passed} passed, {failed} failed", { passed, failed })}
+        </Text>
+        <Text as="span" variant="body-sm" tone="muted">
+          {untested_known
+            ? left > 0
+              ? Publr.t("· {count} not reached by any test", { count: left })
+              : Publr.t("· every operation, island and role reached")
+            : ""}
+        </Text>
+        <Text as="span" variant="body-sm" tone="muted">{Publr.t("· ran {when}, before it was pushed; Publr did not run them again", { when })}</Text>
+      </summary>
+      <div class="mt-3 flex max-h-72 flex-col gap-4 overflow-auto pb-1">
+        {failures.length > 0 && (
+          <div class="flex flex-col gap-2" data-part="merge-tests-failed">
+            <Text as="p" variant="label-sm-strong">{Publr.t("Failed")}</Text>
+            {failures.map((failure) => (
+              <div class="flex flex-col gap-0.5">
+                <span class="flex flex-wrap items-center gap-2">
+                  <Text as="span" variant="body-sm">{failure.title}</Text>
+                  {failure.where !== "" && <Code>{failure.where}</Code>}
+                </span>
+                {failure.message !== "" && (
+                  <Text as="span" variant="body-xs" tone="muted">{failure.message}</Text>
+                )}
+              </div>
+            ))}
+            {failures_more > 0 && (
+              <Text as="p" variant="body-xs" tone="muted">{Publr.t("and {count} more", { count: failures_more })}</Text>
+            )}
+          </div>
+        )}
+        {untested.length > 0 && (
+          <div class="flex flex-col gap-2" data-part="merge-tests-untested">
+            <Text as="p" variant="label-sm-strong">{Publr.t("Not reached by any test")}</Text>
+            {untested.map((one) => (
+              <span class="flex flex-wrap items-center gap-2">
+                <Text as="span" variant="body-xs" tone="muted">
+                  {one.kind === "operation" ? Publr.t("Operation") : one.kind === "island" ? Publr.t("Island") : Publr.t("Role")}
+                </Text>
+                <Code>{one.name}</Code>
+                {one.where !== "" && <Text as="span" variant="body-xs" tone="muted">{one.where}</Text>}
+              </span>
+            ))}
+            {untested_more > 0 && (
+              <Text as="p" variant="body-xs" tone="muted">{Publr.t("and {count} more", { count: untested_more })}</Text>
+            )}
+          </div>
+        )}
+        {failures.length === 0 && untested.length === 0 && (
+          <Text as="p" variant="body-sm" tone="muted">
+            {total === 0 ? Publr.t("The site has no tests yet.") : Publr.t("Every test passed.")}
+          </Text>
+        )}
+      </div>
+    </details>
+  );
+}

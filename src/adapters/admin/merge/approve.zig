@@ -16,6 +16,7 @@ const change_page = @import("change.zig");
 const chips = @import("chips.zig");
 const approve_pages = @import("approve_pages.zig");
 const conversation = @import("approve_conversation.zig");
+const tests_run = @import("../../../server/branches/tests_run.zig");
 
 const admin = publr.Host.admin_pages;
 const Request = publr.Host.Request;
@@ -113,6 +114,7 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     chips.fill(Approve.Props, &props, pair.from, pair.into);
     try fill_header(review, &props, found, pair.from);
     try fill_standing(review, &props, pair.from.created_at_ms);
+    try fill_tests(review, &props);
     try session.screen(.ok, Approve, props, .{});
 }
 
@@ -294,6 +296,65 @@ fn fill_standing(review: Review, props: *Approve.Props, made_ms: i64) Error!void
             break;
         }
     }
+}
+
+/// The branch's last `publr test`, as `publr push` carried it up (`tests_run.zig`): run on the
+/// agent's computer, shown as that; nothing when none came with it.
+fn fill_tests(review: Review, props: *Approve.Props) Error!void {
+    std.debug.assert(review.branch.len > 0);
+
+    const session = review.session;
+    const arena = session.arena();
+    // The review is in the branch, which manages copies: only a site that has none refuses.
+    const inner = @import("../../../sdk/plugin/context.zig").host_of(session.ctx()).inner;
+    const host = remotes.host(inner) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return,
+    };
+    const found = try host.locate(arena, review.branch) orelse return;
+    const kept = tests_run.read(host.io, arena, found.folder) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // Dropped error: logged; the band says no run came, the review is still drawn.
+        else => {
+            std.log.warn("branch {s}: its test run could not be read: {t}", .{
+                review.branch,
+                err,
+            });
+            return;
+        },
+    };
+    const run = kept orelse return;
+    const Failure = @typeInfo(@FieldType(Approve.Props, "tests_failures")).pointer.child;
+    const Untested = @typeInfo(@FieldType(Approve.Props, "tests_untested")).pointer.child;
+    const failures = try arena.alloc(Failure, run.failures.len);
+    const untested = try arena.alloc(Untested, run.untested.len);
+
+    for (run.failures, failures) |one, *shown| {
+        shown.* = .{
+            .title = one.title,
+            .where = one.where,
+            .message = one.message,
+        };
+    }
+
+    for (run.untested, untested) |one, *shown| {
+        shown.* = .{
+            .kind = one.kind,
+            .name = one.name,
+            .where = one.where,
+        };
+    }
+
+    props.tests_ran = true;
+    props.tests_when = admin.time_text(arena, run.at_ms);
+    props.tests_passed = @floatFromInt(run.passed);
+    props.tests_failed = @floatFromInt(run.failed);
+    props.tests_skipped = @floatFromInt(run.skipped);
+    props.tests_failures = failures;
+    props.tests_failures_more = @floatFromInt(run.failures_more);
+    props.tests_untested_known = run.untested_known;
+    props.tests_untested = untested;
+    props.tests_untested_more = @floatFromInt(run.untested_more);
 }
 
 /// `POST /admin/merge/<branch>/mark`: the review kept (`status`, `body`), then the review

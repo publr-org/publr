@@ -273,10 +273,7 @@ pub fn served(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, version
     std.debug.assert(db_path.len > 0);
 
     const marker = state_module.read_marker(io, arena, db_path) orelse return;
-    const message = std.fmt.allocPrint(arena, "Updated to {s} (from {s})", .{
-        version,
-        marker.previous_version,
-    }) catch "Updated";
+    const message = done_message(arena, version, marker) catch "Updated";
 
     state_module.write(io, arena, db_path, .{
         .step = "done",
@@ -288,6 +285,31 @@ pub fn served(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, version
         std.log.warn("update marker: {t}", .{err});
     };
     report.info("publr: {s}\n", .{message});
+}
+
+/// What an update says once it is done. A site whose tests could not run on the copy moved all
+/// the same, and says so.
+fn done_message(
+    arena: std.mem.Allocator,
+    version: []const u8,
+    marker: state_module.Marker,
+) error{OutOfMemory}![]const u8 {
+    std.debug.assert(version.len > 0);
+
+    if (marker.tests_not_run.len == 0) {
+        return std.fmt.allocPrint(arena, "Updated to {s} (from {s})", .{
+            version,
+            marker.previous_version,
+        });
+    }
+
+    const words = "Updated to {s} (from {s}). The site's tests were not run: {s}";
+
+    return std.fmt.allocPrint(arena, words, .{
+        version,
+        marker.previous_version,
+        marker.tests_not_run,
+    });
 }
 
 /// This start could not open the site after a swap: the binary it replaced goes back in its
@@ -476,4 +498,29 @@ fn entry_at(to: []const u8, at_ms: i64) backup.Entry {
             .database = "publr.db",
         },
     };
+}
+
+test "an update done without the site's tests says why they did not run" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    try std.testing.expectEqualStrings("Updated to 0.12.0 (from 0.11.0)", try done_message(
+        arena,
+        "0.12.0",
+        .{
+            .to = "0.12.0",
+            .previous_binary = "/bin/publr.previous",
+            .previous_version = "0.11.0",
+        },
+    ));
+    try std.testing.expectEqualStrings(
+        "Updated to 0.12.0 (from 0.11.0). The site's tests were not run: there is no browser here",
+        try done_message(arena, "0.12.0", .{
+            .to = "0.12.0",
+            .previous_binary = "/bin/publr.previous",
+            .previous_version = "0.11.0",
+            .tests_not_run = "there is no browser here",
+        }),
+    );
 }

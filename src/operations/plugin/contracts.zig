@@ -131,15 +131,23 @@ pub fn check_user(ctx: *Ctx, manifest: *const Manifest, there: []const fit.Provi
     std.debug.assert(manifest.name.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
+    return check_fits(ctx, user_of(manifest), there);
+}
+
+/// `check_user` for a plugin's user side read already.
+fn check_fits(ctx: *Ctx, user: fit.User, there: []const fit.Provider) Error!void {
+    std.debug.assert(user.plugin.len > 0);
+    std.debug.assert(ctx.now_ms >= 0);
+
     var found: [fit.findings_max]fit.Finding = undefined;
-    const count = fit.check(user_of(manifest), there, &found);
+    const count = fit.check(user, there, &found);
 
     for (found[0..count]) |finding| {
         if (finding.required) {
             var buffer: [256]u8 = undefined;
             const why = fit.describe(finding, &buffer);
             const message = std.fmt.allocPrint(ctx.arena, "{s} can't be enabled: {s}", .{
-                manifest.name,
+                user.plugin,
                 why,
             }) catch return error.OutOfMemory;
 
@@ -163,10 +171,8 @@ pub fn check_update(ctx: *Ctx, replacing: *const Manifest) Error!void {
 
     try check_user(ctx, replacing, there);
 
-    for (try installed(ctx)) |manifest| {
-        if (!std.mem.eql(u8, manifest.name, replacing.name)) {
-            try check_user(ctx, &manifest, there);
-        }
+    for (try installed_users(ctx, replacing.name)) |user| {
+        try check_fits(ctx, user, there);
     }
 }
 
@@ -272,11 +278,9 @@ pub fn update_effects(ctx: *Ctx, replacing: *const Manifest) Error!Effects {
 
     users.appendSlice(ctx.arena, registry.native_users()) catch return error.OutOfMemory;
 
-    for (try installed(ctx)) |*manifest| {
-        if (!std.mem.eql(u8, manifest.name, replacing.name)) {
-            users.append(ctx.arena, user_of(manifest)) catch return error.OutOfMemory;
-        }
-    }
+    users.appendSlice(ctx.arena, try installed_users(ctx, replacing.name)) catch {
+        return error.OutOfMemory;
+    };
 
     for (users.items) |user| {
         const count = fit.check(user, after, &found);
@@ -334,22 +338,44 @@ pub fn append(
     };
 }
 
-/// The manifests of the enabled installed plugins.
-fn installed(ctx: *Ctx) Error![]const Manifest {
+/// What each enabled installed plugin but `skipping` uses of the others, each manifest read
+/// in the request's scratch and only what a user holds kept: a loop over every plugin takes
+/// one manifest's memory, and no plugin's row (up to three manifests) is read whole.
+fn installed_users(ctx: *Ctx, skipping: []const u8) Error![]const fit.User {
     std.debug.assert(ctx.now_ms >= 0);
+    std.debug.assert(skipping.len > 0);
 
-    const rows = try store.sandboxed_plugins.list(ctx.db, ctx.arena);
-    var manifests: std.ArrayList(Manifest) = .empty;
+    var users: std.ArrayList(fit.User) = .empty;
 
-    for (rows) |row| {
-        if (row.enabled) {
-            const manifest = try state.parse_manifest(ctx.arena, row.manifest);
-
-            manifests.append(ctx.arena, manifest) catch return error.OutOfMemory;
+    for (try store.sandboxed_plugins.needs(ctx.db, ctx.arena)) |plugin| {
+        if (plugin.enabled and !std.mem.eql(u8, plugin.name, skipping)) {
+            users.append(ctx.arena, try user_kept(ctx, plugin.name)) catch {
+                return error.OutOfMemory;
+            };
         }
     }
 
-    return manifests.items;
+    return users.items;
+}
+
+/// One installed plugin's user side, worked out in the scratch and copied to be kept.
+fn user_kept(ctx: *Ctx, name: []const u8) Error!fit.User {
+    std.debug.assert(name.len > 0);
+
+    const scratch = try ctx.scratch();
+    const begun = scratch.mark();
+    defer scratch.rewind(begun);
+
+    // Inside a loop already working in the scratch, what is kept would go with the rewind.
+    const working = if (scratch.holds(ctx.arena)) ctx.arena else scratch.allocator();
+    const text = try store.sandboxed_plugins.provided_of(ctx.db, working, name) orelse {
+        return error.NotFound;
+    };
+    const manifest = try state.parse_provided(working, text);
+
+    return model.deep_copy.copy(fit.User, ctx.arena, user_of(&manifest)) catch {
+        return error.OutOfMemory;
+    };
 }
 
 const contract = model.contract;

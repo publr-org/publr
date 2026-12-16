@@ -55,9 +55,40 @@ pub fn get(connection: *db.Db, arena: std.mem.Allocator, name: []const u8) Error
     return try select.read(Row, arena);
 }
 
+/// A plugin's row for moving it to another version: everything but the manifest of the
+/// version before, which the move writes over. A large plugin's row holds three manifests of
+/// up to a few hundred kilobytes each.
+pub fn get_moving(connection: *db.Db, arena: std.mem.Allocator, name: []const u8) Error!?Row {
+    // A caller's text: no row is kept under an empty key or one longer than any.
+    if (name.len == 0 or name.len > sandboxed_plugin.name_len_max) {
+        return null;
+    }
+
+    std.debug.assert(name.len > 0);
+    std.debug.assert(name.len <= sandboxed_plugin.name_len_max);
+
+    var select = try connection.prepare("SELECT name, version, hash, manifest, enabled, " ++
+        "granted, denied, grants, next_version, next_hash, next_manifest, previous_version, " ++
+        "previous_hash, NULL, installed_at, updated_at FROM sandboxed_plugins WHERE name = ?1");
+    defer select.finalize();
+
+    try select.bind_text(1, name);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    const row = try select.read(Row, arena);
+
+    std.debug.assert(row.previous_manifest == null);
+
+    return row;
+}
+
 /// Of an installed plugin's manifest, only what it provides other plugins, as
 /// `state.parse_provided` reads it (`provided_keys`): its operations' names, kinds and shapes,
-/// its shapes, records, events, contracts, dimensions and field groups. Its words, help,
+/// its shapes, records, events, contracts, dimensions and field groups, and what it uses of
+/// others (what it depends on, works with, calls, provides and registers). Its words, help,
 /// examples and pages stay in the database: an orders plugin's manifest is 630 KB, what it
 /// provides 200 KB.
 pub fn provided_of(
@@ -101,6 +132,11 @@ pub const provided_keys = struct {
         "contracts",
         "dimensions",
         "custom_fields",
+        "depends_on",
+        "compatible_with",
+        "remotes",
+        "providers",
+        "taxonomies",
     };
     pub const operation_values = [_][]const u8{ "name", "kind", "input_shape", "output_shape" };
     pub const operation_lists = [_][]const u8{ "input", "output" };
@@ -477,4 +513,89 @@ test "put inserts then replaces, list sees it, delete removes it" {
     try delete(&fixture.connection, "greeter");
     try std.testing.expectError(error.NotFound, delete(&fixture.connection, "greeter"));
     try std.testing.expect(try get(&fixture.connection, arena, "greeter") == null);
+}
+
+test "a row read for a move leaves the manifest before out, and the rest as stored" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    try put(&fixture.connection, .{
+        .name = "greeter",
+        .version = "0.2.0",
+        .hash = "bb",
+        .manifest = "{\"now\":1}",
+        .enabled = true,
+        .granted = "[]",
+        .denied = "[]",
+        .grants = "[]",
+        .next_version = "0.3.0",
+        .next_hash = "cc",
+        .next_manifest = "{\"next\":1}",
+        .previous_version = "0.1.0",
+        .previous_hash = "aa",
+        .previous_manifest = "{\"before\":1}",
+        .installed_at = 1,
+        .updated_at = 2,
+    });
+
+    const moving = (try get_moving(&fixture.connection, arena, "greeter")).?;
+
+    try std.testing.expect(moving.previous_manifest == null);
+    try std.testing.expectEqualStrings("aa", moving.previous_hash.?);
+    try std.testing.expectEqualStrings("{\"now\":1}", moving.manifest);
+    try std.testing.expectEqualStrings("{\"next\":1}", moving.next_manifest.?);
+    try std.testing.expect(try get_moving(&fixture.connection, arena, "absent") == null);
+    try std.testing.expectEqualStrings(
+        "{\"before\":1}",
+        (try get(&fixture.connection, arena, "greeter")).?.previous_manifest.?,
+    );
+}
+
+test "what a plugin provides and uses is read without its words" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    try put(&fixture.connection, .{
+        .name = "greeter",
+        .version = "0.2.0",
+        .hash = "bb",
+        .manifest =
+        \\{"format":1,"name":"greeter","version":"0.2.0","summary":"Says hello",
+        \\"operations":[{"name":"greet","kind":"command","description":"Greets someone",
+        \\"input":[{"kind":"string"}],"input_shape":3}],"depends_on":["people"]}
+        ,
+        .enabled = true,
+        .granted = "[]",
+        .denied = "[]",
+        .grants = "[]",
+        .next_version = null,
+        .next_hash = null,
+        .next_manifest = null,
+        .previous_version = null,
+        .previous_hash = null,
+        .previous_manifest = null,
+        .installed_at = 1,
+        .updated_at = 2,
+    });
+
+    const side = (try provided_of(&fixture.connection, arena, "greeter")).?;
+
+    try std.testing.expect(std.mem.indexOf(u8, side, "Says hello") == null);
+    try std.testing.expect(std.mem.indexOf(u8, side, "Greets someone") == null);
+    try std.testing.expect(std.mem.indexOf(u8, side, "\"input\":[{\"kind\":\"string\"}]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, side, "\"input_shape\":3") != null);
+    try std.testing.expect(std.mem.indexOf(u8, side, "\"output\":[]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, side, "\"depends_on\":[\"people\"]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, side, "\"shapes\":[]") != null);
+    try std.testing.expect(try provided_of(&fixture.connection, arena, "absent") == null);
 }

@@ -247,10 +247,14 @@
     await snap(entry, page, frame, element, acts);
     if (given.slow > 0 && acts) {
       const box = await boxInWindow(page, frame, element);
-      const mark = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height), color: { r: 37, g: 99, b: 235, a: 0.18 }, outlineColor: { r: 37, g: 99, b: 235, a: 1 } };
-      await send("Overlay.enable", {}, page._session).then(() => send("Overlay.highlightRect", mark, page._session)).catch(() => {});
+      // Drawn on the page itself, over everything and in nobody's way: the browser's own
+      // highlight did not show in the window (2026-12-15).
+      const place = `left:${Math.round(box.x) - 3}px;top:${Math.round(box.y) - 3}px;width:${Math.round(box.width) + 6}px;height:${Math.round(box.height) + 6}px`;
+      const style = `position:fixed;${place};box-sizing:border-box;border:2px solid #2563eb;border-radius:4px;background:rgba(37,99,235,.18);z-index:2147483647;pointer-events:none`;
+      const draw = `(() => { const mark = document.createElement("publr-mark"); mark.setAttribute("style", ${JSON.stringify(style)}); document.documentElement.append(mark); })()`;
+      await send("Runtime.evaluate", { expression: draw }, page._session).catch(() => {});
       await sleep(given.slow);
-      await send("Overlay.hideHighlight", {}, page._session).catch(() => {});
+      await send("Runtime.evaluate", { expression: `document.querySelectorAll("publr-mark").forEach((mark) => mark.remove())` }, page._session).catch(() => {});
     }
     return true;
   };
@@ -824,7 +828,7 @@
       return call(`${this}.${name}(${words})`, (entry) => {
         this._entry = entry;
         if (running) running.page = this._page;
-        return run();
+        return this._page._settle().then(run);
       }, plainActions[name]?.(about, words) ?? `${name} on ${about}`, this._page);
     }
     toString() {
@@ -1215,9 +1219,27 @@
 
   const loadStates = { load: "load", domcontentloaded: "DOMContentLoaded", networkidle: "networkIdle", commit: "commit" };
 
+  // How long a step waits at most for the page to be done, how often it looks, and how old a
+  // request is before it counts as a long poll.
+  const settleMaxMs = 10000;
+  const settleStepMs = 25;
+  const fetchLongMs = 10000;
+
+  // What a frame's page still has to do, read among its own scripts: its islands' loader says
+  // (`Publr.islands.busy`); before the loader has run, a placeholder is work to come.
+  const busyExpression = `(() => {
+    const islands = window.Publr?.islands;
+    if (typeof islands?.busy === "function") return islands.busy();
+    return document.readyState !== "complete" && document.querySelector("publr-island:not([defer])") ? 1 : 0;
+  })()`;
+  const busyIn = async (frame) => {
+    const { result } = await send("Runtime.evaluate", { expression: busyExpression, returnByValue: true, ...(frame.main ? { contextId: frame.main } : {}) }, frame.sessionId);
+    return Number(result?.value ?? 0);
+  };
+
   class Page {
     constructor(context, targetId, sessionId, opener) {
-      Object.assign(this, { _context: context, _target: targetId, _session: sessionId, _opener: opener, _frames: new Map(), _requests: new Map(), _waits: new Set(), _handlers: new Map(), _closed: false, _held: 0, _mouse: { x: 0, y: 0 }, _down: false, _moves: 0, _coming: new Map(), _errors: [], _said: [], _answers: new Map() });
+      Object.assign(this, { _context: context, _target: targetId, _session: sessionId, _opener: opener, _frames: new Map(), _requests: new Map(), _waits: new Set(), _handlers: new Map(), _closed: false, _held: 0, _mouse: { x: 0, y: 0 }, _down: false, _moves: 0, _coming: new Map(), _errors: [], _said: [], _answers: new Map(), _fetching: new Map() });
       this._main = new FrameState(this, targetId, null, sessionId);
       this._frames.set(targetId, this._main);
       this.keyboard = new Keyboard(this);
@@ -1279,7 +1301,11 @@
           frame.sessionId = sessionId;
           frame.moved(params.frame.url + (params.frame.urlFragment ?? ""), params.frame.loaderId);
           this._coming.delete(params.frame.id);
-          if (frame === this._main) this._moves++;
+          if (frame === this._main) {
+            this._moves++;
+            // Where the test went, for whoever compares the site's pages later (`visited`).
+            running?.visited.add(params.frame.url);
+          }
           break;
         }
         case "Page.navigatedWithinDocument": {
@@ -1343,6 +1369,9 @@
         }
         case "Network.requestWillBeSent": {
           const before = this._requests.get(params.requestId);
+          if (params.type === "Fetch" || params.type === "XHR") this._fetching.set(params.requestId, now());
+          // What the test asked of the site's logic, for the list of what no test reached.
+          if (/\/_(actions|islands)\//.test(params.request.url)) running?.reached.add(params.request.url.replace(/^[a-z]+:\/\/[^/]+/i, ""));
           if (before && params.redirectResponse) this._answered(before, params.redirectResponse, sessionId, true);
           const request = new Request(this, params);
           this._requests.set(params.requestId, request);
@@ -1355,10 +1384,12 @@
           break;
         }
         case "Network.loadingFinished":
+          this._fetching.delete(params.requestId);
           this._requests.get(params.requestId)?._done.resolve();
           this._tell("requestfinished", this._requests.get(params.requestId));
           break;
         case "Network.loadingFailed": {
+          this._fetching.delete(params.requestId);
           const request = this._requests.get(params.requestId);
           if (!request) break;
           request._failure = params.errorText;
@@ -1477,6 +1508,20 @@
     _next(steps) {
       return new Locator(this, steps);
     }
+    // Until the page is done with what it started: its islands filled, its own calls and
+    // fetches answered (`Publr.islands.busy`, and the requests on their way). Never fails:
+    // a page still busy at the end is acted on as it is, and the step says why if that fails.
+    // A request older than `fetchLongMs` is a long poll, not work to wait for.
+    async _settle() {
+      const deadline = Math.min(deadlineOf(), now() + settleMaxMs);
+      while (!this._closed) {
+        const fetching = [...this._fetching.values()].some((at) => now() - at < fetchLongMs);
+        const islands = fetching ? 1 : await busyIn(this._main).catch(() => 0);
+        if (!fetching && !islands) return;
+        if (now() >= deadline) return;
+        await sleep(settleStepMs);
+      }
+    }
     _do(name, run, said = "") {
       if (running) running.page = this;
       return call(`page.${name}(${said})`, async (entry) => {
@@ -1495,6 +1540,7 @@
         if (errorText && !isDownload) throw new Error(`${whole} did not open: ${errorText}`);
         if (!loaderId) return null;
         await this._reach(options.waitUntil ?? "load", deadline, loaderId);
+        await this._settle();
         return this._answers.get(loaderId) ?? null;
       }, show(url));
     }
@@ -1505,6 +1551,7 @@
         if ((await move()) === false) return null;
         await this._until(deadline, () => this._moves > before, `the page did not ${name}`);
         await this._reach(options.waitUntil ?? "load", deadline);
+        await this._settle();
         return this._answers.get(this._main.loader) ?? null;
       });
     }
@@ -1713,10 +1760,24 @@
       const page = new Page(this, targetInfo.targetId, sessionId, opener);
       this._pages.push(page);
       await page._start(this._options);
+      if (given.slow > 0) await this._watched(page, sessionId);
       page._ready = true;
       this._opening.get(targetInfo.targetId)?.resolve(page);
       this._opening.delete(targetInfo.targetId);
       opener?._tell("popup", page);
+    }
+    // A window to watch: in front, and as large as the page the test sees, with no empty band.
+    async _watched(page, sessionId) {
+      await send("Page.bringToFront", {}, sessionId).catch(() => {});
+      // The blank window the browser started with is closed: only the test's is there to watch.
+      const { defaultBrowserContextId } = await send("Target.getBrowserContexts").catch(() => ({}));
+      const { targetInfos } = await send("Target.getTargets").catch(() => ({ targetInfos: [] }));
+      for (const one of targetInfos) {
+        if (one.type === "page" && one.browserContextId === defaultBrowserContextId) await send("Target.closeTarget", { targetId: one.targetId }).catch(() => {});
+      }
+      const { windowId } = await send("Browser.getWindowForTarget", { targetId: page._target }).catch(() => ({}));
+      if (windowId === undefined) return;
+      await send("Browser.setContentsSize", { windowId, width: page._size.width, height: page._size.height }).catch(() => {});
     }
     cookies() {
       return call("context.cookies()", async () => (await send("Storage.getCookies", { browserContextId: this._id })).cookies);
@@ -2101,13 +2162,79 @@
       work.then(resolve, reject).finally(() => clearTimeout(timer));
     });
 
+  // ---- the copy's own helpers, `publr` beside `page` (`server/test_copy_helpers.zig`) ----
+  const askSite = (asked) => {
+    const said = JSON.parse(host("site", JSON.stringify(asked)));
+    if (said && said.refused) throw new TestError(said.refused);
+    return said;
+  };
+  // The admin of a site at `site`: `admin.` in front, `admin.localhost` for a bare 127.0.0.1.
+  const adminOf = (site) => String(site).replace(/\/$/, "").replace(/^(\w+:\/\/)(127\.0\.0\.1(?=[:/]|$)|localhost(?=[:/]|$))?/, (_, scheme, loopback) => scheme + (loopback ? "admin.localhost" : "admin."));
+  const matches = (want, got) => want === undefined || (want instanceof RegExp ? want.test(got) : String(got).includes(String(want)));
+  const messagesOf = (channel, noun) => {
+    const list = (to) => askSite({ do: "messages", channel, to: to ?? "" }).map((one) => ({ ...one.message, id: one.id, at: new Date(one.message.at_ms) }));
+    const fits = (one, want) => matches(want.subject, one.subject) && matches(want.text, one.text) && (want.to === undefined || one.to.toLowerCase() === String(want.to).toLowerCase());
+    return {
+      all: (want = {}) => call(`publr.${noun}s.all()`, async () => list(want.to).filter((one) => fits(one, want)), `Reads the ${noun}s the site kept`),
+      waitFor: (want = {}, options = {}) =>
+        call(`publr.${noun}s.waitFor(${show(want)})`, async () => {
+          const deadline = deadlineOf(options.timeout, 10000);
+          let seen = [];
+          while (true) {
+            seen = list(want.to);
+            const found = seen.filter((one) => fits(one, want)).at(-1);
+            if (found) return found;
+            if (now() >= deadline) break;
+            await sleep(200);
+          }
+          const kept = seen.length === 0 ? `no ${noun} was kept${want.to ? ` for ${want.to}` : ""}` : `kept: ${seen.slice(-5).map((one) => `"${one.subject}" to ${one.to}`).join(", ")}`;
+          throw new TestError(`no ${noun}${want.to ? ` to ${want.to}` : ""}${want.subject ? ` with the subject ${show(want.subject)}` : ""} came; ${kept}`);
+        }, `Waits for the ${noun}${want.to ? ` to ${want.to}` : ""}`),
+    };
+  };
+  const msOf = (span) => typeof span === "number" ? span : ((span.days ?? 0) * 86400000 + (span.hours ?? 0) * 3600000 + (span.minutes ?? 0) * 60000 + (span.seconds ?? 0) * 1000 + (span.ms ?? 0));
+  const helpers = {
+    emails: messagesOf("email", "email"),
+    messages: messagesOf("", "message"),
+    clock: {
+      now: () => call("publr.clock.now()", async () => new Date(askSite({ do: "clock", ahead_ms: 0 }).now_ms), "Reads the site's time"),
+      set: (at) => call(`publr.clock.set(${show(at)})`, async () => new Date(askSite({ do: "clock", at_ms: new Date(at).getTime() }).now_ms), `Sets the site's time to ${show(at)}`),
+      move: (span) => call(`publr.clock.move(${show(span)})`, async () => new Date(askSite({ do: "clock", ahead_ms: msOf(span) }).now_ms), `Moves the site's time on by ${show(span)}`),
+      reset: () => call("publr.clock.reset()", async () => new Date(askSite({ do: "clock", reset: true }).now_ms), "Puts the site's time back on the wall clock"),
+    },
+    jobs: {
+      finish: (options = {}) =>
+        call("publr.jobs.finish()", async () => {
+          const deadline = deadlineOf(options.timeout, 20000);
+          const before = new Set(askSite({ do: "jobs" }).failed.map((one) => `${one.job}: ${one.problem}`));
+          let state;
+          while (true) {
+            state = askSite({ do: "jobs" });
+            if (state.waiting === 0 && state.running === 0) break;
+            if (now() >= deadline) throw new TestError(`work was still waiting: ${state.waiting} jobs due, ${state.running} runs going`);
+            await sleep(200);
+          }
+          return { failed: state.failed.filter((one) => !before.has(`${one.job}: ${one.problem}`)) };
+        }, "Waits for the work that is due to run"),
+    },
+    signIn: (page, who) =>
+      call(`publr.signIn(page, ${show(who)})`, async () => {
+        const asked = typeof who === "string" ? { role: who } : { role: who?.role ?? "", type: who?.type ?? "", email: who?.email ?? "" };
+        const said = askSite({ do: "sign_in", ...asked });
+        const site = page._context._options.baseURL;
+        const urls = [site, adminOf(site)];
+        await page._context.addCookies(urls.flatMap((url) => said.cookies.map((cookie) => ({ ...cookie, url }))));
+        return { email: said.email };
+      }, `Signs in as ${typeof who === "string" ? `a new ${who}` : show(who)}`),
+  };
+
   let recorded = 0;
   const runOne = async (browser, one) => {
     const groups = lineage(one);
     const use = Object.assign({}, given.use, ...groups.map((at) => at.use));
     const timeout = groups.reduce((last, at) => at.timeout ?? last, given.timeout);
     const started = now();
-    running = { title: one.title, started, deadline: timeout === 0 ? Infinity : started + timeout, calls: new Set(), steps: [], failures: [], use };
+    running = { title: one.title, started, deadline: timeout === 0 ? Infinity : started + timeout, calls: new Set(), steps: [], failures: [], use, visited: new Set(), reached: new Set() };
     const state = running;
     let context = null;
     let page = null;
@@ -2117,6 +2244,7 @@
       browser,
       request: null,
       baseURL: use.baseURL,
+      publr: helpers,
     };
     const give = async () => {
       context = await browser._newContext(use);
@@ -2168,6 +2296,10 @@
     for (const each of [...browser._contexts.values()]) await each._close();
     running = null;
     const report = { title: line(one), file: one.where?.file, line: one.where?.line, status: skipped !== null ? "skipped" : failed ? "failed" : "passed", ms: now() - started };
+    // The addresses its pages went to, the site's own: kept in `last.json`, where the update
+    // check finds the pages drawn per visitor that no link reaches.
+    report.visited = [...state.visited].filter((url) => url.startsWith(String(use.baseURL ?? "").replace(/\/$/, ""))).slice(0, 50);
+    report.reached = [...state.reached].slice(0, 500);
     if (failed) {
       Object.assign(report, { error: errorWords(failed), picture });
       report.at = last?._main.url ?? null;

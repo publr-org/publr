@@ -608,7 +608,7 @@ Follow these. A plugin or app that breaks one is not done.
 **Plan first.** Before writing code, say what the people running the site will see in the
 admin (which content types, which fields, what they edit) and what visitors will see
 (which pages, what is static, what changes per visitor). Agree it with the person you
-work for.
+work for. Agree the journeys its tests will walk with it (A site's tests).
 
 **Plugins**
 
@@ -737,6 +737,52 @@ work for.
 **Before calling it done,** check: the plugin works with nothing but what it requires; a
 call without permission is denied and changes nothing; a failing hook rolls back the whole
 write; and the admin and the pages match what you agreed.
+
+## A site's tests
+
+A site is not done without its tests. They are what every update runs before it moves the
+site, so a release that breaks the site stops instead of going live.
+
+**Agree the journeys first.** With the plan, write down in plain words what people do on the
+site from start to end, and agree the list with the person you work for: "a guest puts two
+teas in the bag, pays on delivery, and gets the order's email"; "an editor publishes a post
+and it is on the blog". Each journey is one test. Then build, and write the tests as you go.
+
+**Write them** in the site's `tests` folder, files ending in `.spec.ts` (or `.test.ts`, `.js`),
+as Playwright tests: `import { test, expect } from "@playwright/test"`, `page.goto`,
+`getByRole`, `getByLabel`, `expect(...).toHaveText`. Find things as a person does, by role,
+label and text; never wait a fixed time: each step waits until the page is done (its islands
+filled, its calls answered) and each `expect` retries.
+
+**Run them** with `publr test` in the site's folder. Publr runs them in a browser against a
+copy of the site made for the run and thrown away after: nothing leaves it (no email,
+webhook, payment or outside call) and it trusts none of the site's sign-ins. `--report` opens
+every step with a picture of the page; `--headed` shows the browser, slowed down; `--only
+<words>` runs some. The copy gives each test `publr` beside `page`:
+
+```ts
+test("a guest's order email arrives", async ({ page, publr }) => {
+  // ... the purchase ...
+  const mail = await publr.emails.waitFor({ to: email });   // what the site would have sent
+  expect(mail.subject).toContain("order");
+});
+test("an editor publishes", async ({ page, publr }) => {
+  await publr.signIn(page, "editor");                       // a new person with that role
+  await publr.clock.move({ days: 10 });                     // the site's time, moved
+  await publr.jobs.finish();                                // until the work due by then ran
+});
+```
+
+A test that uses `publr` runs with `publr test` only; Playwright has no `publr`.
+
+**What is not tested.** After a run, `publr test` lists what no test reached: the operations
+the site's pages, forms and scripts call, the islands its pages place, and the roles no test
+acted as. Write a test for each, or say to the person why one needs none.
+
+**Updates run them.** `publr upgrade` (and a server's own update) runs the site's tests on a
+copy on the release it runs and on the new one: a test that passes now and fails on the new
+release stops the move, and its words go into the prompt the update gives you. One that
+fails on both stops nothing: it was broken already.
 
 ## Build, install, change
 
@@ -1368,6 +1414,8 @@ computer, plain http, not hosted, not a copy); elsewhere mail goes to the next p
 try the real `smtp` plugin, run Mailpit or MailHog and set it up under Settings › System ›
 Email: server `127.0.0.1`, port `1025`, security none, no user name; read what arrived at
 `http://127.0.0.1:8025`.
+A site's tests read what it would have sent with `publr.emails` instead (A site's tests): on the
+copy `publr test` makes, no message reaches any provider, the Local inbox included.
 
 ## Counted balances: the ledger
 

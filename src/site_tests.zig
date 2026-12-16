@@ -4,6 +4,7 @@
 const std = @import("std");
 
 pub const run = @import("site_tests/run.zig").run;
+pub const Site = @import("site_tests/engine.zig").Site;
 pub const compare = @import("site_tests/compare.zig");
 
 pub fn main(init: std.process.Init) !u8 {
@@ -13,7 +14,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     std.debug.assert(args.len > 0);
 
-    return run(init, &out.interface, @ptrCast(args[1..]), "");
+    return run(init, &out.interface, @ptrCast(args[1..]), "", null);
 }
 
 test {

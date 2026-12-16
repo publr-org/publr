@@ -103,6 +103,9 @@ pub const Marker = struct {
     /// Where the binary it replaced is kept, and its release.
     previous_binary: []const u8,
     previous_version: []const u8,
+    /// Why the site's tests did not run on the copy, when they did not: the update moved all
+    /// the same, and says so once it is done.
+    tests_not_run: []const u8 = "",
 };
 
 pub fn updates_dir(arena: std.mem.Allocator, db_path: []const u8) ![]const u8 {

@@ -45,7 +45,7 @@ pub fn carried(
 pub fn update(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     std.debug.assert(name.len > 0);
 
-    const decoded = try state.load(ctx, name);
+    const decoded = try state.load_moving(ctx, name);
     const row = decoded.row;
     const hash = row.next_hash orelse return error.NotFound;
     const text = row.next_manifest orelse return error.NotFound;
@@ -99,7 +99,7 @@ pub fn move(ctx: *Ctx, name: []const u8) Error!state.Decoded {
     std.debug.assert(name.len > 0);
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
-    const decoded = try state.load(ctx, name);
+    const decoded = try state.load_moving(ctx, name);
     const row = decoded.row;
     var swapped = try take_over(ctx, decoded, .{
         .hash = row.next_hash orelse return error.NotFound,
