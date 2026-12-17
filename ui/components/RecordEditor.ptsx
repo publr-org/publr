@@ -72,7 +72,7 @@ export type RecordAction = {
   primary: boolean;
 };
 
-export const state = Publr.reactive({
+export const state = Publr.context({
   /** The combination of dimensions the comparison shows, by its label. */
   compare_label: "",
   /** "Destroy for good" was chosen: the confirm under the actions waits for a second word. */

@@ -36,7 +36,7 @@ export type Agent = { id: string; tool: string; label: string; computer: string;
 /** One of the person's sessions. */
 export type Session = { key: string; tool: string; title: string; status: string; label: string; meta: string; by: string; href: string; preview: string; merge: string; discard: string };
 
-export const state = Publr.reactive({
+export const state = Publr.context({
   presets: [] as Preset[],
   kind: "",
   kind_label: "",

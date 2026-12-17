@@ -92,7 +92,7 @@ export type MediaPeriod = { year: number; month: number; count: number };
 export type MediaOption = { value: string; label: string; selected: boolean };
 export type MediaAddFilter = { label: string; href: string; added: boolean };
 
-export const state = Publr.reactive({
+export const state = Publr.context({
   /** The media type whose files these are. */
   type: "media",
   /** Where a file's own page is, its id after it; empty opens a file in the panel. */
