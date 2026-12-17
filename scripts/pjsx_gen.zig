@@ -148,7 +148,9 @@ pub fn main(init: std.process.Init) u8 {
     std.debug.assert(modules_max > icons_max);
 
     return run(init) catch |err| {
-        if (err != error.Failed) {
+        if (err == error.Pjsx) {
+            std.debug.print("pjsx_gen: {s}\n", .{pjsx.lastError()});
+        } else if (err != error.Failed) {
             std.debug.print("pjsx_gen: {s}\n", .{@errorName(err)});
         }
 

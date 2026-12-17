@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { onOpenReference } from "./RecordEditor.ptsx";
+import { RecordEditorContext } from "./RecordEditor.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Checkbox } from "@publr/ui/Checkbox.ptsx";
 import { Dialog } from "@publr/ui/Dialog.ptsx";
@@ -125,6 +125,7 @@ export function FieldControl({
   accept = "",
   can_upload = true,
 }: FieldControlProps) {
+  const { onOpenReference } = RecordEditorContext.use();
   return (
     <div class="flex items-start gap-2">
       <div class="min-w-0 flex-1">

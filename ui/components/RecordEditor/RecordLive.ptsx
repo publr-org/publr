@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { onPreview } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Checkbox } from "@publr/ui/Checkbox.ptsx";
 import { Dialog } from "@publr/ui/Dialog.ptsx";
@@ -53,6 +53,7 @@ export function RecordLive({
   rows,
   cut,
 }: RecordLiveProps) {
+  const { onPreview } = RecordEditorContext.use();
   return (
     <div class="contents" data-part="record-live">
       <Dialog classes="flex w-full flex-col gap-2">

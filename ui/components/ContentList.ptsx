@@ -1,7 +1,7 @@
 import { SensitiveBanner } from "./RecordEditor/SensitiveBanner.ptsx";
 import { DataTable } from "@publr/ui/DataTable.ptsx";
 import type { DataTableProps } from "@publr/ui/DataTable.ptsx";
-import { onNavigate } from "@publr/ui/DataTable.ptsx";
+import { DataTableMenuItem } from "@publr/ui/DataTableMenuItem.ptsx";
 import { BulkActions } from "@publr/ui/BulkActions.ptsx";
 import { BulkActionsClear } from "@publr/ui/BulkActionsClear.ptsx";
 import { BulkActionsItem } from "@publr/ui/BulkActionsItem.ptsx";
@@ -490,10 +490,10 @@ export function ContentList({
                     </DialogTrigger>
                     <DropdownMenuSeparator />
                     {state.view_changed ? (
-                      <DropdownMenuItem onClick={onNavigate} href={state.base_href}>
+                      <DataTableMenuItem href={state.base_href}>
                         <Icon name="reset" size="sm" />
                         {Publr.t("Clear changes")}
-                      </DropdownMenuItem>
+                      </DataTableMenuItem>
                     ) : (
                       <DropdownMenuItem disabled>
                         <Icon name="reset" size="sm" />

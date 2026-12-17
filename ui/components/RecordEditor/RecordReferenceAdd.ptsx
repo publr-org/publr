@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { onReference } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
@@ -36,6 +36,7 @@ export function RecordReferenceAdd({
   pick_search,
   targets,
 }: RecordReferenceAddProps) {
+  const { onReference } = RecordEditorContext.use();
   return (
     <ReferenceAddCard>
       {can_link &&

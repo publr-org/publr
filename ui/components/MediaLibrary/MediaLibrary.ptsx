@@ -92,240 +92,12 @@ export type MediaPeriod = { year: number; month: number; count: number };
 export type MediaOption = { value: string; label: string; selected: boolean };
 export type MediaAddFilter = { label: string; href: string; added: boolean };
 
-export const state = Publr.context({
-  /** The media type whose files these are. */
-  type: "media",
-  /** Where a file's own page is, its id after it; empty opens a file in the panel. */
-  files_at: "",
-  /** Files of this type are filed in folders and under tags (the library's). */
-  filed: true,
-  /** The server drew the first page; otherwise the library asks for it once on the page. */
-  seeded: false,
-  folder: "",
-  tags: [] as string[],
-  search: "",
-  year: 0,
-  month: 0,
-  /** How many files a load asks for: the first ones, then each more the grid scrolls to. */
-  page_size: 25,
-  items: [] as MediaItem[],
-  /** Files dropped or picked that are going up, or did not make it. */
-  uploads: [] as MediaUpload[],
-  /** How many of the files going up are in the library, of how many. */
-  uploads_done: 0,
-  uploads_total: 0,
-  total: 0,
-  all: 0,
-  unsorted: 0,
-  unreviewed: 0,
-  /** Unreviewed is listed while it holds files or is the folder looked at. */
-  unreviewed_shown: false,
-  all_href: "/admin/media",
-  unsorted_href: "/admin/media?folder=unsorted",
-  unreviewed_href: "/admin/media?folder=unreviewed",
-  /** Plugins' own file types, each listed on a page of its own. */
-  file_types: [] as Array<{ label: string; href: string; count: number; current: boolean }>,
-  /** The files live in a folder on a server, which people can put files into by hand. */
-  on_server: false,
-  server_busy: false,
-  /** The site's time zone: times are shown on its clock. */
-  time_zone: "UTC",
-  /** What the last check of that folder found, or the hint before one. */
-  server_note: Publr.t("Pick up files put into the media folder outside the admin."),
-  server_new: 0,
-  server_skipped: [] as string[],
-  /** What a folder's More menu opened its dialog for: `inside`, `rename`, `move`, `delete`. */
-  folder_action: "rename",
-  folders: [] as MediaFolder[],
-  tag_list: [] as MediaTag[],
-  periods: [] as MediaPeriod[],
-  pills: [] as MediaPill[],
-  add_filters: [] as MediaAddFilter[],
-  years: [] as MediaOption[],
-  months: [] as MediaOption[],
-  /** Columns plugins add to the library, ended to each file's facts. */
-  columns: [] as Array<{ field: string; label: string }>,
-  /** The columns this person hides, by field. */
-  hidden: [] as string[],
-  /** The bar's filters on the file itself: empty while not in the bar, `any` at Any. */
-  kind: "",
-  size_filter: "",
-  visibility: "",
-  /** More files of the filter are being asked for, the grid scrolled near its end. */
-  loading_more: false,
-  selected_count: 0,
-  /** Every file the filter finds is selected, on every page, not only the ones ticked. */
-  all_selected: false,
-  /** The whole page is ticked and more files are on other pages: offer them all. */
-  more_to_select: false,
-  details: false,
-  size: "md" as "sm" | "md" | "lg",
-  busy: false,
-  note: "",
-  dragging: false,
-  /** On the library page the explorer filters in place; elsewhere its links navigate. */
-  live: true,
-  /** Files may be added here: the library's, not a plugin's own files sent by visitors. */
-  can_upload: true,
-  /** The file open in the panel, by id; empty for none. */
-  file: "",
-  file_title: "",
-  file_name: "",
-  file_facts: "",
-  file_uploaded: "",
-  /** Where the file is served: `/media/<key>`, or under the base `media.base` gives. */
-  file_src: "",
-  file_preview: "",
-  file_image: false,
-  file_kind: "",
-  /** How the panel previews it, as a file's page does. */
-  file_shown: "other" as "image" | "video" | "audio" | "pdf" | "other",
-  file_back: "",
-});
-
-// A folder's More menu opens one dialog; which of its forms it shows is chosen here.
-export const chose_inside = () => {
-  state.folder_action = "inside";
-};
-export const chose_rename = () => {
-  state.folder_action = "rename";
-};
-export const chose_move = () => {
-  state.folder_action = "move";
-};
-export const chose_delete = () => {
-  state.folder_action = "delete";
-};
-
-const depth_max = 5;
-const month_names = () => ["", Publr.t("January"), Publr.t("February"), Publr.t("March"),
-  Publr.t("April"), Publr.t("May"), Publr.t("June"), Publr.t("July"), Publr.t("August"),
-  Publr.t("September"), Publr.t("October"), Publr.t("November"), Publr.t("December")];
-
-const size_text = (bytes: number): string => {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
-};
+export const MediaLibraryContext = Publr.context();
 
 type Filter = { folder: string; tags: string[]; search: string; year: number; month: number;
   kind: string; size: string; visibility: string; file: string };
 
-/** The address of a filter on the page the library is on: its query alone, so the same
- * links work wherever a page puts the library. */
-const href_of = (change: Partial<Filter>): string => {
-  const next: Filter = { folder: state.folder, tags: state.tags, search: state.search,
-    year: state.year, month: state.month, kind: state.kind, size: state.size_filter,
-    visibility: state.visibility, file: "", ...change };
-  const query = new URLSearchParams();
-  if (next.folder !== "") query.set("folder", next.folder);
-  for (const tag of next.tags) query.append("tag", tag);
-  if (next.search !== "") query.set("search", next.search);
-  if (next.year > 0) query.set("year", String(next.year));
-  if (next.year > 0 && next.month > 0) query.set("month", String(next.month));
-  if (next.kind !== "") query.set("type", next.kind);
-  if (next.size !== "") query.set("size", next.size);
-  if (next.visibility !== "") query.set("visibility", next.visibility);
-  if (next.file !== "") query.set("file", next.file);
-  return `?${query.toString()}`;
-};
-
-const toggled_tags = (id: string): string[] =>
-  state.tags.includes(id) ? state.tags.filter((tag) => tag !== id) : [...state.tags, id];
-
 type Choice = { value: string; label: string };
-const kinds = (): Choice[] => [{ value: "image", label: Publr.t("Images") }, { value: "video", label: Publr.t("Videos") },
-  { value: "audio", label: Publr.t("Audio") }, { value: "pdf", label: Publr.t("PDFs") }, { value: "other", label: Publr.t("Other files") }];
-const sizes = (): Choice[] => [{ value: "small", label: Publr.t("Under 1 MB") }, { value: "medium", label: Publr.t("1 to 10 MB") },
-  { value: "large", label: Publr.t("Over 10 MB") }];
-const visibilities = (): Choice[] => [{ value: "public", label: Publr.t("Public") }, { value: "private", label: Publr.t("Private") }];
-
-const pill_of = (field: "kind" | "size" | "visibility", label: string, choices: Choice[]): MediaPill => {
-  const current = field === "size" ? state.size_filter : state[field];
-  const any = current === "" || current === "any";
-  return {
-    id: field,
-    label,
-    value: choices.find((choice) => choice.value === current)?.label ?? Publr.t("Any"),
-    options: [
-      { label: Publr.t("Any"), href: href_of({ [field]: "any" }), selected: any },
-      ...choices.map((choice) => ({ label: choice.label, href: href_of({ [field]: choice.value }), selected: choice.value === current })),
-    ],
-    // Type stays in the bar at Any; the others leave it.
-    remove_href: field === "kind" && any ? "" : href_of({ [field]: "" }),
-  };
-};
-
-/** The bar's filters on the file itself, drawn as Content's, and Filter's menu. */
-const restamp_pills = () => {
-  const pills = [pill_of("kind", Publr.t("Type"), kinds())];
-  if (state.size_filter !== "") pills.push(pill_of("size", Publr.t("Size"), sizes()));
-  if (state.visibility !== "") pills.push(pill_of("visibility", Publr.t("Visibility"), visibilities()));
-  state.pills = pills;
-  state.add_filters = [
-    { label: Publr.t("Size"), href: `${href_of({ size: "any" })}#filter-size`, added: state.size_filter !== "" },
-    { label: Publr.t("Visibility"), href: `${href_of({ visibility: "any" })}#filter-visibility`, added: state.visibility !== "" },
-  ];
-  const years = [...new Set(state.periods.map((period) => period.year))];
-  state.years = [{ value: "0", label: Publr.t("Any year"), selected: state.year === 0 },
-    ...years.map((year) => ({ value: String(year), label: String(year), selected: year === state.year }))];
-  state.months = [{ value: "0", label: Publr.t("Any month"), selected: state.month === 0 },
-    ...state.periods.filter((period) => period.year === state.year).map((period) => ({
-      value: String(period.month),
-      label: `${month_names()[period.month] ?? ""} · ${period.count}`,
-      selected: period.month === state.month,
-    }))];
-};
-
-const restamp_selection = (selected: string[]) => {
-  state.items = state.items.map((item) => ({ ...item, selected: selected.includes(item.id) }));
-  state.selected_count = selected.length;
-  state.all_selected = false;
-  state.more_to_select = selected.length > 0 && selected.length === state.items.length && state.total > selected.length;
-};
-
-const selection = (): string[] => state.items.filter((item) => item.selected).map((item) => item.id);
-
-/** Everything the markup reads that follows from the filter and the counts. */
-const restamp = () => {
-  state.all_href = href_of({ folder: "" });
-  state.unsorted_href = href_of({ folder: "unsorted" });
-  state.unreviewed_href = href_of({ folder: "unreviewed" });
-  state.unreviewed_shown = state.unreviewed > 0 || state.folder === "unreviewed";
-  state.folders = state.folders.map((folder) => ({
-    ...folder,
-    href: href_of({ folder: folder.id }),
-    current: folder.id === state.folder,
-  }));
-  state.tag_list = state.tag_list.map((tag) => ({
-    ...tag,
-    href: href_of({ tags: toggled_tags(tag.id) }),
-    selected: state.tags.includes(tag.id),
-    enabled: state.tags.includes(tag.id) || tag.count > 0,
-  }));
-  restamp_pills();
-  state.items = state.items.map((item) => ({ ...item, href: file_href(item.id) }));
-  state.file_back = href_of({});
-};
-
-const file_href = (id: string): string =>
-  state.files_at !== "" ? `${state.files_at}${id}` : href_of({ file: id });
-
-const filter_from = (address: string) => {
-  // A new filter starts again from its first files.
-  wanted = 0;
-  const query = new URL(address, location.href).searchParams;
-  state.folder = query.get("folder") ?? "";
-  state.tags = query.getAll("tag");
-  state.search = query.get("search") ?? "";
-  state.year = Number(query.get("year") ?? 0) || 0;
-  state.month = Number(query.get("month") ?? 0) || 0;
-  state.kind = query.get("type") ?? "";
-  state.size_filter = query.get("size") ?? "";
-  state.visibility = query.get("visibility") ?? "";
-  state.file = query.get("file") ?? "";
-};
-
 type Listed = {
   items: Array<{ id: string; title: string; filename: string; family: string; size: number;
     width: number | null; height: number | null; key: string; url: string; missing: boolean;
@@ -342,647 +114,10 @@ type Listed = {
 
 type Listed_item = Listed["items"][number];
 
-const extension_of = (item: Listed_item): string => (item.filename.split(".").pop() ?? "").toUpperCase();
-
-const facts_of = (item: Listed_item): string => {
-  const dimensions = item.width ? ` · ${item.width} × ${item.height}` : "";
-  return `${extension_of(item)}${dimensions} · ${size_text(item.size)}`;
-};
-
-/** What the plugins' columns this person shows say about a file, after its facts: ` · Uses 3`. */
-const added_of = (listed: Listed, id: string): string =>
-  state.columns
-    .filter((column) => !state.hidden.includes(column.field) && listed.extended?.[id]?.[column.field] != null)
-    .map((column) => ` · ${column.label} ${String(listed.extended?.[id]?.[column.field])}`)
-    .join("");
-
-/** A file as its tile draws it; `added` is what the plugins' columns say after its facts. */
-const item_of = (item: Listed_item, added: string): MediaItem => ({
-  id: item.id,
-  title: item.family === "sealed" ? Publr.t("Sealed file") : item.title,
-  href: file_href(item.id),
-  sealed: item.family === "sealed",
-  thumb: item.family === "image" ? `${item.url}?w=480&h=480&fit=cover` : "",
-  image: item.family === "image" && !item.missing && !item.pending,
-  video: item.family === "video" && !item.missing && !item.pending,
-  src: item.url,
-  kind: extension_of(item),
-  icon: item.family === "video" ? "video" : item.family === "audio" ? "audio" : "file",
-  facts: item.pending ? Publr.t("Downloading…")
-    : item.family === "sealed" ? Publr.t("Only the sender's key opens it")
-    : facts_of(item) + added,
-  missing: item.missing,
-  selected: false,
-  fresh: false,
-});
-
-const shaped = (listed: Listed) => {
-  state.items = listed.items.map((item) => item_of(item, added_of(listed, item.id)));
-  state.total = listed.total;
-  state.all = listed.all;
-  state.unsorted = listed.unsorted;
-  state.unreviewed = listed.unreviewed;
-  state.unreviewed_shown = listed.unreviewed > 0 || state.folder === "unreviewed";
-  state.folders = listed.folders.map((folder) => ({
-    id: folder.id,
-    name: folder.name,
-    parent: folder.parent ?? "",
-    depth: folder.depth,
-    level: String(Math.min(folder.depth + 1, depth_max)) as MediaFolder["level"],
-    label: `${"— ".repeat(folder.depth)}${folder.name}`,
-    count: folder.count,
-    href: "",
-    current: false,
-    nests: folder.depth < depth_max - 1,
-  }));
-  state.tag_list = listed.tags.map((tag) => ({ ...tag, href: "", selected: false, enabled: true }));
-  state.periods = listed.periods;
-};
-
-/** Every read and write goes through Publr's operations, so the library works the same on
- * an admin page and in a plugin's frame. */
-const write = (operation: string, input: unknown) => send(operation, input);
-
-let latest = 0;
-
-/** Asks the server for the files and counts of the current filter and shows them. */
-/** What `media.list` is asked for the current filter, `limit` files from `offset`. */
-const list_input = (limit: number, offset: number): Record<string, unknown> => {
-  const chosen = (value: string) => (value === "any" ? "" : value);
-  const input: Record<string, unknown> = { type: state.type, limit, offset };
-  if (state.folder !== "") input.folder = state.folder;
-  if (state.tags.length > 0) input.tags = state.tags;
-  if (state.search !== "") input.search = state.search;
-  if (state.year > 0) input.year = state.year;
-  if (state.year > 0 && state.month > 0) input.month = state.month;
-  if (chosen(state.kind) !== "") input.kind = chosen(state.kind);
-  if (chosen(state.size_filter) !== "") input.size = chosen(state.size_filter);
-  if (chosen(state.visibility) !== "") input.visibility = chosen(state.visibility);
-  return input;
-};
-
-/** How many files the grid shows: a page's worth after a new filter, more as it scrolls; a load
- * after a change asks for as many again, up to one call's worth. */
-let wanted = 0;
-
-export const load = async () => {
-  wanted = Math.min(Math.max(wanted, state.page_size), ids_per_call);
-  const input = list_input(wanted, 0);
-  const asked = ++latest;
-  const kept = selection();
-  if (state.file !== "") open_file();
-  try {
-    const listed = (await write("media.list", input)) as Listed;
-    if (asked !== latest) return;
-    shaped(listed);
-    restamp();
-    restamp_selection(kept.filter((id) => state.items.some((item) => item.id === id)));
-  } catch (error) {
-    if (asked === latest) state.note = Publr.t("Could not load the library: {reason}", { reason: (error as Error).message });
-  }
-};
-
-/** The next files of the filter after the ones shown, added to the end of the grid; nothing
- * while some are on the way or all are shown. A new load meanwhile wins. */
-export const load_more = async () => {
-  if (state.loading_more || state.items.length === 0 || state.items.length >= state.total) return;
-  const asked = latest;
-  state.loading_more = true;
-  try {
-    const listed = (await write("media.list", list_input(state.page_size, state.items.length))) as Listed;
-    if (asked !== latest) return;
-    const shown = new Set(state.items.map((item) => item.id));
-    const added = listed.items
-      .filter((item) => !shown.has(item.id))
-      .map((item) => ({ ...item_of(item, added_of(listed, item.id)), selected: state.all_selected }));
-    state.items = [...state.items, ...added.map((item) => ({ ...item, href: file_href(item.id) }))];
-    state.total = listed.total;
-    wanted = state.items.length;
-    if (!state.all_selected) state.more_to_select = false;
-  } catch (error) {
-    if (asked === latest) state.note = Publr.t("Could not load the library: {reason}", { reason: (error as Error).message });
-  } finally {
-    state.loading_more = false;
-  }
-  // A tall window may show the end again at once: keep going until it is out of sight.
-  requestAnimationFrame(() => {
-    if (end_in_sight()) load_more();
-  });
-};
-
-let end: HTMLElement | null = null;
-
-const end_in_sight = () => {
-  if (!end?.isConnected) return false;
-  const box = end.getBoundingClientRect();
-  return box.height + box.width > 0 && box.top < innerHeight + more_margin;
-};
-
-/** How far below the window the grid's end starts the next load, in pixels. */
-const more_margin = 600;
-
-/** The grid's end: seen within `more_margin` of the window, the next files load. */
-export const end_of_grid = Publr.ref((element: HTMLElement) => {
-  end = element;
-  const watch = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) load_more();
-    },
-    { rootMargin: `0px 0px ${more_margin}px 0px` },
-  );
-  watch.observe(element);
-  return () => {
-    watch.disconnect();
-    if (end === element) end = null;
-  };
-});
-
 type Got = { media: Listed_item & { created_at: number } };
-
-/** Reads the file open in the panel. */
-const open_file = async () => {
-  const id = state.file;
-  try {
-    const got = (await write("media.get", { id })) as Got;
-    if (state.file !== id) return;
-    const item = got.media;
-    state.file_title = item.title;
-    state.file_name = item.filename;
-    state.file_facts = facts_of(item);
-    state.file_uploaded = new Date(item.created_at).toLocaleString(undefined, { timeZone: state.time_zone });
-    state.file_src = item.url;
-    state.file_image = item.family === "image" && !item.missing;
-    state.file_preview = state.file_image ? `${item.url}?w=1600` : "";
-    state.file_kind = extension_of(item);
-    state.file_shown = item.missing ? "other" : state.file_image ? "image" : item.family === "video" ? "video" :
-      item.family === "audio" ? "audio" : item.family === "pdf" ? "pdf" : "other";
-  } catch (error) {
-    state.note = Publr.t("Could not open the file: {reason}", { reason: (error as Error).message });
-  }
-};
-
-/** Saves the title written in the panel. */
-export const file_saved = (event: Event) => {
-  event.preventDefault();
-  const title = named_field(event.currentTarget as HTMLFormElement, "title");
-  if (title === "") return;
-  return done(() => write("media.update", { id: state.file, title }), Publr.t("Saved"));
-};
-
-/** Deletes the file open in the panel, into the trash, and goes back to the files. */
-export const file_deleted = async (event: Event) => {
-  event.preventDefault();
-  const ids = [state.file];
-  const back = state.file_back;
-  await done(() => write("media.delete", { ids }), Publr.tn("{count} moved to the trash", "{count} moved to the trash", 1));
-  go(back, true);
-};
-
-/** Deletes the file open in the panel for good, after its dialog was confirmed. */
-export const file_destroyed = async (event: Event) => {
-  event.preventDefault();
-  const ids = [state.file];
-  const back = state.file_back;
-  await done(() => write("media.destroy", { ids }), Publr.tn("{count} deleted permanently", "{count} deleted permanently", 1));
-  go(back, true);
-};
-
-const go = (address: string, push: boolean) => {
-  const target = new URL(address, location.href).href;
-  if (push) history.pushState(null, "", target);
-  else history.replaceState(null, "", target);
-  filter_from(location.href);
-  restamp();
-  load();
-};
-
-/** Follows a filter link in place: the address changes, the page asks for its files. */
-export const follow = (event: MouseEvent) => {
-  const link = event.currentTarget as HTMLAnchorElement;
-  if (!state.live || event.metaKey || event.ctrlKey || event.shiftKey || !link.href) return;
-  const target = new URL(link.href);
-  // A file's own page, or anywhere else, is a page of its own.
-  if (target.pathname !== location.pathname) return;
-  event.preventDefault();
-  history.pushState(null, "", target.pathname + target.search);
-  filter_from(link.href);
-  restamp();
-  load();
-  // Added from Filter's menu: its value menu opens at once, as the bar does on a page load.
-  if (target.hash.startsWith("#filter-")) requestAnimationFrame(() => open_value(target.hash.slice(1)));
-};
-
-/** The bar's own rule: a pill's value is its last menu trigger outside the operator. */
-const open_value = (id: string) => {
-  const pill = document.getElementById(id);
-  if (!pill) return;
-  const triggers = [...pill.querySelectorAll<HTMLElement>("[data-part='trigger']")].filter(
-    (trigger) => !trigger.closest("[data-part='filter-pill-operator']"),
-  );
-  triggers[triggers.length - 1]?.click();
-};
-
-export const came_back = () => {
-  if (!state.live) return;
-  filter_from(location.href);
-  restamp();
-  load();
-};
-
-let typing = 0;
-
-export const searched = (event: Event) => {
-  const value = (event.currentTarget as HTMLInputElement).value.trim();
-  window.clearTimeout(typing);
-  typing = window.setTimeout(() => go(href_of({ search: value }), false), 250);
-};
-
-export const dated = (event: Event) => {
-  const select = event.currentTarget as HTMLSelectElement;
-  const value = Number(select.value) || 0;
-  go(href_of(select.name === "year" ? { year: value, month: 0 } : { month: value }), true);
-};
-
-export const toggled = (event: Event) => {
-  const box = event.currentTarget as HTMLInputElement;
-  const others = selection().filter((id) => id !== box.value);
-  restamp_selection(box.checked ? [...others, box.value] : others);
-};
-
-export const select_page = () => restamp_selection(state.items.map((item) => item.id));
-
-/** Every file the filter finds, on every page, as Gmail's "Select all" does. */
-export const select_all = () => {
-  restamp_selection(state.items.map((item) => item.id));
-  state.all_selected = true;
-  state.more_to_select = false;
-  state.selected_count = state.total;
-};
-
-export const clear_selection = () => restamp_selection([]);
-
-/** The most files one bulk call takes (`media.delete`, `move`, `tag`), and one page of
- * `media.list` at most. */
-const ids_per_call = 200;
-
-/** The files a bulk action is for: the ticked ones, or with all selected every file the
- * filter finds, gathered before anything changes so a delete cannot shift the pages. */
-const targets = async (): Promise<string[]> => {
-  if (!state.all_selected) return selection();
-  const ids: string[] = [];
-  for (let offset = 0; ; offset += ids_per_call) {
-    const listed = (await write("media.list", list_input(ids_per_call, offset))) as Listed;
-    ids.push(...listed.items.map((item) => item.id));
-    if (listed.items.length < ids_per_call || offset + ids_per_call >= listed.total) return ids;
-  }
-};
-
-/** Runs a bulk action over the files in calls of `ids_per_call`. */
-const in_batches = async (ids: string[], each: (batch: string[]) => Promise<unknown>) => {
-  for (let start = 0; start < ids.length; start += ids_per_call) {
-    await each(ids.slice(start, start + ids_per_call));
-  }
-};
-
-const done = async (work: () => Promise<unknown>, note: string) => {
-  state.busy = true;
-  state.note = "";
-  try {
-    await work();
-    state.note = note;
-  } catch (error) {
-    state.note = Publr.t("Not done: {reason}", { reason: (error as Error).message });
-  } finally {
-    state.busy = false;
-  }
-  await load();
-};
-
-export const delete_selected = async () => {
-  const count = state.selected_count;
-  await done(async () => in_batches(await targets(), (ids) => write("media.delete", { ids })),
-    Publr.tn("{count} moved to the trash", "{count} moved to the trash", count));
-  restamp_selection([]);
-};
-
-/** Deletes the files selected for good, after the dialog was confirmed: nothing is kept in
- * the trash, so their space is freed. */
-export const destroy_selected = async (event: Event) => {
-  event.preventDefault();
-  const count = state.selected_count;
-  await done(async () => in_batches(await targets(), (ids) => write("media.destroy", { ids })),
-    Publr.tn("{count} deleted permanently", "{count} deleted permanently", count));
-  restamp_selection([]);
-};
-
-export const move_selected = (event: Event) => {
-  const folder = (event.currentTarget as HTMLElement).dataset.folder ?? "";
-  const count = state.selected_count;
-  return done(async () => in_batches(await targets(), (ids) => write("media.move", { ids, folder })),
-    Publr.tn("{count} moved", "{count} moved", count));
-};
-
-export const tag_ref = Publr.ref<HTMLInputElement>();
-
-export const tagged = (event: Event) => {
-  event.preventDefault();
-  const name = (tag_ref.current?.value ?? "").trim();
-  if (name === "" || state.selected_count === 0) return;
-  if (tag_ref.current) tag_ref.current.value = "";
-  return done(async () => in_batches(await targets(), (ids) => write("media.tag", { ids, tag: name })),
-    Publr.t("Tagged {name}", { name }));
-};
-
-const named_field = (form: HTMLFormElement, field: string): string =>
-  String(new FormData(form).get(field) ?? "").trim();
-
-const named = (form: HTMLFormElement): string => named_field(form, "name");
-
-/** A new folder or tag, made live: a term starts as a draft and is published. */
-const made_live = async (input: Record<string, unknown>) => {
-  const created = (await write("term.create", input)) as { id: string };
-  await write("term.publish", { id: created.id });
-};
-
-export const folder_made = (event: Event) => {
-  event.preventDefault();
-  const form = event.currentTarget as HTMLFormElement;
-  const name = named(form);
-  const parent = form.dataset.parent ?? "";
-  form.reset();
-  if (name === "") return;
-  return done(() => made_live({
-    taxonomy: "media_folders",
-    document: { name },
-    ...(parent !== "" ? { parent } : {}),
-  }), Publr.t("Folder {name} made", { name }));
-};
-
-export const folder_renamed = (event: Event) => {
-  event.preventDefault();
-  const form = event.currentTarget as HTMLFormElement;
-  const name = named(form);
-  const id = form.dataset.folder ?? "";
-  if (name === "") return;
-  return done(async () => {
-    const saved = (await write("term.save", { id, document: { name } })) as { outcome: string };
-    if (saved.outcome === "changes_saved") await write("term.publish", { id });
-  }, Publr.t("Renamed"));
-};
-
-export const folder_moved = (event: Event) => {
-  event.preventDefault();
-  const form = event.currentTarget as HTMLFormElement;
-  const id = form.dataset.folder ?? "";
-  const parent = String(new FormData(form).get("parent") ?? "");
-  return done(() => write("term.save", { id, document: "{}", parent }), Publr.t("Moved"));
-};
-
-export const folder_deleted = async (event: Event) => {
-  event.preventDefault();
-  const id = (event.currentTarget as HTMLFormElement).dataset.folder ?? "";
-  if (state.folder === id) {
-    history.pushState(null, "", new URL(href_of({ folder: "" }), location.href).href);
-    filter_from(location.href);
-  }
-  await done(() => write("media.folder_delete", { folder: id }), Publr.t("Folder removed"));
-};
 
 type Synced = { new: number; added: number; missing: number; skipped_count: number;
   skipped: Array<{ path: string; reason: string }>; more: boolean };
-
-const sync_summary = (out: Synced, check: boolean) => {
-  const parts = [check ? Publr.tn("{count} new", "{count} new", out.new) : Publr.tn("{count} added", "{count} added", out.added)];
-  if (out.missing > 0) parts.push(Publr.tn("{count} missing", "{count} missing", out.missing));
-  if (out.skipped_count > 0) parts.push(Publr.tn("{count} skipped", "{count} skipped", out.skipped_count));
-  if (check && out.new === 0 && out.missing === 0 && out.skipped_count === 0) return Publr.t("Up to date.");
-  return out.more ? Publr.t("{summary}, and more to look at.", { summary: parts.join(" · ") }) : `${parts.join(" · ")}.`;
-};
-
-/** Looks at the media folder on the server, or takes in what is new there. */
-const synced = async (check: boolean) => {
-  state.server_busy = true;
-  try {
-    const out = (await write("media.sync", { check })) as Synced;
-    state.server_note = sync_summary(out, check);
-    state.server_new = check ? out.new : 0;
-    state.server_skipped = out.skipped.slice(0, 5).map((skip) => `${skip.path}: ${skip.reason}`);
-  } catch (error) {
-    state.server_note = Publr.t("Not done: {reason}", { reason: (error as Error).message });
-  } finally {
-    state.server_busy = false;
-  }
-  if (!check) await load();
-};
-
-export const server_checked = () => synced(true);
-export const server_taken = () => synced(false);
-
-export const tag_made = (event: Event) => {
-  event.preventDefault();
-  const form = event.currentTarget as HTMLFormElement;
-  const name = named(form);
-  form.reset();
-  if (name === "") return;
-  return done(() => made_live({
-    taxonomy: "media_tags",
-    document: { name },
-  }), Publr.t("Tag {name} made", { name }));
-};
-
-/** Sends one file as it is, the request's body, into the open folder; the server takes it
- * as it arrives. */
-const sent = (file: File, progressed: (percent: number) => void) => new Promise<Listed_item>((resolve, reject) => {
-  const query = new URLSearchParams({ filename: file.name, type: state.type });
-  if (state.filed && state.folder !== "" && state.folder !== "unsorted" && state.folder !== "unreviewed") query.set("folder", state.folder);
-  const csrf = document.querySelector<HTMLMetaElement>('meta[name="publr-csrf"]')?.content ?? "";
-  const request = new XMLHttpRequest();
-  request.open("POST", Publr.url(`/media/upload?${query}`));
-  request.setRequestHeader("X-Csrf-Token", csrf);
-  request.upload.onprogress = (event) => {
-    if (!event.lengthComputable) return;
-    progressed(Math.round((event.loaded / Math.max(event.total, 1)) * 100));
-  };
-  request.onload = () => {
-    if (request.status >= 200 && request.status < 300) return resolve(JSON.parse(request.responseText) as Listed_item);
-    const failed = (() => { try { return JSON.parse(request.responseText); } catch { return {}; } })();
-    reject(new Error(failed.message ?? failed.error ?? `${request.status}`));
-  };
-  request.onerror = () => reject(new Error(Publr.t("the connection failed")));
-  request.send(file);
-});
-
-/** How many files go up side by side; the rest wait as tiles. */
-const uploads_at_once = 3;
-let upload_serial = 0;
-
-const upload_changed = (key: string, change: Partial<MediaUpload>) => {
-  state.uploads = state.uploads.map((upload) => (upload.key === key ? { ...upload, ...change } : upload));
-};
-
-const upload_gone = (key: string) => {
-  const gone = state.uploads.find((upload) => upload.key === key);
-  if (gone && gone.preview !== "") URL.revokeObjectURL(gone.preview);
-  state.uploads = state.uploads.filter((upload) => upload.key !== key);
-};
-
-/** Waits until the browser holds a picture, so a tile never shows an empty square while the
- * server makes its thumbnail; a picture that cannot load does not hold the tile back. */
-const pictured = async (src: string) => {
-  const image = new Image();
-  image.src = src;
-  try {
-    await image.decode();
-  } catch {
-    // The tile shows the file anyway, as the list would.
-  }
-};
-
-/** Moves a file the server has from its tile to the front of the files, once its thumbnail
- * is there to show. */
-const swapped = async (added: Listed_item, key: string) => {
-  const item = { ...item_of(added, ""), fresh: true };
-  if (item.image) await pictured(item.thumb);
-  upload_gone(key);
-  state.items = [item, ...state.items.filter((listed) => listed.id !== item.id)];
-  state.total += 1;
-  state.all += 1;
-  state.uploads_done += 1;
-};
-
-/** Sends one file, its tile following along. Answers the swap to wait for, or null when the
- * file did not go. */
-const upload_one = async (file: File, key: string): Promise<Promise<void> | null> => {
-  try {
-    const added = await sent(file, (percent) => {
-      if (state.uploads.find((upload) => upload.key === key)?.percent === percent) return;
-      upload_changed(key, { percent, width: `${percent}%` });
-    });
-    return swapped(added, key);
-  } catch (error) {
-    upload_changed(key, { failed: Publr.t("Not uploaded: {reason}", { reason: (error as Error).message }) });
-    state.uploads_total -= 1;
-    return null;
-  }
-};
-
-/** Every file shows as a tile at once and goes up a few at a time; the page is asked for
- * again when all are done, for the counts and the order the server keeps. */
-const upload = async (files: File[]) => {
-  if (files.length === 0) return;
-  for (const upload of state.uploads.filter((upload) => upload.failed !== "")) upload_gone(upload.key);
-  const queued = files.map((file) => ({ file, key: `upload-${++upload_serial}` }));
-  state.uploads = [...queued.map(({ file, key }) => ({
-    key,
-    name: file.name,
-    preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : "",
-    kind: (file.name.split(".").pop() ?? "").toUpperCase(),
-    percent: 0,
-    width: "0%",
-    failed: "",
-  })), ...state.uploads];
-  state.uploads_total += files.length;
-  state.busy = true;
-  state.note = "";
-  let next = 0;
-  let failed = 0;
-  const swaps: Array<Promise<void>> = [];
-  const worker = async () => {
-    while (next < queued.length) {
-      const { file, key } = queued[next++];
-      const swap = await upload_one(file, key);
-      if (swap === null) failed += 1;
-      else swaps.push(swap);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(uploads_at_once, queued.length) }, worker));
-  await Promise.all(swaps);
-  if (state.uploads.some((upload) => upload.failed === "")) return;
-  state.busy = false;
-  state.uploads_done = 0;
-  state.uploads_total = 0;
-  const uploaded = files.length - failed;
-  state.note = failed > 0 ? Publr.tn("{count} file was not uploaded", "{count} files were not uploaded", failed) :
-    uploaded === 1 ? Publr.t("Uploaded") : Publr.tn("{count} uploaded", "{count} uploaded", uploaded);
-  await load();
-};
-
-export const file_ref = Publr.ref<HTMLInputElement>();
-
-export const choose = () => file_ref.current?.click();
-
-export const chosen = (event: Event) => {
-  const input = event.currentTarget as HTMLInputElement;
-  const files = Array.from(input.files ?? []);
-  input.value = "";
-  upload(files);
-};
-
-export const dragged = (event: DragEvent) => {
-  if (!event.dataTransfer?.types.includes("Files")) return;
-  event.preventDefault();
-  state.dragging = true;
-};
-
-export const left = (event: DragEvent) => {
-  if (event.currentTarget === event.target) state.dragging = false;
-};
-
-export const dropped = (event: DragEvent) => {
-  event.preventDefault();
-  state.dragging = false;
-  if (!state.can_upload) return;
-  upload(Array.from(event.dataTransfer?.files ?? []));
-};
-
-const view_key = "publr.media.view";
-
-const remember_view = () => {
-  try {
-    localStorage.setItem(view_key, JSON.stringify({ details: state.details, size: state.size }));
-  } catch {
-    // A browser that keeps nothing still shows the view chosen until the page goes.
-  }
-};
-
-/** The view this browser chose last time, once the header is on the page. */
-export const view_ref = Publr.ref<HTMLElement>(() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(view_key) ?? "{}");
-    if (typeof saved.details === "boolean") state.details = saved.details;
-    if (saved.size === "sm" || saved.size === "md" || saved.size === "lg") state.size = saved.size;
-  } catch {
-    // Nothing kept, or a browser that keeps nothing: the default view.
-  }
-  if (!state.seeded) {
-    filter_from(location.href);
-    restamp();
-    load();
-  }
-});
-
-/** Shows or hides the column the item names on each file, and keeps the choice for this
- * person. */
-export const toggle_column = (event: Event) => {
-  const field = (event.currentTarget as HTMLElement).dataset.field ?? "";
-  state.hidden = state.hidden.includes(field)
-    ? state.hidden.filter((each) => each !== field)
-    : [...state.hidden, field];
-  send("user.set_columns", { list: "media", hidden: state.hidden });
-  load();
-};
-
-export const toggle_details = () => {
-  state.details = !state.details;
-  remember_view();
-};
-
-export const sized = (event: Event) => {
-  const size = (event.currentTarget as HTMLElement).dataset.size;
-  if (size === "sm" || size === "md" || size === "lg") state.size = size;
-  remember_view();
-};
-
 
 export type MediaLibraryProps = {
   /** The media type whose files it shows: the library's (`media`) unless it names another. */
@@ -1081,116 +216,957 @@ export type MediaLibraryProps = {
  * `MediaLibraryFile`) may be laid out instead, or beside a page's own, which read `state`
  * and call the actions this module exports. */
 export function MediaLibrary({
-  type = "media",
-  files_at = "",
-  seeded = false,
-  folder = "",
-  tags = [],
-  search = "",
-  year = 0,
-  month = 0,
-  page_size = 25,
-  pills = [],
-  add_filters = [],
-  kind = "",
-  size_filter = "",
-  visibility = "",
-  items = [],
-  total = 0,
-  all = 0,
-  unsorted = 0,
-  unreviewed = 0,
-  all_href = "?",
-  unsorted_href = "?folder=unsorted",
-  file_types = [],
-  unreviewed_href = "?folder=unreviewed",
-  on_server = false,
-  time_zone = "UTC",
-  folders = [],
-  tag_list = [],
-  periods = [],
-  years = [],
-  months = [],
-  columns = [],
-  hidden = [],
-  live = true,
-  can_upload = true,
-  size = "md",
+  type: type_given = "media",
+  files_at: files_at_given = "",
+  seeded: seeded_given = false,
+  folder: folder_given = "",
+  tags: tags_given = [],
+  search: search_given = "",
+  year: year_given = 0,
+  month: month_given = 0,
+  page_size: page_size_given = 25,
+  pills: pills_given = [],
+  add_filters: add_filters_given = [],
+  kind: kind_given = "",
+  size_filter: size_filter_given = "",
+  visibility: visibility_given = "",
+  items: items_given = [],
+  total: total_given = 0,
+  all: all_given = 0,
+  unsorted: unsorted_given = 0,
+  unreviewed: unreviewed_given = 0,
+  all_href: all_href_given = "?",
+  unsorted_href: unsorted_href_given = "?folder=unsorted",
+  file_types: file_types_given = [],
+  unreviewed_href: unreviewed_href_given = "?folder=unreviewed",
+  on_server: on_server_given = false,
+  time_zone: time_zone_given = "UTC",
+  folders: folders_given = [],
+  tag_list: tag_list_given = [],
+  periods: periods_given = [],
+  years: years_given = [],
+  months: months_given = [],
+  columns: columns_given = [],
+  hidden: hidden_given = [],
+  live: live_given = true,
+  can_upload: can_upload_given = true,
+  size: size_given = "md",
   children,
 }: MediaLibraryProps) {
-  state.type = type;
-  state.files_at = files_at;
-  state.filed = type === "media";
-  state.seeded = seeded;
-  state.folder = folder;
-  state.tags = tags;
-  state.search = search;
-  state.year = year;
-  state.month = month;
-  state.page_size = page_size;
-  state.pills = pills;
-  state.add_filters = add_filters;
-  state.kind = kind;
-  state.size_filter = size_filter;
-  state.visibility = visibility;
-  state.years = years;
-  state.months = months;
-  state.columns = columns;
-  state.hidden = hidden;
-  state.items = items;
-  state.total = total;
-  state.all = all;
-  state.unsorted = unsorted;
-  state.all_href = all_href;
-  state.unsorted_href = unsorted_href;
-  state.file_types = file_types;
-  state.unreviewed = unreviewed;
-  state.unreviewed_shown = unreviewed > 0 || folder === "unreviewed";
-  state.unreviewed_href = unreviewed_href;
-  state.on_server = on_server;
-  state.time_zone = time_zone;
-  state.folders = folders;
-  state.tag_list = tag_list;
-  state.periods = periods;
-  state.live = live;
-  state.can_upload = can_upload;
-  state.size = size;
+  const type = Publr.state("media");
+  const files_at = Publr.state("");
+  const filed = Publr.state(true);
+  const seeded = Publr.state(false);
+  const current_folder = Publr.state("");
+  const tags = Publr.state([] as string[]);
+  const search = Publr.state("");
+  const current_year = Publr.state(0);
+  const month = Publr.state(0);
+  const page_size = Publr.state(25);
+  const items = Publr.state([] as MediaItem[]);
+  const uploads = Publr.state([] as MediaUpload[]);
+  const uploads_done = Publr.state(0);
+  const uploads_total = Publr.state(0);
+  const total = Publr.state(0);
+  const all = Publr.state(0);
+  const unsorted = Publr.state(0);
+  const unreviewed = Publr.state(0);
+  const unreviewed_shown = Publr.state(false);
+  const all_href = Publr.state("/admin/media");
+  const unsorted_href = Publr.state("/admin/media?folder=unsorted");
+  const unreviewed_href = Publr.state("/admin/media?folder=unreviewed");
+  const file_types = Publr.state([] as Array<{ label: string; href: string; count: number; current: boolean }>);
+  const on_server = Publr.state(false);
+  const server_busy = Publr.state(false);
+  const time_zone = Publr.state("UTC");
+  const server_note = Publr.state(Publr.t("Pick up files put into the media folder outside the admin."));
+  const server_new = Publr.state(0);
+  const server_skipped = Publr.state([] as string[]);
+  const folder_action = Publr.state("rename");
+  const folders = Publr.state([] as MediaFolder[]);
+  const tag_list = Publr.state([] as MediaTag[]);
+  const periods = Publr.state([] as MediaPeriod[]);
+  const current_pills = Publr.state([] as MediaPill[]);
+  const add_filters = Publr.state([] as MediaAddFilter[]);
+  const current_years = Publr.state([] as MediaOption[]);
+  const months = Publr.state([] as MediaOption[]);
+  const columns = Publr.state([] as Array<{ field: string; label: string }>);
+  const hidden = Publr.state([] as string[]);
+  const kind = Publr.state("");
+  const size_filter = Publr.state("");
+  const visibility = Publr.state("");
+  const loading_more = Publr.state(false);
+  const selected_count = Publr.state(0);
+  const all_selected = Publr.state(false);
+  const more_to_select = Publr.state(false);
+  const details = Publr.state(false);
+  const current_size = Publr.state("md" as "sm" | "md" | "lg");
+  const busy = Publr.state(false);
+  const current_note = Publr.state("");
+  const dragging = Publr.state(false);
+  const live = Publr.state(true);
+  const can_upload = Publr.state(true);
+  const current_file = Publr.state("");
+  const file_title = Publr.state("");
+  const file_name = Publr.state("");
+  const file_facts = Publr.state("");
+  const file_uploaded = Publr.state("");
+  const file_src = Publr.state("");
+  const file_preview = Publr.state("");
+  const file_image = Publr.state(false);
+  const file_kind = Publr.state("");
+  const file_shown = Publr.state("other" as "image" | "video" | "audio" | "pdf" | "other");
+  const file_back = Publr.state("");
 
+  // A folder's More menu opens one dialog; which of its forms it shows is chosen here.
+  const chose_inside = () => {
+    folder_action.value = "inside";
+  };
+  const chose_rename = () => {
+    folder_action.value = "rename";
+  };
+  const chose_move = () => {
+    folder_action.value = "move";
+  };
+  const chose_delete = () => {
+    folder_action.value = "delete";
+  };
+
+  const depth_max = 5;
+  const month_names = () => ["", Publr.t("January"), Publr.t("February"), Publr.t("March"),
+    Publr.t("April"), Publr.t("May"), Publr.t("June"), Publr.t("July"), Publr.t("August"),
+    Publr.t("September"), Publr.t("October"), Publr.t("November"), Publr.t("December")];
+
+  const size_text = (bytes: number): string => {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
+  };
+
+  /** The address of a filter on the page the library is on: its query alone, so the same
+   * links work wherever a page puts the library. */
+  const href_of = (change: Partial<Filter>): string => {
+    const next: Filter = { folder: current_folder.value, tags: tags.value, search: search.value,
+      year: current_year.value, month: month.value, kind: kind.value, size: size_filter.value,
+      visibility: visibility.value, file: "", ...change };
+    const query = new URLSearchParams();
+    if (next.folder !== "") query.set("folder", next.folder);
+    for (const tag of next.tags) query.append("tag", tag);
+    if (next.search !== "") query.set("search", next.search);
+    if (next.year > 0) query.set("year", String(next.year));
+    if (next.year > 0 && next.month > 0) query.set("month", String(next.month));
+    if (next.kind !== "") query.set("type", next.kind);
+    if (next.size !== "") query.set("size", next.size);
+    if (next.visibility !== "") query.set("visibility", next.visibility);
+    if (next.file !== "") query.set("file", next.file);
+    return `?${query.toString()}`;
+  };
+
+  const toggled_tags = (id: string): string[] =>
+    tags.value.includes(id) ? tags.value.filter((tag) => tag !== id) : [...tags.value, id];
+
+  const kinds = (): Choice[] => [{ value: "image", label: Publr.t("Images") }, { value: "video", label: Publr.t("Videos") },
+    { value: "audio", label: Publr.t("Audio") }, { value: "pdf", label: Publr.t("PDFs") }, { value: "other", label: Publr.t("Other files") }];
+  const sizes = (): Choice[] => [{ value: "small", label: Publr.t("Under 1 MB") }, { value: "medium", label: Publr.t("1 to 10 MB") },
+    { value: "large", label: Publr.t("Over 10 MB") }];
+  const visibilities = (): Choice[] => [{ value: "public", label: Publr.t("Public") }, { value: "private", label: Publr.t("Private") }];
+
+  const pill_of = (field: "kind" | "size" | "visibility", label: string, choices: Choice[]): MediaPill => {
+    const current = field === "size" ? size_filter.value : state[field];
+    const any = current === "" || current === "any";
+    return {
+      id: field,
+      label,
+      value: choices.find((choice) => choice.value === current)?.label ?? Publr.t("Any"),
+      options: [
+        { label: Publr.t("Any"), href: href_of({ [field]: "any" }), selected: any },
+        ...choices.map((choice) => ({ label: choice.label, href: href_of({ [field]: choice.value }), selected: choice.value === current })),
+      ],
+      // Type stays in the bar at Any; the others leave it.
+      remove_href: field === "kind" && any ? "" : href_of({ [field]: "" }),
+    };
+  };
+
+  /** The bar's filters on the file itself, drawn as Content's, and Filter's menu. */
+  const restamp_pills = () => {
+    const pills = [pill_of("kind", Publr.t("Type"), kinds())];
+    if (size_filter.value !== "") pills.push(pill_of("size", Publr.t("Size"), sizes()));
+    if (visibility.value !== "") pills.push(pill_of("visibility", Publr.t("Visibility"), visibilities()));
+    current_pills.value = pills;
+    add_filters.value = [
+      { label: Publr.t("Size"), href: `${href_of({ size: "any" })}#filter-size`, added: size_filter.value !== "" },
+      { label: Publr.t("Visibility"), href: `${href_of({ visibility: "any" })}#filter-visibility`, added: visibility.value !== "" },
+    ];
+    const years = [...new Set(periods.value.map((period) => period.year))];
+    current_years.value = [{ value: "0", label: Publr.t("Any year"), selected: current_year.value === 0 },
+      ...years.map((year) => ({ value: String(year), label: String(year), selected: year === current_year.value }))];
+    months.value = [{ value: "0", label: Publr.t("Any month"), selected: month.value === 0 },
+      ...periods.value.filter((period) => period.year === current_year.value).map((period) => ({
+        value: String(period.month),
+        label: `${month_names()[period.month] ?? ""} · ${period.count}`,
+        selected: period.month === month.value,
+      }))];
+  };
+
+  const restamp_selection = (selected: string[]) => {
+    items.value = items.value.map((item) => ({ ...item, selected: selected.includes(item.id) }));
+    selected_count.value = selected.length;
+    all_selected.value = false;
+    more_to_select.value = selected.length > 0 && selected.length === items.value.length && total.value > selected.length;
+  };
+
+  const selection = (): string[] => items.value.filter((item) => item.selected).map((item) => item.id);
+
+  /** Everything the markup reads that follows from the filter and the counts. */
+  const restamp = () => {
+    all_href.value = href_of({ folder: "" });
+    unsorted_href.value = href_of({ folder: "unsorted" });
+    unreviewed_href.value = href_of({ folder: "unreviewed" });
+    unreviewed_shown.value = unreviewed.value > 0 || current_folder.value === "unreviewed";
+    folders.value = folders.value.map((folder) => ({
+      ...folder,
+      href: href_of({ folder: folder.id }),
+      current: folder.id === current_folder.value,
+    }));
+    tag_list.value = tag_list.value.map((tag) => ({
+      ...tag,
+      href: href_of({ tags: toggled_tags(tag.id) }),
+      selected: tags.value.includes(tag.id),
+      enabled: tags.value.includes(tag.id) || tag.count > 0,
+    }));
+    restamp_pills();
+    items.value = items.value.map((item) => ({ ...item, href: file_href(item.id) }));
+    file_back.value = href_of({});
+  };
+
+  const file_href = (id: string): string =>
+    files_at.value !== "" ? `${files_at.value}${id}` : href_of({ file: id });
+
+  const filter_from = (address: string) => {
+    // A new filter starts again from its first files.
+    wanted = 0;
+    const query = new URL(address, location.href).searchParams;
+    current_folder.value = query.get("folder") ?? "";
+    tags.value = query.getAll("tag");
+    search.value = query.get("search") ?? "";
+    current_year.value = Number(query.get("year") ?? 0) || 0;
+    month.value = Number(query.get("month") ?? 0) || 0;
+    kind.value = query.get("type") ?? "";
+    size_filter.value = query.get("size") ?? "";
+    visibility.value = query.get("visibility") ?? "";
+    current_file.value = query.get("file") ?? "";
+  };
+
+  const extension_of = (item: Listed_item): string => (item.filename.split(".").pop() ?? "").toUpperCase();
+
+  const facts_of = (item: Listed_item): string => {
+    const dimensions = item.width ? ` · ${item.width} × ${item.height}` : "";
+    return `${extension_of(item)}${dimensions} · ${size_text(item.size)}`;
+  };
+
+  /** What the plugins' columns this person shows say about a file, after its facts: ` · Uses 3`. */
+  const added_of = (listed: Listed, id: string): string =>
+    columns.value
+      .filter((column) => !hidden.value.includes(column.field) && listed.extended?.[id]?.[column.field] != null)
+      .map((column) => ` · ${column.label} ${String(listed.extended?.[id]?.[column.field])}`)
+      .join("");
+
+  /** A file as its tile draws it; `added` is what the plugins' columns say after its facts. */
+  const item_of = (item: Listed_item, added: string): MediaItem => ({
+    id: item.id,
+    title: item.family === "sealed" ? Publr.t("Sealed file") : item.title,
+    href: file_href(item.id),
+    sealed: item.family === "sealed",
+    thumb: item.family === "image" ? `${item.url}?w=480&h=480&fit=cover` : "",
+    image: item.family === "image" && !item.missing && !item.pending,
+    video: item.family === "video" && !item.missing && !item.pending,
+    src: item.url,
+    kind: extension_of(item),
+    icon: item.family === "video" ? "video" : item.family === "audio" ? "audio" : "file",
+    facts: item.pending ? Publr.t("Downloading…")
+      : item.family === "sealed" ? Publr.t("Only the sender's key opens it")
+      : facts_of(item) + added,
+    missing: item.missing,
+    selected: false,
+    fresh: false,
+  });
+
+  const shaped = (listed: Listed) => {
+    items.value = listed.items.map((item) => item_of(item, added_of(listed, item.id)));
+    total.value = listed.total;
+    all.value = listed.all;
+    unsorted.value = listed.unsorted;
+    unreviewed.value = listed.unreviewed;
+    unreviewed_shown.value = listed.unreviewed > 0 || current_folder.value === "unreviewed";
+    folders.value = listed.folders.map((folder) => ({
+      id: folder.id,
+      name: folder.name,
+      parent: folder.parent ?? "",
+      depth: folder.depth,
+      level: String(Math.min(folder.depth + 1, depth_max)) as MediaFolder["level"],
+      label: `${"— ".repeat(folder.depth)}${folder.name}`,
+      count: folder.count,
+      href: "",
+      current: false,
+      nests: folder.depth < depth_max - 1,
+    }));
+    tag_list.value = listed.tags.map((tag) => ({ ...tag, href: "", selected: false, enabled: true }));
+    periods.value = listed.periods;
+  };
+
+  /** Every read and write goes through Publr's operations, so the library works the same on
+   * an admin page and in a plugin's frame. */
+  const write = (operation: string, input: unknown) => send(operation, input);
+
+  let latest = 0;
+
+  /** Asks the server for the files and counts of the current filter and shows them. */
+  /** What `media.list` is asked for the current filter, `limit` files from `offset`. */
+  const list_input = (limit: number, offset: number): Record<string, unknown> => {
+    const chosen = (value: string) => (value === "any" ? "" : value);
+    const input: Record<string, unknown> = { type: type.value, limit, offset };
+    if (current_folder.value !== "") input.folder = current_folder.value;
+    if (tags.value.length > 0) input.tags = tags.value;
+    if (search.value !== "") input.search = search.value;
+    if (current_year.value > 0) input.year = current_year.value;
+    if (current_year.value > 0 && month.value > 0) input.month = month.value;
+    if (chosen(kind.value) !== "") input.kind = chosen(kind.value);
+    if (chosen(size_filter.value) !== "") input.size = chosen(size_filter.value);
+    if (chosen(visibility.value) !== "") input.visibility = chosen(visibility.value);
+    return input;
+  };
+
+  /** How many files the grid shows: a page's worth after a new filter, more as it scrolls; a load
+   * after a change asks for as many again, up to one call's worth. */
+  let wanted = 0;
+
+  const load = async () => {
+    wanted = Math.min(Math.max(wanted, page_size.value), ids_per_call);
+    const input = list_input(wanted, 0);
+    const asked = ++latest;
+    const kept = selection();
+    if (current_file.value !== "") open_file();
+    try {
+      const listed = (await write("media.list", input)) as Listed;
+      if (asked !== latest) return;
+      shaped(listed);
+      restamp();
+      restamp_selection(kept.filter((id) => items.value.some((item) => item.id === id)));
+    } catch (error) {
+      if (asked === latest) current_note.value = Publr.t("Could not load the library: {reason}", { reason: (error as Error).message });
+    }
+  };
+
+  /** The next files of the filter after the ones shown, added to the end of the grid; nothing
+   * while some are on the way or all are shown. A new load meanwhile wins. */
+  const load_more = async () => {
+    if (loading_more.value || items.value.length === 0 || items.value.length >= total.value) return;
+    const asked = latest;
+    loading_more.value = true;
+    try {
+      const listed = (await write("media.list", list_input(page_size.value, items.value.length))) as Listed;
+      if (asked !== latest) return;
+      const shown = new Set(items.value.map((item) => item.id));
+      const added = listed.items
+        .filter((item) => !shown.has(item.id))
+        .map((item) => ({ ...item_of(item, added_of(listed, item.id)), selected: all_selected.value }));
+      items.value = [...items.value, ...added.map((item) => ({ ...item, href: file_href(item.id) }))];
+      total.value = listed.total;
+      wanted = items.value.length;
+      if (!all_selected.value) more_to_select.value = false;
+    } catch (error) {
+      if (asked === latest) current_note.value = Publr.t("Could not load the library: {reason}", { reason: (error as Error).message });
+    } finally {
+      loading_more.value = false;
+    }
+    // A tall window may show the end again at once: keep going until it is out of sight.
+    requestAnimationFrame(() => {
+      if (end_in_sight()) load_more();
+    });
+  };
+
+  let end: HTMLElement | null = null;
+
+  const end_in_sight = () => {
+    if (!end?.isConnected) return false;
+    const box = end.getBoundingClientRect();
+    return box.height + box.width > 0 && box.top < innerHeight + more_margin;
+  };
+
+  /** How far below the window the grid's end starts the next load, in pixels. */
+  const more_margin = 600;
+
+  /** The grid's end: seen within `more_margin` of the window, the next files load. */
+  const end_of_grid = Publr.ref((element: HTMLElement) => {
+    end = element;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) load_more();
+      },
+      { rootMargin: `0px 0px ${more_margin}px 0px` },
+    );
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      if (end === element) end = null;
+    };
+  });
+
+  /** Reads the file open in the panel. */
+  const open_file = async () => {
+    const id = current_file.value;
+    try {
+      const got = (await write("media.get", { id })) as Got;
+      if (current_file.value !== id) return;
+      const item = got.media;
+      file_title.value = item.title;
+      file_name.value = item.filename;
+      file_facts.value = facts_of(item);
+      file_uploaded.value = new Date(item.created_at).toLocaleString(undefined, { timeZone: time_zone.value });
+      file_src.value = item.url;
+      file_image.value = item.family === "image" && !item.missing;
+      file_preview.value = file_image.value ? `${item.url}?w=1600` : "";
+      file_kind.value = extension_of(item);
+      file_shown.value = item.missing ? "other" : file_image.value ? "image" : item.family === "video" ? "video" :
+        item.family === "audio" ? "audio" : item.family === "pdf" ? "pdf" : "other";
+    } catch (error) {
+      current_note.value = Publr.t("Could not open the file: {reason}", { reason: (error as Error).message });
+    }
+  };
+
+  /** Saves the title written in the panel. */
+  const file_saved = (event: Event) => {
+    event.preventDefault();
+    const title = named_field(event.currentTarget as HTMLFormElement, "title");
+    if (title === "") return;
+    return done(() => write("media.update", { id: current_file.value, title }), Publr.t("Saved"));
+  };
+
+  /** Deletes the file open in the panel, into the trash, and goes back to the files. */
+  const file_deleted = async (event: Event) => {
+    event.preventDefault();
+    const ids = [current_file.value];
+    const back = file_back.value;
+    await done(() => write("media.delete", { ids }), Publr.tn("{count} moved to the trash", "{count} moved to the trash", 1));
+    go(back, true);
+  };
+
+  /** Deletes the file open in the panel for good, after its dialog was confirmed. */
+  const file_destroyed = async (event: Event) => {
+    event.preventDefault();
+    const ids = [current_file.value];
+    const back = file_back.value;
+    await done(() => write("media.destroy", { ids }), Publr.tn("{count} deleted permanently", "{count} deleted permanently", 1));
+    go(back, true);
+  };
+
+  const go = (address: string, push: boolean) => {
+    const target = new URL(address, location.href).href;
+    if (push) history.pushState(null, "", target);
+    else history.replaceState(null, "", target);
+    filter_from(location.href);
+    restamp();
+    load();
+  };
+
+  /** Follows a filter link in place: the address changes, the page asks for its files. */
+  const follow = (event: MouseEvent) => {
+    const link = event.currentTarget as HTMLAnchorElement;
+    if (!live.value || event.metaKey || event.ctrlKey || event.shiftKey || !link.href) return;
+    const target = new URL(link.href);
+    // A file's own page, or anywhere else, is a page of its own.
+    if (target.pathname !== location.pathname) return;
+    event.preventDefault();
+    history.pushState(null, "", target.pathname + target.search);
+    filter_from(link.href);
+    restamp();
+    load();
+    // Added from Filter's menu: its value menu opens at once, as the bar does on a page load.
+    if (target.hash.startsWith("#filter-")) requestAnimationFrame(() => open_value(target.hash.slice(1)));
+  };
+
+  /** The bar's own rule: a pill's value is its last menu trigger outside the operator. */
+  const open_value = (id: string) => {
+    const pill = document.getElementById(id);
+    if (!pill) return;
+    const triggers = [...pill.querySelectorAll<HTMLElement>("[data-part='trigger']")].filter(
+      (trigger) => !trigger.closest("[data-part='filter-pill-operator']"),
+    );
+    triggers[triggers.length - 1]?.click();
+  };
+
+  const came_back = () => {
+    if (!live.value) return;
+    filter_from(location.href);
+    restamp();
+    load();
+  };
+
+  let typing = 0;
+
+  const searched = (event: Event) => {
+    const value = (event.currentTarget as HTMLInputElement).value.trim();
+    window.clearTimeout(typing);
+    typing = window.setTimeout(() => go(href_of({ search: value }), false), 250);
+  };
+
+  const dated = (event: Event) => {
+    const select = event.currentTarget as HTMLSelectElement;
+    const value = Number(select.value) || 0;
+    go(href_of(select.name === "year" ? { year: value, month: 0 } : { month: value }), true);
+  };
+
+  const toggled = (event: Event) => {
+    const box = event.currentTarget as HTMLInputElement;
+    const others = selection().filter((id) => id !== box.value);
+    restamp_selection(box.checked ? [...others, box.value] : others);
+  };
+
+  const select_page = () => restamp_selection(items.value.map((item) => item.id));
+
+  /** Every file the filter finds, on every page, as Gmail's "Select all" does. */
+  const select_all = () => {
+    restamp_selection(items.value.map((item) => item.id));
+    all_selected.value = true;
+    more_to_select.value = false;
+    selected_count.value = total.value;
+  };
+
+  const clear_selection = () => restamp_selection([]);
+
+  /** The most files one bulk call takes (`media.delete`, `move`, `tag`), and one page of
+   * `media.list` at most. */
+  const ids_per_call = 200;
+
+  /** The files a bulk action is for: the ticked ones, or with all selected every file the
+   * filter finds, gathered before anything changes so a delete cannot shift the pages. */
+  const targets = async (): Promise<string[]> => {
+    if (!all_selected.value) return selection();
+    const ids: string[] = [];
+    for (let offset = 0; ; offset += ids_per_call) {
+      const listed = (await write("media.list", list_input(ids_per_call, offset))) as Listed;
+      ids.push(...listed.items.map((item) => item.id));
+      if (listed.items.length < ids_per_call || offset + ids_per_call >= listed.total) return ids;
+    }
+  };
+
+  /** Runs a bulk action over the files in calls of `ids_per_call`. */
+  const in_batches = async (ids: string[], each: (batch: string[]) => Promise<unknown>) => {
+    for (let start = 0; start < ids.length; start += ids_per_call) {
+      await each(ids.slice(start, start + ids_per_call));
+    }
+  };
+
+  const done = async (work: () => Promise<unknown>, note: string) => {
+    busy.value = true;
+    current_note.value = "";
+    try {
+      await work();
+      current_note.value = note;
+    } catch (error) {
+      current_note.value = Publr.t("Not done: {reason}", { reason: (error as Error).message });
+    } finally {
+      busy.value = false;
+    }
+    await load();
+  };
+
+  const delete_selected = async () => {
+    const count = selected_count.value;
+    await done(async () => in_batches(await targets(), (ids) => write("media.delete", { ids })),
+      Publr.tn("{count} moved to the trash", "{count} moved to the trash", count));
+    restamp_selection([]);
+  };
+
+  /** Deletes the files selected for good, after the dialog was confirmed: nothing is kept in
+   * the trash, so their space is freed. */
+  const destroy_selected = async (event: Event) => {
+    event.preventDefault();
+    const count = selected_count.value;
+    await done(async () => in_batches(await targets(), (ids) => write("media.destroy", { ids })),
+      Publr.tn("{count} deleted permanently", "{count} deleted permanently", count));
+    restamp_selection([]);
+  };
+
+  const move_selected = (event: Event) => {
+    const folder = (event.currentTarget as HTMLElement).dataset.folder ?? "";
+    const count = selected_count.value;
+    return done(async () => in_batches(await targets(), (ids) => write("media.move", { ids, folder })),
+      Publr.tn("{count} moved", "{count} moved", count));
+  };
+
+  const tag_ref = Publr.ref<HTMLInputElement>();
+
+  const tagged = (event: Event) => {
+    event.preventDefault();
+    const name = (tag_ref.current?.value ?? "").trim();
+    if (name === "" || selected_count.value === 0) return;
+    if (tag_ref.current) tag_ref.current.value = "";
+    return done(async () => in_batches(await targets(), (ids) => write("media.tag", { ids, tag: name })),
+      Publr.t("Tagged {name}", { name }));
+  };
+
+  const named_field = (form: HTMLFormElement, field: string): string =>
+    String(new FormData(form).get(field) ?? "").trim();
+
+  const named = (form: HTMLFormElement): string => named_field(form, "name");
+
+  /** A new folder or tag, made live: a term starts as a draft and is published. */
+  const made_live = async (input: Record<string, unknown>) => {
+    const created = (await write("term.create", input)) as { id: string };
+    await write("term.publish", { id: created.id });
+  };
+
+  const folder_made = (event: Event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const name = named(form);
+    const parent = form.dataset.parent ?? "";
+    form.reset();
+    if (name === "") return;
+    return done(() => made_live({
+      taxonomy: "media_folders",
+      document: { name },
+      ...(parent !== "" ? { parent } : {}),
+    }), Publr.t("Folder {name} made", { name }));
+  };
+
+  const folder_renamed = (event: Event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const name = named(form);
+    const id = form.dataset.folder ?? "";
+    if (name === "") return;
+    return done(async () => {
+      const saved = (await write("term.save", { id, document: { name } })) as { outcome: string };
+      if (saved.outcome === "changes_saved") await write("term.publish", { id });
+    }, Publr.t("Renamed"));
+  };
+
+  const folder_moved = (event: Event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const id = form.dataset.folder ?? "";
+    const parent = String(new FormData(form).get("parent") ?? "");
+    return done(() => write("term.save", { id, document: "{}", parent }), Publr.t("Moved"));
+  };
+
+  const folder_deleted = async (event: Event) => {
+    event.preventDefault();
+    const id = (event.currentTarget as HTMLFormElement).dataset.folder ?? "";
+    if (current_folder.value === id) {
+      history.pushState(null, "", new URL(href_of({ folder: "" }), location.href).href);
+      filter_from(location.href);
+    }
+    await done(() => write("media.folder_delete", { folder: id }), Publr.t("Folder removed"));
+  };
+
+  const sync_summary = (out: Synced, check: boolean) => {
+    const parts = [check ? Publr.tn("{count} new", "{count} new", out.new) : Publr.tn("{count} added", "{count} added", out.added)];
+    if (out.missing > 0) parts.push(Publr.tn("{count} missing", "{count} missing", out.missing));
+    if (out.skipped_count > 0) parts.push(Publr.tn("{count} skipped", "{count} skipped", out.skipped_count));
+    if (check && out.new === 0 && out.missing === 0 && out.skipped_count === 0) return Publr.t("Up to date.");
+    return out.more ? Publr.t("{summary}, and more to look at.", { summary: parts.join(" · ") }) : `${parts.join(" · ")}.`;
+  };
+
+  /** Looks at the media folder on the server, or takes in what is new there. */
+  const synced = async (check: boolean) => {
+    server_busy.value = true;
+    try {
+      const out = (await write("media.sync", { check })) as Synced;
+      server_note.value = sync_summary(out, check);
+      server_new.value = check ? out.new : 0;
+      server_skipped.value = out.skipped.slice(0, 5).map((skip) => `${skip.path}: ${skip.reason}`);
+    } catch (error) {
+      server_note.value = Publr.t("Not done: {reason}", { reason: (error as Error).message });
+    } finally {
+      server_busy.value = false;
+    }
+    if (!check) await load();
+  };
+
+  const server_checked = () => synced(true);
+  const server_taken = () => synced(false);
+
+  const tag_made = (event: Event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const name = named(form);
+    form.reset();
+    if (name === "") return;
+    return done(() => made_live({
+      taxonomy: "media_tags",
+      document: { name },
+    }), Publr.t("Tag {name} made", { name }));
+  };
+
+  /** Sends one file as it is, the request's body, into the open folder; the server takes it
+   * as it arrives. */
+  const sent = (file: File, progressed: (percent: number) => void) => new Promise<Listed_item>((resolve, reject) => {
+    const query = new URLSearchParams({ filename: file.name, type: type.value });
+    if (filed.value && current_folder.value !== "" && current_folder.value !== "unsorted" && current_folder.value !== "unreviewed") query.set("folder", current_folder.value);
+    const csrf = document.querySelector<HTMLMetaElement>('meta[name="publr-csrf"]')?.content ?? "";
+    const request = new XMLHttpRequest();
+    request.open("POST", Publr.url(`/media/upload?${query}`));
+    request.setRequestHeader("X-Csrf-Token", csrf);
+    request.upload.onprogress = (event) => {
+      if (!event.lengthComputable) return;
+      progressed(Math.round((event.loaded / Math.max(event.total, 1)) * 100));
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) return resolve(JSON.parse(request.responseText) as Listed_item);
+      const failed = (() => { try { return JSON.parse(request.responseText); } catch { return {}; } })();
+      reject(new Error(failed.message ?? failed.error ?? `${request.status}`));
+    };
+    request.onerror = () => reject(new Error(Publr.t("the connection failed")));
+    request.send(file);
+  });
+
+  /** How many files go up side by side; the rest wait as tiles. */
+  const uploads_at_once = 3;
+  let upload_serial = 0;
+
+  const upload_changed = (key: string, change: Partial<MediaUpload>) => {
+    uploads.value = uploads.value.map((upload) => (upload.key === key ? { ...upload, ...change } : upload));
+  };
+
+  const upload_gone = (key: string) => {
+    const gone = uploads.value.find((upload) => upload.key === key);
+    if (gone && gone.preview !== "") URL.revokeObjectURL(gone.preview);
+    uploads.value = uploads.value.filter((upload) => upload.key !== key);
+  };
+
+  /** Waits until the browser holds a picture, so a tile never shows an empty square while the
+   * server makes its thumbnail; a picture that cannot load does not hold the tile back. */
+  const pictured = async (src: string) => {
+    const image = new Image();
+    image.src = src;
+    try {
+      await image.decode();
+    } catch {
+      // The tile shows the file anyway, as the list would.
+    }
+  };
+
+  /** Moves a file the server has from its tile to the front of the files, once its thumbnail
+   * is there to show. */
+  const swapped = async (added: Listed_item, key: string) => {
+    const item = { ...item_of(added, ""), fresh: true };
+    if (item.image) await pictured(item.thumb);
+    upload_gone(key);
+    items.value = [item, ...items.value.filter((listed) => listed.id !== item.id)];
+    total.value += 1;
+    all.value += 1;
+    uploads_done.value += 1;
+  };
+
+  /** Sends one file, its tile following along. Answers the swap to wait for, or null when the
+   * file did not go. */
+  const upload_one = async (file: File, key: string): Promise<Promise<void> | null> => {
+    try {
+      const added = await sent(file, (percent) => {
+        if (uploads.value.find((upload) => upload.key === key)?.percent === percent) return;
+        upload_changed(key, { percent, width: `${percent}%` });
+      });
+      return swapped(added, key);
+    } catch (error) {
+      upload_changed(key, { failed: Publr.t("Not uploaded: {reason}", { reason: (error as Error).message }) });
+      uploads_total.value -= 1;
+      return null;
+    }
+  };
+
+  /** Every file shows as a tile at once and goes up a few at a time; the page is asked for
+   * again when all are done, for the counts and the order the server keeps. */
+  const upload = async (files: File[]) => {
+    if (files.length === 0) return;
+    for (const upload of uploads.value.filter((upload) => upload.failed !== "")) upload_gone(upload.key);
+    const queued = files.map((file) => ({ file, key: `upload-${++upload_serial}` }));
+    uploads.value = [...queued.map(({ file, key }) => ({
+      key,
+      name: file.name,
+      preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : "",
+      kind: (file.name.split(".").pop() ?? "").toUpperCase(),
+      percent: 0,
+      width: "0%",
+      failed: "",
+    })), ...uploads.value];
+    uploads_total.value += files.length;
+    busy.value = true;
+    current_note.value = "";
+    let next = 0;
+    let failed = 0;
+    const swaps: Array<Promise<void>> = [];
+    const worker = async () => {
+      while (next < queued.length) {
+        const { file, key } = queued[next++];
+        const swap = await upload_one(file, key);
+        if (swap === null) failed += 1;
+        else swaps.push(swap);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(uploads_at_once, queued.length) }, worker));
+    await Promise.all(swaps);
+    if (uploads.value.some((upload) => upload.failed === "")) return;
+    busy.value = false;
+    uploads_done.value = 0;
+    uploads_total.value = 0;
+    const uploaded = files.length - failed;
+    current_note.value = failed > 0 ? Publr.tn("{count} file was not uploaded", "{count} files were not uploaded", failed) :
+      uploaded === 1 ? Publr.t("Uploaded") : Publr.tn("{count} uploaded", "{count} uploaded", uploaded);
+    await load();
+  };
+
+  const file_ref = Publr.ref<HTMLInputElement>();
+
+  const choose = () => file_ref.current?.click();
+
+  const chosen = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    upload(files);
+  };
+
+  const dragged = (event: DragEvent) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    dragging.value = true;
+  };
+
+  const left = (event: DragEvent) => {
+    if (event.currentTarget === event.target) dragging.value = false;
+  };
+
+  const dropped = (event: DragEvent) => {
+    event.preventDefault();
+    dragging.value = false;
+    if (!can_upload.value) return;
+    upload(Array.from(event.dataTransfer?.files ?? []));
+  };
+
+  const view_key = "publr.media.view";
+
+  const remember_view = () => {
+    try {
+      localStorage.setItem(view_key, JSON.stringify({ details: details.value, size: current_size.value }));
+    } catch {
+      // A browser that keeps nothing still shows the view chosen until the page goes.
+    }
+  };
+
+  /** The view this browser chose last time, once the header is on the page. */
+  const view_ref = Publr.ref<HTMLElement>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(view_key) ?? "{}");
+      if (typeof saved.details === "boolean") details.value = saved.details;
+      if (saved.size === "sm" || saved.size === "md" || saved.size === "lg") current_size.value = saved.size;
+    } catch {
+      // Nothing kept, or a browser that keeps nothing: the default view.
+    }
+    if (!seeded.value) {
+      filter_from(location.href);
+      restamp();
+      load();
+    }
+  });
+
+  /** Shows or hides the column the item names on each file, and keeps the choice for this
+   * person. */
+  const toggle_column = (event: Event) => {
+    const field = (event.currentTarget as HTMLElement).dataset.field ?? "";
+    hidden.value = hidden.value.includes(field)
+      ? hidden.value.filter((each) => each !== field)
+      : [...hidden.value, field];
+    send("user.set_columns", { list: "media", hidden: hidden.value });
+    load();
+  };
+
+  const toggle_details = () => {
+    details.value = !details.value;
+    remember_view();
+  };
+
+  const sized = (event: Event) => {
+    const size = (event.currentTarget as HTMLElement).dataset.size;
+    if (size === "sm" || size === "md" || size === "lg") current_size.value = size;
+    remember_view();
+  };
+
+  type.value = type_given;
+  files_at.value = files_at_given;
+  filed.value = type_given === "media";
+  seeded.value = seeded_given;
+  current_folder.value = folder_given;
+  tags.value = tags_given;
+  search.value = search_given;
+  current_year.value = year_given;
+  month.value = month_given;
+  page_size.value = page_size_given;
+  items.value = items_given;
+  total.value = total_given;
+  all.value = all_given;
+  unsorted.value = unsorted_given;
+  unreviewed.value = unreviewed_given;
+  unreviewed_shown.value = unreviewed_given > 0 || folder_given === "unreviewed";
+  all_href.value = all_href_given;
+  unsorted_href.value = unsorted_href_given;
+  unreviewed_href.value = unreviewed_href_given;
+  file_types.value = file_types_given;
+  on_server.value = on_server_given;
+  time_zone.value = time_zone_given;
+  folders.value = folders_given;
+  tag_list.value = tag_list_given;
+  periods.value = periods_given;
+  current_pills.value = pills_given;
+  add_filters.value = add_filters_given;
+  current_years.value = years_given;
+  months.value = months_given;
+  columns.value = columns_given;
+  hidden.value = hidden_given;
+  kind.value = kind_given;
+  size_filter.value = size_filter_given;
+  visibility.value = visibility_given;
+  current_size.value = size_given;
+  live.value = live_given;
+  can_upload.value = can_upload_given;
   return (
-    <div class="relative flex flex-1 flex-col" data-part="media-library" ref={view_ref} onWindowPopState={came_back}
-      onDragOver={dragged} onDragLeave={left} onDrop={dropped}>
-      {children ? (
-        children
-      ) : (
-        <div class="flex flex-1 flex-col">
-          <ListDetailColumns>
-            <ListDetailList label={Publr.t("Media")} heading={Publr.t("Media")} heading_icon="image" heading_href="/admin/media">
-              <MediaLibrarySidebar />
-            </ListDetailList>
-            <ListDetailDetail>
-              <ListDetailBand>
-                <MediaLibraryFilterBar>
-                  {state.can_upload && <MediaLibraryUpload />}
-                </MediaLibraryFilterBar>
-              </ListDetailBand>
-              {state.file !== "" ? (
-                <MediaLibraryFile />
-              ) : (
-                <div class="flex flex-1 flex-col">
-                  <MediaLibrarySelection />
-                  <MediaLibraryGrid />
-                  <MediaLibraryMore />
-                </div>
-              )}
-            </ListDetailDetail>
-          </ListDetailColumns>
-        </div>
-      )}
-      {state.dragging && (
-        <div class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-primary bg-primary/10" data-part="media-drop">
-          <Text as="span" variant="heading-sm">{Publr.t("Drop to upload")}</Text>
-        </div>
-      )}
-    </div>
+    <MediaLibraryContext value={{ type, files_at, filed, seeded, current_folder, tags, search, current_year, month, page_size, items, uploads, uploads_done, uploads_total, total, all, unsorted, unreviewed, unreviewed_shown, all_href, unsorted_href, unreviewed_href, file_types, on_server, server_busy, time_zone, server_note, server_new, server_skipped, folder_action, folders, tag_list, periods, current_pills, add_filters, current_years, months, columns, hidden, kind, size_filter, visibility, loading_more, selected_count, all_selected, more_to_select, details, current_size, busy, current_note, dragging, live, can_upload, current_file, file_title, file_name, file_facts, file_uploaded, file_src, file_preview, file_image, file_kind, file_shown, file_back, chose_inside, chose_rename, chose_move, chose_delete, load, load_more, end_of_grid, file_saved, file_deleted, file_destroyed, follow, came_back, searched, dated, toggled, select_page, select_all, clear_selection, delete_selected, destroy_selected, move_selected, tag_ref, tagged, folder_made, folder_renamed, folder_moved, folder_deleted, server_checked, server_taken, tag_made, file_ref, choose, chosen, dragged, left, dropped, view_ref, toggle_column, toggle_details, sized }}>
+      <div class="relative flex flex-1 flex-col" data-part="media-library" ref={view_ref} onWindowPopState={came_back}
+        onDragOver={dragged} onDragLeave={left} onDrop={dropped}>
+        {children ? (
+          children
+        ) : (
+          <div class="flex flex-1 flex-col">
+            <ListDetailColumns>
+              <ListDetailList label={Publr.t("Media")} heading={Publr.t("Media")} heading_icon="image" heading_href="/admin/media">
+                <MediaLibrarySidebar />
+              </ListDetailList>
+              <ListDetailDetail>
+                <ListDetailBand>
+                  <MediaLibraryFilterBar>
+                    {can_upload.value && <MediaLibraryUpload />}
+                  </MediaLibraryFilterBar>
+                </ListDetailBand>
+                {current_file.value !== "" ? (
+                  <MediaLibraryFile />
+                ) : (
+                  <div class="flex flex-1 flex-col">
+                    <MediaLibrarySelection />
+                    <MediaLibraryGrid />
+                    <MediaLibraryMore />
+                  </div>
+                )}
+              </ListDetailDetail>
+            </ListDetailColumns>
+          </div>
+        )}
+        {dragging.value && (
+          <div class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-primary bg-primary/10" data-part="media-drop">
+            <Text as="span" variant="heading-sm">{Publr.t("Drop to upload")}</Text>
+          </div>
+        )}
+      </div>
+    </MediaLibraryContext>
   );
 }

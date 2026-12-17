@@ -2,7 +2,7 @@ import { Button } from "@publr/ui/Button.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { RecordReferenceAdd } from "./RecordReferenceAdd.ptsx";
 import { ItemList } from "@publr/ui/ItemList.ptsx";
-import { onItemDown, onItemRemove, onItemUp, onOpenReference } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { RecordValue } from "./RecordValue.ptsx";
 
 export type RecordManyProps = {
@@ -77,6 +77,7 @@ export function RecordMany({
   pick_search,
   targets,
 }: RecordManyProps) {
+  const { onItemDown, onItemRemove, onItemUp, onOpenReference } = RecordEditorContext.use();
   return (
     <div class="flex flex-col gap-2" data-field={name} data-reshape={add}>
       {has_pick && opener_query === "" ? (

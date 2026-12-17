@@ -12,7 +12,7 @@ import { PanelTab } from "@publr/ui/PanelTab.ptsx";
 import { Textarea } from "@publr/ui/Textarea.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { onLayoutTab, state as editor } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { RecordGroup } from "./RecordGroup.ptsx";
 import { RecordMany } from "./RecordMany.ptsx";
 import { RecordList } from "./RecordList.ptsx";
@@ -281,6 +281,7 @@ export function RecordFields({
   group_instructions = "below_input",
   fields,
 }: RecordFieldsProps) {
+  const { csrf, groups_refused, helps, opened, problems, onLayoutTab } = RecordEditorContext.use();
   return (
     <>
     {fields.map((field) => (
@@ -294,10 +295,10 @@ export function RecordFields({
           label={field.shape !== "group" && field.shape !== "repeater" && field.shape !== "tab" && field.shape !== "accordion" && field.shape !== "message" && field.shape !== "fixed" ? field.label : ""}
           htmlFor={`field-${field.name}`}
           required={field.required}
-          description={editor.helps[field.name] ?? field.help}
+          description={helps.value[field.name] ?? field.help}
           hint={field.hint}
-          error={field.shape === "group" && (!field.closed || !!editor.opened[field.name]) &&
-            !!editor.groups_refused[field.name] ? "" : editor.problems[field.name] ?? ""}
+          error={field.shape === "group" && (!field.closed || !!opened.value[field.name]) &&
+            !!groups_refused.value[field.name] ? "" : problems.value[field.name] ?? ""}
           aside={
             <>
               {field.sealed && (
@@ -440,7 +441,7 @@ export function RecordFields({
           />
         )}
         {(field.panels ?? []).map((panel) => (
-          <PluginPanel src={panel.src} title={panel.label} plugin={panel.plugin} csrf={editor.csrf}
+          <PluginPanel src={panel.src} title={panel.label} plugin={panel.plugin} csrf={csrf.value}
             operations={panel.operations} field={field.name} />
         ))}
         </FieldRow></div>

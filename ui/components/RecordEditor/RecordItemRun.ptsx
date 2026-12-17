@@ -1,7 +1,7 @@
 import { Publr } from "publr-jsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { onOpen, state } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { RecordClosedItem } from "./RecordClosedItem.ptsx";
 
 /** The rest of a repeater's items past the fold: one row, their values one JSON list,
@@ -12,14 +12,15 @@ export function RecordItemRun({ repeater, name, label, value_json }: {
   label: string;
   value_json: string;
 }) {
+  const { listed, open_failed, opening, onOpen } = RecordEditorContext.use();
   return (
     <div class="contents">
       {/* Not posted once listed: each item's line posts its own value then. */}
-      <input type="hidden" name={name} value={value_json} disabled={!!state.listed[name]} />
-      {state.listed[name] ? (
+      <input type="hidden" name={name} value={value_json} disabled={!!listed.value[name]} />
+      {listed.value[name] ? (
         <div class="contents">
           <input type="hidden" name="open" value={repeater} />
-          {state.listed[name].map((line) => (
+          {listed.value[name].map((line) => (
             <RecordClosedItem name={line.name} label={line.label} value_json={line.value_json} />
           ))}
         </div>
@@ -35,11 +36,11 @@ export function RecordItemRun({ repeater, name, label, value_json }: {
             hierarchy="tertiary"
             size="sm"
             classes="ml-auto"
-            disabled={state.opening === name}
+            disabled={opening.value === name}
           >
             {Publr.t("Show all")}
           </Button>
-          {state.open_failed === name && (
+          {open_failed.value === name && (
             <Text as="span" variant="body-sm" tone="error">
               {Publr.t("Could not open these fields. Try again.")}
             </Text>

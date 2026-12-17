@@ -1,6 +1,6 @@
 import { Badge } from "@publr/ui/Badge.ptsx";
 import { BadgeGroup } from "@publr/ui/BadgeGroup.ptsx";
-import { state as editor, onDimension } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 
 export type FieldMarkersProps = {
   /** The field's name; a combination's copy (`headline@language=pl`) shows its field's. */
@@ -33,9 +33,10 @@ const groupsOf = (markers: Marker[], chosen: string, name: string) => {
  * as they change. A marker naming a dimension shows the field there when clicked; one with
  * a link opens that page of the admin (`A/B test`). */
 export function FieldMarkers({ name }: FieldMarkersProps) {
+  const { current_chosen, markers, onDimension } = RecordEditorContext.use();
   return (
     <span class="flex h-5 flex-wrap items-center gap-1.5 overflow-visible" data-part="field-markers">
-      {groupsOf(editor.markers, editor.chosen, name).map((group) => (
+      {groupsOf(markers.value, current_chosen.value, name).map((group) => (
         <BadgeGroup label={group.label}>
           {group.markers.map((marker) => marker.href !== "" ? (
             <a class="inline-flex h-full cursor-pointer" href={marker.href}>

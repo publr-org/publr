@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { file_deleted, file_destroyed, file_saved, follow, state } from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { AssetCardFile } from "@publr/ui/AssetCardFile.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Dialog } from "@publr/ui/Dialog.ptsx";
@@ -24,35 +24,36 @@ export type MediaLibraryFileProps = {
 /** The file a media library has open, in place of the tiles: back to the files, its name
  * and facts, Open file, Delete behind a confirm, its preview and its title. */
 export function MediaLibraryFile({ children }: MediaLibraryFileProps) {
+  const { busy, file_back, file_facts, file_kind, file_name, file_preview, file_shown, file_src, file_title, file_uploaded, file_deleted, file_destroyed, file_saved, follow } = MediaLibraryContext.use();
   return (
     <div class="flex flex-1 flex-col" data-part="media-file">
       <div class="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
-        <Button href={state.file_back} onClick={follow} hierarchy="tertiary" size="sm" label={Publr.t("Back to the files")} title={Publr.t("Back to the files")}>
+        <Button href={file_back.value} onClick={follow} hierarchy="tertiary" size="sm" label={Publr.t("Back to the files")} title={Publr.t("Back to the files")}>
           <Icon name="arrow-left" size="sm" />
         </Button>
         <div class="flex min-w-0 flex-1 flex-col">
-          <Heading level={2} size="sm" classes="truncate">{state.file_title}</Heading>
+          <Heading level={2} size="sm" classes="truncate">{file_title.value}</Heading>
           <Text as="span" variant="body-xs" tone="muted" classes="truncate">
-            {Publr.t("{filename} · {facts} · uploaded {uploaded}", { filename: state.file_name, facts: state.file_facts, uploaded: state.file_uploaded })}
+            {Publr.t("{filename} · {facts} · uploaded {uploaded}", { filename: file_name.value, facts: file_facts.value, uploaded: file_uploaded.value })}
           </Text>
         </div>
-        <Button href={state.file_src} target="_blank" hierarchy="secondary" size="sm">
+        <Button href={file_src.value} target="_blank" hierarchy="secondary" size="sm">
           <Icon name="external" size="sm" />
           <span>{Publr.t("Open file")}</span>
         </Button>
-        <Button type="button" hierarchy="secondary" size="sm" disabled={state.busy} onClick={file_deleted}>
+        <Button type="button" hierarchy="secondary" size="sm" disabled={busy.value} onClick={file_deleted}>
           <Icon name="trash" size="sm" />
           <span>{Publr.t("Move to trash")}</span>
         </Button>
         <Dialog>
           <DialogTrigger asChild>
-            <Button type="button" hierarchy="secondary" intent="destructive" size="sm" disabled={state.busy}>
+            <Button type="button" hierarchy="secondary" intent="destructive" size="sm" disabled={busy.value}>
               <Icon name="trash" size="sm" />
               <span>{Publr.t("Delete permanently")}</span>
             </Button>
           </DialogTrigger>
           <DialogContent>
-            <DialogTitle>{Publr.t("Delete {title} permanently?", { title: state.file_title })}</DialogTitle>
+            <DialogTitle>{Publr.t("Delete {title} permanently?", { title: file_title.value })}</DialogTitle>
             <DialogDescription>{Publr.t("It is not kept in the trash and can never be restored. The space it takes is freed.")}</DialogDescription>
             <form class="mt-4 flex justify-end gap-2" onSubmit={file_destroyed}>
               <DialogClose asChild><Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button></DialogClose>
@@ -63,24 +64,24 @@ export function MediaLibraryFile({ children }: MediaLibraryFileProps) {
       </div>
       <div class="grid gap-8 p-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div class="flex flex-col" data-part="media-file-preview">
-          {state.file_shown === "image" ? (
+          {file_shown.value === "image" ? (
             <div class="overflow-hidden rounded-md bg-muted">
-              <img src={state.file_preview} alt="" class="block h-auto w-full" />
+              <img src={file_preview.value} alt="" class="block h-auto w-full" />
             </div>
-          ) : state.file_shown === "video" ? (
-            <video src={state.file_src} controls playsinline preload="metadata" class="block w-full rounded-md bg-black" />
-          ) : state.file_shown === "audio" ? (
+          ) : file_shown.value === "video" ? (
+            <video src={file_src.value} controls playsinline preload="metadata" class="block w-full rounded-md bg-black" />
+          ) : file_shown.value === "audio" ? (
             <div class="flex flex-col gap-4 rounded-md bg-muted p-6">
-              <AssetCardFile label={state.file_kind}>
+              <AssetCardFile label={file_kind.value}>
                 <Icon name="audio" size="lg" />
               </AssetCardFile>
-              <audio src={state.file_src} controls preload="metadata" class="w-full" />
+              <audio src={file_src.value} controls preload="metadata" class="w-full" />
             </div>
-          ) : state.file_shown === "pdf" ? (
-            <iframe src={state.file_src} title={Publr.t("The document")} class="block aspect-[3/4] w-full rounded-md border border-border bg-muted" />
+          ) : file_shown.value === "pdf" ? (
+            <iframe src={file_src.value} title={Publr.t("The document")} class="block aspect-[3/4] w-full rounded-md border border-border bg-muted" />
           ) : (
             <div class="flex aspect-video w-full items-center justify-center rounded-md bg-muted">
-              <AssetCardFile label={state.file_kind}>
+              <AssetCardFile label={file_kind.value}>
                 <Icon name="file" size="lg" />
               </AssetCardFile>
             </div>
@@ -89,11 +90,11 @@ export function MediaLibraryFile({ children }: MediaLibraryFileProps) {
         <form class="flex flex-col gap-5" data-part="media-file-form" onSubmit={file_saved}>
           <Field>
             <FieldLabel htmlFor="media-file-title" required>{Publr.t("Title")}</FieldLabel>
-            <Input id="media-file-title" name="title" value={state.file_title} required maxLength={200} />
+            <Input id="media-file-title" name="title" value={file_title.value} required maxLength={200} />
           </Field>
           {children}
           <div class="flex justify-end">
-            <Button type="submit" disabled={state.busy}>{Publr.t("Save")}</Button>
+            <Button type="submit" disabled={busy.value}>{Publr.t("Save")}</Button>
           </div>
         </form>
       </div>

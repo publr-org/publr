@@ -36,589 +36,11 @@ export type Agent = { id: string; tool: string; label: string; computer: string;
 /** One of the person's sessions. */
 export type Session = { key: string; tool: string; title: string; status: string; label: string; meta: string; by: string; href: string; preview: string; merge: string; discard: string };
 
-export const state = Publr.context({
-  presets: [] as Preset[],
-  kind: "",
-  kind_label: "",
-  /** The chosen kind's questions but the box's own words. */
-  questions: [] as Question[],
-  answers: [] as string[],
-  placeholder: "",
-  words: "",
-  agents: [] as Agent[],
-  /** The models to build with right here, one per provider that can answer: `OpenAI ·
-   * GPT-5`, the one in use marked. */
-  models: [] as Model[],
-  /** The person has Publr Desktop: it opens their agents on this site, no prompt to paste. */
-  desktop: false,
-  /** The `publr` command's helper on a site it started, asked whether Desktop is here. */
-  helper: "",
-  site: "",
-  csrf: "",
-  email: "",
-  chosen: "",
-  chosen_tool: "",
-  chosen_label: "",
-  extension: false,
-  pictures: [] as Picture[],
-  busy: false,
-  note: "",
-  /** What sending opened: `Opened Claude Code in the extension`. */
-  opened: "",
-  /** What was handed to another app and has not answered yet: `Opening Cursor…`. */
-  opening: "",
-  sessions: [] as Session[],
-  /** The dialog open: `connect`, `copy`, `offer`, or none. */
-  dialog: "",
-  connect_tool: "claude",
-  connect_name: "Claude Code",
-  connect_prompt: "",
-  /** Publr Desktop opens the tool picked in Connect an agent: no prompt to paste. */
-  connect_desktop: false,
-  /** The browser is Chrome, where the extension can be added. */
-  chrome: false,
-  copy_tool: "",
-  copy_text: "",
-});
-
-/** The tools the Connect dialog offers, and what an agent's tool is called. */
-export const tool_name = (tool: string) =>
-  tool === "claude" ? "Claude Code" : tool === "codex" ? "Codex" : tool === "cursor" ? "Cursor" : Publr.t("your agent");
-
-/** Chrome, where the extension can be added; elsewhere Publr Desktop is the way. */
-export const in_chrome = () => /Chrome\//.test(navigator.userAgent);
-
-/** Publr Desktop names itself in its window's user agent. */
-const in_desktop = () => /PublrDesktop/.test(navigator.userAgent);
-
-/** The person's words, as the first message an agent gets: with a kind, its message with
- * the answers in it; for an agent away from here, the site it is for and the pictures'
- * addresses. Empty, with a note saying why, when something required is missing. */
-export const compose = (here: boolean) => {
-  const preset = state.presets.find((one) => one.name === state.kind);
-  const words = state.words.trim();
-  if (!preset) {
-    if (words === "") {
-      state.note = Publr.t("Say what you want to build.");
-      return "";
-    }
-    state.note = "";
-    return with_context(words, here);
-  }
-  const said: string[] = [];
-  for (const question of preset.questions) {
-    const at = state.questions.findIndex((one) => one.name === question.name);
-    const answer = question.kind === "words" ? words : (state.answers[at] ?? "").trim();
-    if (question.required && answer === "") {
-      state.note = Publr.t("{question} is needed.", { question: question.label });
-      return "";
-    }
-    if (answer !== "") said.push(question.said.replace("{answer}", answer));
-  }
-  const asked_words = preset.questions.some((question) => question.kind === "words");
-  if (!asked_words && words !== "") said.push(words);
-  const ask = said.join(", ").replace(/[\s.]+$/, "");
-  state.note = "";
-  // The person's words lead, so the session is named after them. The project is set up by
-  // the agent in its branch: `preset apply` answers the message saying what was set up.
-  const lead = ask === "" ? "" : `${ask.charAt(0).toUpperCase()}${ask.slice(1)}.\n\n`;
-  const given = ask === "" ? "" : ` --ask "<what I asked, above>"`;
-  const message = `${lead}Set the project up first: in your branch, run \`publr --env <branch> --as-admin preset apply --preset ${preset.name}${given}\`, then follow the \`message\` it answers.`;
-  return with_context(message, here);
-};
-
-const with_context = (text: string, here: boolean) => {
-  if (here) return text;
-  const pictures = state.pictures.map((picture) => location.origin + Publr.url(`/media/${picture.key}`));
-  const shown = pictures.length > 0 ? `\n\nPictures I attached: ${pictures.join(" ")}` : "";
-  return `${text}${shown}\n\nThis is for my Publr site at ${state.site}. Run \`publr agents\` for how to build on it. Work in a branch of it, never on the live site, and end by giving me the branch's review link.`;
-};
-
-/** Waiting for the extension's answer to what was posted to it. */
-let answered_with: ((type: string, reason: string) => void) | null = null;
-
-/** The extension's answer: there (`agent-pong`), or how opening an agent went. */
-export const extension_said = (type: string, reason: string) => {
-  if (type === "agent-pong") state.extension = true;
-  if (type === "agent-opened" || type === "agent-failed") answered_with?.(type, reason);
-};
-
-const post = (message: Record<string, string>) =>
-  window.postMessage({ source: "publr-admin", ...message }, location.origin);
-
-/** Whether the Publr extension answers on this page, within 300 ms. */
-export const ping = () =>
-  new Promise<boolean>((resolve) => {
-    if (state.extension) return resolve(true);
-    post({ type: "agent-ping" });
-    window.setTimeout(() => resolve(state.extension), 300);
-  });
-
-/** Asks the extension to open `tool` with `prompt`; its answer, or `agent-failed` when it
- * says nothing in ten seconds. */
-const extension_opens = (tool: string, prompt: string) =>
-  new Promise<{ type: string; reason: string }>((resolve) => {
-    const timer = window.setTimeout(() => finish("agent-failed", Publr.t("The extension did not answer.")), 10000);
-    const finish = (type: string, reason: string) => {
-      window.clearTimeout(timer);
-      answered_with = null;
-      resolve({ type, reason });
-    };
-    answered_with = finish;
-    post({ type: "open-agent", tool, prompt, site: location.origin });
-  });
-
-/** Opens the chosen agent with `text`, the first way that works from here: the extension,
- * Publr Desktop on the agent's computer, Cursor's own link; else the text to paste. */
-export const open_with = async (text: string) => {
-  const agent = state.agents.find((one) => one.id === state.chosen);
-  if (!agent) return;
-  const name = tool_name(agent.tool);
-  state.busy = true;
-  state.opened = "";
-  opening_stopped();
-  if ((agent.tool === "claude" || agent.tool === "codex") && (await ping())) {
-    const answer = await extension_opens(agent.tool, text);
-    if (answer.type === "agent-opened") {
-      state.busy = false;
-      return opened(agent, text, Publr.t("Opened {tool} in the extension", { tool: name }));
-    }
-    state.note = Publr.t("The extension could not open {tool}: {reason}", { tool: name, reason: answer.reason });
-  }
-  state.busy = false;
-  if (agent.opens === "desktop") {
-    const query = new URLSearchParams({ site: location.origin, tool: agent.tool, prompt: text });
-    opening(Publr.t("Opening {tool} in Publr Desktop…", { tool: name }), agent.tool, () =>
-      opened(agent, text, Publr.t("Opened {tool} in Publr Desktop", { tool: name })));
-    window.location.href = `publr://build?${query.toString().replace(/\+/g, "%20")}`;
-    return;
-  }
-  if (agent.tool === "cursor") {
-    opening(Publr.t("Opening Cursor…"), agent.tool, () => opened(agent, text, Publr.t("Opened Cursor")));
-    window.location.href = `cursor://anysphere.cursor-deeplink/prompt?text=${encodeURIComponent(text)}`;
-    return;
-  }
-  state.copy_tool = agent.tool === "other" || agent.tool === "command" ? agent.label : name;
-  state.copy_text = text;
-  state.dialog = "copy";
-};
-
-/** What sending opened, said; the session it starts at the front of the list as working. */
-const opened = (agent: Agent, text: string, said: string) => {
-  const title = text.split("\n")[0].slice(0, 120);
-  state.opened = said;
-  state.sessions = [
-    {
-      key: `new-${Date.now()}`,
-      tool: agent.tool,
-      title,
-      status: "working",
-      label: Publr.t("Working"),
-      meta: Publr.t("Just started"),
-      by: agent.computer !== "" ? `${agent.label} on ${agent.computer}` : agent.label,
-      href: "",
-      preview: "",
-      merge: "",
-      discard: "",
-    },
-    ...state.sessions,
-  ].slice(0, 3);
-};
+export const BuildBoxContext = Publr.context();
 
 type Used = { devices: Array<{ id: string; name: string; last_used_at: number }> };
 
-let opening_timer = 0;
-
-const opening_stopped = () => {
-  window.clearInterval(opening_timer);
-  opening_timer = 0;
-  state.opening = "";
-};
-
-/** Another app asked to open `tool`: the browser may ask the person first and never says
- * what they answered, so this says `said` until a device of that tool uses the site
- * (`connected`). After two minutes it says nothing: a tool working in a copy on the
- * person's computer need not use this site at all. */
-const opening = (said: string, tool: string, connected: () => void) => {
-  const until = Date.now() + 120000;
-  const named = `${tool_name(tool)} on `;
-  let before: Record<string, number> | null = null;
-  const look = () =>
-    send_operation("device.list", {}).then((listed) => {
-      if (opening_timer !== timer) return;
-      const devices = (listed as Used).devices.filter((device) => device.name.startsWith(named));
-      if (before === null) {
-        before = Object.fromEntries(devices.map((device) => [device.id, device.last_used_at]));
-        return;
-      }
-      const known = before;
-      if (!devices.some((device) => device.last_used_at > (known[device.id] ?? 0))) return;
-      opening_stopped();
-      connected();
-    }, () => undefined);
-  const timer = window.setInterval(() => {
-    if (Date.now() > until) return opening_stopped();
-    look();
-  }, 3000);
-  opening_timer = timer;
-  state.opening = said;
-  look();
-};
-
-/** The tools Publr Desktop opens. */
-const desktop_tools = ["claude", "codex", "cursor"];
-
-/** The AI tools Publr Desktop opens for a person who has it (`desktop`): Claude Code, Codex
- * and Cursor, each through Publr Desktop, which opens the tool (cloning the site first when
- * it is not on that computer), or its Settings › AI tools at the tool's row while it is not
- * connected yet. */
-export const desktop_agents = () => {
-  if (!state.desktop) return;
-  const added: Agent[] = desktop_tools
-    .filter((tool) => !state.agents.some((agent) => agent.tool === tool && agent.opens === "desktop"))
-    .map((tool) => ({
-      id: `desktop-${tool}`,
-      tool,
-      label: tool_name(tool),
-      computer: "",
-      opens: "desktop",
-      how: Publr.t("Opens in Publr Desktop"),
-    }));
-  state.agents = [...added, ...state.agents];
-};
-
-/** Whether Publr Desktop opens `tool` on this site, with no prompt to paste. */
-const through_desktop = (tool: string) => state.desktop && desktop_tools.includes(tool);
-
-/** On a site the `publr` command started: its helper says whether Publr Desktop is on this
- * computer, and with it the picker offers Desktop's tools. Unanswered, today's prompt stays. */
-const ask_helper = () => {
-  if (state.helper === "" || state.desktop) return;
-  fetch(`${state.helper}/desktop`)
-    .then((response) => (response.ok ? response.json() : { desktop: false }))
-    .then((said: { desktop?: boolean }) => {
-      if (said.desktop !== true) return;
-      state.desktop = true;
-      // Tools connected to a site on this computer are on it too: Publr Desktop opens them.
-      state.agents = state.agents.map((agent) =>
-        desktop_tools.includes(agent.tool) ? { ...agent, opens: "desktop", how: Publr.t("Opens in Publr Desktop") } : agent);
-      desktop_agents();
-      choose_first();
-    })
-    .catch(() => {});
-};
-
-/** On a first visit, where the extension does not answer and this is no Publr Desktop
- * window, once per browser: the offer to add it, unless the person builds only here. */
-export const offer_once = () => {
-  if (in_desktop() || !in_chrome() || (state.agents.length === 0 && state.models.length > 0)) return;
-  try {
-    if (localStorage.getItem("publr.build.offered") === "1") return;
-    localStorage.setItem("publr.build.offered", "1");
-  } catch {
-    return;
-  }
-  state.dialog = "offer";
-};
-
-/** The devices the person had when Connect an agent opened: a new one is the agent joining. */
-let devices_before: string[] = [];
-let devices_timer = 0;
-
 type Listed = { devices: Array<{ id: string; name: string }> };
-
-/** Connect an agent. On a site the `publr` command started here, Claude Code, Codex and
- * Cursor need no prompt: Publr Desktop opens them. Any other agent gets Connect a tool's one
- * prompt, which signs the agent in for the person to approve, and a watch for the agent
- * arriving among the person's devices. */
-export const connect_opened = (tool: string) => {
-  state.dialog = "connect";
-  connect_tool_set(tool);
-};
-
-const connect_tool_set = (tool: string) => {
-  state.connect_tool = tool;
-  state.connect_name = tool_name(tool);
-  state.connect_desktop = through_desktop(tool);
-  if (state.connect_desktop) return;
-  state.connect_prompt = agent_prompt(state.site);
-  if (devices_timer !== 0) return;
-  send_operation("device.list", {}).then((listed) => {
-    devices_before = (listed as Listed).devices.map((device) => device.id);
-    window.clearInterval(devices_timer);
-    devices_timer = window.setInterval(watch_devices, 3000);
-  }, () => undefined);
-};
-
-const watch_stopped = () => {
-  window.clearInterval(devices_timer);
-  devices_timer = 0;
-};
-
-const watch_devices = () => {
-  if (state.dialog !== "connect") {
-    watch_stopped();
-    return;
-  }
-  send_operation("device.list", {}).then((listed) => {
-    const arrived = (listed as Listed).devices.find((device) => !devices_before.includes(device.id));
-    if (!arrived || state.dialog !== "connect" || state.connect_desktop) return;
-    watch_stopped();
-    joined(arrived.id, arrived.name);
-  }, () => undefined);
-};
-
-/** An agent joined: in the picker as the tool the person picked when its name does not say
- * one, chosen. */
-const joined = (id: string, name: string) => {
-  const at = name.lastIndexOf(" on ");
-  const computer = at >= 0 ? name.slice(at + 4) : "";
-  const tool = state.connect_tool;
-  const agent: Agent = {
-    id,
-    tool,
-    label: tool === "other" ? (at >= 0 ? name.slice(0, at) : name) : tool_name(tool),
-    computer,
-    opens: tool === "cursor" ? "cursor" : "copy",
-    how: tool === "cursor" ? Publr.t("Opens in Cursor") : Publr.t("Copy to paste"),
-  };
-  state.agents = [agent, ...state.agents];
-  remember_tool(id, tool);
-  state.dialog = "";
-  state.opened = Publr.t("{tool} is connected", { tool: tool_name(tool) });
-  choose(id);
-};
-
-/** The tool each agent connected from here is, by its device's id: a device signed in by
- * the setup prompt is named after the publr command, not the agent it is for. */
-const tools_key = "publr.build.tools";
-
-const remembered_tools = (): Record<string, string> => {
-  try {
-    return JSON.parse(localStorage.getItem(tools_key) ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-};
-
-const remember_tool = (id: string, tool: string) => {
-  if (tool === "other") return;
-  try {
-    localStorage.setItem(tools_key, JSON.stringify({ ...remembered_tools(), [id]: tool }));
-  } catch {
-    // A browser that keeps nothing names the agent as its device is named.
-  }
-};
-
-/** Agents named after the publr command, shown as the tool they were connected for here. */
-const named_as_remembered = () => {
-  const tools = remembered_tools();
-  state.agents = state.agents.map((agent) => {
-    const tool = agent.tool === "command" ? tools[agent.id] ?? "" : "";
-    if (tool === "") return agent;
-    const cursor = tool === "cursor";
-    return { ...agent, tool, label: tool_name(tool), opens: cursor ? "cursor" : agent.opens, how: cursor ? Publr.t("Opens in Cursor") : agent.how };
-  });
-};
-
-export const dialog_closed = () => {
-  state.dialog = "";
-};
-
-export const connect_tool_picked = (event: MouseEvent) => {
-  connect_tool_set((event.currentTarget as HTMLElement).id.replace("connect-", ""));
-};
-
-
-const chooser = Publr.ref<HTMLInputElement>();
-const prompt_field = Publr.ref<HTMLInputElement>();
-
-/** What the box remembers for the person: the agent they build with, by its device's id, or
- * `here`. */
-const chosen_key = () => "publr.state.with:" + state.email;
-
-/** The agent chosen: remembered for this person, else the first connected, else building
- * here. */
-const choose_first = () => {
-  let kept = "";
-  try {
-    kept = localStorage.getItem(chosen_key()) ?? "";
-  } catch {
-    kept = "";
-  }
-  const in_use = state.models.find((model) => model.chosen) ?? state.models[0];
-  const here = in_use ? "here-" + in_use.plugin : "";
-  const known = state.agents.some((agent) => agent.id === kept);
-  // Building here is always with the model in use, whichever one was picked before.
-  choose(known ? kept : builds_here(kept) && here !== "" ? here : state.agents.length > 0 ? state.agents[0].id : here);
-};
-
-/** Picks the agent sending opens; the pill shows it. */
-export const choose = (id: string) => {
-  const agent = state.agents.find((one) => one.id === id);
-  state.chosen = id;
-  const model = state.models.find((one) => "here-" + one.plugin === id);
-  state.chosen_tool = agent ? agent.tool : model ? "ai" : "";
-  state.chosen_label = agent ? agent.label : model ? model.label : Publr.t("Build with");
-  if (id === "") return;
-  try {
-    localStorage.setItem(chosen_key(), id);
-  } catch {
-    // A browser that keeps nothing asks again next time.
-  }
-};
-
-export const picked = (event: MouseEvent) => {
-  const id = (event.currentTarget as HTMLElement).id.replace("build-with-", "");
-  choose(id);
-  const model = state.models.find((one) => "here-" + one.plugin === id);
-  if (!model || model.chosen || model.plugin === "") return;
-  // Another model picked: conversations use its provider from now on, here and everywhere.
-  state.models = state.models.map((one) => ({ ...one, chosen: one.plugin === model.plugin }));
-  void Publr.send("ai.choose", { provider: model.plugin }, { csrf: state.csrf }).catch((error) => {
-    const refused = error as { message?: string };
-    state.note = refused.message ?? Publr.t("That provider could not be put in use.");
-  });
-};
-
-/** A kind chosen from Start from: it goes in the box, its questions under it. */
-export const started = (event: MouseEvent) => {
-  start_kind((event.currentTarget as HTMLButtonElement).value);
-};
-
-const start_kind = (name: string) => {
-  const preset = state.presets.find((one) => one.name === name);
-  state.kind = preset ? preset.name : "";
-  state.kind_label = preset ? preset.label : "";
-  state.questions = preset ? preset.questions.filter((question) => question.kind !== "words") : [];
-  state.answers = state.questions.map(() => "");
-  const words = preset ? preset.questions.find((question) => question.kind === "words") : undefined;
-  state.placeholder = words
-    ? words.placeholder
-    : preset
-      ? Publr.t("Anything else it should know (optional)")
-      : Publr.t("A bakery site with the daily menu and pickup orders");
-  state.note = "";
-};
-
-export const unstarted = () => start_kind("");
-
-export const typed = (event: Event) => {
-  state.words = (event.currentTarget as HTMLTextAreaElement).value;
-};
-
-export const answered = (event: Event) => {
-  const input = event.currentTarget as HTMLInputElement;
-  const at = Number(input.id.replace("build-question-", ""));
-  state.answers = state.answers.map((answer, index) => (index === at ? input.value : answer));
-};
-
-const attach = async (files: File[]) => {
-  const room = pictures_max - state.pictures.length;
-  if (files.length === 0) return;
-  if (room <= 0) {
-    state.note = Publr.tn("Up to {count} picture with one message", "Up to {count} pictures with one message", pictures_max);
-    return;
-  }
-  state.busy = true;
-  state.note = "";
-  for (const file of files.slice(0, room)) {
-    try {
-      const picture = await upload_picture(file, state.csrf, Publr.url);
-      state.pictures = [...state.pictures, picture];
-    } catch (error) {
-      state.note = Publr.t("{file} was not attached: {reason}", { file: file.name, reason: (error as Error).message });
-    }
-  }
-  state.busy = false;
-};
-
-export const attach_clicked = () => chooser.current?.click();
-
-export const chosen_files = (event: Event) => {
-  const input = event.currentTarget as HTMLInputElement;
-  const files = Array.from(input.files ?? []);
-  input.value = "";
-  attach(files);
-};
-
-export const pasted = (event: ClipboardEvent) => {
-  const files = images_in(event.clipboardData);
-  if (files.length === 0) return;
-  event.preventDefault();
-  attach(files);
-};
-
-export const dragged = (event: DragEvent) => {
-  if (images_in(event.dataTransfer).length > 0 || event.dataTransfer?.types.includes("Files")) {
-    event.preventDefault();
-  }
-};
-
-export const dropped = (event: DragEvent) => {
-  event.preventDefault();
-  attach(images_in(event.dataTransfer));
-};
-
-export const removed = (event: MouseEvent) => {
-  const key = (event.currentTarget as HTMLButtonElement).value;
-  state.pictures = state.pictures.filter((picture) => picture.key !== key);
-};
-
-/** Send: the words, and the kind's message when one was chosen, go to the agent chosen.
- * Building here posts the form to the conversation; an agent opens on its own way. */
-export const submitted = (event: SubmitEvent) => {
-  const text = compose(builds_here(state.chosen));
-  if (text === "") {
-    event.preventDefault();
-    return;
-  }
-  if (builds_here(state.chosen)) {
-    if (prompt_field.current) prompt_field.current.value = text;
-    return;
-  }
-  event.preventDefault();
-  if (state.chosen === "") {
-    connect_opened("claude");
-    return;
-  }
-  open_with(text);
-};
-
-export const connect_clicked = () => connect_opened("claude");
-
-/** Open in the tool, from Connect an agent with Publr Desktop: the tool chosen, and Publr
- * Desktop handed what is in the box, or, with nothing there yet, the site to get ready on. */
-export const desktop_open_clicked = () => {
-  choose(`desktop-${state.connect_tool}`);
-  const asked = state.words.trim() !== "" || state.kind !== "";
-  const text = asked ? compose(false) : with_context(Publr.t("Get ready to work on my site, then ask me what to build."), false);
-  state.dialog = "";
-  if (text !== "") open_with(text);
-};
-
-/** Messages from the Publr extension, which answers the page on the same window. */
-export const received = (event: MessageEvent) => {
-  if (event.source !== window || event.origin !== location.origin) return;
-  const data = event.data as { source?: string; type?: string; reason?: string } | null;
-  if (!data || data.source !== "publr-extension") return;
-  extension_said(data.type ?? "", data.reason ?? "");
-};
-
-/** Once on the page: the agent remembered, the extension asked whether it is there, and
- * on a first visit the offer to add it. */
-const root = Publr.ref<HTMLElement>(() => {
-  state.chrome = in_chrome();
-  named_as_remembered();
-  desktop_agents();
-  choose_first();
-  ask_helper();
-  start_kind(state.kind);
-  ping().then((there) => {
-    if (there) state.agents = state.agents.map((agent) => ({ ...agent, how: agent.tool === "claude" || agent.tool === "codex" ? Publr.t("Opens in the extension") : agent.how }));
-    else offer_once();
-  });
-});
 
 export type BuildBoxProps = {
   presets: Preset[];
@@ -641,141 +63,709 @@ export type BuildBoxProps = {
 /** Build's box: what to build, with a kind to start from and its questions, the agent it
  * goes to, and the person's sessions under it. Sending opens the agent the way it can be
  * opened from here, or builds here with the model provider. */
-export function BuildBox({ presets, kind, agents, desktop, helper, models, site, sessions, sessions_href, csrf, email, asked, asked_on }: BuildBoxProps) {
-  state.presets = presets;
-  state.kind = kind;
-  state.agents = agents;
-  state.desktop = desktop;
-  state.helper = helper;
-  state.models = models;
-  state.site = site;
-  state.sessions = sessions;
-  state.csrf = csrf;
-  state.email = email;
-  state.words = asked;
+export function BuildBox({ presets: presets_given, kind: kind_given, agents: agents_given, desktop: desktop_given, helper: helper_given, models: models_given, site: site_given, sessions: sessions_given, sessions_href, csrf: csrf_given, email: email_given, asked, asked_on }: BuildBoxProps) {
+  const presets = Publr.state([] as Preset[]);
+  const kind = Publr.state("");
+  const kind_label = Publr.state("");
+  const questions = Publr.state([] as Question[]);
+  const answers = Publr.state([] as string[]);
+  const placeholder = Publr.state("");
+  const current_words = Publr.state("");
+  const agents = Publr.state([] as Agent[]);
+  const models = Publr.state([] as Model[]);
+  const desktop = Publr.state(false);
+  const helper = Publr.state("");
+  const site = Publr.state("");
+  const csrf = Publr.state("");
+  const email = Publr.state("");
+  const chosen = Publr.state("");
+  const chosen_tool = Publr.state("");
+  const chosen_label = Publr.state("");
+  const extension = Publr.state(false);
+  const current_pictures = Publr.state([] as Picture[]);
+  const busy = Publr.state(false);
+  const note = Publr.state("");
+  const current_opened = Publr.state("");
+  const current_opening = Publr.state("");
+  const sessions = Publr.state([] as Session[]);
+  const dialog = Publr.state("");
+  const connect_tool = Publr.state("claude");
+  const connect_name = Publr.state("Claude Code");
+  const connect_prompt = Publr.state("");
+  const connect_desktop = Publr.state(false);
+  const chrome = Publr.state(false);
+  const copy_tool = Publr.state("");
+  const copy_text = Publr.state("");
 
+  /** The tools the Connect dialog offers, and what an agent's tool is called. */
+  const tool_name = (tool: string) =>
+    tool === "claude" ? "Claude Code" : tool === "codex" ? "Codex" : tool === "cursor" ? "Cursor" : Publr.t("your agent");
+
+  /** Chrome, where the extension can be added; elsewhere Publr Desktop is the way. */
+  const in_chrome = () => /Chrome\//.test(navigator.userAgent);
+
+  /** Publr Desktop names itself in its window's user agent. */
+  const in_desktop = () => /PublrDesktop/.test(navigator.userAgent);
+
+  /** The person's words, as the first message an agent gets: with a kind, its message with
+   * the answers in it; for an agent away from here, the site it is for and the pictures'
+   * addresses. Empty, with a note saying why, when something required is missing. */
+  const compose = (here: boolean) => {
+    const preset = presets.value.find((one) => one.name === kind.value);
+    const words = current_words.value.trim();
+    if (!preset) {
+      if (words === "") {
+        note.value = Publr.t("Say what you want to build.");
+        return "";
+      }
+      note.value = "";
+      return with_context(words, here);
+    }
+    const said: string[] = [];
+    for (const question of preset.questions) {
+      const at = questions.value.findIndex((one) => one.name === question.name);
+      const answer = question.kind === "words" ? words : (answers.value[at] ?? "").trim();
+      if (question.required && answer === "") {
+        note.value = Publr.t("{question} is needed.", { question: question.label });
+        return "";
+      }
+      if (answer !== "") said.push(question.said.replace("{answer}", answer));
+    }
+    const asked_words = preset.questions.some((question) => question.kind === "words");
+    if (!asked_words && words !== "") said.push(words);
+    const ask = said.join(", ").replace(/[\s.]+$/, "");
+    note.value = "";
+    // The person's words lead, so the session is named after them. The project is set up by
+    // the agent in its branch: `preset apply` answers the message saying what was set up.
+    const lead = ask === "" ? "" : `${ask.charAt(0).toUpperCase()}${ask.slice(1)}.\n\n`;
+    const given = ask === "" ? "" : ` --ask "<what I asked, above>"`;
+    const message = `${lead}Set the project up first: in your branch, run \`publr --env <branch> --as-admin preset apply --preset ${preset.name}${given}\`, then follow the \`message\` it answers.`;
+    return with_context(message, here);
+  };
+
+  const with_context = (text: string, here: boolean) => {
+    if (here) return text;
+    const pictures = current_pictures.value.map((picture) => location.origin + Publr.url(`/media/${picture.key}`));
+    const shown = pictures.length > 0 ? `\n\nPictures I attached: ${pictures.join(" ")}` : "";
+    return `${text}${shown}\n\nThis is for my Publr site at ${site.value}. Run \`publr agents\` for how to build on it. Work in a branch of it, never on the live site, and end by giving me the branch's review link.`;
+  };
+
+  /** Waiting for the extension's answer to what was posted to it. */
+  let answered_with: ((type: string, reason: string) => void) | null = null;
+
+  /** The extension's answer: there (`agent-pong`), or how opening an agent went. */
+  const extension_said = (type: string, reason: string) => {
+    if (type === "agent-pong") extension.value = true;
+    if (type === "agent-opened" || type === "agent-failed") answered_with?.(type, reason);
+  };
+
+  const post = (message: Record<string, string>) =>
+    window.postMessage({ source: "publr-admin", ...message }, location.origin);
+
+  /** Whether the Publr extension answers on this page, within 300 ms. */
+  const ping = () =>
+    new Promise<boolean>((resolve) => {
+      if (extension.value) return resolve(true);
+      post({ type: "agent-ping" });
+      window.setTimeout(() => resolve(extension.value), 300);
+    });
+
+  /** Asks the extension to open `tool` with `prompt`; its answer, or `agent-failed` when it
+   * says nothing in ten seconds. */
+  const extension_opens = (tool: string, prompt: string) =>
+    new Promise<{ type: string; reason: string }>((resolve) => {
+      const timer = window.setTimeout(() => finish("agent-failed", Publr.t("The extension did not answer.")), 10000);
+      const finish = (type: string, reason: string) => {
+        window.clearTimeout(timer);
+        answered_with = null;
+        resolve({ type, reason });
+      };
+      answered_with = finish;
+      post({ type: "open-agent", tool, prompt, site: location.origin });
+    });
+
+  /** Opens the chosen agent with `text`, the first way that works from here: the extension,
+   * Publr Desktop on the agent's computer, Cursor's own link; else the text to paste. */
+  const open_with = async (text: string) => {
+    const agent = agents.value.find((one) => one.id === chosen.value);
+    if (!agent) return;
+    const name = tool_name(agent.tool);
+    busy.value = true;
+    current_opened.value = "";
+    opening_stopped();
+    if ((agent.tool === "claude" || agent.tool === "codex") && (await ping())) {
+      const answer = await extension_opens(agent.tool, text);
+      if (answer.type === "agent-opened") {
+        busy.value = false;
+        return opened(agent, text, Publr.t("Opened {tool} in the extension", { tool: name }));
+      }
+      note.value = Publr.t("The extension could not open {tool}: {reason}", { tool: name, reason: answer.reason });
+    }
+    busy.value = false;
+    if (agent.opens === "desktop") {
+      const query = new URLSearchParams({ site: location.origin, tool: agent.tool, prompt: text });
+      opening(Publr.t("Opening {tool} in Publr Desktop…", { tool: name }), agent.tool, () =>
+        opened(agent, text, Publr.t("Opened {tool} in Publr Desktop", { tool: name })));
+      window.location.href = `publr://build?${query.toString().replace(/\+/g, "%20")}`;
+      return;
+    }
+    if (agent.tool === "cursor") {
+      opening(Publr.t("Opening Cursor…"), agent.tool, () => opened(agent, text, Publr.t("Opened Cursor")));
+      window.location.href = `cursor://anysphere.cursor-deeplink/prompt?text=${encodeURIComponent(text)}`;
+      return;
+    }
+    copy_tool.value = agent.tool === "other" || agent.tool === "command" ? agent.label : name;
+    copy_text.value = text;
+    dialog.value = "copy";
+  };
+
+  /** What sending opened, said; the session it starts at the front of the list as working. */
+  const opened = (agent: Agent, text: string, said: string) => {
+    const title = text.split("\n")[0].slice(0, 120);
+    current_opened.value = said;
+    sessions.value = [
+      {
+        key: `new-${Date.now()}`,
+        tool: agent.tool,
+        title,
+        status: "working",
+        label: Publr.t("Working"),
+        meta: Publr.t("Just started"),
+        by: agent.computer !== "" ? `${agent.label} on ${agent.computer}` : agent.label,
+        href: "",
+        preview: "",
+        merge: "",
+        discard: "",
+      },
+      ...sessions.value,
+    ].slice(0, 3);
+  };
+
+  let opening_timer = 0;
+
+  const opening_stopped = () => {
+    window.clearInterval(opening_timer);
+    opening_timer = 0;
+    current_opening.value = "";
+  };
+
+  /** Another app asked to open `tool`: the browser may ask the person first and never says
+   * what they answered, so this says `said` until a device of that tool uses the site
+   * (`connected`). After two minutes it says nothing: a tool working in a copy on the
+   * person's computer need not use this site at all. */
+  const opening = (said: string, tool: string, connected: () => void) => {
+    const until = Date.now() + 120000;
+    const named = `${tool_name(tool)} on `;
+    let before: Record<string, number> | null = null;
+    const look = () =>
+      send_operation("device.list", {}).then((listed) => {
+        if (opening_timer !== timer) return;
+        const devices = (listed as Used).devices.filter((device) => device.name.startsWith(named));
+        if (before === null) {
+          before = Object.fromEntries(devices.map((device) => [device.id, device.last_used_at]));
+          return;
+        }
+        const known = before;
+        if (!devices.some((device) => device.last_used_at > (known[device.id] ?? 0))) return;
+        opening_stopped();
+        connected();
+      }, () => undefined);
+    const timer = window.setInterval(() => {
+      if (Date.now() > until) return opening_stopped();
+      look();
+    }, 3000);
+    opening_timer = timer;
+    current_opening.value = said;
+    look();
+  };
+
+  /** The tools Publr Desktop opens. */
+  const desktop_tools = ["claude", "codex", "cursor"];
+
+  /** The AI tools Publr Desktop opens for a person who has it (`desktop`): Claude Code, Codex
+   * and Cursor, each through Publr Desktop, which opens the tool (cloning the site first when
+   * it is not on that computer), or its Settings › AI tools at the tool's row while it is not
+   * connected yet. */
+  const desktop_agents = () => {
+    if (!desktop.value) return;
+    const added: Agent[] = desktop_tools
+      .filter((tool) => !agents.value.some((agent) => agent.tool === tool && agent.opens === "desktop"))
+      .map((tool) => ({
+        id: `desktop-${tool}`,
+        tool,
+        label: tool_name(tool),
+        computer: "",
+        opens: "desktop",
+        how: Publr.t("Opens in Publr Desktop"),
+      }));
+    agents.value = [...added, ...agents.value];
+  };
+
+  /** Whether Publr Desktop opens `tool` on this site, with no prompt to paste. */
+  const through_desktop = (tool: string) => desktop.value && desktop_tools.includes(tool);
+
+  /** On a site the `publr` command started: its helper says whether Publr Desktop is on this
+   * computer, and with it the picker offers Desktop's tools. Unanswered, today's prompt stays. */
+  const ask_helper = () => {
+    if (helper.value === "" || desktop.value) return;
+    fetch(`${helper.value}/desktop`)
+      .then((response) => (response.ok ? response.json() : { desktop: false }))
+      .then((said: { desktop?: boolean }) => {
+        if (said.desktop !== true) return;
+        desktop.value = true;
+        // Tools connected to a site on this computer are on it too: Publr Desktop opens them.
+        agents.value = agents.value.map((agent) =>
+          desktop_tools.includes(agent.tool) ? { ...agent, opens: "desktop", how: Publr.t("Opens in Publr Desktop") } : agent);
+        desktop_agents();
+        choose_first();
+      })
+      .catch(() => {});
+  };
+
+  /** On a first visit, where the extension does not answer and this is no Publr Desktop
+   * window, once per browser: the offer to add it, unless the person builds only here. */
+  const offer_once = () => {
+    if (in_desktop() || !in_chrome() || (agents.value.length === 0 && models.value.length > 0)) return;
+    try {
+      if (localStorage.getItem("publr.build.offered") === "1") return;
+      localStorage.setItem("publr.build.offered", "1");
+    } catch {
+      return;
+    }
+    dialog.value = "offer";
+  };
+
+  /** The devices the person had when Connect an agent opened: a new one is the agent joining. */
+  let devices_before: string[] = [];
+  let devices_timer = 0;
+
+  /** Connect an agent. On a site the `publr` command started here, Claude Code, Codex and
+   * Cursor need no prompt: Publr Desktop opens them. Any other agent gets Connect a tool's one
+   * prompt, which signs the agent in for the person to approve, and a watch for the agent
+   * arriving among the person's devices. */
+  const connect_opened = (tool: string) => {
+    dialog.value = "connect";
+    connect_tool_set(tool);
+  };
+
+  const connect_tool_set = (tool: string) => {
+    connect_tool.value = tool;
+    connect_name.value = tool_name(tool);
+    connect_desktop.value = through_desktop(tool);
+    if (connect_desktop.value) return;
+    connect_prompt.value = agent_prompt(site.value);
+    if (devices_timer !== 0) return;
+    send_operation("device.list", {}).then((listed) => {
+      devices_before = (listed as Listed).devices.map((device) => device.id);
+      window.clearInterval(devices_timer);
+      devices_timer = window.setInterval(watch_devices, 3000);
+    }, () => undefined);
+  };
+
+  const watch_stopped = () => {
+    window.clearInterval(devices_timer);
+    devices_timer = 0;
+  };
+
+  const watch_devices = () => {
+    if (dialog.value !== "connect") {
+      watch_stopped();
+      return;
+    }
+    send_operation("device.list", {}).then((listed) => {
+      const arrived = (listed as Listed).devices.find((device) => !devices_before.includes(device.id));
+      if (!arrived || dialog.value !== "connect" || connect_desktop.value) return;
+      watch_stopped();
+      joined(arrived.id, arrived.name);
+    }, () => undefined);
+  };
+
+  /** An agent joined: in the picker as the tool the person picked when its name does not say
+   * one, chosen. */
+  const joined = (id: string, name: string) => {
+    const at = name.lastIndexOf(" on ");
+    const computer = at >= 0 ? name.slice(at + 4) : "";
+    const tool = connect_tool.value;
+    const agent: Agent = {
+      id,
+      tool,
+      label: tool === "other" ? (at >= 0 ? name.slice(0, at) : name) : tool_name(tool),
+      computer,
+      opens: tool === "cursor" ? "cursor" : "copy",
+      how: tool === "cursor" ? Publr.t("Opens in Cursor") : Publr.t("Copy to paste"),
+    };
+    agents.value = [agent, ...agents.value];
+    remember_tool(id, tool);
+    dialog.value = "";
+    current_opened.value = Publr.t("{tool} is connected", { tool: tool_name(tool) });
+    choose(id);
+  };
+
+  /** The tool each agent connected from here is, by its device's id: a device signed in by
+   * the setup prompt is named after the publr command, not the agent it is for. */
+  const tools_key = "publr.build.tools";
+
+  const remembered_tools = (): Record<string, string> => {
+    try {
+      return JSON.parse(localStorage.getItem(tools_key) ?? "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
+  };
+
+  const remember_tool = (id: string, tool: string) => {
+    if (tool === "other") return;
+    try {
+      localStorage.setItem(tools_key, JSON.stringify({ ...remembered_tools(), [id]: tool }));
+    } catch {
+      // A browser that keeps nothing names the agent as its device is named.
+    }
+  };
+
+  /** Agents named after the publr command, shown as the tool they were connected for here. */
+  const named_as_remembered = () => {
+    const tools = remembered_tools();
+    agents.value = agents.value.map((agent) => {
+      const tool = agent.tool === "command" ? tools[agent.id] ?? "" : "";
+      if (tool === "") return agent;
+      const cursor = tool === "cursor";
+      return { ...agent, tool, label: tool_name(tool), opens: cursor ? "cursor" : agent.opens, how: cursor ? Publr.t("Opens in Cursor") : agent.how };
+    });
+  };
+
+  const dialog_closed = () => {
+    dialog.value = "";
+  };
+
+  const connect_tool_picked = (event: MouseEvent) => {
+    connect_tool_set((event.currentTarget as HTMLElement).id.replace("connect-", ""));
+  };
+
+  const chooser = Publr.ref<HTMLInputElement>();
+  const prompt_field = Publr.ref<HTMLInputElement>();
+
+  /** What the box remembers for the person: the agent they build with, by its device's id, or
+   * `here`. */
+  const chosen_key = () => "publr.state.with:" + email.value;
+
+  /** The agent chosen: remembered for this person, else the first connected, else building
+   * here. */
+  const choose_first = () => {
+    let kept = "";
+    try {
+      kept = localStorage.getItem(chosen_key()) ?? "";
+    } catch {
+      kept = "";
+    }
+    const in_use = models.value.find((model) => model.chosen) ?? models.value[0];
+    const here = in_use ? "here-" + in_use.plugin : "";
+    const known = agents.value.some((agent) => agent.id === kept);
+    // Building here is always with the model in use, whichever one was picked before.
+    choose(known ? kept : builds_here(kept) && here !== "" ? here : agents.value.length > 0 ? agents.value[0].id : here);
+  };
+
+  /** Picks the agent sending opens; the pill shows it. */
+  const choose = (id: string) => {
+    const agent = agents.value.find((one) => one.id === id);
+    chosen.value = id;
+    const model = models.value.find((one) => "here-" + one.plugin === id);
+    chosen_tool.value = agent ? agent.tool : model ? "ai" : "";
+    chosen_label.value = agent ? agent.label : model ? model.label : Publr.t("Build with");
+    if (id === "") return;
+    try {
+      localStorage.setItem(chosen_key(), id);
+    } catch {
+      // A browser that keeps nothing asks again next time.
+    }
+  };
+
+  const picked = (event: MouseEvent) => {
+    const id = (event.currentTarget as HTMLElement).id.replace("build-with-", "");
+    choose(id);
+    const model = models.value.find((one) => "here-" + one.plugin === id);
+    if (!model || model.chosen || model.plugin === "") return;
+    // Another model picked: conversations use its provider from now on, here and everywhere.
+    models.value = models.value.map((one) => ({ ...one, chosen: one.plugin === model.plugin }));
+    void Publr.send("ai.choose", { provider: model.plugin }, { csrf: csrf.value }).catch((error) => {
+      const refused = error as { message?: string };
+      note.value = refused.message ?? Publr.t("That provider could not be put in use.");
+    });
+  };
+
+  /** A kind chosen from Start from: it goes in the box, its questions under it. */
+  const started = (event: MouseEvent) => {
+    start_kind((event.currentTarget as HTMLButtonElement).value);
+  };
+
+  const start_kind = (name: string) => {
+    const preset = presets.value.find((one) => one.name === name);
+    kind.value = preset ? preset.name : "";
+    kind_label.value = preset ? preset.label : "";
+    questions.value = preset ? preset.questions.filter((question) => question.kind !== "words") : [];
+    answers.value = questions.value.map(() => "");
+    const words = preset ? preset.questions.find((question) => question.kind === "words") : undefined;
+    placeholder.value = words
+      ? words.placeholder
+      : preset
+        ? Publr.t("Anything else it should know (optional)")
+        : Publr.t("A bakery site with the daily menu and pickup orders");
+    note.value = "";
+  };
+
+  const unstarted = () => start_kind("");
+
+  const typed = (event: Event) => {
+    current_words.value = (event.currentTarget as HTMLTextAreaElement).value;
+  };
+
+  const answered = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const at = Number(input.id.replace("build-question-", ""));
+    answers.value = answers.value.map((answer, index) => (index === at ? input.value : answer));
+  };
+
+  const attach = async (files: File[]) => {
+    const room = pictures_max - current_pictures.value.length;
+    if (files.length === 0) return;
+    if (room <= 0) {
+      note.value = Publr.tn("Up to {count} picture with one message", "Up to {count} pictures with one message", pictures_max);
+      return;
+    }
+    busy.value = true;
+    note.value = "";
+    for (const file of files.slice(0, room)) {
+      try {
+        const picture = await upload_picture(file, csrf.value, Publr.url);
+        current_pictures.value = [...current_pictures.value, picture];
+      } catch (error) {
+        note.value = Publr.t("{file} was not attached: {reason}", { file: file.name, reason: (error as Error).message });
+      }
+    }
+    busy.value = false;
+  };
+
+  const attach_clicked = () => chooser.current?.click();
+
+  const chosen_files = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    attach(files);
+  };
+
+  const pasted = (event: ClipboardEvent) => {
+    const files = images_in(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    attach(files);
+  };
+
+  const dragged = (event: DragEvent) => {
+    if (images_in(event.dataTransfer).length > 0 || event.dataTransfer?.types.includes("Files")) {
+      event.preventDefault();
+    }
+  };
+
+  const dropped = (event: DragEvent) => {
+    event.preventDefault();
+    attach(images_in(event.dataTransfer));
+  };
+
+  const removed = (event: MouseEvent) => {
+    const key = (event.currentTarget as HTMLButtonElement).value;
+    current_pictures.value = current_pictures.value.filter((picture) => picture.key !== key);
+  };
+
+  /** Send: the words, and the kind's message when one was chosen, go to the agent chosen.
+   * Building here posts the form to the conversation; an agent opens on its own way. */
+  const submitted = (event: SubmitEvent) => {
+    const text = compose(builds_here(chosen.value));
+    if (text === "") {
+      event.preventDefault();
+      return;
+    }
+    if (builds_here(chosen.value)) {
+      if (prompt_field.current) prompt_field.current.value = text;
+      return;
+    }
+    event.preventDefault();
+    if (chosen.value === "") {
+      connect_opened("claude");
+      return;
+    }
+    open_with(text);
+  };
+
+  const connect_clicked = () => connect_opened("claude");
+
+  /** Open in the tool, from Connect an agent with Publr Desktop: the tool chosen, and Publr
+   * Desktop handed what is in the box, or, with nothing there yet, the site to get ready on. */
+  const desktop_open_clicked = () => {
+    choose(`desktop-${connect_tool.value}`);
+    const asked = current_words.value.trim() !== "" || kind.value !== "";
+    const text = asked ? compose(false) : with_context(Publr.t("Get ready to work on my site, then ask me what to build."), false);
+    dialog.value = "";
+    if (text !== "") open_with(text);
+  };
+
+  /** Messages from the Publr extension, which answers the page on the same window. */
+  const received = (event: MessageEvent) => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    const data = event.data as { source?: string; type?: string; reason?: string } | null;
+    if (!data || data.source !== "publr-extension") return;
+    extension_said(data.type ?? "", data.reason ?? "");
+  };
+
+  /** Once on the page: the agent remembered, the extension asked whether it is there, and
+   * on a first visit the offer to add it. */
+  const root = Publr.ref<HTMLElement>(() => {
+    chrome.value = in_chrome();
+    named_as_remembered();
+    desktop_agents();
+    choose_first();
+    ask_helper();
+    start_kind(kind.value);
+    ping().then((there) => {
+      if (there) agents.value = agents.value.map((agent) => ({ ...agent, how: agent.tool === "claude" || agent.tool === "codex" ? Publr.t("Opens in the extension") : agent.how }));
+      else offer_once();
+    });
+  });
+
+  presets.value = presets_given;
+  kind.value = kind_given;
+  current_words.value = asked;
+  agents.value = agents_given;
+  models.value = models_given;
+  desktop.value = desktop_given;
+  helper.value = helper_given;
+  site.value = site_given;
+  csrf.value = csrf_given;
+  email.value = email_given;
+  sessions.value = sessions_given;
   return (
-    <div ref={root} class="flex w-full flex-col items-center gap-6" onWindowMessage={received}>
-      <form
-        method="post"
-        action="/admin/ai/ask"
-        class="flex w-full max-w-3xl flex-col gap-2"
-        onSubmit={submitted}
-        onPaste={pasted}
-        onDragOver={dragged}
-        onDrop={dropped}
-      >
-        <input type="hidden" name="csrf" value={csrf} />
-        <input ref={prompt_field} type="hidden" name="prompt" value="" />
-        {asked_on !== "" && <input type="hidden" name="page" value={asked_on} />}
-        <input ref={chooser} type="file" accept="image/*" multiple class="hidden" onChange={chosen_files} />
-        <PromptBox
-          variant="hero"
-          rows={3}
-          value={state.words}
-          onInput={typed}
-          label={Publr.t("What do you want to build?")}
-          placeholder={state.placeholder}
-          attachments={
-            <div class="flex w-full flex-col gap-3 px-2 pt-2 empty:hidden">
-              {state.kind !== "" && (
-                <div class="flex items-center gap-1">
-                  <Badge shape="pill" size="sm" tone="neutral">{state.kind_label}</Badge>
-                  <Button type="button" hierarchy="quiet" size="xs" label={Publr.t("Remove {kind}", { kind: state.kind_label })} onClick={unstarted}>
-                    <Icon name="x-close" size="xs" />
-                  </Button>
-                </div>
-              )}
-              {state.questions.map((question, index) => (
-                <Field key={question.name}>
-                  <FieldLabel htmlFor={"build-question-" + index} required={question.required}>{question.label}</FieldLabel>
-                  <Input
-                    id={"build-question-" + index}
-                    type={question.kind === "address" ? "url" : "text"}
-                    value={state.answers[index]}
-                    placeholder={question.placeholder}
-                    required={question.required}
-                    onInput={answered}
-                  />
-                </Field>
-              ))}
-              {state.pictures.length > 0 && <PictureTray pictures={state.pictures} onRemove={removed} />}
-            </div>
-          }
-          start={
-            <Button type="button" hierarchy="secondary" shape="pill" size="md" label={Publr.t("Attach a file or a picture")} onClick={attach_clicked}>
-              <Icon name="plus" size="sm" />
-            </Button>
-          }
+    <BuildBoxContext value={{ presets, kind, kind_label, questions, answers, placeholder, current_words, agents, models, desktop, helper, site, csrf, email, chosen, chosen_tool, chosen_label, extension, current_pictures, busy, note, current_opened, current_opening, sessions, dialog, connect_tool, connect_name, connect_prompt, connect_desktop, chrome, copy_tool, copy_text, tool_name, in_chrome, compose, extension_said, ping, open_with, desktop_agents, offer_once, connect_opened, dialog_closed, connect_tool_picked, choose, picked, started, unstarted, typed, answered, attach_clicked, chosen_files, pasted, dragged, dropped, removed, submitted, connect_clicked, desktop_open_clicked, received }}>
+      <div ref={root} class="flex w-full flex-col items-center gap-6" onWindowMessage={received}>
+        <form
+          method="post"
+          action="/admin/ai/ask"
+          class="flex w-full max-w-3xl flex-col gap-2"
+          onSubmit={submitted}
+          onPaste={pasted}
+          onDragOver={dragged}
+          onDrop={dropped}
         >
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" hierarchy="secondary" shape="pill" size="md">
-                {state.chosen_tool !== "" && <ToolMark tool={state.chosen_tool} />}
-                <span>{state.chosen_label}</span>
-                <Icon name="chevron-down" size="xs" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="right" size="lg" classes="w-80">
-              {state.agents.map((agent) => (
-                <DropdownMenuItem key={agent.id} id={"build-with-" + agent.id} size="lg" active={state.chosen === agent.id} onClick={picked}>
-                  <ToolMark tool={agent.tool} size="md" />
-                  <span class="flex min-w-0 flex-col">
-                    <span class="truncate">{agent.computer !== "" ? agent.label + " · " + agent.computer : agent.label}</span>
-                    <Text as="span" variant="body-sm" tone="muted">{agent.how}</Text>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-              {state.models.map((model) => (
-                <DropdownMenuItem key={model.plugin} id={"build-with-here-" + model.plugin} size="lg" active={state.chosen === "here-" + model.plugin} onClick={picked}>
-                  <ToolMark tool="ai" size="md" />
-                  <span class="flex min-w-0 flex-col">
-                    <span class="truncate">{model.label}</span>
-                    <Text as="span" variant="body-sm" tone="muted">
-                      {model.chosen ? Publr.t("In use · builds right here") : Publr.t("Builds right here")}
-                    </Text>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-              {(state.agents.length > 0 || state.models.length > 0) && <DropdownMenuSeparator />}
-              <DropdownMenuItem size="lg" onClick={connect_clicked}>
+          <input type="hidden" name="csrf" value={csrf_given} />
+          <input ref={prompt_field} type="hidden" name="prompt" value="" />
+          {asked_on !== "" && <input type="hidden" name="page" value={asked_on} />}
+          <input ref={chooser} type="file" accept="image/*" multiple class="hidden" onChange={chosen_files} />
+          <PromptBox
+            variant="hero"
+            rows={3}
+            value={current_words.value}
+            onInput={typed}
+            label={Publr.t("What do you want to build?")}
+            placeholder={placeholder.value}
+            attachments={
+              <div class="flex w-full flex-col gap-3 px-2 pt-2 empty:hidden">
+                {kind.value !== "" && (
+                  <div class="flex items-center gap-1">
+                    <Badge shape="pill" size="sm" tone="neutral">{kind_label.value}</Badge>
+                    <Button type="button" hierarchy="quiet" size="xs" label={Publr.t("Remove {kind}", { kind: kind_label.value })} onClick={unstarted}>
+                      <Icon name="x-close" size="xs" />
+                    </Button>
+                  </div>
+                )}
+                {questions.value.map((question, index) => (
+                  <Field key={question.name}>
+                    <FieldLabel htmlFor={"build-question-" + index} required={question.required}>{question.label}</FieldLabel>
+                    <Input
+                      id={"build-question-" + index}
+                      type={question.kind === "address" ? "url" : "text"}
+                      value={answers.value[index]}
+                      placeholder={question.placeholder}
+                      required={question.required}
+                      onInput={answered}
+                    />
+                  </Field>
+                ))}
+                {current_pictures.value.length > 0 && <PictureTray pictures={current_pictures.value} onRemove={removed} />}
+              </div>
+            }
+            start={
+              <Button type="button" hierarchy="secondary" shape="pill" size="md" label={Publr.t("Attach a file or a picture")} onClick={attach_clicked}>
                 <Icon name="plus" size="sm" />
-                {Publr.t("Connect an agent…")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button type="submit" hierarchy="primary" shape="pill" size="md" label={Publr.t("Build it")} disabled={state.busy}>
-            <Icon name="arrow-up" size="sm" />
-          </Button>
-        </PromptBox>
-        {state.note !== "" && (
-          <Text as="p" variant="body-sm" tone="error">
-            {state.note}
-          </Text>
-        )}
-      </form>
-      {state.opening !== "" && (
-        <div role="status">
-          <Status tone="neutral" label="plain">{state.opening}</Status>
-        </div>
-      )}
-      {state.opened !== "" && (
-        <div role="status">
-          <Status tone="success" label="plain">{state.opened}</Status>
-        </div>
-      )}
-      {state.kind === "" && (
-        <div class="flex flex-wrap items-center justify-center gap-2">
-          <Text as="span" variant="body-sm" tone="muted">{Publr.t("Start from")}</Text>
-          {presets.map((preset) => (
-            <Button key={preset.name} type="button" hierarchy="secondary" shape="pill" size="sm" value={preset.name} onClick={started}>
-              {preset.label}
+              </Button>
+            }
+          >
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" hierarchy="secondary" shape="pill" size="md">
+                  {chosen_tool.value !== "" && <ToolMark tool={chosen_tool.value} />}
+                  <span>{chosen_label.value}</span>
+                  <Icon name="chevron-down" size="xs" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="right" size="lg" classes="w-80">
+                {agents.value.map((agent) => (
+                  <DropdownMenuItem key={agent.id} id={"build-with-" + agent.id} size="lg" active={chosen.value === agent.id} onClick={picked}>
+                    <ToolMark tool={agent.tool} size="md" />
+                    <span class="flex min-w-0 flex-col">
+                      <span class="truncate">{agent.computer !== "" ? agent.label + " · " + agent.computer : agent.label}</span>
+                      <Text as="span" variant="body-sm" tone="muted">{agent.how}</Text>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                {models.value.map((model) => (
+                  <DropdownMenuItem key={model.plugin} id={"build-with-here-" + model.plugin} size="lg" active={chosen.value === "here-" + model.plugin} onClick={picked}>
+                    <ToolMark tool="ai" size="md" />
+                    <span class="flex min-w-0 flex-col">
+                      <span class="truncate">{model.label}</span>
+                      <Text as="span" variant="body-sm" tone="muted">
+                        {model.chosen ? Publr.t("In use · builds right here") : Publr.t("Builds right here")}
+                      </Text>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                {(agents.value.length > 0 || models.value.length > 0) && <DropdownMenuSeparator />}
+                <DropdownMenuItem size="lg" onClick={connect_clicked}>
+                  <Icon name="plus" size="sm" />
+                  {Publr.t("Connect an agent…")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button type="submit" hierarchy="primary" shape="pill" size="md" label={Publr.t("Build it")} disabled={busy.value}>
+              <Icon name="arrow-up" size="sm" />
             </Button>
-          ))}
-        </div>
-      )}
-      <BuildSessions sessions_href={sessions_href} />
-      <BuildDialogs />
-    </div>
+          </PromptBox>
+          {note.value !== "" && (
+            <Text as="p" variant="body-sm" tone="error">
+              {note.value}
+            </Text>
+          )}
+        </form>
+        {current_opening.value !== "" && (
+          <div role="status">
+            <Status tone="neutral" label="plain">{current_opening.value}</Status>
+          </div>
+        )}
+        {current_opened.value !== "" && (
+          <div role="status">
+            <Status tone="success" label="plain">{current_opened.value}</Status>
+          </div>
+        )}
+        {kind.value === "" && (
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <Text as="span" variant="body-sm" tone="muted">{Publr.t("Start from")}</Text>
+            {presets_given.map((preset) => (
+              <Button key={preset.name} type="button" hierarchy="secondary" shape="pill" size="sm" value={preset.name} onClick={started}>
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        )}
+        <BuildSessions sessions_href={sessions_href} />
+        <BuildDialogs />
+      </div>
+    </BuildBoxContext>
   );
 }

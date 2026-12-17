@@ -1,18 +1,19 @@
 import { Publr } from "publr-jsx";
-import { end_of_grid, state } from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
 /** The end of the grid while the filter finds more files than it shows: scrolled near, the
  * next ones load and join the grid. No pages: the library is one long grid. */
 export function MediaLibraryMore() {
+  const { items, loading_more, total, end_of_grid } = MediaLibraryContext.use();
   return (
     <div class="contents">
-      {state.items.length > 0 && state.items.length < state.total && (
+      {items.value.length > 0 && items.value.length < total.value && (
         <div ref={end_of_grid} class="flex justify-center px-5 py-6" data-part="media-more">
           <Text as="span" variant="body-sm" tone="muted">
-            {state.loading_more
+            {loading_more.value
               ? Publr.t("Loading more files…")
-              : Publr.t("{shown} of {total} files", { shown: String(state.items.length), total: String(state.total) })}
+              : Publr.t("{shown} of {total} files", { shown: String(items.value.length), total: String(total.value) })}
           </Text>
         </div>
       )}

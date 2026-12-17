@@ -1,6 +1,6 @@
 import { SealedFace } from "../SealedFace.ptsx";
 import { Publr } from "publr-jsx";
-import { follow, state, toggled } from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { AssetCard } from "@publr/ui/AssetCard.ptsx";
 import { AssetCardBadge } from "@publr/ui/AssetCardBadge.ptsx";
 import { AssetCardCaption } from "@publr/ui/AssetCardCaption.ptsx";
@@ -20,16 +20,17 @@ import { Icon } from "@publr/ui/Icon.ptsx";
 /** A media library's files on this page as square tiles edge to edge, each naming itself
  * on hover or always, selectable, and leading to the file. */
 export function MediaLibraryGrid() {
+  const { details, items, current_size, uploads, follow, toggled } = MediaLibraryContext.use();
   return (
     <div class="flex flex-1 flex-col" data-part="media-grid">
-      {state.items.length === 0 && state.uploads.length === 0 ? (
+      {items.value.length === 0 && uploads.value.length === 0 ? (
         <Empty mark="files">
           <EmptyTitle>{Publr.t("No files here")}</EmptyTitle>
           <EmptyDescription>{Publr.t("Drop files anywhere on this page, or use Upload.")}</EmptyDescription>
         </Empty>
       ) : (
-        <AssetCardGrid size={state.size}>
-          {state.uploads.map((upload) => (
+        <AssetCardGrid size={current_size.value}>
+          {uploads.value.map((upload) => (
             <AssetCard look="tile" key={upload.key} classes="order-1">
               <AssetCardPreview>
                 {upload.preview !== "" ? (
@@ -54,7 +55,7 @@ export function MediaLibraryGrid() {
               </AssetCardCaption>
             </AssetCard>
           ))}
-          {state.items.map((item) => (
+          {items.value.map((item) => (
             <AssetCard look="tile" key={item.id} classes={item.fresh ? "" : "order-2"}>
               <AssetCardSelect>
                 <Checkbox value={item.id} checked={item.selected} label={Publr.t("Select {name}", { name: item.title })} onChange={toggled} />
@@ -83,7 +84,7 @@ export function MediaLibraryGrid() {
                     <Icon name="alert-triangle" size="sm" />
                   </AssetCardBadge>
                 )}
-                <AssetCardCaption always={state.details}>
+                <AssetCardCaption always={details.value}>
                   <AssetCardTitle tone="overlay">{item.title}</AssetCardTitle>
                   <AssetCardMeta tone="overlay">{item.facts}</AssetCardMeta>
                 </AssetCardCaption>

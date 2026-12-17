@@ -1,17 +1,18 @@
 import { Publr } from "publr-jsx";
-import { choose, chosen, file_ref, state } from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 
 /** Upload: picks files from this computer into the media library's type, and the open
  * folder for the library's own. */
 export function MediaLibraryUpload() {
+  const { busy, uploads_done, uploads_total, choose, chosen, file_ref } = MediaLibraryContext.use();
   return (
     <div class="flex items-center">
       <input type="file" multiple class="hidden" ref={file_ref} onChange={chosen} />
-      <Button type="button" size="sm" onClick={choose} disabled={state.busy}>
+      <Button type="button" size="sm" onClick={choose} disabled={busy.value}>
         <Icon name="upload" size="sm" />
-        <span>{state.uploads_total > 0 ? Publr.t("{done} of {total} uploaded", { done: state.uploads_done, total: state.uploads_total }) : Publr.t("Upload")}</span>
+        <span>{uploads_total.value > 0 ? Publr.t("{done} of {total} uploaded", { done: uploads_done.value, total: uploads_total.value }) : Publr.t("Upload")}</span>
       </Button>
     </div>
   );

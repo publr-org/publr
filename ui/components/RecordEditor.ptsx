@@ -72,757 +72,7 @@ export type RecordAction = {
   primary: boolean;
 };
 
-export const state = Publr.context({
-  /** The combination of dimensions the comparison shows, by its label. */
-  compare_label: "",
-  /** "Destroy for good" was chosen: the confirm under the actions waits for a second word. */
-  destroy_armed: false,
-  /** The record's type handle: what an opened item's fields are looked up in. */
-  type: "",
-  /** Past the fold, what the browser drew after the page: the fields of items and groups
-   * opened (`faq[60]`, `seo`) and the items of runs listed (`faq[59+]`), by path. */
-  opened: {} as Record<string, Array<OpenedCell>>,
-  listed: {} as Record<string, Array<ItemLine>>,
-  opening: "",
-  open_failed: "",
-  id: "",
-  version: "",
-  save_url: "",
-  submit_url: "",
-  create_url: "",
-  record_url: "",
-  base_url: "",
-  csrf: "",
-  in_drawer: false,
-  /** A settings set: saved with its Save button, live at once; no autosave. */
-  settings: false,
-  saved_text: Publr.t("All changes saved"),
-  dirty: false,
-  busy: false,
-  submitting: false,
-  refresh_error: false,
-  save_error: false,
-  edit_revision: 0,
-  title: "",
-  status: "",
-  status_label: "",
-  changed: false,
-  parks: false,
-  has_destructive: false,
-  /** Whether an action is the split button's face; else the menu stands alone. */
-  has_primary: false,
-  actions: [] as RecordAction[],
-  /** How many values the form holds now, and the most an entry may: from three quarters
-   * of it, the editor says so, and past it a save is refused. */
-  values_count: 0,
-  values_max: 0,
-  values_near: false,
-  values_over: false,
-  values_text: "",
-  /** The combination the varied fields show (`language=pl,variation=b`); empty for the main
-   * values. */
-  chosen: "",
-  /** The site's dimensions with more than one value, each with its values, the main one
-   * first with an empty code. */
-  dimensions: [] as Array<{ name: string; param: string; label: string; values: Array<{ code: string; label: string }> }>,
-  /** The markers plugins put beside fields' labels, for the values as they stand. */
-  markers: [] as Array<{ field: string; label: string; group: string; tone: string; dimension: string; code: string; current: string; href: string }>,
-  /** What the last refused save said, under each top-level field by its name. */
-  problems: {} as Record<string, string>,
-  /** The same, each part of a group by its own path (`parcel.weight`), drawn beside the part. */
-  part_problems: {} as Record<string, string>,
-  /** The groups with a refused part, by name: their problem is drawn beside the part. */
-  groups_refused: {} as Record<string, boolean>,
-  /** The help plugins give top-level fields for the values as they stand, by name; a field
-   * not here shows its type's help. */
-  helps: {} as Record<string, string>,
-});
-
-/** Each field's help as plugins left it, by the field's name. */
-const helps_by_field = (list: Array<{ field: string; help: string }>) => {
-  const by_field: Record<string, string> = {};
-  for (const item of list) by_field[item.field] = item.help;
-  return by_field;
-};
-
-/** Each refused path under its top-level field (`gallery[2].caption` under `gallery`), the
- * first problem a field has. */
-const problems_by_field = (list: Array<{ field: string; message: string }>) => {
-  const by_field: Record<string, string> = {};
-  for (const problem of list) {
-    const field = problem.field.split(/[.[]/)[0];
-    if (field !== "" && !(field in by_field)) by_field[field] = problem.message;
-  }
-  return by_field;
-};
-
-/** Each refused part of a group by its path (`parcel.weight`, what lies under it there too),
- * the first problem it has, and the groups holding one; a list's items stay under their field. */
-const tell_parts = (list: Array<{ field: string; message: string }>) => {
-  const by_path: Record<string, string> = {};
-  const groups: Record<string, boolean> = {};
-  for (const problem of list) {
-    if (problem.field.includes("[")) continue;
-    const [group, part] = problem.field.split(".");
-    if (part === undefined) continue;
-    const path = `${group}.${part}`;
-    if (!(path in by_path)) by_path[path] = problem.message;
-    groups[group] = true;
-  }
-  state.part_problems = by_path;
-  state.groups_refused = groups;
-};
-
-/** The form's own fields, not values of the entry. */
-const form_fields = new Set(["csrf", "type", "expected_version"]);
-
-/** The values the form holds now: every one a save would send, the form's own aside. */
-const recount = (form: HTMLFormElement) => {
-  let count = 0;
-  for (const [name] of new FormData(form)) {
-    if (!form_fields.has(name)) count += 1;
-  }
-  showValues(count);
-};
-
-const showValues = (count: number) => {
-  const max = state.values_max;
-  state.values_count = count;
-  state.values_near = max > 0 && count * 4 >= max * 3;
-  state.values_over = max > 0 && count > max;
-  state.values_text = Publr.t("{count} of {max} values", {
-    count: count.toLocaleString(),
-    max: max.toLocaleString(),
-  });
-};
-
-/** Counted again as the person types, picks, adds or removes: a repeater's new item, a
- * list's new row. */
-export const form_ref = Publr.ref<HTMLFormElement>((form) => {
-  recount(form);
-  const again = () => recount(form);
-  form.addEventListener("input", again);
-  form.addEventListener("change", again);
-  const watcher = new MutationObserver(again);
-  watcher.observe(form, { childList: true, subtree: true });
-  return () => {
-    form.removeEventListener("input", again);
-    form.removeEventListener("change", again);
-    watcher.disconnect();
-  };
-});
-export const root_ref = Publr.ref<HTMLElement>((root) => {
-  state.chosen = chosenOfAddress();
-  markersSoon();
-  arrangeLayout(root);
-  refreshConditions(root);
-  // The visual editor switches the language from its own top bar (`language=pl`, empty
-  // for the main one); the form follows.
-  const follow = (event: Event) => {
-    const pair = String((event as CustomEvent).detail ?? "");
-    const dimension = pair === "" ? state.dimensions[0]?.name ?? "" : pair.split("=")[0];
-    state.chosen = withPair(state.chosen, dimension, pair);
-    refreshConditions(root);
-  };
-  window.addEventListener("publr:language", follow);
-  return () => { clearTimeout(timer); disposed = true; window.removeEventListener("publr:language", follow); };
-});
-
-export const onLayoutTab = (event: MouseEvent) => {
-  const button = event.currentTarget as HTMLElement;
-  const root = button.closest<HTMLElement>('[data-part="record-editor"]');
-  if (!root) return;
-  for (const tab of root.querySelectorAll<HTMLElement>('[data-layout-tabs] [role="tab"]')) {
-    const selected = tab === button;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-    const panel = root.querySelector<HTMLElement>(`#${tab.getAttribute("aria-controls")}`);
-    if (panel) panel.hidden = !selected;
-  }
-};
-const arrangeLayout = (root: HTMLElement) => {
-  const form = root.querySelector<HTMLFormElement>('[data-part="record-form"]');
-  if (!form || form.dataset.layoutReady) return;
-  form.dataset.layoutReady = "true";
-  const fields = Array.from(form.children).filter((child) => child.hasAttribute("data-layout-kind")) as HTMLElement[];
-  let panel: HTMLElement = form;
-  let section: HTMLElement = form;
-  let tabs: HTMLElement | null = null;
-  for (const field of fields) {
-    const kind = field.dataset.layoutKind;
-    if (kind === "tab") {
-      if (!tabs) {
-        tabs = document.createElement("div"); tabs.className = "flex flex-wrap gap-1";
-        tabs.setAttribute("role", "tablist"); tabs.addEventListener("keydown", tabKeys); tabs.dataset.layoutTabs = "true";
-        field.before(tabs);
-      }
-      const button = field.querySelector<HTMLButtonElement>('[role="tab"]')!;
-      const first = tabs.children.length === 0;
-      button.setAttribute("aria-selected", String(first)); button.tabIndex = first ? 0 : -1;
-      tabs.append(button);
-      panel = document.createElement("div"); panel.className = "flex flex-col gap-7";
-      panel.id = button.getAttribute("aria-controls")!;
-      panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", button.id);
-      panel.hidden = !first;
-      field.replaceWith(panel); section = panel;
-    } else if (kind === "accordion") {
-      const details = document.createElement("details"); details.open = true;
-      const summary = document.createElement("summary"); summary.className = "cursor-pointer py-3";
-      while (field.firstChild) summary.append(field.firstChild);
-      details.append(summary);
-      section = document.createElement("div"); section.className = "flex flex-col gap-7 py-4";
-      details.append(section);
-      if (panel === form) field.replaceWith(details);
-      else { field.remove(); panel.append(details); }
-    } else if (section !== form) section.append(field);
-  }
-};
-
-const conditionValue = (form: HTMLFormElement, name: string): unknown => {
-  const elements = Array.from(form.elements).filter((entry) =>
-    (entry as HTMLInputElement).name === name || (entry as HTMLInputElement).name?.startsWith(`${name}[`),
-  ) as HTMLInputElement[];
-  const wrapper = Array.from(form.querySelectorAll<HTMLElement>("[data-field-path]"))
-    .find((element) => element.dataset.fieldPath === name);
-  const kind = wrapper?.dataset.valueKind;
-  const many = elements.some((entry) => entry.name !== name);
-  const values = elements.filter((entry) => entry.type !== "checkbox" && entry.type !== "radio" || entry.checked)
-    .map((entry) => kind === "boolean" ? entry.value === "1" || entry.value === "true"
-      : kind === "integer" || kind === "number" || entry.type === "number"
-        ? (entry.value === "" ? null : Number(entry.value)) : entry.value);
-  if (!many && elements.length === 1 && elements[0].type === "checkbox") return elements[0].checked;
-  if (!many && kind === "boolean") return values[0] ?? false;
-  return many ? values : values[0];
-};
-/** A key's combination as pairs: `language=pl,variation=b`. */
-const pairsOf = (text: string) => text === "" ? [] : text.split(",").map((part) => part.split("="));
-/** Pairs as a key's combination: the main values left out, sorted by dimension. */
-const textOf = (pairs: string[][]) => pairs.filter((pair) => pair[1] !== "")
-  .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)
-  .map((pair) => pair.join("=")).join(",");
-/** A field path's combination: `name@language=pl` gives `language=pl`; `name` gives none. */
-const combinationOfPath = (path: string) => {
-  const last = path.slice(path.lastIndexOf(".") + 1);
-  const at = last.indexOf("@");
-  return at < 0 ? null : last.slice(at + 1).replace(/\[.*$/, "");
-};
-/** The combination shown, narrowed to the dimensions a field varies by. */
-const shownFor = (dimensions: Set<string>, chosen: string) =>
-  textOf(pairsOf(chosen).filter((pair) => dimensions.has(pair[0])));
-/** `chosen` with `pair` (`language=pl`, or `language=` for its main value) in it. */
-const withPair = (chosen: string, dimension: string, pair: string) =>
-  textOf(pairsOf(chosen).filter((one) => one[0] !== dimension).concat(pair === "" ? [] : [pair.split("=")]));
-/** Each varied field's path and the dimensions its values are kept in. */
-const variedPaths = (root: HTMLElement) => {
-  const paths = new Map<string, Set<string>>();
-  for (const element of root.querySelectorAll<HTMLElement>("[data-field-path]")) {
-    const path = element.dataset.fieldPath ?? "";
-    const combination = combinationOfPath(path);
-    if (combination === null) continue;
-    const base = path.slice(0, path.lastIndexOf("@"));
-    const dimensions = paths.get(base) ?? new Set<string>();
-    for (const pair of pairsOf(combination)) dimensions.add(pair[0]);
-    paths.set(base, dimensions);
-  }
-  return paths;
-};
-/** The combination asked for in the address: each dimension under its own key
- * (`?lang=pl&variation=b`); one left out is at its main value. */
-const chosenOfAddress = () => {
-  const asked = new URLSearchParams(location.search);
-  return textOf(state.dimensions.map((dimension) => [dimension.name, asked.get(dimension.param) ?? ""]));
-};
-
-/** A dimension's value the fields show, by its label: `Polski`. */
-const labelIn = (dimension: { name: string; values: Array<{ code: string; label: string }> }, chosen: string) => {
-  const code = pairsOf(chosen).find((pair) => pair[0] === dimension.name)?.[1] ?? "";
-  return dimension.values.find((value) => value.code === code)?.label ?? dimension.values[0]?.label ?? "";
-};
-
-/** The comparison shows another combination of dimensions: its section, the rest hidden. */
-export const onCompareCombination = (event: MouseEvent) => {
-  const item = event.currentTarget as HTMLElement;
-  const key = item.dataset.combination ?? "";
-  state.compare_label = item.dataset.label ?? "";
-  document.querySelectorAll<HTMLElement>('[data-part="record-compare"] [data-combination]').forEach((section) => {
-    section.hidden = section.dataset.combination !== key;
-  });
-};
-
-/** Switching a dimension the varied fields show: the address keeps the combination, so a
- * reload, a link or the editor drawn again stays in it. */
-export const onDimension = (event: MouseEvent) => {
-  const item = event.currentTarget as HTMLElement;
-  const dimension = item.dataset.dimension ?? "";
-  const code = item.dataset.code ?? "";
-  state.chosen = withPair(state.chosen, dimension, code === "" ? "" : `${dimension}=${code}`);
-  const param = state.dimensions.find((one) => one.name === dimension)?.param ?? dimension;
-  const address = new URL(location.href);
-  if (code === "") address.searchParams.delete(param);
-  else address.searchParams.set(param, code);
-  history.replaceState(history.state, "", address);
-  const root = root_of();
-  if (root) refreshConditions(root);
-};
-
-/** Whether a field is out of the combination shown: another combination's value, or the
- * main value of a varied field while another is shown. Fields no dimension varies stay. */
-const outOfLanguage = (element: HTMLElement, varied: Map<string, Set<string>>) => {
-  const path = element.dataset.fieldPath ?? "";
-  const own = combinationOfPath(path);
-  const base = own === null ? path : path.slice(0, path.lastIndexOf("@"));
-  const dimensions = varied.get(base);
-  if (dimensions === undefined) return false;
-  return (own ?? "") !== shownFor(dimensions, state.chosen);
-};
-
-const refreshConditions = (root: HTMLElement) => {
-  const form = root.querySelector<HTMLFormElement>('[data-part="record-form"]');
-  if (!form) return;
-  const translated = variedPaths(root);
-  for (const element of root.querySelectorAll<HTMLElement>("[data-conditions]")) {
-    const groups = JSON.parse(element.dataset.conditions ?? "[]") as Array<{
-      rules: Array<{ field: string; operator: string; value: string }>
-    }>;
-    const path = element.dataset.fieldPath ?? "";
-    const prefix = path.includes(".") ? path.slice(0, path.lastIndexOf(".") + 1) : "";
-    element.hidden = outOfLanguage(element, translated) || element.dataset.groupActive === "false" || groups.length > 0 && !groups.some((group) => group.rules.every((rule) => {
-      const value = conditionValue(form, prefix + rule.field);
-      const empty = value == null || value === "" || Array.isArray(value) && value.length === 0;
-      const expected = typeof value === "number" ? Number(rule.value) : rule.value;
-      const equal = typeof value === "boolean" ? String(value) === rule.value : value === expected;
-      if (rule.operator === "empty") return empty;
-      if (rule.operator === "not_empty") return !empty;
-      if (rule.operator === "not_equal") return !equal;
-      if (rule.operator === "contains") return typeof value === "string" ? value.includes(rule.value) : Array.isArray(value) && value.some((item) => String(item) === rule.value);
-      return equal;
-    }));
-  }
-};
-
-const root_of = () => root_ref.current;
-
-let timer: number | undefined;
-let inflight: Promise<boolean> | null = null;
-let disposed = false;
-let refresh_after_create = false;
-
-const form_of = () => (form_ref.current as HTMLFormElement | null) ?? null;
-
-const body_of = (form: HTMLFormElement, extra: Record<string, string>) => {
-  const params = new URLSearchParams();
-  for (const [key, value] of new FormData(form).entries()) {
-    if (typeof value === "string") params.append(key, value);
-  }
-  for (const [key, value] of Object.entries(extra)) params.set(key, value);
-  if (state.version !== "") params.set("expected_version", state.version);
-  return params;
-};
-
-const focused = () => {
-  const active = document.activeElement as HTMLInputElement | null;
-  if (!active || !root_of()?.contains(active)) return null;
-  return { name: active.getAttribute("name") ?? "", at: active.selectionStart ?? null };
-};
-
-/** Focus returns to the field it was in; when there was none and it fell to the body (the
- * editor drawn again inside a drawer level, whose Link button is gone), it lands on Back. */
-const refocus = (memo: { name: string; at: number | null } | null, root: Element) => {
-  const again =
-    memo && memo.name !== "" ? root.querySelector<HTMLInputElement>(`[name="${memo.name}"]`) : null;
-  if (!again) {
-    if (state.in_drawer && document.activeElement === document.body) {
-      root.querySelector<HTMLElement>('[data-part="drawer-back"]')?.focus();
-    }
-    return;
-  }
-  again.focus();
-  if (memo && memo.at !== null && typeof again.setSelectionRange === "function") {
-    try {
-      again.setSelectionRange(memo.at, memo.at);
-    } catch {
-      // not every input type takes a caret
-    }
-  }
-};
-
-/** The answer to a fetched submit: the editor drawn again, put in this one's place. A
- * reshape changed the document without saving it, so the new editor is told it is dirty
- * and autosaves. */
-const replace = (
-  html: string,
-  memo: { name: string; at: number | null } | null,
-  then_save: boolean,
-) => {
-  const element = root_of();
-  if (!element) return;
-  const fragment = document.createRange().createContextualFragment(html);
-  const next = fragment.firstElementChild;
-  // Drawn again by the server, which draws what was opened (the form's `open` values).
-  state.opened = {};
-  state.listed = {};
-  Publr.destroy(element);
-  element.replaceWith(fragment);
-  if (!next) return;
-  Publr.hydrate(next);
-  const form = next.querySelector<HTMLFormElement>('form[data-part="record-form"]');
-  if (!form) return;
-  queueMicrotask(() => {
-    refocus(memo, next);
-    if (then_save) form.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-};
-
-/** Inside the drawer every answer is asked for as a drawer fragment, so the editor drawn
- * again keeps its Back and Close. */
-const headers_of = (answer: string) => {
-  const headers: Record<string, string> = { "Publr-Fragment": answer };
-  if (state.in_drawer) headers["Publr-Drawer"] = "1";
-  return headers;
-};
-
-const post = async (url: string, params: URLSearchParams, answer: "editor" | "json") =>
-  fetch(Publr.url(url), {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers_of(answer) },
-    body: params.toString(),
-    credentials: "same-origin",
-  });
-
-/** "Show fields" or "Show all" past the fold: the button's value is the path it opens; the
- * value the form holds for it (saved or not) goes to the server, which answers its fields,
- * or a run's items, for JSX to draw. */
-export const onOpen = async (event: Event) => {
-  const path = (event.currentTarget as HTMLButtonElement).value;
-  const form = form_of();
-  if (!form || path === "" || state.opening !== "") return;
-  state.opening = path;
-  state.open_failed = "";
-  try {
-    const held = new FormData(form).get(path);
-    const params = new URLSearchParams({
-      csrf: state.csrf,
-      type: state.type,
-      path,
-      value: typeof held === "string" ? held : "",
-    });
-    const response = await post(`${state.base_url}/cells`, params, "json");
-    if (!response.ok || response.redirected) throw new Error(Publr.t("Could not open"));
-    const answer = await response.json() as { cells?: Array<OpenedCell>; lines?: Array<ItemLine> };
-    if (answer.lines) state.listed = { ...state.listed, [path]: answer.lines };
-    else state.opened = { ...state.opened, [path]: answer.cells ?? [] };
-  } catch {
-    state.open_failed = path;
-  } finally {
-    state.opening = "";
-  }
-};
-
-const save = mutation(async () => {
-  const form = form_of();
-  if (!form || disposed) return false;
-  const revision = state.edit_revision;
-  const creating = state.id === "";
-  state.saved_text = Publr.t("Saving…");
-  const response = await post(
-    creating ? state.create_url : state.save_url,
-    body_of(form, {}),
-    "json",
-  );
-  if (!response.ok || response.redirected) throw new Error(Publr.t("Could not save"));
-  const answer = await response.json() as {
-    saved: boolean; id?: string; version?: number; title?: string; reason?: string;
-    status?: string; status_label?: string; changed?: boolean; parks?: boolean;
-    has_destructive?: boolean; actions?: RecordAction[];
-    problems?: Array<{ field: string; message: string }>;
-  };
-  state.problems = problems_by_field(answer.problems ?? []);
-  tell_parts(answer.problems ?? []);
-  tell_problems(answer.problems ?? []);
-  if (!answer.saved) throw new Error(answer.reason ?? Publr.t("Cannot save yet"));
-  if (disposed) return false;
-  state.version = String(answer.version ?? "");
-  if (answer.actions) {
-    state.status = answer.status ?? state.status;
-    state.status_label = answer.status_label ?? state.status_label;
-    state.changed = answer.changed ?? state.changed;
-    state.parks = answer.parks ?? state.parks;
-    state.has_destructive = answer.has_destructive ?? state.has_destructive;
-    state.actions = answer.actions;
-    state.has_primary = answer.actions.some((item) => item.primary);
-  }
-  state.dirty = state.edit_revision !== revision;
-  state.saved_text = state.dirty ? Publr.t("Unsaved changes") : Publr.t("All changes saved");
-  // What the record may do now (Publish changes once a live record has some): a host drawing
-  // the actions itself, the visual editor's Document tab, reads them from here.
-  form.dispatchEvent(new CustomEvent("publr:record-saved", { bubbles: true, detail: { actions: state.actions } }));
-  invalidate("content");
-  invalidate(`record:${answer.id ?? state.id}`);
-  if (creating && answer.id) {
-    state.id = answer.id;
-    state.save_url = `${state.base_url}/${answer.id}/save`;
-    state.submit_url = state.save_url;
-    state.record_url = `${state.base_url}/${answer.id}`;
-    refresh_after_create = true;
-    if (!state.in_drawer) history.replaceState(null, "", Publr.url(state.record_url));
-    Publr.stores.navigation.created(root_ref.current, answer.id, answer.title ?? "");
-  }
-  return true;
-});
-
-const drain = async () => {
-  while (!disposed) {
-    if (state.dirty) {
-      if (!await save()) return false;
-      continue;
-    }
-    if (!refresh_after_create) return true;
-    const revision = state.edit_revision;
-    const memo = focused();
-    const fresh = await fetch(Publr.url(`${state.record_url}/editor`), {
-      credentials: "same-origin", headers: headers_of("editor"),
-    });
-    if (!fresh.ok || fresh.redirected) throw new Error(Publr.t("Could not refresh the editor"));
-    const html = await fresh.text();
-    if (disposed) return false;
-    if (state.edit_revision !== revision) continue;
-    refresh_after_create = false;
-    replace(html, memo, false);
-    return true;
-  }
-  return false;
-};
-
-const flush = () => {
-  clearTimeout(timer);
-  if (!inflight) {
-    state.refresh_error = false;
-    inflight = drain().catch((error: unknown) => {
-      if (!disposed) {
-        state.refresh_error = true;
-        state.saved_text = error instanceof Error ? error.message : Publr.t("Could not save");
-      }
-      return false;
-    }).finally(() => { inflight = null; });
-  }
-  return inflight;
-};
-
-export const retrySave = () => { void flush(); };
-export const saveNow = () => { void flush(); };
-
-/** Preview draws the form as it stands, saved or not, in a new tab, and nothing is saved. The
- * form goes in session storage, which the tab opened here starts with a copy of; the tab
- * posts it into its frame, so reloading it never asks to send the form again. A new
- * record's form names its type. */
-export const onPreview = (event: MouseEvent) => {
-  const link = event.currentTarget as HTMLAnchorElement;
-  const form = form_of();
-  if (!form) return;
-  event.preventDefault();
-  const pairs = [...new FormData(form)].filter(([, value]) => typeof value === "string");
-  try {
-    sessionStorage.setItem("publr-preview", JSON.stringify(pairs));
-  } catch {
-    // Without storage the tab draws what is saved.
-  }
-  window.open(link.href, "_blank");
-};
-
-/** The markers beside the fields' labels and the fields' help for the form as it stands,
- * saved or not: plugins work them out on the server, the editor draws them. An answer that comes late for an older
- * form is dropped. */
-let markers_timer = 0;
-let markers_asked = 0;
-const refreshMarkers = async () => {
-  const form = form_of();
-  if (!form || disposed || state.type === "") return;
-  const asked = ++markers_asked;
-  try {
-    const version = new URLSearchParams(window.location.search).get("version") ?? "";
-    const response = await post(`${state.base_url}/markers`, body_of(form, { type: state.type, id: state.id, version }), "json");
-    if (!response.ok || response.redirected) return;
-    const answer = await response.json() as {
-      markers?: Array<{ field: string; label: string; group: string; tone: string; dimension: string; code: string; current: string; href: string }>;
-      helps?: Array<{ field: string; help: string }>;
-    };
-    if (disposed || asked !== markers_asked) return;
-    state.markers = answer.markers ?? [];
-    state.helps = helps_by_field(answer.helps ?? []);
-  } catch {
-    // Markers are a hint: without an answer the labels keep the ones they had.
-  }
-};
-const markersSoon = () => {
-  clearTimeout(markers_timer);
-  markers_timer = window.setTimeout(() => { void refreshMarkers(); }, 250);
-};
-
-/** An edit anywhere in the record's form: the form itself, or a control in the aside
- * that posts with it (`form="record"`). The autosave follows after a pause; the markers
- * sooner. */
-export const markDirty = () => {
-  state.edit_revision++;
-  state.dirty = true;
-  state.saved_text = Publr.t("Unsaved changes");
-  clearTimeout(timer);
-  if (!state.settings) timer = window.setTimeout(() => { void flush(); }, 800);
-  markersSoon();
-  tell_fields();
-};
-
-/** The combobox of a flat taxonomy (RecordTerms) writes hidden inputs without an input
- * event; its own change event bubbles here instead. */
-export const onPicked = () => {
-  markDirty();
-};
-
-export const onInput = (event: Event) => {
-  if (root_of()) refreshConditions(root_of()!);
-  const target = event.target as HTMLInputElement | null;
-  const form = form_ref.current as HTMLFormElement | null;
-  if (!target || !form || target.name === "type-search") return;
-  if (!form.contains(target) && target.form !== form) return;
-  markDirty();
-};
-
-/** A named submit (reshape, status action) posted with fetch; the editor comes back. */
-export const onSubmit = async (event: Event) => {
-  const form = event.target as HTMLFormElement | null;
-  if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
-  // A bar's button over the record (Reveal, Encrypt, Stop) leaves the editor: posted as
-  // the page, never by the editor.
-  if (form.closest('[data-part="record-bars"]')) return;
-  event.preventDefault();
-  if (state.submitting) return;
-  // Destroying is for good: the menu only arms it; the confirm under the actions does it.
-  const destroys = form.querySelector('input[name="transition"][value="destroy"]') !== null;
-  if (destroys && form.dataset.confirmed !== "true") {
-    state.destroy_armed = true;
-    return;
-  }
-  state.destroy_armed = false;
-  const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
-  const memo = focused();
-  if (!await flush() || disposed) return;
-  const extra: Record<string, string> = {};
-  if (submitter && submitter.name) extra[submitter.name] = submitter.value;
-  const reshaping = submitter !== null && submitter.name === "reshape";
-  await submit(
-    form.getAttribute("action") ?? state.save_url,
-    body_of(form, extra),
-    memo,
-    reshaping,
-  );
-};
-
-export const cancel_destroy = () => {
-  state.destroy_armed = false;
-};
-
-// The same record keeps the address's query: what the editor shows in (`?lang=pl`) stays
-// across a publish or a transition.
-const kept_query = (location: string) => {
-  const next = new URL(location, window.location.href);
-  if (next.pathname === window.location.pathname && next.search === "") next.search = window.location.search;
-  return next.pathname + next.search + next.hash;
-};
-
-const submit = mutation(async (
-  url: string,
-  params: URLSearchParams,
-  memo: { name: string; at: number | null } | null,
-  then_save: boolean,
-) => {
-  const response = await post(url, params, "editor");
-  if (!response.ok || response.redirected) throw new Error(Publr.t("Could not complete the action. Try again."));
-  const html = await response.text();
-  if (disposed) return;
-  const location = response.headers.get("Publr-Location");
-  if (html.trim() === "") {
-    if (location) window.location.assign(location);
-    return;
-  }
-  if (location && !state.in_drawer) history.replaceState(null, "", kept_query(location));
-  replace(html, memo, then_save);
-});
-
-Publr.effect(() => {
-  state.submitting = submit.isPending;
-  state.busy = save.isPending || submit.isPending;
-  state.save_error = save.isError || state.refresh_error;
-  const error = submit.isError ? submit.error : save.isError ? save.error : null;
-  if (error) state.saved_text = error instanceof Error ? error.message : Publr.t("Could not save");
-});
-
-export const onOpenReference = (event: Event) => {
-  if (event.defaultPrevented) return;
-  if (
-    event instanceof MouseEvent &&
-    (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-  )
-    return;
-  const anchor = event.currentTarget as HTMLAnchorElement;
-  // Only a record opens in the drawer; a card leading elsewhere (a vault) follows its link.
-  if (!new URL(anchor.href).pathname.startsWith("/admin/content/")) return;
-  event.preventDefault();
-  Publr.stores.navigation.openReference({
-    url: `${anchor.href}/editor`,
-    field: "",
-    opener: anchor,
-    deliver: () => {},
-  });
-};
-
-export const onReference = (event: Event) => {
-  const button = event.currentTarget as HTMLElement;
-  const { field = "", type = "", verb = "", live = "", reshape = "", query = "" } = button.dataset;
-  const url =
-    verb === "link"
-      ? `/admin/content/pick?type=${encodeURIComponent(type)}&field=${encodeURIComponent(field)}${live === ":live" ? "&live=1" : ""}${query}`
-      : `/admin/content/new/editor?type=${encodeURIComponent(type)}&in_drawer=1${query}`;
-  Publr.stores.navigation.openReference({
-    url,
-    field,
-    opener: button,
-    deliver: (id: string) => onLinked(id, field, reshape),
-  });
-};
-
-/** A reshape asked for by name, as a submit button with `name="reshape"` would send it. */
-const reshape_by = async (code: string) => {
-  const form = form_of();
-  if (!form || state.submitting) return;
-  const memo = focused();
-  if (!await flush() || disposed) return;
-  await submit(form.action, body_of(form, { reshape: code }), memo, true);
-};
-const item_of = (event: Event) => (event.currentTarget as HTMLButtonElement).value;
-/** An ItemList's rail: each button carries the item's field name (`chapters[1]`). */
-export const onItemUp = (event: Event) => reshape_by(`up:${item_of(event)}`);
-export const onItemDown = (event: Event) => reshape_by(`down:${item_of(event)}`);
-export const onItemRemove = (event: Event) => reshape_by(`remove:${item_of(event)}`);
-
-const onLinked = async (id: string, field: string, reshape: string) => {
-  const form = form_of();
-  if (!form || !field) return;
-  const memo = focused();
-  if (!await flush() || disposed) return;
-  await submit(
-    form.action,
-    body_of(form, {
-      [`pick:${field}`]: id,
-      reshape: reshape || `set:${field}`,
-    }),
-    memo,
-    true,
-  );
-};
-
-Publr.effect(() => {
-  const title = state.title;
-  Publr.stores.navigation.rename(root_ref.current, title);
-});
+export const RecordEditorContext = Publr.context();
 
 export type RecordEditorProps = {
   group_position?: string;
@@ -950,49 +200,49 @@ export type RecordEditorProps = {
 
 export function RecordEditor({
   group_position = "main",
-  csrf,
-  id,
-  record_url,
-  save_url,
-  create_url,
-  base_url,
+  csrf: csrf_given,
+  id: id_given,
+  record_url: record_url_given,
+  save_url: save_url_given,
+  create_url: create_url_given,
+  base_url: base_url_given,
   is_new,
-  in_drawer,
+  in_drawer: in_drawer_given,
   action_route,
-  type,
+  type: type_given,
   type_name,
   bars,
   sealed_whole,
   type_href,
-  title,
+  title: title_given,
   expected_version,
-  status,
-  status_label,
-  changed,
+  status: status_given,
+  status_label: status_label_given,
+  changed: changed_given,
   versions_href,
   access_href = "",
   access_summary = "",
   preview_href,
-  problems,
+  problems: problems_given,
   problems_title = "",
-  actions,
-  has_destructive,
+  actions: actions_given,
+  has_destructive: has_destructive_given,
   fields,
-  parks,
+  parks: parks_given,
   preview,
   stacked = false,
   focus = true,
-  settings = false,
+  settings: settings_given = false,
   tabs = [],
   aside,
   impact,
   live,
   has_live = false,
-  dimensions = [],
-  markers = [],
-  helps = [],
-  values_count = 0,
-  values_max = 0,
+  dimensions: dimensions_given = [],
+  markers: markers_given = [],
+  helps: helps_given = [],
+  values_count: values_count_given = 0,
+  values_max: values_max_given = 0,
   request_by = "",
   request_label = "",
   request_transition = "",
@@ -1013,327 +263,1060 @@ export function RecordEditor({
   version_at = "",
   compare,
   compare_combinations = [],
-  compare_label = "",
+  compare_label: compare_label_given = "",
   time_zone = "UTC",
 }: RecordEditorProps) {
-  state.id = id;
-  state.values_max = values_max;
-  showValues(values_count);
-  state.title = title;
-  state.version = expected_version;
-  state.save_url = save_url;
-  state.submit_url = is_new ? create_url : save_url;
-  state.create_url = create_url;
-  state.record_url = record_url;
-  state.base_url = base_url;
-  state.csrf = csrf;
-  state.type = type;
-  state.in_drawer = in_drawer;
-  state.settings = settings;
-  state.status = status;
-  state.status_label = status_label;
-  state.changed = changed;
-  state.parks = parks;
-  state.has_destructive = has_destructive;
-  state.actions = actions;
-  state.has_primary = actions.some((item) => item.primary);
-  state.dimensions = dimensions;
-  state.compare_label = compare_label;
-  state.markers = markers;
-  state.helps = helps_by_field(helps);
-  state.problems = problems_by_field(problems.map((problem) => ({ field: problem.code, message: problem.text })));
-  tell_parts(problems.map((problem) => ({ field: problem.code, message: problem.text })));
+  const compare_label = Publr.state("");
+  const destroy_armed = Publr.state(false);
+  const type = Publr.state("");
+  const opened = Publr.state({} as Record<string, Array<OpenedCell>>);
+  const listed = Publr.state({} as Record<string, Array<ItemLine>>);
+  const opening = Publr.state("");
+  const open_failed = Publr.state("");
+  const current_id = Publr.state("");
+  const current_version = Publr.state("");
+  const save_url = Publr.state("");
+  const submit_url = Publr.state("");
+  const create_url = Publr.state("");
+  const record_url = Publr.state("");
+  const base_url = Publr.state("");
+  const csrf = Publr.state("");
+  const in_drawer = Publr.state(false);
+  const settings = Publr.state(false);
+  const saved_text = Publr.state(Publr.t("All changes saved"));
+  const dirty = Publr.state(false);
+  const busy = Publr.state(false);
+  const submitting = Publr.state(false);
+  const refresh_error = Publr.state(false);
+  const save_error = Publr.state(false);
+  const edit_revision = Publr.state(0);
+  const current_title = Publr.state("");
+  const status = Publr.state("");
+  const status_label = Publr.state("");
+  const changed = Publr.state(false);
+  const parks = Publr.state(false);
+  const has_destructive = Publr.state(false);
+  const has_primary = Publr.state(false);
+  const actions = Publr.state([] as RecordAction[]);
+  const values_count = Publr.state(0);
+  const values_max = Publr.state(0);
+  const values_near = Publr.state(false);
+  const values_over = Publr.state(false);
+  const values_text = Publr.state("");
+  const current_chosen = Publr.state("");
+  const current_dimensions = Publr.state([] as Array<{ name: string; param: string; label: string; values: Array<{ code: string; label: string }> }>);
+  const markers = Publr.state([] as Array<{ field: string; label: string; group: string; tone: string; dimension: string; code: string; current: string; href: string }>);
+  const problems = Publr.state({} as Record<string, string>);
+  const part_problems = Publr.state({} as Record<string, string>);
+  const groups_refused = Publr.state({} as Record<string, boolean>);
+  const helps = Publr.state({} as Record<string, string>);
+
+  /** Each field's help as plugins left it, by the field's name. */
+  const helps_by_field = (list: Array<{ field: string; help: string }>) => {
+    const by_field: Record<string, string> = {};
+    for (const item of list) by_field[item.field] = item.help;
+    return by_field;
+  };
+
+  /** Each refused path under its top-level field (`gallery[2].caption` under `gallery`), the
+   * first problem a field has. */
+  const problems_by_field = (list: Array<{ field: string; message: string }>) => {
+    const by_field: Record<string, string> = {};
+    for (const problem of list) {
+      const field = problem.field.split(/[.[]/)[0];
+      if (field !== "" && !(field in by_field)) by_field[field] = problem.message;
+    }
+    return by_field;
+  };
+
+  /** Each refused part of a group by its path (`parcel.weight`, what lies under it there too),
+   * the first problem it has, and the groups holding one; a list's items stay under their field. */
+  const tell_parts = (list: Array<{ field: string; message: string }>) => {
+    const by_path: Record<string, string> = {};
+    const groups: Record<string, boolean> = {};
+    for (const problem of list) {
+      if (problem.field.includes("[")) continue;
+      const [group, part] = problem.field.split(".");
+      if (part === undefined) continue;
+      const path = `${group}.${part}`;
+      if (!(path in by_path)) by_path[path] = problem.message;
+      groups[group] = true;
+    }
+    part_problems.value = by_path;
+    groups_refused.value = groups;
+  };
+
+  /** The form's own fields, not values of the entry. */
+  const form_fields = new Set(["csrf", "type", "expected_version"]);
+
+  /** The values the form holds now: every one a save would send, the form's own aside. */
+  const recount = (form: HTMLFormElement) => {
+    let count = 0;
+    for (const [name] of new FormData(form)) {
+      if (!form_fields.has(name)) count += 1;
+    }
+    showValues(count);
+  };
+
+  const showValues = (count: number) => {
+    const max = values_max.value;
+    values_count.value = count;
+    values_near.value = max > 0 && count * 4 >= max * 3;
+    values_over.value = max > 0 && count > max;
+    values_text.value = Publr.t("{count} of {max} values", {
+      count: count.toLocaleString(),
+      max: max.toLocaleString(),
+    });
+  };
+
+  /** Counted again as the person types, picks, adds or removes: a repeater's new item, a
+   * list's new row. */
+  const form_ref = Publr.ref<HTMLFormElement>((form) => {
+    recount(form);
+    const again = () => recount(form);
+    form.addEventListener("input", again);
+    form.addEventListener("change", again);
+    const watcher = new MutationObserver(again);
+    watcher.observe(form, { childList: true, subtree: true });
+    return () => {
+      form.removeEventListener("input", again);
+      form.removeEventListener("change", again);
+      watcher.disconnect();
+    };
+  });
+  const root_ref = Publr.ref<HTMLElement>((root) => {
+    current_chosen.value = chosenOfAddress();
+    markersSoon();
+    arrangeLayout(root);
+    refreshConditions(root);
+    // The visual editor switches the language from its own top bar (`language=pl`, empty
+    // for the main one); the form follows.
+    const follow = (event: Event) => {
+      const pair = String((event as CustomEvent).detail ?? "");
+      const dimension = pair === "" ? current_dimensions.value[0]?.name ?? "" : pair.split("=")[0];
+      current_chosen.value = withPair(current_chosen.value, dimension, pair);
+      refreshConditions(root);
+    };
+    window.addEventListener("publr:language", follow);
+    return () => { clearTimeout(timer); disposed = true; window.removeEventListener("publr:language", follow); };
+  });
+
+  const onLayoutTab = (event: MouseEvent) => {
+    const button = event.currentTarget as HTMLElement;
+    const root = button.closest<HTMLElement>('[data-part="record-editor"]');
+    if (!root) return;
+    for (const tab of root.querySelectorAll<HTMLElement>('[data-layout-tabs] [role="tab"]')) {
+      const selected = tab === button;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      const panel = root.querySelector<HTMLElement>(`#${tab.getAttribute("aria-controls")}`);
+      if (panel) panel.hidden = !selected;
+    }
+  };
+  const arrangeLayout = (root: HTMLElement) => {
+    const form = root.querySelector<HTMLFormElement>('[data-part="record-form"]');
+    if (!form || form.dataset.layoutReady) return;
+    form.dataset.layoutReady = "true";
+    const fields = Array.from(form.children).filter((child) => child.hasAttribute("data-layout-kind")) as HTMLElement[];
+    let panel: HTMLElement = form;
+    let section: HTMLElement = form;
+    let tabs: HTMLElement | null = null;
+    for (const field of fields) {
+      const kind = field.dataset.layoutKind;
+      if (kind === "tab") {
+        if (!tabs) {
+          tabs = document.createElement("div"); tabs.className = "flex flex-wrap gap-1";
+          tabs.setAttribute("role", "tablist"); tabs.addEventListener("keydown", tabKeys); tabs.dataset.layoutTabs = "true";
+          field.before(tabs);
+        }
+        const button = field.querySelector<HTMLButtonElement>('[role="tab"]')!;
+        const first = tabs.children.length === 0;
+        button.setAttribute("aria-selected", String(first)); button.tabIndex = first ? 0 : -1;
+        tabs.append(button);
+        panel = document.createElement("div"); panel.className = "flex flex-col gap-7";
+        panel.id = button.getAttribute("aria-controls")!;
+        panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", button.id);
+        panel.hidden = !first;
+        field.replaceWith(panel); section = panel;
+      } else if (kind === "accordion") {
+        const details = document.createElement("details"); details.open = true;
+        const summary = document.createElement("summary"); summary.className = "cursor-pointer py-3";
+        while (field.firstChild) summary.append(field.firstChild);
+        details.append(summary);
+        section = document.createElement("div"); section.className = "flex flex-col gap-7 py-4";
+        details.append(section);
+        if (panel === form) field.replaceWith(details);
+        else { field.remove(); panel.append(details); }
+      } else if (section !== form) section.append(field);
+    }
+  };
+
+  const conditionValue = (form: HTMLFormElement, name: string): unknown => {
+    const elements = Array.from(form.elements).filter((entry) =>
+      (entry as HTMLInputElement).name === name || (entry as HTMLInputElement).name?.startsWith(`${name}[`),
+    ) as HTMLInputElement[];
+    const wrapper = Array.from(form.querySelectorAll<HTMLElement>("[data-field-path]"))
+      .find((element) => element.dataset.fieldPath === name);
+    const kind = wrapper?.dataset.valueKind;
+    const many = elements.some((entry) => entry.name !== name);
+    const values = elements.filter((entry) => entry.type !== "checkbox" && entry.type !== "radio" || entry.checked)
+      .map((entry) => kind === "boolean" ? entry.value === "1" || entry.value === "true"
+        : kind === "integer" || kind === "number" || entry.type === "number"
+          ? (entry.value === "" ? null : Number(entry.value)) : entry.value);
+    if (!many && elements.length === 1 && elements[0].type === "checkbox") return elements[0].checked;
+    if (!many && kind === "boolean") return values[0] ?? false;
+    return many ? values : values[0];
+  };
+  /** A key's combination as pairs: `language=pl,variation=b`. */
+  const pairsOf = (text: string) => text === "" ? [] : text.split(",").map((part) => part.split("="));
+  /** Pairs as a key's combination: the main values left out, sorted by dimension. */
+  const textOf = (pairs: string[][]) => pairs.filter((pair) => pair[1] !== "")
+    .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)
+    .map((pair) => pair.join("=")).join(",");
+  /** A field path's combination: `name@language=pl` gives `language=pl`; `name` gives none. */
+  const combinationOfPath = (path: string) => {
+    const last = path.slice(path.lastIndexOf(".") + 1);
+    const at = last.indexOf("@");
+    return at < 0 ? null : last.slice(at + 1).replace(/\[.*$/, "");
+  };
+  /** The combination shown, narrowed to the dimensions a field varies by. */
+  const shownFor = (dimensions: Set<string>, chosen: string) =>
+    textOf(pairsOf(chosen).filter((pair) => dimensions.has(pair[0])));
+  /** `chosen` with `pair` (`language=pl`, or `language=` for its main value) in it. */
+  const withPair = (chosen: string, dimension: string, pair: string) =>
+    textOf(pairsOf(chosen).filter((one) => one[0] !== dimension).concat(pair === "" ? [] : [pair.split("=")]));
+  /** Each varied field's path and the dimensions its values are kept in. */
+  const variedPaths = (root: HTMLElement) => {
+    const paths = new Map<string, Set<string>>();
+    for (const element of root.querySelectorAll<HTMLElement>("[data-field-path]")) {
+      const path = element.dataset.fieldPath ?? "";
+      const combination = combinationOfPath(path);
+      if (combination === null) continue;
+      const base = path.slice(0, path.lastIndexOf("@"));
+      const dimensions = paths.get(base) ?? new Set<string>();
+      for (const pair of pairsOf(combination)) dimensions.add(pair[0]);
+      paths.set(base, dimensions);
+    }
+    return paths;
+  };
+  /** The combination asked for in the address: each dimension under its own key
+   * (`?lang=pl&variation=b`); one left out is at its main value. */
+  const chosenOfAddress = () => {
+    const asked = new URLSearchParams(location.search);
+    return textOf(current_dimensions.value.map((dimension) => [dimension.name, asked.get(dimension.param) ?? ""]));
+  };
+
+  /** A dimension's value the fields show, by its label: `Polski`. */
+  const labelIn = (dimension: { name: string; values: Array<{ code: string; label: string }> }, chosen: string) => {
+    const code = pairsOf(chosen).find((pair) => pair[0] === dimension.name)?.[1] ?? "";
+    return dimension.values.find((value) => value.code === code)?.label ?? dimension.values[0]?.label ?? "";
+  };
+
+  /** The comparison shows another combination of dimensions: its section, the rest hidden. */
+  const onCompareCombination = (event: MouseEvent) => {
+    const item = event.currentTarget as HTMLElement;
+    const key = item.dataset.combination ?? "";
+    compare_label.value = item.dataset.label ?? "";
+    document.querySelectorAll<HTMLElement>('[data-part="record-compare"] [data-combination]').forEach((section) => {
+      section.hidden = section.dataset.combination !== key;
+    });
+  };
+
+  /** Switching a dimension the varied fields show: the address keeps the combination, so a
+   * reload, a link or the editor drawn again stays in it. */
+  const onDimension = (event: MouseEvent) => {
+    const item = event.currentTarget as HTMLElement;
+    const dimension = item.dataset.dimension ?? "";
+    const code = item.dataset.code ?? "";
+    current_chosen.value = withPair(current_chosen.value, dimension, code === "" ? "" : `${dimension}=${code}`);
+    const param = current_dimensions.value.find((one) => one.name === dimension)?.param ?? dimension;
+    const address = new URL(location.href);
+    if (code === "") address.searchParams.delete(param);
+    else address.searchParams.set(param, code);
+    history.replaceState(history.state, "", address);
+    const root = root_of();
+    if (root) refreshConditions(root);
+  };
+
+  /** Whether a field is out of the combination shown: another combination's value, or the
+   * main value of a varied field while another is shown. Fields no dimension varies stay. */
+  const outOfLanguage = (element: HTMLElement, varied: Map<string, Set<string>>) => {
+    const path = element.dataset.fieldPath ?? "";
+    const own = combinationOfPath(path);
+    const base = own === null ? path : path.slice(0, path.lastIndexOf("@"));
+    const dimensions = varied.get(base);
+    if (dimensions === undefined) return false;
+    return (own ?? "") !== shownFor(dimensions, current_chosen.value);
+  };
+
+  const refreshConditions = (root: HTMLElement) => {
+    const form = root.querySelector<HTMLFormElement>('[data-part="record-form"]');
+    if (!form) return;
+    const translated = variedPaths(root);
+    for (const element of root.querySelectorAll<HTMLElement>("[data-conditions]")) {
+      const groups = JSON.parse(element.dataset.conditions ?? "[]") as Array<{
+        rules: Array<{ field: string; operator: string; value: string }>
+      }>;
+      const path = element.dataset.fieldPath ?? "";
+      const prefix = path.includes(".") ? path.slice(0, path.lastIndexOf(".") + 1) : "";
+      element.hidden = outOfLanguage(element, translated) || element.dataset.groupActive === "false" || groups.length > 0 && !groups.some((group) => group.rules.every((rule) => {
+        const value = conditionValue(form, prefix + rule.field);
+        const empty = value == null || value === "" || Array.isArray(value) && value.length === 0;
+        const expected = typeof value === "number" ? Number(rule.value) : rule.value;
+        const equal = typeof value === "boolean" ? String(value) === rule.value : value === expected;
+        if (rule.operator === "empty") return empty;
+        if (rule.operator === "not_empty") return !empty;
+        if (rule.operator === "not_equal") return !equal;
+        if (rule.operator === "contains") return typeof value === "string" ? value.includes(rule.value) : Array.isArray(value) && value.some((item) => String(item) === rule.value);
+        return equal;
+      }));
+    }
+  };
+
+  const root_of = () => root_ref.current;
+
+  let timer: number | undefined;
+  let inflight: Promise<boolean> | null = null;
+  let disposed = false;
+  let refresh_after_create = false;
+
+  const form_of = () => (form_ref.current as HTMLFormElement | null) ?? null;
+
+  const body_of = (form: HTMLFormElement, extra: Record<string, string>) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of new FormData(form).entries()) {
+      if (typeof value === "string") params.append(key, value);
+    }
+    for (const [key, value] of Object.entries(extra)) params.set(key, value);
+    if (current_version.value !== "") params.set("expected_version", current_version.value);
+    return params;
+  };
+
+  const focused = () => {
+    const active = document.activeElement as HTMLInputElement | null;
+    if (!active || !root_of()?.contains(active)) return null;
+    return { name: active.getAttribute("name") ?? "", at: active.selectionStart ?? null };
+  };
+
+  /** Focus returns to the field it was in; when there was none and it fell to the body (the
+   * editor drawn again inside a drawer level, whose Link button is gone), it lands on Back. */
+  const refocus = (memo: { name: string; at: number | null } | null, root: Element) => {
+    const again =
+      memo && memo.name !== "" ? root.querySelector<HTMLInputElement>(`[name="${memo.name}"]`) : null;
+    if (!again) {
+      if (in_drawer.value && document.activeElement === document.body) {
+        root.querySelector<HTMLElement>('[data-part="drawer-back"]')?.focus();
+      }
+      return;
+    }
+    again.focus();
+    if (memo && memo.at !== null && typeof again.setSelectionRange === "function") {
+      try {
+        again.setSelectionRange(memo.at, memo.at);
+      } catch {
+        // not every input type takes a caret
+      }
+    }
+  };
+
+  /** The answer to a fetched submit: the editor drawn again, put in this one's place. A
+   * reshape changed the document without saving it, so the new editor is told it is dirty
+   * and autosaves. */
+  const replace = (
+    html: string,
+    memo: { name: string; at: number | null } | null,
+    then_save: boolean,
+  ) => {
+    const element = root_of();
+    if (!element) return;
+    const fragment = document.createRange().createContextualFragment(html);
+    const next = fragment.firstElementChild;
+    // Drawn again by the server, which draws what was opened (the form's `open` values).
+    opened.value = {};
+    listed.value = {};
+    Publr.destroy(element);
+    element.replaceWith(fragment);
+    if (!next) return;
+    Publr.hydrate(next);
+    const form = next.querySelector<HTMLFormElement>('form[data-part="record-form"]');
+    if (!form) return;
+    queueMicrotask(() => {
+      refocus(memo, next);
+      if (then_save) form.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  /** Inside the drawer every answer is asked for as a drawer fragment, so the editor drawn
+   * again keeps its Back and Close. */
+  const headers_of = (answer: string) => {
+    const headers: Record<string, string> = { "Publr-Fragment": answer };
+    if (in_drawer.value) headers["Publr-Drawer"] = "1";
+    return headers;
+  };
+
+  const post = async (url: string, params: URLSearchParams, answer: "editor" | "json") =>
+    fetch(Publr.url(url), {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers_of(answer) },
+      body: params.toString(),
+      credentials: "same-origin",
+    });
+
+  /** "Show fields" or "Show all" past the fold: the button's value is the path it opens; the
+   * value the form holds for it (saved or not) goes to the server, which answers its fields,
+   * or a run's items, for JSX to draw. */
+  const onOpen = async (event: Event) => {
+    const path = (event.currentTarget as HTMLButtonElement).value;
+    const form = form_of();
+    if (!form || path === "" || opening.value !== "") return;
+    opening.value = path;
+    open_failed.value = "";
+    try {
+      const held = new FormData(form).get(path);
+      const params = new URLSearchParams({
+        csrf: csrf.value,
+        type: type.value,
+        path,
+        value: typeof held === "string" ? held : "",
+      });
+      const response = await post(`${base_url.value}/cells`, params, "json");
+      if (!response.ok || response.redirected) throw new Error(Publr.t("Could not open"));
+      const answer = await response.json() as { cells?: Array<OpenedCell>; lines?: Array<ItemLine> };
+      if (answer.lines) listed.value = { ...listed.value, [path]: answer.lines };
+      else opened.value = { ...opened.value, [path]: answer.cells ?? [] };
+    } catch {
+      open_failed.value = path;
+    } finally {
+      opening.value = "";
+    }
+  };
+
+  const save = mutation(async () => {
+    const form = form_of();
+    if (!form || disposed) return false;
+    const revision = edit_revision.value;
+    const creating = current_id.value === "";
+    saved_text.value = Publr.t("Saving…");
+    const response = await post(
+      creating ? create_url.value : save_url.value,
+      body_of(form, {}),
+      "json",
+    );
+    if (!response.ok || response.redirected) throw new Error(Publr.t("Could not save"));
+    const answer = await response.json() as {
+      saved: boolean; id?: string; version?: number; title?: string; reason?: string;
+      status?: string; status_label?: string; changed?: boolean; parks?: boolean;
+      has_destructive?: boolean; actions?: RecordAction[];
+      problems?: Array<{ field: string; message: string }>;
+    };
+    problems.value = problems_by_field(answer.problems ?? []);
+    tell_parts(answer.problems ?? []);
+    tell_problems(answer.problems ?? []);
+    if (!answer.saved) throw new Error(answer.reason ?? Publr.t("Cannot save yet"));
+    if (disposed) return false;
+    current_version.value = String(answer.version ?? "");
+    if (answer.actions) {
+      status.value = answer.status ?? status.value;
+      status_label.value = answer.status_label ?? status_label.value;
+      changed.value = answer.changed ?? changed.value;
+      parks.value = answer.parks ?? parks.value;
+      has_destructive.value = answer.has_destructive ?? has_destructive.value;
+      actions.value = answer.actions;
+      has_primary.value = answer.actions.some((item) => item.primary);
+    }
+    dirty.value = edit_revision.value !== revision;
+    saved_text.value = dirty.value ? Publr.t("Unsaved changes") : Publr.t("All changes saved");
+    // What the record may do now (Publish changes once a live record has some): a host drawing
+    // the actions itself, the visual editor's Document tab, reads them from here.
+    form.dispatchEvent(new CustomEvent("publr:record-saved", { bubbles: true, detail: { actions: actions.value } }));
+    invalidate("content");
+    invalidate(`record:${answer.id ?? current_id.value}`);
+    if (creating && answer.id) {
+      current_id.value = answer.id;
+      save_url.value = `${base_url.value}/${answer.id}/save`;
+      submit_url.value = save_url.value;
+      record_url.value = `${base_url.value}/${answer.id}`;
+      refresh_after_create = true;
+      if (!in_drawer.value) history.replaceState(null, "", Publr.url(record_url.value));
+      Publr.stores.navigation.created(root_ref.current, answer.id, answer.title ?? "");
+    }
+    return true;
+  });
+
+  const drain = async () => {
+    while (!disposed) {
+      if (dirty.value) {
+        if (!await save()) return false;
+        continue;
+      }
+      if (!refresh_after_create) return true;
+      const revision = edit_revision.value;
+      const memo = focused();
+      const fresh = await fetch(Publr.url(`${record_url.value}/editor`), {
+        credentials: "same-origin", headers: headers_of("editor"),
+      });
+      if (!fresh.ok || fresh.redirected) throw new Error(Publr.t("Could not refresh the editor"));
+      const html = await fresh.text();
+      if (disposed) return false;
+      if (edit_revision.value !== revision) continue;
+      refresh_after_create = false;
+      replace(html, memo, false);
+      return true;
+    }
+    return false;
+  };
+
+  const flush = () => {
+    clearTimeout(timer);
+    if (!inflight) {
+      refresh_error.value = false;
+      inflight = drain().catch((error: unknown) => {
+        if (!disposed) {
+          refresh_error.value = true;
+          saved_text.value = error instanceof Error ? error.message : Publr.t("Could not save");
+        }
+        return false;
+      }).finally(() => { inflight = null; });
+    }
+    return inflight;
+  };
+
+  const retrySave = () => { void flush(); };
+  const saveNow = () => { void flush(); };
+
+  /** Preview draws the form as it stands, saved or not, in a new tab, and nothing is saved. The
+   * form goes in session storage, which the tab opened here starts with a copy of; the tab
+   * posts it into its frame, so reloading it never asks to send the form again. A new
+   * record's form names its type. */
+  const onPreview = (event: MouseEvent) => {
+    const link = event.currentTarget as HTMLAnchorElement;
+    const form = form_of();
+    if (!form) return;
+    event.preventDefault();
+    const pairs = [...new FormData(form)].filter(([, value]) => typeof value === "string");
+    try {
+      sessionStorage.setItem("publr-preview", JSON.stringify(pairs));
+    } catch {
+      // Without storage the tab draws what is saved.
+    }
+    window.open(link.href, "_blank");
+  };
+
+  /** The markers beside the fields' labels and the fields' help for the form as it stands,
+   * saved or not: plugins work them out on the server, the editor draws them. An answer that comes late for an older
+   * form is dropped. */
+  let markers_timer = 0;
+  let markers_asked = 0;
+  const refreshMarkers = async () => {
+    const form = form_of();
+    if (!form || disposed || type.value === "") return;
+    const asked = ++markers_asked;
+    try {
+      const version = new URLSearchParams(window.location.search).get("version") ?? "";
+      const response = await post(`${base_url.value}/markers`, body_of(form, { type: type.value, id: current_id.value, version }), "json");
+      if (!response.ok || response.redirected) return;
+      const answer = await response.json() as {
+        markers?: Array<{ field: string; label: string; group: string; tone: string; dimension: string; code: string; current: string; href: string }>;
+        helps?: Array<{ field: string; help: string }>;
+      };
+      if (disposed || asked !== markers_asked) return;
+      markers.value = answer.markers ?? [];
+      helps.value = helps_by_field(answer.helps ?? []);
+    } catch {
+      // Markers are a hint: without an answer the labels keep the ones they had.
+    }
+  };
+  const markersSoon = () => {
+    clearTimeout(markers_timer);
+    markers_timer = window.setTimeout(() => { void refreshMarkers(); }, 250);
+  };
+
+  /** An edit anywhere in the record's form: the form itself, or a control in the aside
+   * that posts with it (`form="record"`). The autosave follows after a pause; the markers
+   * sooner. */
+  const markDirty = () => {
+    edit_revision.value++;
+    dirty.value = true;
+    saved_text.value = Publr.t("Unsaved changes");
+    clearTimeout(timer);
+    if (!settings.value) timer = window.setTimeout(() => { void flush(); }, 800);
+    markersSoon();
+    tell_fields();
+  };
+
+  /** The combobox of a flat taxonomy (RecordTerms) writes hidden inputs without an input
+   * event; its own change event bubbles here instead. */
+  const onPicked = () => {
+    markDirty();
+  };
+
+  const onInput = (event: Event) => {
+    if (root_of()) refreshConditions(root_of()!);
+    const target = event.target as HTMLInputElement | null;
+    const form = form_ref.current as HTMLFormElement | null;
+    if (!target || !form || target.name === "type-search") return;
+    if (!form.contains(target) && target.form !== form) return;
+    markDirty();
+  };
+
+  /** A named submit (reshape, status action) posted with fetch; the editor comes back. */
+  const onSubmit = async (event: Event) => {
+    const form = event.target as HTMLFormElement | null;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    // A bar's button over the record (Reveal, Encrypt, Stop) leaves the editor: posted as
+    // the page, never by the editor.
+    if (form.closest('[data-part="record-bars"]')) return;
+    event.preventDefault();
+    if (submitting.value) return;
+    // Destroying is for good: the menu only arms it; the confirm under the actions does it.
+    const destroys = form.querySelector('input[name="transition"][value="destroy"]') !== null;
+    if (destroys && form.dataset.confirmed !== "true") {
+      destroy_armed.value = true;
+      return;
+    }
+    destroy_armed.value = false;
+    const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+    const memo = focused();
+    if (!await flush() || disposed) return;
+    const extra: Record<string, string> = {};
+    if (submitter && submitter.name) extra[submitter.name] = submitter.value;
+    const reshaping = submitter !== null && submitter.name === "reshape";
+    await submit(
+      form.getAttribute("action") ?? save_url.value,
+      body_of(form, extra),
+      memo,
+      reshaping,
+    );
+  };
+
+  const cancel_destroy = () => {
+    destroy_armed.value = false;
+  };
+
+  // The same record keeps the address's query: what the editor shows in (`?lang=pl`) stays
+  // across a publish or a transition.
+  const kept_query = (location: string) => {
+    const next = new URL(location, window.location.href);
+    if (next.pathname === window.location.pathname && next.search === "") next.search = window.location.search;
+    return next.pathname + next.search + next.hash;
+  };
+
+  const submit = mutation(async (
+    url: string,
+    params: URLSearchParams,
+    memo: { name: string; at: number | null } | null,
+    then_save: boolean,
+  ) => {
+    const response = await post(url, params, "editor");
+    if (!response.ok || response.redirected) throw new Error(Publr.t("Could not complete the action. Try again."));
+    const html = await response.text();
+    if (disposed) return;
+    const location = response.headers.get("Publr-Location");
+    if (html.trim() === "") {
+      if (location) window.location.assign(location);
+      return;
+    }
+    if (location && !in_drawer.value) history.replaceState(null, "", kept_query(location));
+    replace(html, memo, then_save);
+  });
+
+  Publr.effect(() => {
+    submitting.value = submit.isPending;
+    busy.value = save.isPending || submit.isPending;
+    save_error.value = save.isError || refresh_error.value;
+    const error = submit.isError ? submit.error : save.isError ? save.error : null;
+    if (error) saved_text.value = error instanceof Error ? error.message : Publr.t("Could not save");
+  });
+
+  const onOpenReference = (event: Event) => {
+    if (event.defaultPrevented) return;
+    if (
+      event instanceof MouseEvent &&
+      (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    )
+      return;
+    const anchor = event.currentTarget as HTMLAnchorElement;
+    // Only a record opens in the drawer; a card leading elsewhere (a vault) follows its link.
+    if (!new URL(anchor.href).pathname.startsWith("/admin/content/")) return;
+    event.preventDefault();
+    Publr.stores.navigation.openReference({
+      url: `${anchor.href}/editor`,
+      field: "",
+      opener: anchor,
+      deliver: () => {},
+    });
+  };
+
+  const onReference = (event: Event) => {
+    const button = event.currentTarget as HTMLElement;
+    const { field = "", type = "", verb = "", live = "", reshape = "", query = "" } = button.dataset;
+    const url =
+      verb === "link"
+        ? `/admin/content/pick?type=${encodeURIComponent(type)}&field=${encodeURIComponent(field)}${live === ":live" ? "&live=1" : ""}${query}`
+        : `/admin/content/new/editor?type=${encodeURIComponent(type)}&in_drawer=1${query}`;
+    Publr.stores.navigation.openReference({
+      url,
+      field,
+      opener: button,
+      deliver: (id: string) => onLinked(id, field, reshape),
+    });
+  };
+
+  /** A reshape asked for by name, as a submit button with `name="reshape"` would send it. */
+  const reshape_by = async (code: string) => {
+    const form = form_of();
+    if (!form || submitting.value) return;
+    const memo = focused();
+    if (!await flush() || disposed) return;
+    await submit(form.action, body_of(form, { reshape: code }), memo, true);
+  };
+  const item_of = (event: Event) => (event.currentTarget as HTMLButtonElement).value;
+  /** An ItemList's rail: each button carries the item's field name (`chapters[1]`). */
+  const onItemUp = (event: Event) => reshape_by(`up:${item_of(event)}`);
+  const onItemDown = (event: Event) => reshape_by(`down:${item_of(event)}`);
+  const onItemRemove = (event: Event) => reshape_by(`remove:${item_of(event)}`);
+
+  const onLinked = async (id: string, field: string, reshape: string) => {
+    const form = form_of();
+    if (!form || !field) return;
+    const memo = focused();
+    if (!await flush() || disposed) return;
+    await submit(
+      form.action,
+      body_of(form, {
+        [`pick:${field}`]: id,
+        reshape: reshape || `set:${field}`,
+      }),
+      memo,
+      true,
+    );
+  };
+
+  Publr.effect(() => {
+    const title = current_title.value;
+    Publr.stores.navigation.rename(root_ref.current, title);
+  });
+
+  compare_label.value = compare_label_given;
+  type.value = type_given;
+  current_id.value = id_given;
+  current_version.value = expected_version;
+  save_url.value = save_url_given;
+  submit_url.value = is_new ? create_url_given : save_url_given;
+  create_url.value = create_url_given;
+  record_url.value = record_url_given;
+  base_url.value = base_url_given;
+  csrf.value = csrf_given;
+  in_drawer.value = in_drawer_given;
+  settings.value = settings_given;
+  current_title.value = title_given;
+  status.value = status_given;
+  status_label.value = status_label_given;
+  changed.value = changed_given;
+  parks.value = parks_given;
+  has_destructive.value = has_destructive_given;
+  has_primary.value = actions_given.some((item) => item.primary);
+  actions.value = actions_given;
+  values_max.value = values_max_given;
+  current_dimensions.value = dimensions_given;
+  markers.value = markers_given;
+  problems.value = problems_by_field(problems_given.map((problem) => ({ field: problem.code, message: problem.text })));
+  helps.value = helps_by_field(helps_given);
+  showValues(values_count_given);
+  tell_parts(problems_given.map((problem) => ({ field: problem.code, message: problem.text })));
 
   return (
-    <div
-      class="flex grow items-stretch"
-      onInput={onInput}
-      onSubmit={onSubmit}
-      onMultiSelectChange={onPicked}
-      ref={root_ref}
-      data-title={title}
-      data-part="record-editor"
-      aria-busy={state.busy}
-    >
-      <FormBody
-        stacked={stacked}
-        title={title}
-        description={type_name}
-        bare={preview}
-        focus={focus}
-        in_drawer={in_drawer}
-        header={
-          !settings && <RecordHeader in_drawer={in_drawer} title={title} type_name={type_name} type_href={type_href} />
-        }
-        tabs={
-          tabs.length > 0 && (
-            <TabNav label={title}>
-              {tabs.map((tab) => (
-                <TabNavLink href={tab.href} active={tab.active}>
-                  {tab.label}
-                </TabNavLink>
-              ))}
-            </TabNav>
-          )
-        }
-        banner={bars}
-        sealed={sealed_whole}
-        meta={
-          !settings && (
-          <div class="contents">
-            <StatusStrip
-              status={is_new ? Publr.t("New") : state.status_label}
-              tone={is_new ? "neutral" : state.status === "published" ? "success" : "neutral"}
-              note={state.saved_text}
-            >
-              {state.changed && <Status tone="warning">{Publr.t("unpublished changes")}</Status>}
-            </StatusStrip>
-            <Button hierarchy="tertiary" size="sm" hidden={!state.save_error} onClick={retrySave}>{Publr.t("Retry save")}</Button>
-            {versions_open && (
-              <div class="ml-auto shrink-0" data-part="schedule">
-                <Drawer>
-                  <DrawerTrigger asChild>
-                    <Button type="button" hierarchy="secondary" size="sm">
-                      <Icon name="calendar-check" size="sm" />
-                      <span>{version_entry === "" ? Publr.t("Live") : version_when}</span>
-                      {scheduled_count > 0 && (
-                        <span class="text-muted-foreground">{Publr.t("· {count} scheduled", { count: scheduled_count })}</span>
-                      )}
-                    </Button>
-                  </DrawerTrigger>
-                  <DrawerContent label={Publr.t("Schedule")} classes="sm:max-w-md">
-                    <DrawerHeader>
-                      <DrawerTitle>{Publr.t("Schedule")}</DrawerTitle>
-                    </DrawerHeader>
-                    <div class="flex flex-col gap-6 px-5 pt-5 pb-6" data-part="schedule-tree">
-                      {schedule}
-                      <Text as="p" variant="body-sm" tone="muted">
-                        {Publr.t("To schedule a change, edit what is live or a scheduled change, then choose Schedule… in the action menu. A field changed again goes on top of the change that has it.")}
-                      </Text>
-                    </div>
-                  </DrawerContent>
-                </Drawer>
-              </div>
-            )}
-            {dimensions.length > 0 && (
-              <div class={versions_open ? "shrink-0" : "ml-auto shrink-0"} data-part="dimension-picker">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" hierarchy="secondary" size="sm">
-                      <span>{state.dimensions.map((dimension) => labelIn(dimension, state.chosen)).join(" / ")}</span>
-                      <Icon name="chevron-down" size="sm" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="right" classes="min-w-56">
-                    {dimensions.map((dimension) => (
-                      <DropdownMenu sub>
-                        <DropdownMenuSubTrigger>{dimension.label}</DropdownMenuSubTrigger>
-                        <DropdownMenuContent align="sub" classes="min-w-48">
-                          {dimension.values.map((value) => (
-                            <DropdownMenuItem data-dimension={dimension.name} data-code={value.code} onClick={onDimension}>{value.label}</DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
-          </div>
-          )
-        }
-        notice={
-          request_by !== "" || version_entry !== "" ? (
-            <div class="flex flex-col gap-3">
-            {version_entry !== "" && (
-              <div class="flex flex-col gap-3" data-part="version">
-                <Callout
-                  tone={version_failed ? "error" : "info"}
-                  title={Publr.t("{what} · {when}", { what: version_label, when: version_when })}
-                >
-                  <div class="flex flex-col items-start gap-3">
-                    <Text as="p" variant="body-sm">
-                      {version_failed
-                        ? Publr.t("Failed: {why}", { why: version_note })
-                        : version_move
-                          ? Publr.t("The record as it will be just before. It runs then as the person who scheduled it.")
-                          : Publr.t("The record as it will read then. Edits here wait on top of this change: schedule them (Schedule… in the action menu) or save them into it. Live stays as it is.")}
-                    </Text>
-                    <div class="flex flex-wrap items-center gap-2">
-                      {!version_failed && (
-                        <Dialog>
-                          <DialogTrigger asChild>
-                            <Button type="button" size="sm" hierarchy="secondary">{Publr.t("Change time")}</Button>
-                          </DialogTrigger>
-                          <DialogContent>
-                            <DialogTitle>{Publr.t("Change time")}</DialogTitle>
-                            <form method="post" action={action_route} class="mt-5 flex flex-col gap-4">
-                              <input type="hidden" name="csrf" value={csrf} />
-                              <input type="hidden" name="expected_version" value={state.version} />
-                              <input type="hidden" name="do" value="move" />
-                              <Field>
-                                <FieldLabel htmlFor="version-move">{Publr.t("When ({zone})", { zone: time_zone })}</FieldLabel>
-                                <Input id="version-move" name="at" type="datetime-local" value={version_at} required />
-                              </Field>
-                              <div class="flex justify-end gap-2">
-                                <DialogClose asChild>
-                                  <Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button>
-                                </DialogClose>
-                                <Button type="submit">{Publr.t("Save")}</Button>
-                              </div>
-                            </form>
-                          </DialogContent>
-                        </Dialog>
-                      )}
-                      {compare && (
-                        <Dialog>
-                          <DialogTrigger asChild>
-                            <Button type="button" size="sm" hierarchy="secondary">{Publr.t("Compare with base")}</Button>
-                          </DialogTrigger>
-                          <DialogContent size="full">
-                            <div class="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
-                              <div class="flex flex-col gap-1">
-                                <DialogTitle>{Publr.t("Compare with base")}</DialogTitle>
-                                <DialogDescription>
-                                  {Publr.t("{what} · {when}, beside what it builds on.", { what: version_label, when: version_when })}
-                                </DialogDescription>
-                              </div>
-                              <div class="flex shrink-0 items-center gap-2">
-                                {compare_combinations.length > 1 && (
-                                  <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                      <Button type="button" hierarchy="secondary">
-                                        <span>{state.compare_label}</span>
-                                        <Icon name="chevron-down" size="sm" />
-                                      </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="right" classes="min-w-48">
-                                      {compare_combinations.map((combination) => (
-                                        <DropdownMenuItem data-combination={combination.key} data-label={combination.label} onClick={onCompareCombination}>
-                                          {combination.label}
-                                        </DropdownMenuItem>
-                                      ))}
-                                    </DropdownMenuContent>
-                                  </DropdownMenu>
-                                )}
-                                {compare_combinations.length === 1 && (
-                                  <Text as="span" variant="body-sm" tone="muted">{compare_label}</Text>
-                                )}
-                                <DialogClose asChild>
-                                  <Button type="button" hierarchy="secondary">{Publr.t("Close")}</Button>
-                                </DialogClose>
-                              </div>
-                            </div>
-                            <div class="min-h-0 flex-1 overflow-y-auto">{compare}</div>
-                          </DialogContent>
-                        </Dialog>
-                      )}
-                      <Button href={live_href} size="sm" hierarchy="tertiary">{Publr.t("Back to live")}</Button>
-                    </div>
-                  </div>
-                </Callout>
-              </div>
-            )}
-            {request_by !== "" && (
-            <div class="flex flex-col gap-3" data-part="request">
-              <Callout
-                tone="info"
-                title={Publr.t("{who} asked for “{transition}”", { who: request_by, transition: request_label })}
-              >
-                {request_may_approve
-                  ? Publr.t("Approve it to make it now, or decline it.")
-                  : Publr.t("It waits for someone who may publish.")}
-              </Callout>
-              <div class="flex flex-wrap items-center gap-2">
-                {request_may_approve && (
-                  <form method="post" action={action_route}>
-                    <input type="hidden" name="csrf" value={csrf} />
-                    <input type="hidden" name="expected_version" value={state.version} />
-                    <input type="hidden" name="transition" value={request_transition} />
-                    <Button type="submit" size="sm" hierarchy="primary">{Publr.t("Approve")}</Button>
-                  </form>
-                )}
-                {request_decline_label !== "" && (
-                  <form method="post" action={action_route}>
-                    <input type="hidden" name="csrf" value={csrf} />
-                    <input type="hidden" name="expected_version" value={state.version} />
-                    <input type="hidden" name="do" value="decline" />
-                    <Button type="submit" size="sm" hierarchy="secondary">{request_decline_label}</Button>
-                  </form>
-                )}
-              </div>
-            </div>
-            )}
-            </div>
-          ) : undefined
-        }
-        problems={problems}
-        problems_title={problems_title !== "" ? problems_title : Publr.t("The record was not saved.")}
-        side={
-          !settings && <RecordActions
-            in_drawer={in_drawer}
-            is_new={is_new}
-            action_route={action_route}
-            csrf={csrf}
-            expected_version={expected_version}
-            id={id}
-            versions_href={versions_href}
-            access_href={access_href}
-            access_summary={access_summary}
-            preview_href={preview_href}
-            aside={aside}
-            impact={impact}
-            live={live}
-            has_live={has_live}
-            stacked={stacked}
-            may_schedule={may_schedule}
-            schedule_options={schedule_options}
-            schedule_base={version_entry}
-
-            time_zone={time_zone}
-          />
-        }
+    <RecordEditorContext value={{ compare_label, destroy_armed, type, opened, listed, opening, open_failed, current_id, current_version, save_url, submit_url, create_url, record_url, base_url, csrf, in_drawer, settings, saved_text, dirty, busy, submitting, refresh_error, save_error, edit_revision, current_title, status, status_label, changed, parks, has_destructive, has_primary, actions, values_count, values_max, values_near, values_over, values_text, current_chosen, current_dimensions, markers, problems, part_problems, groups_refused, helps, form_ref, root_ref, onLayoutTab, onCompareCombination, onDimension, onOpen, retrySave, saveNow, onPreview, markDirty, onPicked, onInput, onSubmit, cancel_destroy, onOpenReference, onReference, onItemUp, onItemDown, onItemRemove }}>
+      <div
+        class="flex grow items-stretch"
+        onInput={onInput}
+        onSubmit={onSubmit}
+        onMultiSelectChange={onPicked}
+        ref={root_ref}
+        data-title={title_given}
+        data-part="record-editor"
+        aria-busy={busy.value}
       >
-        <form
-          id="record"
-          method="post"
-          action={state.submit_url}
-          class="flex flex-col gap-7"
-          data-group-position={group_position}
-          data-part="record-form"
-          data-type={type}
-          ref={form_ref}
-          inert={state.submitting || version_move}
+        <FormBody
+          stacked={stacked}
+          title={title_given}
+          description={type_name}
+          bare={preview}
+          focus={focus}
+          in_drawer={in_drawer_given}
+          header={
+            !settings_given && <RecordHeader in_drawer={in_drawer_given} title={title_given} type_name={type_name} type_href={type_href} />
+          }
+          tabs={
+            tabs.length > 0 && (
+              <TabNav label={title_given}>
+                {tabs.map((tab) => (
+                  <TabNavLink href={tab.href} active={tab.active}>
+                    {tab.label}
+                  </TabNavLink>
+                ))}
+              </TabNav>
+            )
+          }
+          banner={bars}
+          sealed={sealed_whole}
+          meta={
+            !settings_given && (
+            <div class="contents">
+              <StatusStrip
+                status={is_new ? Publr.t("New") : status_label.value}
+                tone={is_new ? "neutral" : status.value === "published" ? "success" : "neutral"}
+                note={saved_text.value}
+              >
+                {changed.value && <Status tone="warning">{Publr.t("unpublished changes")}</Status>}
+              </StatusStrip>
+              <Button hierarchy="tertiary" size="sm" hidden={!save_error.value} onClick={retrySave}>{Publr.t("Retry save")}</Button>
+              {versions_open && (
+                <div class="ml-auto shrink-0" data-part="schedule">
+                  <Drawer>
+                    <DrawerTrigger asChild>
+                      <Button type="button" hierarchy="secondary" size="sm">
+                        <Icon name="calendar-check" size="sm" />
+                        <span>{version_entry === "" ? Publr.t("Live") : version_when}</span>
+                        {scheduled_count > 0 && (
+                          <span class="text-muted-foreground">{Publr.t("· {count} scheduled", { count: scheduled_count })}</span>
+                        )}
+                      </Button>
+                    </DrawerTrigger>
+                    <DrawerContent label={Publr.t("Schedule")} classes="sm:max-w-md">
+                      <DrawerHeader>
+                        <DrawerTitle>{Publr.t("Schedule")}</DrawerTitle>
+                      </DrawerHeader>
+                      <div class="flex flex-col gap-6 px-5 pt-5 pb-6" data-part="schedule-tree">
+                        {schedule}
+                        <Text as="p" variant="body-sm" tone="muted">
+                          {Publr.t("To schedule a change, edit what is live or a scheduled change, then choose Schedule… in the action menu. A field changed again goes on top of the change that has it.")}
+                        </Text>
+                      </div>
+                    </DrawerContent>
+                  </Drawer>
+                </div>
+              )}
+              {dimensions_given.length > 0 && (
+                <div class={versions_open ? "shrink-0" : "ml-auto shrink-0"} data-part="dimension-picker">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" hierarchy="secondary" size="sm">
+                        <span>{current_dimensions.value.map((dimension) => labelIn(dimension, current_chosen.value)).join(" / ")}</span>
+                        <Icon name="chevron-down" size="sm" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="right" classes="min-w-56">
+                      {dimensions_given.map((dimension) => (
+                        <DropdownMenu sub>
+                          <DropdownMenuSubTrigger>{dimension.label}</DropdownMenuSubTrigger>
+                          <DropdownMenuContent align="sub" classes="min-w-48">
+                            {dimension.values.map((value) => (
+                              <DropdownMenuItem data-dimension={dimension.name} data-code={value.code} onClick={onDimension}>{value.label}</DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )}
+            </div>
+            )
+          }
+          notice={
+            request_by !== "" || version_entry !== "" ? (
+              <div class="flex flex-col gap-3">
+              {version_entry !== "" && (
+                <div class="flex flex-col gap-3" data-part="version">
+                  <Callout
+                    tone={version_failed ? "error" : "info"}
+                    title={Publr.t("{what} · {when}", { what: version_label, when: version_when })}
+                  >
+                    <div class="flex flex-col items-start gap-3">
+                      <Text as="p" variant="body-sm">
+                        {version_failed
+                          ? Publr.t("Failed: {why}", { why: version_note })
+                          : version_move
+                            ? Publr.t("The record as it will be just before. It runs then as the person who scheduled it.")
+                            : Publr.t("The record as it will read then. Edits here wait on top of this change: schedule them (Schedule… in the action menu) or save them into it. Live stays as it is.")}
+                      </Text>
+                      <div class="flex flex-wrap items-center gap-2">
+                        {!version_failed && (
+                          <Dialog>
+                            <DialogTrigger asChild>
+                              <Button type="button" size="sm" hierarchy="secondary">{Publr.t("Change time")}</Button>
+                            </DialogTrigger>
+                            <DialogContent>
+                              <DialogTitle>{Publr.t("Change time")}</DialogTitle>
+                              <form method="post" action={action_route} class="mt-5 flex flex-col gap-4">
+                                <input type="hidden" name="csrf" value={csrf_given} />
+                                <input type="hidden" name="expected_version" value={current_version.value} />
+                                <input type="hidden" name="do" value="move" />
+                                <Field>
+                                  <FieldLabel htmlFor="version-move">{Publr.t("When ({zone})", { zone: time_zone })}</FieldLabel>
+                                  <Input id="version-move" name="at" type="datetime-local" value={version_at} required />
+                                </Field>
+                                <div class="flex justify-end gap-2">
+                                  <DialogClose asChild>
+                                    <Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button>
+                                  </DialogClose>
+                                  <Button type="submit">{Publr.t("Save")}</Button>
+                                </div>
+                              </form>
+                            </DialogContent>
+                          </Dialog>
+                        )}
+                        {compare && (
+                          <Dialog>
+                            <DialogTrigger asChild>
+                              <Button type="button" size="sm" hierarchy="secondary">{Publr.t("Compare with base")}</Button>
+                            </DialogTrigger>
+                            <DialogContent size="full">
+                              <div class="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+                                <div class="flex flex-col gap-1">
+                                  <DialogTitle>{Publr.t("Compare with base")}</DialogTitle>
+                                  <DialogDescription>
+                                    {Publr.t("{what} · {when}, beside what it builds on.", { what: version_label, when: version_when })}
+                                  </DialogDescription>
+                                </div>
+                                <div class="flex shrink-0 items-center gap-2">
+                                  {compare_combinations.length > 1 && (
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button type="button" hierarchy="secondary">
+                                          <span>{compare_label.value}</span>
+                                          <Icon name="chevron-down" size="sm" />
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="right" classes="min-w-48">
+                                        {compare_combinations.map((combination) => (
+                                          <DropdownMenuItem data-combination={combination.key} data-label={combination.label} onClick={onCompareCombination}>
+                                            {combination.label}
+                                          </DropdownMenuItem>
+                                        ))}
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  )}
+                                  {compare_combinations.length === 1 && (
+                                    <Text as="span" variant="body-sm" tone="muted">{compare_label_given}</Text>
+                                  )}
+                                  <DialogClose asChild>
+                                    <Button type="button" hierarchy="secondary">{Publr.t("Close")}</Button>
+                                  </DialogClose>
+                                </div>
+                              </div>
+                              <div class="min-h-0 flex-1 overflow-y-auto">{compare}</div>
+                            </DialogContent>
+                          </Dialog>
+                        )}
+                        <Button href={live_href} size="sm" hierarchy="tertiary">{Publr.t("Back to live")}</Button>
+                      </div>
+                    </div>
+                  </Callout>
+                </div>
+              )}
+              {request_by !== "" && (
+              <div class="flex flex-col gap-3" data-part="request">
+                <Callout
+                  tone="info"
+                  title={Publr.t("{who} asked for “{transition}”", { who: request_by, transition: request_label })}
+                >
+                  {request_may_approve
+                    ? Publr.t("Approve it to make it now, or decline it.")
+                    : Publr.t("It waits for someone who may publish.")}
+                </Callout>
+                <div class="flex flex-wrap items-center gap-2">
+                  {request_may_approve && (
+                    <form method="post" action={action_route}>
+                      <input type="hidden" name="csrf" value={csrf_given} />
+                      <input type="hidden" name="expected_version" value={current_version.value} />
+                      <input type="hidden" name="transition" value={request_transition} />
+                      <Button type="submit" size="sm" hierarchy="primary">{Publr.t("Approve")}</Button>
+                    </form>
+                  )}
+                  {request_decline_label !== "" && (
+                    <form method="post" action={action_route}>
+                      <input type="hidden" name="csrf" value={csrf_given} />
+                      <input type="hidden" name="expected_version" value={current_version.value} />
+                      <input type="hidden" name="do" value="decline" />
+                      <Button type="submit" size="sm" hierarchy="secondary">{request_decline_label}</Button>
+                    </form>
+                  )}
+                </div>
+              </div>
+              )}
+              </div>
+            ) : undefined
+          }
+          problems={problems_given}
+          problems_title={problems_title !== "" ? problems_title : Publr.t("The record was not saved.")}
+          side={
+            !settings_given && <RecordActions
+              in_drawer={in_drawer_given}
+              is_new={is_new}
+              action_route={action_route}
+              csrf={csrf_given}
+              expected_version={expected_version}
+              id={id_given}
+              versions_href={versions_href}
+              access_href={access_href}
+              access_summary={access_summary}
+              preview_href={preview_href}
+              aside={aside}
+              impact={impact}
+              live={live}
+              has_live={has_live}
+              stacked={stacked}
+              may_schedule={may_schedule}
+              schedule_options={schedule_options}
+              schedule_base={version_entry}
+  
+              time_zone={time_zone}
+            />
+          }
         >
-          <input type="hidden" name="csrf" value={csrf} />
-          {is_new && <input type="hidden" name="type" value={type} />}
-          {!is_new && <input type="hidden" name="expected_version" value={state.version} />}
-          {state.values_near && (
-            <div data-part="values-limit">
-              {state.values_over ? (
-                <Callout tone="error" title={state.values_text}>
-                  {Publr.t("This entry holds more values than an entry may, so it cannot be saved. Remove some, or move a part into an entry of its own.")}
-                </Callout>
-              ) : (
-                <Callout tone="warning" title={state.values_text}>
-                  {Publr.t("An entry holds at most {max} values. Past that, it cannot be saved.", {
-                    max: state.values_max.toLocaleString(),
-                  })}
-                </Callout>
-              )}
-            </div>
-          )}
-          {fields}
-          {settings && (
-            <div class="flex items-center gap-3" data-part="settings-save">
-              <Button type="button" disabled={state.busy} onClick={saveNow}>{Publr.t("Save")}</Button>
-              {state.edit_revision > 0 && (
-                <Text as="span" variant="body-sm" tone="muted">{state.saved_text}</Text>
-              )}
-            </div>
-          )}
-        </form>
-      </FormBody>
-    </div>
+          <form
+            id="record"
+            method="post"
+            action={submit_url.value}
+            class="flex flex-col gap-7"
+            data-group-position={group_position}
+            data-part="record-form"
+            data-type={type_given}
+            ref={form_ref}
+            inert={submitting.value || version_move}
+          >
+            <input type="hidden" name="csrf" value={csrf_given} />
+            {is_new && <input type="hidden" name="type" value={type_given} />}
+            {!is_new && <input type="hidden" name="expected_version" value={current_version.value} />}
+            {values_near.value && (
+              <div data-part="values-limit">
+                {values_over.value ? (
+                  <Callout tone="error" title={values_text.value}>
+                    {Publr.t("This entry holds more values than an entry may, so it cannot be saved. Remove some, or move a part into an entry of its own.")}
+                  </Callout>
+                ) : (
+                  <Callout tone="warning" title={values_text.value}>
+                    {Publr.t("An entry holds at most {max} values. Past that, it cannot be saved.", {
+                      max: values_max.value.toLocaleString(),
+                    })}
+                  </Callout>
+                )}
+              </div>
+            )}
+            {fields}
+            {settings_given && (
+              <div class="flex items-center gap-3" data-part="settings-save">
+                <Button type="button" disabled={busy.value} onClick={saveNow}>{Publr.t("Save")}</Button>
+                {edit_revision.value > 0 && (
+                  <Text as="span" variant="body-sm" tone="muted">{saved_text.value}</Text>
+                )}
+              </div>
+            )}
+          </form>
+        </FormBody>
+      </div>
+    </RecordEditorContext>
   );
 }

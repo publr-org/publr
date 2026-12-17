@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { state, onSubmit, cancel_destroy, onPreview } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { Callout } from "@publr/ui/Callout.ptsx";
 import { EditorAside } from "../EditorAside.ptsx";
 import { EditorAsideSection } from "../EditorAsideSection.ptsx";
@@ -79,6 +79,7 @@ export function RecordActions({
   live,
   has_live = false,
 }: RecordActionsProps) {
+  const { actions, destroy_armed, has_destructive, has_primary, submitting, current_title, current_version, onSubmit, cancel_destroy, onPreview } = RecordEditorContext.use();
   const schedules = may_schedule && schedule_options.length > 0;
   return (
     <EditorAside in_drawer={in_drawer} stacked={stacked}>
@@ -86,17 +87,17 @@ export function RecordActions({
         <EditorAsideSection>
           <Dialog classes="flex w-full flex-col gap-3">
           <DropdownMenu>
-            {!state.has_primary && (
+            {!has_primary.value && (
               <DropdownMenuTrigger asChild>
-                <Button type="button" hierarchy="secondary" classes="w-full" disabled={state.submitting}>
+                <Button type="button" hierarchy="secondary" classes="w-full" disabled={submitting.value}>
                   {Publr.t("Actions")}
                   <Icon name="chevron-down" size="sm" />
                 </Button>
               </DropdownMenuTrigger>
             )}
-            {state.has_primary && (
+            {has_primary.value && (
             <SplitButton classes="w-full">
-              {state.actions.map(
+              {actions.value.map(
                 (item) =>
                   item.primary && (
                     <form
@@ -106,31 +107,31 @@ export function RecordActions({
                       class="flex min-w-0 flex-1"
                     >
                       <input type="hidden" name="csrf" value={csrf} />
-                      <input type="hidden" name="expected_version" value={state.version} />
+                      <input type="hidden" name="expected_version" value={current_version.value} />
                       <input type="hidden" name={item.name} value={item.value} />
-                      <Button type="submit" attach="start" classes="w-full" disabled={state.submitting}>
+                      <Button type="submit" attach="start" classes="w-full" disabled={submitting.value}>
                         {item.label}
                       </Button>
                     </form>
                   ),
               )}
               <DropdownMenuTrigger asChild>
-                <Button type="button" attach="end" label={Publr.t("More actions")} title={Publr.t("More actions")} disabled={state.submitting}>
+                <Button type="button" attach="end" label={Publr.t("More actions")} title={Publr.t("More actions")} disabled={submitting.value}>
                   <Icon name="chevron-down" size="sm" />
                 </Button>
               </DropdownMenuTrigger>
             </SplitButton>
             )}
             <DropdownMenuContent align="right">
-              {state.actions.map(
+              {actions.value.map(
                 (item) =>
                   !item.primary &&
                   !item.destructive && (
                     <form method="post" action={action_route} onSubmit={onSubmit}>
                       <input type="hidden" name="csrf" value={csrf} />
-                      <input type="hidden" name="expected_version" value={state.version} />
+                      <input type="hidden" name="expected_version" value={current_version.value} />
                       <input type="hidden" name={item.name} value={item.value} />
-                      <DropdownMenuItem type="submit" disabled={state.submitting}>{item.label}</DropdownMenuItem>
+                      <DropdownMenuItem type="submit" disabled={submitting.value}>{item.label}</DropdownMenuItem>
                     </form>
                   ),
               )}
@@ -139,15 +140,15 @@ export function RecordActions({
                   <DropdownMenuItem>{Publr.t("Schedule…")}</DropdownMenuItem>
                 </DialogTrigger>
               )}
-              {state.has_destructive && <DropdownMenuSeparator />}
-              {state.actions.map(
+              {has_destructive.value && <DropdownMenuSeparator />}
+              {actions.value.map(
                 (item) =>
                   item.destructive && (
                     <form method="post" action={action_route} onSubmit={onSubmit}>
                       <input type="hidden" name="csrf" value={csrf} />
-                      <input type="hidden" name="expected_version" value={state.version} />
+                      <input type="hidden" name="expected_version" value={current_version.value} />
                       <input type="hidden" name={item.name} value={item.value} />
-                      <DropdownMenuItem type="submit" variant="destructive" disabled={state.submitting}>
+                      <DropdownMenuItem type="submit" variant="destructive" disabled={submitting.value}>
                         {item.label}
                       </DropdownMenuItem>
                     </form>
@@ -155,17 +156,17 @@ export function RecordActions({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          {state.destroy_armed && (
-            <Callout tone="error" title={Publr.t("Destroy “{title}” for good?", { title: state.title })}>
+          {destroy_armed.value && (
+            <Callout tone="error" title={Publr.t("Destroy “{title}” for good?", { title: current_title.value })}>
               <div class="flex flex-col gap-3">
                 <Text as="p" variant="body-sm">
                   {Publr.t("It goes with its changes and versions, and can never be restored.")}
                 </Text>
                 <form method="post" action={action_route} onSubmit={onSubmit} data-confirmed="true" class="flex gap-2">
                   <input type="hidden" name="csrf" value={csrf} />
-                  <input type="hidden" name="expected_version" value={state.version} />
+                  <input type="hidden" name="expected_version" value={current_version.value} />
                   <input type="hidden" name="transition" value="destroy" />
-                  <Button type="submit" size="sm" intent="destructive" disabled={state.submitting}>
+                  <Button type="submit" size="sm" intent="destructive" disabled={submitting.value}>
                     {Publr.t("Destroy for good")}
                   </Button>
                   <Button type="button" size="sm" hierarchy="secondary" onClick={cancel_destroy}>
@@ -184,7 +185,7 @@ export function RecordActions({
               {schedules && (
                 <form method="post" action={action_route} class="mt-5 flex flex-col gap-4">
                   <input type="hidden" name="csrf" value={csrf} />
-                  <input type="hidden" name="expected_version" value={state.version} />
+                  <input type="hidden" name="expected_version" value={current_version.value} />
                   <input type="hidden" name="do" value="schedule" />
                   <input type="hidden" name="base" value={schedule_base} />
                   <Field>

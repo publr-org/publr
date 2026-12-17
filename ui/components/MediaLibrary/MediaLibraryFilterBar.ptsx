@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { follow, searched, sized, state, toggle_column, toggle_details } from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { DropdownMenu } from "@publr/ui/Dropdown.ptsx";
 import { DropdownMenuCheckboxItem } from "@publr/ui/DropdownMenuCheckboxItem.ptsx";
@@ -27,9 +27,10 @@ export type MediaLibraryFilterBarProps = {
  * last action did, Filter's menu of filters to add, the plugins' columns shown and the
  * view. */
 export function MediaLibraryFilterBar({ children }: MediaLibraryFilterBarProps) {
+  const { add_filters, columns, details, hidden, current_note, current_pills, search, current_size, follow, searched, sized, toggle_column, toggle_details } = MediaLibraryContext.use();
   return (
     <FilterBar classes="px-5">
-      {state.pills.map((pill) => (
+      {current_pills.value.map((pill) => (
         <FilterPill key={pill.id} id={`filter-${pill.id}`}>
           <FilterPillLabel>{pill.label}</FilterPillLabel>
           <FilterPillOperator fixed>{Publr.t("is")}</FilterPillOperator>
@@ -57,11 +58,11 @@ export function MediaLibraryFilterBar({ children }: MediaLibraryFilterBarProps) 
         </FilterPill>
       ))}
       <div class="flex min-w-40 flex-1 items-stretch">
-        <Input type="search" name="search" inset size="sm" aria-label={Publr.t("Search files")} value={state.search}
+        <Input type="search" name="search" inset size="sm" aria-label={Publr.t("Search files")} value={search.value}
           placeholder={Publr.t("Type to search")} onInput={searched} classes="px-0" />
       </div>
-      {state.note !== "" && (
-        <Text as="span" variant="body-sm" tone="muted" classes="self-center whitespace-nowrap" data-part="media-note">{state.note}</Text>
+      {current_note.value !== "" && (
+        <Text as="span" variant="body-sm" tone="muted" classes="self-center whitespace-nowrap" data-part="media-note">{current_note.value}</Text>
       )}
       <div class="flex items-center" data-part="filter-bar-adder">
       <DropdownMenu classes="flex items-center">
@@ -72,7 +73,7 @@ export function MediaLibraryFilterBar({ children }: MediaLibraryFilterBarProps) 
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="right">
-          {state.add_filters.map((item) => (
+          {add_filters.value.map((item) => (
             <span key={item.label} class="contents">
               {item.added ? (
                 <DropdownMenuItem disabled>{item.label}</DropdownMenuItem>
@@ -84,7 +85,7 @@ export function MediaLibraryFilterBar({ children }: MediaLibraryFilterBarProps) 
         </DropdownMenuContent>
       </DropdownMenu>
       </div>
-      {state.columns.length > 0 && (
+      {columns.value.length > 0 && (
         <DropdownMenu classes="flex items-center">
           <DropdownMenuTrigger asChild>
             <Button type="button" hierarchy="tertiary" size="sm">
@@ -93,8 +94,8 @@ export function MediaLibraryFilterBar({ children }: MediaLibraryFilterBarProps) 
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="right" classes="min-w-48">
-            {state.columns.map((column) => (
-              <DropdownMenuCheckboxItem key={column.field} checked={!state.hidden.includes(column.field)} data-field={column.field} onClick={toggle_column}>
+            {columns.value.map((column) => (
+              <DropdownMenuCheckboxItem key={column.field} checked={!hidden.value.includes(column.field)} data-field={column.field} onClick={toggle_column}>
                 {column.label}
               </DropdownMenuCheckboxItem>
             ))}
@@ -109,17 +110,17 @@ export function MediaLibraryFilterBar({ children }: MediaLibraryFilterBarProps) 
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="right" classes="min-w-56">
-          <DropdownMenuCheckboxItem checked={state.details} onClick={toggle_details}>
+          <DropdownMenuCheckboxItem checked={details.value} onClick={toggle_details}>
             {Publr.t("Always show details")}
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem checked={state.size === "sm"} data-size="sm" onClick={sized}>
+          <DropdownMenuCheckboxItem checked={current_size.value === "sm"} data-size="sm" onClick={sized}>
             {Publr.t("Small tiles")}
           </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem checked={state.size === "md"} data-size="md" onClick={sized}>
+          <DropdownMenuCheckboxItem checked={current_size.value === "md"} data-size="md" onClick={sized}>
             {Publr.t("Medium tiles")}
           </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem checked={state.size === "lg"} data-size="lg" onClick={sized}>
+          <DropdownMenuCheckboxItem checked={current_size.value === "lg"} data-size="lg" onClick={sized}>
             {Publr.t("Large tiles")}
           </DropdownMenuCheckboxItem>
         </DropdownMenuContent>

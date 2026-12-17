@@ -3,7 +3,7 @@ import { Button } from "@publr/ui/Button.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 import { RecordCell } from "./RecordCell.ptsx";
-import { onOpen, state } from "../RecordEditor.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 
 export type RecordGroupProps = {
   name: string;
@@ -82,9 +82,10 @@ export function RecordGroup({
   value_json,
   parts,
 }: RecordGroupProps) {
+  const { groups_refused, open_failed, opened, opening, part_problems, onOpen } = RecordEditorContext.use();
   return (
     <details class="group/disclosure rounded-xl border border-border"
-      open={!collapsed || closed || !!state.groups_refused[name]}>
+      open={!collapsed || closed || !!groups_refused.value[name]}>
       <summary class="flex cursor-pointer list-none items-center gap-2 px-5 py-3 [&::-webkit-details-marker]:hidden">
             <Icon name="chevron-right" size="sm" classes="shrink-0 text-muted-foreground transition-transform group-open/disclosure:rotate-90" />
         <Text as="span" variant="heading-xs">
@@ -98,13 +99,13 @@ export function RecordGroup({
         )}
       </summary>
       {/* Not posted once opened: its parts post their values then. */}
-      {closed && <input type="hidden" name={name} value={value_json} disabled={!!state.opened[name]} />}
+      {closed && <input type="hidden" name={name} value={value_json} disabled={!!opened.value[name]} />}
       {closed ? (
         <div class="flex flex-col gap-5 border-t border-border px-5 py-4">
-          {state.opened[name] ? (
+          {opened.value[name] ? (
             <div class="contents">
               <input type="hidden" name="open" value={name} />
-              {state.opened[name].map((cell) => (
+              {opened.value[name].map((cell) => (
                 <RecordCell
                   name={cell.name}
                   conditions={cell.conditions}
@@ -140,7 +141,7 @@ export function RecordGroup({
                   accept={cell.accept}
                   can_upload={cell.can_upload}
                   options={cell.cell_options}
-                  error={state.part_problems[cell.name] ?? ""}
+                  error={part_problems.value[cell.name] ?? ""}
                 />
               ))}
             </div>
@@ -152,11 +153,11 @@ export function RecordGroup({
                 value={name}
                 hierarchy="secondary"
                 size="sm"
-                disabled={state.opening === name}
+                disabled={opening.value === name}
               >
                 {Publr.t("Show fields")}
               </Button>
-              {state.open_failed === name && (
+              {open_failed.value === name && (
                 <Text as="p" variant="body-sm" tone="error">
                   {Publr.t("Could not open these fields. Try again.")}
                 </Text>
@@ -203,7 +204,7 @@ export function RecordGroup({
             accept={child.accept}
             can_upload={child.can_upload}
             options={child.part_options}
-            error={state.part_problems[child.name] ?? ""}
+            error={part_problems.value[child.name] ?? ""}
           />
         ))}
       </div>

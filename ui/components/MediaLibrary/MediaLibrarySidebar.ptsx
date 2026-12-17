@@ -1,20 +1,5 @@
 import { Publr } from "publr-jsx";
-import {
-  chose_delete,
-  chose_inside,
-  chose_move,
-  chose_rename,
-  dated,
-  folder_deleted,
-  folder_made,
-  folder_moved,
-  folder_renamed,
-  follow,
-  server_checked,
-  server_taken,
-  state,
-  tag_made,
-} from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Dialog } from "@publr/ui/Dialog.ptsx";
 import { DialogClose } from "@publr/ui/DialogClose.ptsx";
@@ -44,12 +29,13 @@ import { Text } from "@publr/ui/Text.ptsx";
  * narrows to files carrying them all), the upload month, and the media folder on the
  * server. Folders, tags and the server's folder are the library's own. */
 export function MediaLibrarySidebar() {
+  const { all, all_href, file_types, filed, current_folder, folder_action, folders, months, on_server, server_busy, server_new, server_note, server_skipped, tag_list, unreviewed, unreviewed_href, unreviewed_shown, unsorted, unsorted_href, current_year, current_years, chose_delete, chose_inside, chose_move, chose_rename, dated, folder_deleted, folder_made, folder_moved, folder_renamed, follow, server_checked, server_taken, tag_made } = MediaLibraryContext.use();
   return (
     <div class="contents">
       <div class="flex flex-col">
         <div class="flex items-end justify-between pr-1">
-          <SidebarNavEyebrow>{state.filed ? Publr.t("Folders") : Publr.t("Files")}</SidebarNavEyebrow>
-          {state.filed && (
+          <SidebarNavEyebrow>{filed.value ? Publr.t("Folders") : Publr.t("Files")}</SidebarNavEyebrow>
+          {filed.value && (
             <Dialog>
               <DialogTrigger asChild>
                 <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("New folder")} title={Publr.t("New folder")}>
@@ -71,31 +57,31 @@ export function MediaLibrarySidebar() {
         </div>
         <FolderNav label={Publr.t("Folders")}>
           <FolderNavItem>
-            <FolderNavItemLink href={state.all_href} current={state.folder === "" && state.filed} onClick={follow}>
+            <FolderNavItemLink href={all_href.value} current={current_folder.value === "" && filed.value} onClick={follow}>
               <Icon name="grid" size="sm" />
               <Text as="span" variant="nav" classes="min-w-0 flex-1 truncate">{Publr.t("All files")}</Text>
             </FolderNavItemLink>
-            <FolderNavItemCount persistent>{`${state.all}`}</FolderNavItemCount>
+            <FolderNavItemCount persistent>{`${all.value}`}</FolderNavItemCount>
           </FolderNavItem>
-          {state.filed && (
+          {filed.value && (
             <FolderNavItem>
-              <FolderNavItemLink href={state.unsorted_href} current={state.folder === "unsorted"} onClick={follow}>
+              <FolderNavItemLink href={unsorted_href.value} current={current_folder.value === "unsorted"} onClick={follow}>
                 <Icon name="file" size="sm" />
                 <Text as="span" variant="nav" classes="min-w-0 flex-1 truncate">{Publr.t("Unsorted")}</Text>
               </FolderNavItemLink>
-              <FolderNavItemCount persistent>{`${state.unsorted}`}</FolderNavItemCount>
+              <FolderNavItemCount persistent>{`${unsorted.value}`}</FolderNavItemCount>
             </FolderNavItem>
           )}
-          {state.unreviewed_shown && (
+          {unreviewed_shown.value && (
             <FolderNavItem>
-              <FolderNavItemLink href={state.unreviewed_href} current={state.folder === "unreviewed"} onClick={follow}>
+              <FolderNavItemLink href={unreviewed_href.value} current={current_folder.value === "unreviewed"} onClick={follow}>
                 <Icon name="search" size="sm" />
                 <Text as="span" variant="nav" classes="min-w-0 flex-1 truncate">{Publr.t("Unreviewed")}</Text>
               </FolderNavItemLink>
-              <FolderNavItemCount persistent>{`${state.unreviewed}`}</FolderNavItemCount>
+              <FolderNavItemCount persistent>{`${unreviewed.value}`}</FolderNavItemCount>
             </FolderNavItem>
           )}
-          {state.folders.map((entry) => (
+          {folders.value.map((entry) => (
             <FolderNavItem level={entry.level} key={entry.id}>
               <FolderNavItemLink href={entry.href} current={entry.current} onClick={follow}>
                 <Icon name="folder" size="sm" />
@@ -141,7 +127,7 @@ export function MediaLibrarySidebar() {
                     </DropdownMenuContent>
                   </DropdownMenu>
                   <DialogContent>
-                    {state.folder_action === "inside" && (
+                    {folder_action.value === "inside" && (
                       <div class="contents">
                         <DialogTitle>{Publr.t("New folder in {name}", { name: entry.name })}</DialogTitle>
                         <form class="mt-4 flex flex-col gap-4" data-parent={entry.id} onSubmit={folder_made}>
@@ -153,7 +139,7 @@ export function MediaLibrarySidebar() {
                         </form>
                       </div>
                     )}
-                    {state.folder_action === "rename" && (
+                    {folder_action.value === "rename" && (
                       <div class="contents">
                         <DialogTitle>{Publr.t("Rename {name}", { name: entry.name })}</DialogTitle>
                         <form class="mt-4 flex flex-col gap-4" data-folder={entry.id} onSubmit={folder_renamed}>
@@ -165,14 +151,14 @@ export function MediaLibrarySidebar() {
                         </form>
                       </div>
                     )}
-                    {state.folder_action === "move" && (
+                    {folder_action.value === "move" && (
                       <div class="contents">
                         <DialogTitle>{Publr.t("Move {name}", { name: entry.name })}</DialogTitle>
                         <DialogDescription>{Publr.t("Not into itself or a folder inside it.")}</DialogDescription>
                         <form class="mt-4 flex flex-col gap-4" data-folder={entry.id} onSubmit={folder_moved}>
                           <NativeSelect name="parent" label={Publr.t("Into")}>
                             <option value="">{Publr.t("The top level")}</option>
-                            {state.folders.map((home) => (
+                            {folders.value.map((home) => (
                               <option value={home.id} selected={home.id === entry.parent}>{home.label}</option>
                             ))}
                           </NativeSelect>
@@ -183,7 +169,7 @@ export function MediaLibrarySidebar() {
                         </form>
                       </div>
                     )}
-                    {state.folder_action === "delete" && (
+                    {folder_action.value === "delete" && (
                       <div class="contents">
                         <DialogTitle>{Publr.t("Delete {name}?", { name: entry.name })}</DialogTitle>
                         <DialogDescription>
@@ -202,11 +188,11 @@ export function MediaLibrarySidebar() {
           ))}
         </FolderNav>
       </div>
-      {state.file_types.length > 0 && (
+      {file_types.value.length > 0 && (
         <div class="flex flex-col">
           <SidebarNavEyebrow>{Publr.t("Plugins' files")}</SidebarNavEyebrow>
           <FolderNav label={Publr.t("Plugins' files")}>
-            {state.file_types.map((entry) => (
+            {file_types.value.map((entry) => (
               <FolderNavItem key={entry.href}>
                 <FolderNavItemLink href={entry.href} current={entry.current}>
                   <Icon name="lock" size="sm" />
@@ -218,11 +204,11 @@ export function MediaLibrarySidebar() {
           </FolderNav>
         </div>
       )}
-      {state.filed && (
+      {filed.value && (
         <div class="flex flex-col gap-2">
           <SidebarNavEyebrow classes="-mb-2">{Publr.t("Tags")}</SidebarNavEyebrow>
           <div class="flex flex-wrap gap-1.5 px-2.5">
-            {state.tag_list.map((tag) => (
+            {tag_list.value.map((tag) => (
               tag.enabled ? (
                 <FilterChip href={tag.href} onClick={follow} count={`${tag.count}`} selected={tag.selected}>
                   {tag.name}
@@ -244,32 +230,32 @@ export function MediaLibrarySidebar() {
         <SidebarNavEyebrow classes="-mb-2">{Publr.t("Uploaded")}</SidebarNavEyebrow>
         <div class="flex flex-col gap-2 px-2.5">
           <NativeSelect name="year" label={Publr.t("Year")} size="sm" onChange={dated} classes="flex-1">
-            {state.years.map((option) => (
+            {current_years.value.map((option) => (
               <option value={option.value} selected={option.selected}>{option.label}</option>
             ))}
           </NativeSelect>
-          <NativeSelect name="month" label={Publr.t("Month")} size="sm" onChange={dated} disabled={state.year === 0} classes="flex-1">
-            {state.months.map((option) => (
+          <NativeSelect name="month" label={Publr.t("Month")} size="sm" onChange={dated} disabled={current_year.value === 0} classes="flex-1">
+            {months.value.map((option) => (
               <option value={option.value} selected={option.selected}>{option.label}</option>
             ))}
           </NativeSelect>
         </div>
       </div>
-      {state.filed && state.on_server && (
+      {filed.value && on_server.value && (
         <div class="flex flex-col gap-2" data-part="media-server">
           <SidebarNavEyebrow classes="-mb-2">{Publr.t("On the server")}</SidebarNavEyebrow>
-          <Text as="p" variant="body-sm" tone="muted" classes="px-2.5">{state.server_note}</Text>
-          {state.server_skipped.map((line) => (
+          <Text as="p" variant="body-sm" tone="muted" classes="px-2.5">{server_note.value}</Text>
+          {server_skipped.value.map((line) => (
             <Text as="p" variant="body-xs" tone="muted" classes="break-all px-2.5">{line}</Text>
           ))}
           <div class="flex gap-2 px-2.5">
-            <Button type="button" hierarchy="secondary" size="sm" disabled={state.server_busy} onClick={server_checked}>
+            <Button type="button" hierarchy="secondary" size="sm" disabled={server_busy.value} onClick={server_checked}>
               <Icon name="sync" size="sm" />
               <span>{Publr.t("Check")}</span>
             </Button>
-            {state.server_new > 0 && (
-              <Button type="button" size="sm" disabled={state.server_busy} onClick={server_taken}>
-                {Publr.t("Add {count}", { count: state.server_new })}
+            {server_new.value > 0 && (
+              <Button type="button" size="sm" disabled={server_busy.value} onClick={server_taken}>
+                {Publr.t("Add {count}", { count: server_new.value })}
               </Button>
             )}
           </div>

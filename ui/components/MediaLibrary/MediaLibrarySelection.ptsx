@@ -1,5 +1,5 @@
 import { Publr } from "publr-jsx";
-import { clear_selection, delete_selected, destroy_selected, move_selected, select_all, select_page, state, tag_ref, tagged } from "./MediaLibrary.ptsx";
+import { MediaLibraryContext } from "./MediaLibrary.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { Dialog } from "@publr/ui/Dialog.ptsx";
 import { DialogClose } from "@publr/ui/DialogClose.ptsx";
@@ -18,57 +18,58 @@ import { Text } from "@publr/ui/Text.ptsx";
 /** A media library's bar for the files ticked, while any are: how many, the page or none,
  * and what to do with them (tag and move for the library's own, delete for any). */
 export function MediaLibrarySelection() {
+  const { all_selected, busy, filed, folders, more_to_select, selected_count, total, clear_selection, delete_selected, destroy_selected, move_selected, select_all, select_page, tag_ref, tagged } = MediaLibraryContext.use();
   return (
     <div class="contents">
-      {state.selected_count > 0 && (
+      {selected_count.value > 0 && (
         <div class="sticky top-[var(--sheet-top,3.5rem)] z-20 flex flex-wrap items-center gap-2 border-b border-border bg-card px-5 py-2" data-part="media-bulk">
-          <Text as="span" variant="heading-xs">{state.all_selected ? Publr.tn("All {count} selected", "All {count} selected", state.selected_count) : Publr.tn("{count} selected", "{count} selected", state.selected_count)}</Text>
-          {state.more_to_select && (
-            <Button type="button" hierarchy="tertiary" size="sm" onClick={select_all}>{Publr.tn("Select all {count}", "Select all {count}", state.total)}</Button>
+          <Text as="span" variant="heading-xs">{all_selected.value ? Publr.tn("All {count} selected", "All {count} selected", selected_count.value) : Publr.tn("{count} selected", "{count} selected", selected_count.value)}</Text>
+          {more_to_select.value && (
+            <Button type="button" hierarchy="tertiary" size="sm" onClick={select_all}>{Publr.tn("Select all {count}", "Select all {count}", total.value)}</Button>
           )}
-          {!state.more_to_select && !state.all_selected && (
+          {!more_to_select.value && !all_selected.value && (
             <Button type="button" hierarchy="tertiary" size="sm" onClick={select_page}>{Publr.t("Select page")}</Button>
           )}
           <Button type="button" hierarchy="tertiary" size="sm" onClick={clear_selection}>{Publr.t("Clear")}</Button>
           <div class="ml-auto flex items-center gap-2">
-            {state.filed && (
+            {filed.value && (
               <form class="flex items-center gap-1" onSubmit={tagged}>
                 <Input name="tag" size="sm" placeholder={Publr.t("Tag")} classes="w-32" ref={tag_ref} />
-                <Button type="submit" hierarchy="secondary" size="sm" disabled={state.busy}>
+                <Button type="submit" hierarchy="secondary" size="sm" disabled={busy.value}>
                   <Icon name="tag" size="sm" />
                   <span>{Publr.t("Tag")}</span>
                 </Button>
               </form>
             )}
-            {state.filed && (
+            {filed.value && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" hierarchy="secondary" size="sm" disabled={state.busy}>
+                  <Button type="button" hierarchy="secondary" size="sm" disabled={busy.value}>
                     <Icon name="folder" size="sm" />
                     <span>{Publr.t("Move to")}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="right" classes="max-h-80 min-w-56 overflow-y-auto">
                   <DropdownMenuItem data-folder="" onClick={move_selected}>{Publr.t("Unsorted")}</DropdownMenuItem>
-                  {state.folders.map((target) => (
+                  {folders.value.map((target) => (
                     <DropdownMenuItem data-folder={target.id} onClick={move_selected}>{target.label}</DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            <Button type="button" hierarchy="secondary" size="sm" disabled={state.busy} onClick={delete_selected}>
+            <Button type="button" hierarchy="secondary" size="sm" disabled={busy.value} onClick={delete_selected}>
               <Icon name="trash" size="sm" />
               <span>{Publr.t("Move to trash")}</span>
             </Button>
             <Dialog>
               <DialogTrigger asChild>
-                <Button type="button" hierarchy="secondary" intent="destructive" size="sm" disabled={state.busy}>
+                <Button type="button" hierarchy="secondary" intent="destructive" size="sm" disabled={busy.value}>
                   <Icon name="trash" size="sm" />
                   <span>{Publr.t("Delete permanently")}</span>
                 </Button>
               </DialogTrigger>
               <DialogContent>
-                <DialogTitle>{Publr.tn("Delete {count} file permanently?", "Delete {count} files permanently?", state.selected_count)}</DialogTitle>
+                <DialogTitle>{Publr.tn("Delete {count} file permanently?", "Delete {count} files permanently?", selected_count.value)}</DialogTitle>
                 <DialogDescription>{Publr.t("They are not kept in the trash and can never be restored. The space they take is freed.")}</DialogDescription>
                 <form class="mt-4 flex justify-end gap-2" onSubmit={destroy_selected}>
                   <DialogClose asChild><Button type="button" hierarchy="secondary">{Publr.t("Cancel")}</Button></DialogClose>
