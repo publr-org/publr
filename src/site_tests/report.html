@@ -131,8 +131,10 @@
     else {
       // A copy that did not open ran nothing: its problems say why.
       const ran = copy.plugins_checked + copy.pages_checked > 0;
+      const plugins = copy.plugins_checked === 1 ? "1 plugin" : `${copy.plugins_checked} plugins`;
+      const pages = copy.pages_checked === 1 ? "1 page or island" : `${copy.pages_checked} pages and islands`;
       const opened = [
-        ...(ran ? [{ words: `Opened by Publr ${checks.publr}: ${copy.plugins_checked} plugins ran, ${copy.pages_checked} pages and islands drawn`, status: "passed" }] : []),
+        ...(ran ? [{ words: `Opened by Publr ${checks.publr}: ${plugins} ran, ${pages} drawn`, status: "passed" }] : []),
         ...copy.plugins.map((one) => ({ words: `${one.name} moves from ${one.from} to ${one.to}`, status: "changed", why: one.asks.length ? `It asks, and waits for you: ${one.asks.join(", ")}` : undefined, note: true })),
         ...findings(copy),
       ];
