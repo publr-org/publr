@@ -269,6 +269,11 @@ const exercised = [_]Part{
         .where = "sampler's log page, drawn by sampler page",
     },
     .{
+        .name = "onboarding",
+        .where = "sampler's greeting question, read and saved through its Greeting form " ++
+            "page; only installed, its steps wait for the Set up flow (no install compiled in)",
+    },
+    .{
         .name = "path",
         .where = "sampler's log page",
     },

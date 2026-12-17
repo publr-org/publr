@@ -60,6 +60,8 @@ const Motto = @import("operations/motto.zig");
 const Outline = @import("operations/outline.zig");
 const Referral = @import("operations/referral.zig");
 const Settings = @import("operations/settings.zig");
+const Greeting = @import("operations/greeting.zig");
+const Greetings = @import("records/greeting.zig");
 const HasMotto = @import("rules/has_motto.zig");
 const NoteCount = @import("hooks/note_count.zig");
 const Characters = @import("hooks/characters.zig");
@@ -111,6 +113,7 @@ const pages = [_]publr.plugin.Page{
         .icon = "code",
         .operation = Reference.operation,
     },
+    Greeting.page,
 };
 
 /// Settings › Sampler, compiled in only: the log and the port `serve` got.
@@ -206,6 +209,7 @@ const records = [_]type{
     Reviews.record,
     Visits.record,
     Baskets.record,
+    Greetings.record,
 };
 const jobs = [_]type{ WriteNote.job, Tick.job, Remind.job, Quote.job };
 const taxonomies = [_]type{ Shelves.taxonomy, Flags.taxonomy };
@@ -246,6 +250,8 @@ const operations = [_]type{
     Leaves.operation,
     Basket.operation,
     SitePieces.operation,
+    Greeting.Read,
+    Greeting.Save,
 };
 /// Compiled in, Settings › Sampler drawn by its read.
 const native_operations = operations ++ [_]type{Settings.operation};
@@ -386,6 +392,7 @@ pub const plugin = if (publr.compiled_in)
         .menu = &.{notes_menu},
         .icons = icons,
         .pages = native_pages,
+        .onboarding = &.{Greeting.step},
         .panels = panels,
         .row_actions = row_actions,
         .user_types = &user_types,
@@ -416,6 +423,7 @@ else
         .menu = &.{notes_menu},
         .icons = icons,
         .pages = pages,
+        .onboarding = &.{Greeting.step},
         .panels = panels,
         .row_actions = row_actions,
         .user_types = &user_types,

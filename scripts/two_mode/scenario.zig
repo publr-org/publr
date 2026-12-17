@@ -154,6 +154,13 @@ pub const steps = [_][]const []const u8{
     &.{ "--as", admin, "record", "create", "--type", "greeter.salutation", "--document", weighed },
     &.{ "--as", admin, "record", "create", "--type", "greeter.salutation", "--document", negative },
     &.{ "--as", admin, "record", "list", "--type", "greeter.salutation" },
+    // Its Set up question, asked through its form page's read and save, which refuse what
+    // does not fit. Only an installed plugin's steps wait for the Set up flow: a compiled-in
+    // one has no install, so `plugin setup_ready` differs by design and is not compared.
+    &.{ "--as", admin, "sampler", "greeting" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Welcome" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "" },
+    &.{ "--as", admin, "sampler", "greeting" },
     // A plugin's command list: greeter's; the sampler's also lists `settings`, compiled in
     // only.
     &.{ "greeter", "--help" },

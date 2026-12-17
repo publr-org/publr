@@ -115,7 +115,8 @@ pub fn prepare(site: Site, name: []const u8) ![]const Renamed {
     }
 
     const own = one_of(name, &.{ "branch.update", "branch.delete", "branch.open" }) or
-        one_of(name, &.{ "branch.stop", "branch.switch", "branch.locate" });
+        one_of(name, &.{ "branch.stop", "branch.switch", "branch.locate" }) or
+        one_of(name, &.{ "branch.alias", "branch.unalias" });
 
     if (!own and !works_in_branch(name)) {
         return &.{};

@@ -34,11 +34,11 @@ pub const View = struct {
         .id = library.example_item.id,
         .url = "/media/" ++ library.example_item.key,
         .key = library.example_item.key,
-        .alt = "",
-        .title = "harbour",
-        .mime_type = "image/jpeg",
-        .width = 1600,
-        .height = 1067,
+        .alt = "Fishing boats",
+        .title = library.example_item.title,
+        .mime_type = library.example_item.mime_type,
+        .width = 2400,
+        .height = 1600,
     };
     pub const field_docs: operation.Docs(In) = .{
         .id = "The file's id: what a media field holds",

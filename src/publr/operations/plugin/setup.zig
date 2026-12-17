@@ -23,7 +23,7 @@ pub const SetupReady = struct {
     };
     pub const example: In = .{};
     pub const example_out: Out = .{
-        .waiting = true,
+        .waiting = false,
     };
     pub const field_docs: operation.Docs(In) = .{};
     pub const output_docs: operation.Docs(Out) = .{
@@ -49,13 +49,11 @@ pub const SetupChanged = struct {
         reset: bool,
         pages: []const []const u8,
     };
-    pub const example: In = .{
-        .since = 41,
-    };
+    pub const example: In = .{};
     pub const example_out: Out = .{
         .revision = 42,
         .reset = false,
-        .pages = &.{"/products/mug"},
+        .pages = &.{},
     };
     pub const field_docs: operation.Docs(In) = .{
         .since = "The revision the last answer named; none for the revision now",

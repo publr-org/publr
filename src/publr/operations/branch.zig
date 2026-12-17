@@ -142,6 +142,7 @@ const example_entry: Entry = .{
     .created_at_ms = 1790000000000,
     .address = "http://127.0.0.1:8080/branches/add-courses",
     .running = true,
+    .aliases = &.{"address"},
     .review = "http://admin.localhost:8080/admin/merge/add-courses/approve",
 };
 

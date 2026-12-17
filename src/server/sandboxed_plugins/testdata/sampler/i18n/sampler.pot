@@ -382,6 +382,30 @@ msgstr ""
 msgid "The text to encode"
 msgstr ""
 
+#: operations/greeting.zig
+msgid "Greeting"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "Skipped, it says Hello."
+msgstr ""
+
+#: operations/greeting.zig
+msgid "The words the sampler greets with, as Settings › Greeting shows them"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "Says what the sampler greets with"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "What the sampler greets with"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "Words"
+msgstr ""
+
 #: operations/hello.zig
 #: operations/hi.zig
 msgid "Who to greet"
@@ -564,6 +588,14 @@ msgstr ""
 
 #: records/baskets.zig
 msgid "Size: worked out by `sized`, stored with the basket"
+msgstr ""
+
+#: records/greeting.zig
+msgid "The words the sampler greets with, kept once under `name`"
+msgstr ""
+
+#: records/greeting.zig
+msgid "The words the sampler greets with, kept once under `name`."
 msgstr ""
 
 #: records/logs.zig
