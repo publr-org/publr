@@ -2,12 +2,6 @@ import { Publr } from "publr-jsx";
 import { RangePicker } from "@publr/ui/RangePicker.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export const state = Publr.reactive({ value: 0 });
-
-export const moved = (event: Event) => {
-  state.value = Number((event.currentTarget as HTMLInputElement).value);
-};
-
 export type FieldRangeProps = {
   id: string;
   name: string;
@@ -19,12 +13,16 @@ export type FieldRangeProps = {
 
 /** A number on a slider over the field's range, its value beside it as it moves. */
 export function FieldRange({ id, name, value, min, max, step }: FieldRangeProps) {
-  state.value = value;
+  const current = Publr.state(value);
+
+  const moved = (event: Event) => {
+    current.value = Number((event.currentTarget as HTMLInputElement).value);
+  };
 
   return (
     <div class="flex items-center gap-4" data-part="field-range">
-      <RangePicker id={id} name={name} value={state.value} min={min} max={max} step={step} onInput={moved} classes="flex-1" />
-      <Text as="span" variant="body-sm" classes="w-12 text-right tabular-nums">{`${state.value}`}</Text>
+      <RangePicker id={id} name={name} value={current.value} min={min} max={max} step={step} onInput={moved} classes="flex-1" />
+      <Text as="span" variant="body-sm" classes="w-12 text-right tabular-nums">{`${current.value}`}</Text>
     </div>
   );
 }

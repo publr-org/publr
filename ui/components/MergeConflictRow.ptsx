@@ -16,177 +16,7 @@ import { Textarea } from "@publr/ui/Textarea.ptsx";
 import { CompareValues } from "./CompareValues.ptsx";
 import type { CompareValue } from "./CompareValues.ptsx";
 
-export const state = Publr.reactive({
-  index: "",
-  /** A value of one's own is the choice: the row shows it instead of the two versions. */
-  custom: false,
-  text: "",
-  suggestion: "",
-  items: [] as CompareValue[],
-  pool: [] as CompareValue[],
-  dropping: false,
-  /** The value is one document pointed at, not a list. */
-  one: false,
-  /** Nothing in the value yet: the field's empty state shows. */
-  empty: true,
-  /** The types a reference may point at, by handle. */
-  targets: [] as string[],
-});
-
-const set_items = (items: CompareValue[]) => {
-  state.items = items;
-  state.empty = items.length === 0;
-};
-
-const own_radio = () =>
-  document.querySelector<HTMLInputElement>(`input[name="take_${state.index}"][value="values"]`);
-
-/** The choice changed: the form counts what is still to choose. */
-const announce = (radio: HTMLInputElement | null) => {
-  radio?.dispatchEvent(new Event("change", { bubbles: true }));
-};
-
-export const onText = (event: Event) => {
-  state.text = (event.currentTarget as HTMLTextAreaElement).value;
-};
-
-export const onStartFromBoth = (event: Event) => {
-  event.preventDefault();
-  state.text = state.suggestion;
-};
-
-/** An item put into the value: added to a list; for one document, put in its place. */
-const add = (json: string) => {
-  if (state.items.some((item) => item.json === json)) return;
-  const found = state.pool.find((item) => item.json === json);
-  if (!found) return;
-  const item = { ...found, mark: "same" };
-  set_items(state.one ? [item] : [...state.items, item]);
-};
-
-export const onDragStart = (event: DragEvent) => {
-  const source = (event.target as HTMLElement).closest<HTMLElement>("[data-json]");
-  if (!source || !event.dataTransfer) return;
-  event.dataTransfer.setData("text/plain", source.dataset.json ?? "");
-  event.dataTransfer.effectAllowed = "copy";
-};
-
-export const onDragOver = (event: DragEvent) => {
-  event.preventDefault();
-  state.dropping = true;
-};
-
-export const onDragLeave = () => {
-  state.dropping = false;
-};
-
-export const onDrop = (event: DragEvent) => {
-  event.preventDefault();
-  state.dropping = false;
-  add(event.dataTransfer?.getData("text/plain") ?? "");
-};
-
-/** Without a pointer: a click on an item in either version adds it too. */
-export const onPick = (event: MouseEvent) => {
-  const source = (event.target as HTMLElement).closest<HTMLElement>("[data-json]");
-  if (!source || (event.target as HTMLElement).closest("a")) return;
-  add(source.dataset.json ?? "");
-};
-
-export const onItem = (event: MouseEvent) => {
-  event.preventDefault();
-  const button = event.currentTarget as HTMLButtonElement;
-  const json = button.dataset.json ?? "";
-  const items = [...state.items];
-  const at = items.findIndex((item) => item.json === json);
-  if (at < 0) return;
-  if (button.value === "out") items.splice(at, 1);
-  const to = button.value === "up" ? at - 1 : button.value === "down" ? at + 1 : -1;
-  if (to >= 0 && to < items.length) [items[at], items[to]] = [items[to], items[at]];
-  set_items(items);
-};
-
-/** Every item either version has, at once: the start of a list of one's own. */
-export const onAddBoth = (event: Event) => {
-  event.preventDefault();
-  const present = new Set(state.items.map((item) => item.json));
-  set_items([...state.items, ...state.pool.filter((item) => !present.has(item.json)).map((item) => ({ ...item, mark: "same" }))]);
-};
-
 const STATUS_TONES: Record<string, string> = { published: "success", draft: "neutral", archived: "warning", deleted: "error" };
-
-/** A record picked in the drawer, shown as its card. */
-const picked = async (id: string) => {
-  const response = await fetch(`/api/record.get?id=${encodeURIComponent(id)}`, { credentials: "same-origin" });
-  if (!response.ok) return;
-  const answer = ((await response.json()) as { result: { record: { id: string; title: string; type: string; status: string } } }).result;
-  const record = answer.record;
-  const item: CompareValue = {
-    json: JSON.stringify(record.id),
-    mark: "same",
-    card: true,
-    title: record.title,
-    type_label: record.type.charAt(0).toUpperCase() + record.type.slice(1),
-    status: record.status.charAt(0).toUpperCase() + record.status.slice(1),
-    tone: STATUS_TONES[record.status] ?? "neutral",
-    href: "",
-    segments: [],
-    definition: false,
-    icon: "link",
-    required: false,
-    summary: "",
-    name: "",
-    details: [],
-  };
-  if (state.items.some((existing) => existing.json === item.json)) return;
-  set_items(state.one ? [item] : [...state.items, item]);
-};
-
-/** Link existing item: the edit screen's picker, over this page; the dialog steps aside
- * while it is open and comes back with the record picked. */
-export const onLinkExisting = (event: Event) => {
-  event.preventDefault();
-  const button = event.currentTarget as HTMLElement;
-  const type = button.dataset.type ?? "";
-  const index = state.index;
-  const panel = button.closest<HTMLElement>('[role="dialog"]');
-  panel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  const reopen = () => document.querySelector<HTMLElement>(`[data-custom-trigger="${index}"]`)?.click();
-  Publr.stores.navigation.openReference({
-    url: `/admin/content/pick?type=${encodeURIComponent(type)}&field=merge`,
-    field: "merge",
-    opener: button,
-    deliver: (id: string) => {
-      void picked(id).then(reopen);
-    },
-  });
-};
-
-/** Use this value: it becomes the choice, when there is one. */
-export const onUse = () => {
-  const empty = state.text === "" && state.items.length === 0;
-  if (empty) return;
-  state.custom = true;
-  queueMicrotask(() => {
-    const radio = own_radio();
-    if (radio) radio.checked = true;
-    announce(radio);
-  });
-};
-
-/** Back to the two versions, nothing chosen. */
-export const onRemove = (event: Event) => {
-  event.preventDefault();
-  state.custom = false;
-  const radio = own_radio();
-  if (radio) radio.checked = false;
-  announce(radio);
-};
-
-export const onEdit = (event: Event) => {
-  event.preventDefault();
-  document.querySelector<HTMLElement>(`[data-custom-trigger="${state.index}"]`)?.click();
-};
 
 export type MergeConflictRowProps = {
   /** The part's number on the page: the form names its fields by it. */
@@ -250,21 +80,171 @@ export function MergeConflictRow({
   into_icon,
   into_live,
 }: MergeConflictRowProps) {
-  state.index = index;
-  state.custom = take === "values";
-  state.text = own_text;
-  state.suggestion = suggestion;
-  state.items = own_items;
-  state.pool = pool;
-  state.one = input === "one";
-  state.empty = own_items.length === 0;
-  state.targets = targets;
+  const is_custom = Publr.state(take === "values");
+  const value_text = Publr.state(own_text);
+  const value_items = Publr.state(own_items);
+  /** Nothing in the value yet: the field's empty state shows. */
+  const value_empty = Publr.state(own_items.length === 0);
+  const dropping = Publr.state(false);
+
+  const set_items = (items: CompareValue[]) => {
+    value_items.value = items;
+    value_empty.value = items.length === 0;
+  };
+
+  const own_radio = () =>
+    document.querySelector<HTMLInputElement>(`input[name="take_${index}"][value="values"]`);
+
+  /** The choice changed: the form counts what is still to choose. */
+  const announce = (radio: HTMLInputElement | null) => {
+    radio?.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  const onText = (event: Event) => {
+    value_text.value = (event.currentTarget as HTMLTextAreaElement).value;
+  };
+
+  const onStartFromBoth = (event: Event) => {
+    event.preventDefault();
+    value_text.value = suggestion;
+  };
+
+  /** An item put into the value: added to a list; for one document, put in its place. */
+  const add = (json: string) => {
+    if (value_items.value.some((item) => item.json === json)) return;
+    const found = pool.find((item) => item.json === json);
+    if (!found) return;
+    const item = { ...found, mark: "same" };
+    set_items((input === "one") ? [item] : [...value_items.value, item]);
+  };
+
+  const onDragStart = (event: DragEvent) => {
+    const source = (event.target as HTMLElement).closest<HTMLElement>("[data-json]");
+    if (!source || !event.dataTransfer) return;
+    event.dataTransfer.setData("text/plain", source.dataset.json ?? "");
+    event.dataTransfer.effectAllowed = "copy";
+  };
+
+  const onDragOver = (event: DragEvent) => {
+    event.preventDefault();
+    dropping.value = true;
+  };
+
+  const onDragLeave = () => {
+    dropping.value = false;
+  };
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    dropping.value = false;
+    add(event.dataTransfer?.getData("text/plain") ?? "");
+  };
+
+  /** Without a pointer: a click on an item in either version adds it too. */
+  const onPick = (event: MouseEvent) => {
+    const source = (event.target as HTMLElement).closest<HTMLElement>("[data-json]");
+    if (!source || (event.target as HTMLElement).closest("a")) return;
+    add(source.dataset.json ?? "");
+  };
+
+  const onItem = (event: MouseEvent) => {
+    event.preventDefault();
+    const button = event.currentTarget as HTMLButtonElement;
+    const json = button.dataset.json ?? "";
+    const items = [...value_items.value];
+    const at = items.findIndex((item) => item.json === json);
+    if (at < 0) return;
+    if (button.value === "out") items.splice(at, 1);
+    const to = button.value === "up" ? at - 1 : button.value === "down" ? at + 1 : -1;
+    if (to >= 0 && to < items.length) [items[at], items[to]] = [items[to], items[at]];
+    set_items(items);
+  };
+
+  /** Every item either version has, at once: the start of a list of one's own. */
+  const onAddBoth = (event: Event) => {
+    event.preventDefault();
+    const present = new Set(value_items.value.map((item) => item.json));
+    set_items([...value_items.value, ...pool.filter((item) => !present.has(item.json)).map((item) => ({ ...item, mark: "same" }))]);
+  };
+
+  /** A record picked in the drawer, shown as its card. */
+  const picked = async (id: string) => {
+    const response = await fetch(`/api/record.get?id=${encodeURIComponent(id)}`, { credentials: "same-origin" });
+    if (!response.ok) return;
+    const answer = ((await response.json()) as { result: { record: { id: string; title: string; type: string; status: string } } }).result;
+    const record = answer.record;
+    const item: CompareValue = {
+      json: JSON.stringify(record.id),
+      mark: "same",
+      card: true,
+      title: record.title,
+      type_label: record.type.charAt(0).toUpperCase() + record.type.slice(1),
+      status: record.status.charAt(0).toUpperCase() + record.status.slice(1),
+      tone: STATUS_TONES[record.status] ?? "neutral",
+      href: "",
+      segments: [],
+      definition: false,
+      icon: "link",
+      required: false,
+      summary: "",
+      name: "",
+      details: [],
+    };
+    if (value_items.value.some((existing) => existing.json === item.json)) return;
+    set_items((input === "one") ? [item] : [...value_items.value, item]);
+  };
+
+  /** Link existing item: the edit screen's picker, over this page; the dialog steps aside
+   * while it is open and comes back with the record picked. */
+  const onLinkExisting = (event: Event) => {
+    event.preventDefault();
+    const button = event.currentTarget as HTMLElement;
+    const type = button.dataset.type ?? "";
+    const panel = button.closest<HTMLElement>('[role="dialog"]');
+    panel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const reopen = () => document.querySelector<HTMLElement>(`[data-custom-trigger="${index}"]`)?.click();
+    Publr.stores.navigation.openReference({
+      url: `/admin/content/pick?type=${encodeURIComponent(type)}&field=merge`,
+      field: "merge",
+      opener: button,
+      deliver: (id: string) => {
+        void picked(id).then(reopen);
+      },
+    });
+  };
+
+  /** Use this value: it becomes the choice, when there is one. */
+  const onUse = () => {
+    const empty = value_text.value === "" && value_items.value.length === 0;
+    if (empty) return;
+    is_custom.value = true;
+    queueMicrotask(() => {
+      const radio = own_radio();
+      if (radio) radio.checked = true;
+      announce(radio);
+    });
+  };
+
+  /** Back to the two versions, nothing chosen. */
+  const onRemove = (event: Event) => {
+    event.preventDefault();
+    is_custom.value = false;
+    const radio = own_radio();
+    if (radio) radio.checked = false;
+    announce(radio);
+  };
+
+  const onEdit = (event: Event) => {
+    event.preventDefault();
+    document.querySelector<HTMLElement>(`[data-custom-trigger="${index}"]`)?.click();
+  };
+
 
   return (
     <div class="relative [&:not(:has(:checked))]:bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--warning)_12%,transparent)_0_2px,transparent_2px_6px)]" data-conflict="true" data-quiet="false" data-part="merge-conflict">
       <input type="hidden" name={`part_${index}`} value={part} />
       <input type="radio" name={`take_${index}`} value="values" checked={take === "values"} hidden />
-      <div class="grid grid-cols-2 [&:has(:checked)>label:not(:has(:checked))]:opacity-50" hidden={state.custom}>
+      <div class="grid grid-cols-2 [&:has(:checked)>label:not(:has(:checked))]:opacity-50" hidden={is_custom.value}>
         <label class="flex flex-col gap-2 px-5 py-5 has-[:checked]:bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--success)_10%,transparent)_0_2px,transparent_2px_6px)]">
           <div class="flex h-6 items-center gap-2">
             <Radio name={`take_${index}`} value="theirs" checked={take === "theirs"} required />
@@ -286,7 +266,7 @@ export function MergeConflictRow({
           with the first value's box (the cell's padding, its label line and gap, half a box);
           pointed at, the row is covered and the button moves to its centre. */}
       {custom && (
-        <div class={["peer group/strip absolute inset-y-0 left-1/2 z-20 w-12 -translate-x-1/2", state.custom ? "hidden" : ""]}>
+        <div class={["peer group/strip absolute inset-y-0 left-1/2 z-20 w-12 -translate-x-1/2", is_custom.value ? "hidden" : ""]}>
           <div class="absolute left-1/2 top-[72px] -translate-x-1/2 -translate-y-1/2 transition-[top] duration-150 group-hover/strip:top-1/2">
           <Dialog>
             <DialogTrigger asChild>
@@ -318,9 +298,9 @@ export function MergeConflictRow({
                 {(input === "line" || input === "text") && (
                   <div class="flex flex-col gap-2">
                     {input === "line" ? (
-                      <Input value={state.text} placeholder={Publr.t("Write what it should say")} onInput={onText} />
+                      <Input value={value_text.value} placeholder={Publr.t("Write what it should say")} onInput={onText} />
                     ) : (
-                      <Textarea value={state.text} rows={4} placeholder={Publr.t("Write what it should say")} onInput={onText} />
+                      <Textarea value={value_text.value} rows={4} placeholder={Publr.t("Write what it should say")} onInput={onText} />
                     )}
                     {suggestion !== "" && (
                       <div>
@@ -332,16 +312,16 @@ export function MergeConflictRow({
                 {input !== "line" && input !== "text" && (
                   <div class="flex flex-col gap-3">
                     <div
-                      class={["flex min-h-24 flex-col gap-2 rounded-lg border-2 border-dashed p-3", state.dropping ? "border-primary bg-primary/5" : "border-border bg-muted/20"]}
+                      class={["flex min-h-24 flex-col gap-2 rounded-lg border-2 border-dashed p-3", dropping.value ? "border-primary bg-primary/5" : "border-border bg-muted/20"]}
                       onDragOver={onDragOver}
                       onDragLeave={onDragLeave}
                       onDrop={onDrop}
                     >
-                      {state.items.map((item) => (
+                      {value_items.value.map((item) => (
                         <div>
                           {item.card ? (
                             <ReferenceCard type_label={item.type_label} title={item.title} status={item.status} tone={item.tone} href="">
-                              <span class="flex flex-col items-center gap-0.5" hidden={state.one}>
+                              <span class="flex flex-col items-center gap-0.5" hidden={(input === "one")}>
                                 <Button type="button" hierarchy="tertiary" size="xs" label={Publr.t("Move up")} title={Publr.t("Move up")} value="up" data-json={item.json} onClick={onItem}>
                                   <Icon name="chevron-up" size="xs" />
                                 </Button>
@@ -382,7 +362,7 @@ export function MergeConflictRow({
                           </Button>
                         )}
                       </div>
-                      {state.empty && (
+                      {value_empty.value && (
                         <Text as="p" variant="body-xs" tone="muted" classes="text-center">
                           {Publr.t("Or drag an item here from either version above.")}
                         </Text>
@@ -404,7 +384,7 @@ export function MergeConflictRow({
       {custom && (
         <div class="pointer-events-none absolute inset-0 z-10 bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--warning)_22%,var(--card))_0_2px,var(--card)_2px_6px)] opacity-0 transition-opacity duration-150 peer-hover:opacity-100"></div>
       )}
-      <div hidden={!state.custom}>
+      <div hidden={!is_custom.value}>
         <div class="flex flex-col gap-2 px-5 py-5 bg-[repeating-linear-gradient(45deg,color-mix(in_oklab,var(--success)_10%,transparent)_0_2px,transparent_2px_6px)]">
           <div class="flex items-center gap-2">
             <Text as="span" variant="body-xs" tone="muted">{label}</Text>
@@ -414,10 +394,10 @@ export function MergeConflictRow({
               <Button type="button" size="xs" hierarchy="tertiary" onClick={onRemove}>{Publr.t("Remove")}</Button>
             </span>
           </div>
-          {(input === "line" || input === "text") && <DiffText text={state.text} boxed />}
+          {(input === "line" || input === "text") && <DiffText text={value_text.value} boxed />}
           {input !== "line" && input !== "text" && (
             <div class="flex flex-col gap-2">
-              {state.items.map((item) => (
+              {value_items.value.map((item) => (
                 <div>
                   {item.card ? (
                     <ReferenceCard type_label={item.type_label} title={item.title} status={item.status} tone={item.tone} href="" />
@@ -430,10 +410,10 @@ export function MergeConflictRow({
           )}
         </div>
       </div>
-      {(input === "line" || input === "text") && <input type="hidden" name={`text_${index}`} value={state.text} />}
+      {(input === "line" || input === "text") && <input type="hidden" name={`text_${index}`} value={value_text.value} />}
       {input !== "line" && input !== "text" && (
         <div class="contents">
-          {state.items.map((item) => <input type="hidden" name={`item_${index}`} value={item.json} />)}
+          {value_items.value.map((item) => <input type="hidden" name={`item_${index}`} value={item.json} />)}
         </div>
       )}
     </div>

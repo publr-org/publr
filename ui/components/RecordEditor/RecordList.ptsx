@@ -13,64 +13,7 @@ export type ListValue = {
   selected: boolean;
 };
 
-export const state = Publr.reactive({
-  name: "",
-  type: "text",
-  values: [] as ListValue[],
-  empty: true,
-});
-
-export const root = Publr.ref<HTMLElement>();
-
-let made = 0;
-
-/** What each value's box holds now: typing is not tracked, so a change to the list reads it. */
-const current = (): ListValue[] =>
-  state.values.map((entry) => {
-    const box = root.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-key="${entry.label}"]`);
-    return { ...entry, value: box ? box.value : entry.value };
-  });
-
-/** The list after a change: names follow the order, and the editor hears an edit. */
-const keep = (values: ListValue[], focus = "") => {
-  state.values = values.map((entry, index) => ({ ...entry, name: `${state.name}[${index}]` }));
-  state.empty = state.values.length === 0;
-  queueMicrotask(() => {
-    root.current?.dispatchEvent(new Event("input", { bubbles: true }));
-    if (focus !== "") root.current?.querySelector<HTMLElement>(`[data-key="${focus}"]`)?.focus();
-  });
-};
-
 const key_of = (event: Event) => (event.currentTarget as HTMLButtonElement).value;
-
-export const added = () => {
-  made += 1;
-  const key = `new-${made}`;
-  keep([...current(), { name: "", value: "", label: key, selected: false }], key);
-};
-
-export const removed = (event: Event) => {
-  const key = key_of(event);
-  keep(current().filter((entry) => entry.label !== key));
-};
-
-const moved = (key: string, by: number) => {
-  const values = current();
-  const from = values.findIndex((entry) => entry.label === key);
-  const to = from + by;
-  if (from < 0 || to < 0 || to >= values.length) return;
-  const [entry] = values.splice(from, 1);
-  values.splice(to, 0, entry);
-  keep(values, key);
-};
-
-export const raised = (event: Event) => {
-  moved(key_of(event), -1);
-};
-
-export const lowered = (event: Event) => {
-  moved(key_of(event), 1);
-};
 
 export type RecordListProps = {
   name: string;
@@ -85,15 +28,61 @@ export type RecordListProps = {
  * names the values post under, with no round trip. An empty list posts the field's bare
  * name, so saving it clears the field. */
 export function RecordList({ name, type, values, add_label }: RecordListProps) {
-  state.name = name;
-  state.type = type;
-  state.values = values;
-  state.empty = values.length === 0;
+  const entries = Publr.state(values);
+  const empty = Publr.state(values.length === 0);
+  const made = Publr.state(0);
+  const root = Publr.ref<HTMLElement>();
+
+  /** What each value's box holds now: typing is not tracked, so a change to the list reads it. */
+  const current = (): ListValue[] =>
+    entries.value.map((entry) => {
+      const box = root.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-key="${entry.label}"]`);
+      return { ...entry, value: box ? box.value : entry.value };
+    });
+
+  /** The list after a change: names follow the order, and the editor hears an edit. */
+  const keep = (next: ListValue[], focus = "") => {
+    entries.value = next.map((entry, index) => ({ ...entry, name: `${name}[${index}]` }));
+    empty.value = entries.value.length === 0;
+    queueMicrotask(() => {
+      root.current?.dispatchEvent(new Event("input", { bubbles: true }));
+      if (focus !== "") root.current?.querySelector<HTMLElement>(`[data-key="${focus}"]`)?.focus();
+    });
+  };
+
+  const added = () => {
+    made.value += 1;
+    const key = `new-${made.value}`;
+    keep([...current(), { name: "", value: "", label: key, selected: false }], key);
+  };
+
+  const removed = (event: Event) => {
+    const key = key_of(event);
+    keep(current().filter((entry) => entry.label !== key));
+  };
+
+  const moved = (key: string, by: number) => {
+    const list = current();
+    const from = list.findIndex((entry) => entry.label === key);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    const [entry] = list.splice(from, 1);
+    list.splice(to, 0, entry);
+    keep(list, key);
+  };
+
+  const raised = (event: Event) => {
+    moved(key_of(event), -1);
+  };
+
+  const lowered = (event: Event) => {
+    moved(key_of(event), 1);
+  };
 
   return (
     <div class="flex flex-col gap-2" id={`field-${name}`} data-part="record-list" ref={root}>
-      {state.empty && <input type="hidden" name={name} value="" />}
-      {state.values.map((entry) => (
+      {empty.value && <input type="hidden" name={name} value="" />}
+      {entries.value.map((entry) => (
         <div class="flex items-start gap-2" key={entry.label}>
           <div class="min-w-0 flex-1">
             {type === "textarea" && <Textarea name={entry.name} value={entry.value} rows={3} data-key={entry.label} />}

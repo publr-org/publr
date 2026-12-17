@@ -5,17 +5,7 @@ import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export const state = Publr.reactive({
-  help: "",
-  help_count: "",
-});
-
 const help_max = 280;
-
-export const onHelp = (event: Event) => {
-  state.help = (event.target as HTMLInputElement).value;
-  state.help_count = `${state.help.length} / ${help_max}`;
-};
 
 export type HelpTextProps = {
   help: string;
@@ -25,18 +15,23 @@ export type HelpTextProps = {
 /** A field's help text, the line shown under its control in the editor, with a live
  * count of the room used. */
 export function HelpText({ help, help_count }: HelpTextProps) {
-  state.help = help;
-  state.help_count = help_count;
+  const text = Publr.state(help);
+  const count = Publr.state(help_count);
+
+  const onHelp = (event: Event) => {
+    text.value = (event.target as HTMLInputElement).value;
+    count.value = `${text.value.length} / ${help_max}`;
+  };
 
   return (
     <div>
       <Field>
         <FieldLabel htmlFor="help">{Publr.t("Help text")}</FieldLabel>
-        <Input id="help" name="help" value={state.help} maxLength={280} onInput={onHelp} />
+        <Input id="help" name="help" value={text.value} maxLength={280} onInput={onHelp} />
         <div class="flex items-baseline justify-between gap-4">
           <FieldDescription>{Publr.t("This help text will show up below the field")}</FieldDescription>
           <Text as="span" variant="body-sm" tone="muted" classes="shrink-0">
-            {state.help_count}
+            {count.value}
           </Text>
         </div>
       </Field>

@@ -5,14 +5,6 @@ import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export const state = Publr.reactive({
-  label: "",
-  name: "",
-  label_count: "",
-  name_count: "",
-  name_edited: false,
-});
-
 const label_max = 128;
 const name_max = 64;
 
@@ -23,21 +15,6 @@ const slugify = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-
-export const onLabel = (event: Event) => {
-  state.label = (event.target as HTMLInputElement).value;
-  state.label_count = count_text(state.label, label_max);
-  if (!state.name_edited) {
-    state.name = slugify(state.label);
-    state.name_count = count_text(state.name, name_max);
-  }
-};
-
-export const onName = (event: Event) => {
-  state.name = (event.target as HTMLInputElement).value;
-  state.name_count = count_text(state.name, name_max);
-  state.name_edited = true;
-};
 
 export type FieldHeadProps = {
   label: string;
@@ -54,11 +31,26 @@ export type FieldHeadProps = {
  * of their room is used. The form posts plain fields; nothing here is required for
  * the post to work. */
 export function FieldHead({ label, name, label_count, name_count, is_new }: FieldHeadProps) {
-  state.label = label;
-  state.name = name;
-  state.label_count = label_count;
-  state.name_count = name_count;
-  state.name_edited = !is_new;
+  const label_text = Publr.state(label);
+  const name_text = Publr.state(name);
+  const label_room = Publr.state(label_count);
+  const name_room = Publr.state(name_count);
+  const name_edited = Publr.state(!is_new);
+
+  const onLabel = (event: Event) => {
+    label_text.value = (event.target as HTMLInputElement).value;
+    label_room.value = count_text(label_text.value, label_max);
+    if (!name_edited.value) {
+      name_text.value = slugify(label_text.value);
+      name_room.value = count_text(name_text.value, name_max);
+    }
+  };
+
+  const onName = (event: Event) => {
+    name_text.value = (event.target as HTMLInputElement).value;
+    name_room.value = count_text(name_text.value, name_max);
+    name_edited.value = true;
+  };
 
   return (
     <section class="space-y-5">
@@ -69,7 +61,7 @@ export function FieldHead({ label, name, label_count, name_count, is_new }: Fiel
         <Input
           id="label"
           name="label"
-          value={state.label}
+          value={label_text.value}
           required
           placeholder={Publr.t("For example Title, Author, Published at")}
           maxLength={128}
@@ -78,7 +70,7 @@ export function FieldHead({ label, name, label_count, name_count, is_new }: Fiel
         <div class="flex items-baseline justify-between gap-4">
           <FieldDescription>{Publr.t("Shown above the field in the editor")}</FieldDescription>
           <Text as="span" variant="body-sm" tone="muted" classes="shrink-0">
-            {state.label_count}
+            {label_room.value}
           </Text>
         </div>
       </Field>
@@ -89,7 +81,7 @@ export function FieldHead({ label, name, label_count, name_count, is_new }: Fiel
         <Input
           id="name"
           name="name"
-          value={state.name}
+          value={name_text.value}
           placeholder="title"
           maxLength={64}
           onInput={onName}
@@ -99,7 +91,7 @@ export function FieldHead({ label, name, label_count, name_count, is_new }: Fiel
             {Publr.t("Generated from the label. Lowercase letters, digits and underscores; how the field is called in the API and templates")}
           </FieldDescription>
           <Text as="span" variant="body-sm" tone="muted" classes="shrink-0">
-            {state.name_count}
+            {name_room.value}
           </Text>
         </div>
       </Field>

@@ -2,8 +2,6 @@ import { Publr } from "publr-jsx";
 import { Input } from "@publr/ui/Input.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
-export const state = Publr.reactive({ player: "", host: "" });
-
 /** Where a link plays from when it is a video the editor can show: YouTube's and Vimeo's
  * players; empty for anything else. */
 const player_of = (address: string) => {
@@ -33,20 +31,6 @@ const host_of = (address: string) => {
   }
 };
 
-const shown = (address: string) => {
-  state.player = player_of(address.trim());
-  state.host = state.player === "" ? host_of(address.trim()) : "";
-};
-
-export const typed = (event: Event) => {
-  shown((event.currentTarget as HTMLInputElement).value);
-};
-
-export const root = Publr.ref<HTMLElement>((element) => {
-  const input = element.querySelector("input");
-  if (input) shown(input.value);
-});
-
 export type FieldEmbedProps = {
   id: string;
   name: string;
@@ -57,17 +41,34 @@ export type FieldEmbedProps = {
 /** An embed field: the address of what is embedded, and below it a preview: the video for
  * a YouTube or Vimeo link, the site it comes from for anything else. */
 export function FieldEmbed({ id, name, value, placeholder }: FieldEmbedProps) {
+  const player = Publr.state("");
+  const host = Publr.state("");
+
+  const shown = (address: string) => {
+    player.value = player_of(address.trim());
+    host.value = player.value === "" ? host_of(address.trim()) : "";
+  };
+
+  const typed = (event: Event) => {
+    shown((event.currentTarget as HTMLInputElement).value);
+  };
+
+  const root = Publr.ref<HTMLElement>((element) => {
+    const input = element.querySelector("input");
+    if (input) shown(input.value);
+  });
+
   return (
     <div class="flex flex-col gap-2" data-part="field-embed" ref={root}>
       <Input id={id} name={name} type="url" value={value} placeholder={placeholder} onInput={typed} />
-      {state.player !== "" && (
+      {player.value !== "" && (
         <div class="aspect-video w-full max-w-xl overflow-hidden rounded-lg border border-border bg-muted">
-          <iframe src={state.player} title={Publr.t("Preview of the embed")} class="size-full" loading="lazy"
+          <iframe src={player.value} title={Publr.t("Preview of the embed")} class="size-full" loading="lazy"
             referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen"></iframe>
         </div>
       )}
-      {state.host !== "" && (
-        <Text as="p" variant="body-sm" tone="muted">{Publr.t("Embeds from {host}", { host: state.host })}</Text>
+      {host.value !== "" && (
+        <Text as="p" variant="body-sm" tone="muted">{Publr.t("Embeds from {host}", { host: host.value })}</Text>
       )}
     </div>
   );

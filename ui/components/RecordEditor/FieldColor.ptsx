@@ -3,28 +3,6 @@ import { Button } from "@publr/ui/Button.ptsx";
 import { ColorSwatchInput } from "@publr/ui/ColorSwatchInput.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
 
-export const state = Publr.reactive({ value: "" });
-
-export const root = Publr.ref<HTMLElement>();
-
-/** A change the swatch or Clear made: the hex box follows, and the editor hears an edit. */
-const changed = (value: string) => {
-  state.value = value;
-  queueMicrotask(() => root.current?.dispatchEvent(new Event("input", { bubbles: true })));
-};
-
-export const picked = (event: Event) => {
-  changed((event.currentTarget as HTMLInputElement).value);
-};
-
-export const typed = (event: Event) => {
-  state.value = (event.currentTarget as HTMLInputElement).value.trim();
-};
-
-export const cleared = () => {
-  changed("");
-};
-
 export type FieldColorProps = {
   id: string;
   name: string;
@@ -33,15 +11,34 @@ export type FieldColorProps = {
 };
 
 /** A color field: the swatch to pick with, the hex to read and type, and a way to clear it.
- * The hex box is what the form posts. */
+ * The hex box is what the form posts. Each field keeps its own color. */
 export function FieldColor({ id, name, value, label }: FieldColorProps) {
-  state.value = value;
+  const color = Publr.state(value);
+  const root = Publr.ref<HTMLElement>();
+
+  /** A change the swatch or Clear made: the hex box follows, and the editor hears an edit. */
+  const changed = (next: string) => {
+    color.value = next;
+    queueMicrotask(() => root.current?.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+
+  const picked = (event: Event) => {
+    changed((event.currentTarget as HTMLInputElement).value);
+  };
+
+  const typed = (event: Event) => {
+    color.value = (event.currentTarget as HTMLInputElement).value.trim();
+  };
+
+  const cleared = () => {
+    changed("");
+  };
 
   return (
     <div class="flex items-center gap-2" ref={root} data-part="field-color">
-      <ColorSwatchInput value={state.value} label={Publr.t("Pick {label}", { label })} onInput={picked} />
-      <Input id={id} name={name} value={state.value} placeholder="#rrggbb" onInput={typed} classes="max-w-40" />
-      {state.value !== "" && (
+      <ColorSwatchInput value={color.value} label={Publr.t("Pick {label}", { label })} onInput={picked} />
+      <Input id={id} name={name} value={color.value} placeholder="#rrggbb" onInput={typed} classes="max-w-40" />
+      {color.value !== "" && (
         <Button type="button" hierarchy="tertiary" size="sm" onClick={cleared}>{Publr.t("Clear")}</Button>
       )}
     </div>
