@@ -32,8 +32,51 @@ pub fn check(compiler: *Compiler, value: *const Node, source: []const u8) core.E
     }
 
     if (value.type == .CallExpression) {
+        try words_call(compiler, value);
         return publr_call(compiler, value);
     }
+}
+
+/// `Publr.t`, `Publr.tx` and `Publr.tn` take their texts as literal strings: only those reach
+/// the `.pot` translators are given. The values in `{ name: value }` stay free.
+fn words_call(compiler: *Compiler, call: *const Node) core.Error!void {
+    std.debug.assert(call.type == .CallExpression);
+
+    const callee = call.callee orelse return;
+
+    if (callee.type != .MemberExpression or callee.computed or !callee.object.?.isIdentifier("Publr")) {
+        return;
+    }
+
+    const name = callee.property.?.name;
+    // The texts each takes first: tx's context and text, tn's one and other.
+    const texts: u32 = if (std.mem.eql(u8, name, "t"))
+        1
+    else if (std.mem.eql(u8, name, "tx") or std.mem.eql(u8, name, "tn"))
+        2
+    else
+        return;
+
+    for (call.arguments[0..@min(texts, call.arguments.len)]) |argument| {
+        if (!literal_text(argument)) {
+            return compiler.fail(
+                "Publr.{s} takes its texts as literal strings, so translators are given them: " ++
+                    "write each text in the call (Publr.t('Held'), one call per text where a " ++
+                    "value chooses between them); values go in {{ name: value }} as " ++
+                    "placeholders (Publr.t('On {{version}}', {{ version }}))",
+                .{name},
+            );
+        }
+    }
+}
+
+/// A string literal, or a template literal with no `${…}` in it.
+fn literal_text(argument: *const Node) bool {
+    if (argument.stringValue() != null) {
+        return true;
+    }
+
+    return argument.type == .TemplateLiteral and argument.expressions.len == 0;
 }
 
 /// Said on the line before a `Math.random()` that is meant: no warning.

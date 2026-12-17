@@ -173,9 +173,10 @@ fn mark_at(text: []const u8, index: u32) ?Mark {
     return null;
 }
 
-/// A double-quoted string after optional blanks and a comma, unescaped, joined with the
-/// strings Zig adds to it (`"a " ++ "b"`); an error for anything else (a variable, a
-/// template), which is not a message to collect.
+/// A string after optional blanks and a comma, unescaped, joined with the strings Zig adds to
+/// it (`"a " ++ "b"`): double-quoted, single-quoted as `.publr` templates write them, or a
+/// template literal with no `${…}`; an error for anything else (a variable, a template
+/// filled in), which is not a message to collect.
 fn string_at(arena: std.mem.Allocator, text: []const u8, cursor: *u32) ![]const u8 {
     std.debug.assert(cursor.* <= text.len);
 
@@ -216,7 +217,13 @@ fn one_string_at(arena: std.mem.Allocator, text: []const u8, cursor: *u32) ![]co
         cursor.* += 1;
     }
 
-    if (cursor.* >= text.len or text[cursor.*] != '"') {
+    if (cursor.* >= text.len) {
+        return error.NotLiteral;
+    }
+
+    const quote = text[cursor.*];
+
+    if (quote != '"' and quote != '\'' and quote != '`') {
         return error.NotLiteral;
     }
 
@@ -224,10 +231,14 @@ fn one_string_at(arena: std.mem.Allocator, text: []const u8, cursor: *u32) ![]co
 
     var out: std.ArrayList(u8) = .empty;
 
-    while (cursor.* < text.len and text[cursor.*] != '"') : (cursor.* += 1) {
+    while (cursor.* < text.len and text[cursor.*] != quote) : (cursor.* += 1) {
         var char = text[cursor.*];
 
-        if (char == '\n') {
+        if (char == '\n' and quote != '`') {
+            return error.NotLiteral;
+        }
+
+        if (quote == '`' and std.mem.startsWith(u8, text[cursor.*..], "${")) {
             return error.NotLiteral;
         }
 
@@ -355,4 +366,21 @@ test "PTSX marks with a context" {
     try std.testing.expectEqualStrings("Save", messages.items[1].id);
     try std.testing.expect(wanted("ui/Page.ptsx"));
     try std.testing.expect(!wanted("zig-out/Page.ptsx"));
+}
+
+test "a template's single-quoted and plain backtick texts are marks; one filled in is not" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var messages: std.ArrayList(Message) = .empty;
+
+    const text = "{Publr.t('One fewer')} {Publr.tn('{count} item', `{count} items`, n)} " ++
+        "{Publr.t(`On ${version}`)}";
+
+    try scan(arena, "components/CartCount.publr", text, "orders", &messages);
+
+    try std.testing.expectEqual(@as(usize, 2), messages.items.len);
+    try std.testing.expectEqualStrings("One fewer", messages.items[0].id);
+    try std.testing.expectEqualStrings("{count} item", messages.items[1].id);
+    try std.testing.expectEqualStrings("{count} items", messages.items[1].plural);
 }

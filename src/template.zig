@@ -2855,6 +2855,26 @@ const refusals = [_]Refusal{
             "known per request: Publr.request.userField()",
     },
     .{
+        .sources = &.{source("content/index.publr", fenced(
+            "const labels = { held: 'Held' }; const shown = Publr.t(labels.held);",
+            "",
+        ))},
+        .message = "content/index.publr: Publr.t takes its texts as literal strings, so " ++
+            "translators are given them: write each text in the call (Publr.t('Held'), one " ++
+            "call per text where a value chooses between them); values go in { name: value } " ++
+            "as placeholders (Publr.t('On {version}', { version }))",
+    },
+    .{
+        .sources = &.{source("content/index.publr", fenced(
+            "const one = '{count} item'; const shown = Publr.tn(one, '{count} items', 2, { count: '2' });",
+            "",
+        ))},
+        .message = "content/index.publr: Publr.tn takes its texts as literal strings, so " ++
+            "translators are given them: write each text in the call (Publr.t('Held'), one " ++
+            "call per text where a value chooses between them); values go in { name: value } " ++
+            "as placeholders (Publr.t('On {version}', { version }))",
+    },
+    .{
         .sources = &.{source("content/me.dynamic.publr", fenced(
             "const flag = Publr.request.userField('welcomed');",
             "",
