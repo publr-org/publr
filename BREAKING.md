@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.11.2 (2026-12-17)
+
 ### `call:money.text`
 
 With `money.texts`, `money.main`'s example and a template's `money(price)`: a currency no
