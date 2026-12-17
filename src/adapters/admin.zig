@@ -1613,6 +1613,20 @@ test "admin over http: setup, login, types and content through plain forms" {
     try std.testing.expect(std.mem.indexOf(u8, sidebar_post, terms_part) != null);
     try std.testing.expect(std.mem.indexOf(u8, sidebar_post, "data-part=\"term-tree\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, sidebar_post, "Engineering") != null);
+    // Two terms: the tree alone. Past ten, a search box above it filters the tree.
+    try std.testing.expect(std.mem.indexOf(u8, sidebar_post, "data-part=\"term-search\"") == null);
+
+    for (0..9) |index| {
+        const more_body = try std.fmt.allocPrint(
+            arena,
+            "csrf={s}&type=topics&name=Topic{d}",
+            .{ csrf_token, index },
+        );
+        _ = try flow.call("POST", "/admin/terms/create", more_body);
+    }
+
+    const searchable = (try flow.call("GET", "/admin/content/new?type=post", "")).body;
+    try std.testing.expect(std.mem.indexOf(u8, searchable, "data-part=\"term-search\"") != null);
 
     // A `terms` field of the form takes the taxonomy out of the sidebar.
     const topics_field = try std.fmt.allocPrint(

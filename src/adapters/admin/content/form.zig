@@ -226,6 +226,9 @@ fn term_field_of(
             .depth = term.depth,
             .indent = indent_of(term.depth),
             .selected = holds(chosen, term.id),
+            .has_below = false,
+            .open = false,
+            .hidden = false,
         }) catch return error.OutOfMemory;
 
         if (term.parent) |parent| {
@@ -256,6 +259,9 @@ fn term_field_of(
                 .depth = 0,
                 .indent = indent_of(0),
                 .selected = true,
+                .has_below = false,
+                .open = false,
+                .hidden = false,
             }) catch return error.OutOfMemory;
         }
 
@@ -264,6 +270,8 @@ fn term_field_of(
             return error.OutOfMemory;
         };
     }
+
+    fold(nodes.items);
 
     return .{
         .name = field.name,
@@ -274,6 +282,57 @@ fn term_field_of(
         .nodes = nodes.items,
         .selected = std.mem.trimEnd(u8, selected_text.written(), " "),
     };
+}
+
+/// Where a tree of terms folds, the nodes in tree order: a term with terms below it starts
+/// open only when a term below it is ticked, and every term under a closed one starts hidden.
+/// A ticked term itself folds closed when nothing below it is ticked.
+fn fold(nodes: []TermNode) void {
+    std.debug.assert(nodes.len <= terms_shown + fields.items_max);
+
+    for (nodes, 0..) |*node, index| {
+        node.has_below = index + 1 < nodes.len and nodes[index + 1].depth > node.depth;
+    }
+
+    // Each ticked term opens the terms above it: walking back, every shallower term met is
+    // the next parent up.
+    for (nodes, 0..) |node, index| {
+        if (!node.selected) {
+            continue;
+        }
+
+        var depth = node.depth;
+        var at = index;
+
+        while (at > 0 and depth > 0) {
+            at -= 1;
+
+            if (nodes[at].depth < depth) {
+                nodes[at].open = true;
+                depth = nodes[at].depth;
+            }
+        }
+    }
+
+    // A closed term hides every deeper term after it, until one as shallow as it comes.
+    var closed: ?f64 = null;
+
+    for (nodes) |*node| {
+        if (closed) |depth| {
+            if (node.depth > depth) {
+                node.hidden = true;
+                continue;
+            }
+
+            closed = null;
+        }
+
+        if (node.has_below and !node.open) {
+            closed = node.depth;
+        }
+    }
+
+    std.debug.assert(nodes.len == 0 or !nodes[0].hidden);
 }
 
 /// The ids a document holds under a field: one, many, or none.
@@ -434,6 +493,82 @@ pub fn pick(request: *Request, response: *Response, ctx: *Context) Error!void {
     }
 
     return session.response.set_body(.ok, "text/html; charset=utf-8", html);
+}
+
+test "a tree folds closed where nothing below is ticked" {
+    var nodes = [_]TermNode{
+        .{
+            .id = "a",
+            .title = "A",
+            .depth = 0,
+            .indent = "",
+            .selected = false,
+            .has_below = false,
+            .open = false,
+            .hidden = false,
+        },
+        .{
+            .id = "b",
+            .title = "B",
+            .depth = 1,
+            .indent = "",
+            .selected = false,
+            .has_below = false,
+            .open = false,
+            .hidden = false,
+        },
+        .{
+            .id = "c",
+            .title = "C",
+            .depth = 2,
+            .indent = "",
+            .selected = true,
+            .has_below = false,
+            .open = false,
+            .hidden = false,
+        },
+        .{
+            .id = "d",
+            .title = "D",
+            .depth = 0,
+            .indent = "",
+            .selected = false,
+            .has_below = false,
+            .open = false,
+            .hidden = false,
+        },
+        .{
+            .id = "e",
+            .title = "E",
+            .depth = 1,
+            .indent = "",
+            .selected = false,
+            .has_below = false,
+            .open = false,
+            .hidden = false,
+        },
+        .{
+            .id = "f",
+            .title = "F",
+            .depth = 0,
+            .indent = "",
+            .selected = false,
+            .has_below = false,
+            .open = false,
+            .hidden = false,
+        },
+    };
+
+    fold(&nodes);
+
+    // A holds the ticked C: A and B open, all shown.
+    try std.testing.expect(nodes[0].has_below and nodes[0].open and !nodes[0].hidden);
+    try std.testing.expect(nodes[1].has_below and nodes[1].open and !nodes[1].hidden);
+    try std.testing.expect(!nodes[2].has_below and !nodes[2].hidden);
+    // D holds nothing ticked: closed, E under it hidden, F a root again.
+    try std.testing.expect(nodes[3].has_below and !nodes[3].open and !nodes[3].hidden);
+    try std.testing.expect(nodes[4].hidden);
+    try std.testing.expect(!nodes[5].has_below and !nodes[5].hidden);
 }
 
 test "a term's indent follows its depth and stops growing at five levels" {

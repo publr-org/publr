@@ -3,6 +3,8 @@ import { EditorAsideSection } from "../EditorAsideSection.ptsx";
 import { Checkbox } from "@publr/ui/Checkbox.ptsx";
 import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
 import { FieldLabel } from "@publr/ui/FieldLabel.ptsx";
+import { Icon } from "@publr/ui/Icon.ptsx";
+import { Input } from "@publr/ui/Input.ptsx";
 import { MultiSelect } from "@publr/ui/MultiSelect.ptsx";
 import { MultiSelectContent } from "@publr/ui/MultiSelectContent.ptsx";
 import { MultiSelectItem } from "@publr/ui/MultiSelectItem.ptsx";
@@ -70,6 +72,81 @@ export const onToggle = (event: Event) => {
   state.selected = [...current].join(" ");
 };
 
+/** A tree with more terms than this gets a search box above it. */
+export const search_from = 10;
+
+/** Folded for comparing: lower case, accents taken off (ł as l), spaces as one. */
+const folded = (text: string) =>
+  text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/\s+/g, " ").trim();
+
+/** Which rows of a tree show: while searching, the matches and the parents above each,
+ * folds aside; otherwise every row whose parents are all open. */
+const draw = (picker: HTMLElement) => {
+  const searching = picker.dataset.searching === "true";
+  const rows = [...picker.querySelectorAll<HTMLElement>("[data-term]")];
+  const closed = new Set(rows.filter((row) => row.dataset.open === "false").map((row) => row.dataset.term ?? ""));
+  const above = parents();
+  for (const row of rows) {
+    const id = row.dataset.term ?? "";
+    const under_closed = chain(id, above).slice(1).some((parent) => closed.has(parent));
+    row.hidden = searching ? row.dataset.match !== "true" : under_closed;
+    const fold = row.querySelector<HTMLElement>("[data-fold]");
+    if (fold) fold.setAttribute("aria-expanded", String(searching || !closed.has(id)));
+  }
+  const tree = picker.querySelector<HTMLElement>("[data-part=term-tree]");
+  if (tree) fade(tree);
+};
+
+/** Typing in a tree's search box keeps the terms whose title holds every word typed, and the
+ * parents above each, so a match is read in its place; the rest are hidden, never unticked.
+ * An empty box shows the tree as it was folded. */
+export const onSearch = (event: Event) => {
+  const input = event.currentTarget as HTMLInputElement;
+  const picker = input.closest<HTMLElement>("[data-part=term-picker]");
+  if (!picker) return;
+  const words = folded(input.value).split(" ").filter(Boolean);
+  const rows = [...picker.querySelectorAll<HTMLElement>("[data-term]")];
+  const above = parents();
+  const shown = new Set<string>();
+  for (const row of rows) {
+    const title = folded(row.dataset.title ?? "");
+    if (words.every((word) => title.includes(word))) {
+      for (const id of chain(row.dataset.term ?? "", above)) shown.add(id);
+    }
+  }
+  picker.dataset.searching = String(words.length > 0);
+  for (const row of rows) row.dataset.match = String(shown.has(row.dataset.term ?? ""));
+  draw(picker);
+  const none = picker.querySelector<HTMLElement>("[data-part=term-none]");
+  if (none) none.hidden = words.length === 0 || shown.size > 0;
+};
+
+/** The fade under a tree shows while there is more of it to scroll to, and goes once the
+ * bottom is reached or nothing overflows. */
+const fade = (tree: HTMLElement) => {
+  const more = tree.parentElement?.querySelector<HTMLElement>("[data-part=term-more]");
+  if (more) more.hidden = tree.scrollTop + tree.clientHeight >= tree.scrollHeight - 2;
+};
+
+export const tree_ref = Publr.ref<HTMLElement>((tree) => {
+  fade(tree);
+  return () => {};
+});
+
+export const onTreeScroll = (event: Event) => {
+  fade(event.currentTarget as HTMLElement);
+};
+
+/** A term's fold button opens or closes the terms below it. */
+export const onFold = (event: Event) => {
+  const button = event.currentTarget as HTMLElement;
+  const row = button.closest<HTMLElement>("[data-term]");
+  const picker = button.closest<HTMLElement>("[data-part=term-picker]");
+  if (!row || !picker) return;
+  row.dataset.open = String(row.dataset.open === "false");
+  draw(picker);
+};
+
 Publr.effect(() => {
   const chosen = new Set(tokens(state.selected));
   for (const box of boxes) {
@@ -92,6 +169,12 @@ export type RecordTermsProps = {
       depth: number;
       indent: string;
       selected: boolean;
+      /** Terms sit below it: it has a fold button. */
+      has_below: boolean;
+      /** It starts open: something below it is ticked. */
+      open: boolean;
+      /** It starts hidden: a term above it starts closed. */
+      hidden: boolean;
     }>;
     /** The selected ids, space-separated: what a flat field's control starts with. */
     selected: string;
@@ -113,27 +196,78 @@ export function RecordTerms({ fields, selected_tokens, tree_tokens }: RecordTerm
       {fields.map((field) => (
         <EditorAsideSection title={field.label}>
           {field.many && field.hierarchical && (
-            <div class="flex flex-col gap-2" data-part="term-tree" data-field={field.name}>
-              {field.nodes.map((node) => (
-                <div class={["flex items-center gap-2", node.indent]}>
-                  <Checkbox
-                    id={`term-${field.name}-${node.id}`}
-                    name={field.name}
-                    value={node.id}
-                    form="record"
-                    checked={node.selected}
-                    data-field={field.name}
-                    ref={box_ref}
-                    onChange={onToggle}
+            <div class="flex flex-col gap-2" data-part="term-picker">
+              {field.nodes.length > search_from && (
+                <div data-part="term-search">
+                  <Input
+                    type="search"
+                    size="sm"
+                    label={Publr.t("Search {field}", { field: field.label })}
+                    placeholder={Publr.t("Search {field}", { field: field.label })}
+                    onInput={onSearch}
                   />
-                  <FieldLabel htmlFor={`term-${field.name}-${node.id}`}>{node.title}</FieldLabel>
                 </div>
-              ))}
-              {field.nodes.length === 0 && (
-                <Text as="p" variant="body-xs" tone="muted">
-                  {Publr.t("No terms yet.")}
-                </Text>
               )}
+              <div class="relative">
+                <div
+                  class="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1"
+                  data-part="term-tree"
+                  data-field={field.name}
+                  ref={tree_ref}
+                  onScroll={onTreeScroll}
+                >
+                  {field.nodes.map((node) => (
+                    <div
+                      class={["flex items-center gap-1.5", node.indent]}
+                      data-term={node.id}
+                      data-title={node.title}
+                      data-open={node.open ? "true" : "false"}
+                      hidden={node.hidden}
+                    >
+                      {node.has_below ? (
+                        <button
+                          type="button"
+                          class="group/fold -ml-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                          aria-label={Publr.t("Show or hide the terms under {term}", { term: node.title })}
+                          aria-expanded={node.open ? "true" : "false"}
+                          data-fold
+                          onClick={onFold}
+                        >
+                          <Icon name="chevron-right" size="xs" classes="transition-transform group-aria-expanded/fold:rotate-90" />
+                        </button>
+                      ) : (
+                        <span class="-ml-1 size-5 shrink-0" />
+                      )}
+                      <Checkbox
+                        id={`term-${field.name}-${node.id}`}
+                        name={field.name}
+                        value={node.id}
+                        form="record"
+                        checked={node.selected}
+                        data-field={field.name}
+                        ref={box_ref}
+                        onChange={onToggle}
+                      />
+                      <FieldLabel htmlFor={`term-${field.name}-${node.id}`}>{node.title}</FieldLabel>
+                    </div>
+                  ))}
+                  {field.nodes.length === 0 && (
+                    <Text as="p" variant="body-xs" tone="muted">
+                      {Publr.t("No terms yet.")}
+                    </Text>
+                  )}
+                  <div data-part="term-none" hidden>
+                    <Text as="p" variant="body-xs" tone="muted">
+                      {Publr.t("No terms match.")}
+                    </Text>
+                  </div>
+                </div>
+                <div
+                  class="pointer-events-none absolute -inset-x-5 -bottom-4 h-10 bg-linear-to-t from-black/15 to-transparent"
+                  data-part="term-more"
+                  hidden
+                />
+              </div>
             </div>
           )}
           {field.many && !field.hierarchical && (
