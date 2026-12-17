@@ -2866,7 +2866,8 @@ const refusals = [_]Refusal{
     },
     .{
         .sources = &.{source("content/index.publr", fenced(
-            "const one = '{count} item'; const shown = Publr.tn(one, '{count} items', 2, { count: '2' });",
+            "const one = '{count} item'; " ++
+                "const shown = Publr.tn(one, '{count} items', 2, { count: '2' });",
             "",
         ))},
         .message = "content/index.publr: Publr.tn takes its texts as literal strings, so " ++

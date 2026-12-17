@@ -44,7 +44,10 @@ fn words_call(compiler: *Compiler, call: *const Node) core.Error!void {
 
     const callee = call.callee orelse return;
 
-    if (callee.type != .MemberExpression or callee.computed or !callee.object.?.isIdentifier("Publr")) {
+    const on_publr = callee.type == .MemberExpression and !callee.computed and
+        callee.object.?.isIdentifier("Publr");
+
+    if (!on_publr) {
         return;
     }
 
