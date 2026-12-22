@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.11.3 (2026-12-22)
+
 ## 0.11.2 (2026-12-17)
 
 ### `call:money.text`
