@@ -16,6 +16,48 @@ release renames it to its version and day.
 
 ## 0.11.3 (2026-12-22)
 
+### `template:Publr.t`, `template:Publr.tx`, `template:Publr.tn`
+
+A `.publr` template writes the texts it translates in the call itself, as plain strings, so
+translators are given them. A text read from a variable, or one with `${…}` in it, is refused,
+and the app does not load: every page answers 503 until the text is fixed (`publr upgrade
+--check` says so before updating). Before, it was drawn, and translators never saw the text.
+Values still go in `{ name: value }`. In PTSX the same holds for every `Publr.t`, `tx`, `tn`,
+`dt`, `dtx` and `dtn`, wherever the call is.
+
+Before: `const labels = { held: 'Held', paid: 'Paid' };` then `Publr.t(labels[status])`
+
+After: `status === 'held' ? Publr.t('Held') : Publr.t('Paid')`
+
+### `sdk:Publr.reactive`
+
+In PTSX, state made at the top of a module (`export const counter = Publr.reactive({ runs: 0 })`)
+is one for the whole page, shared by everything that draws or imports it, as in plain
+JavaScript. Before, each time the component was drawn it had a copy of its own. State made
+inside a component is still its own each time it is drawn.
+
+A component drawn more than once on a page that kept its state at the top of its module moves
+it inside: `Publr.reactive({ … })`, or `Publr.state(value)`, read and written as `.value`. Parts
+in other modules take it from the component around them with a context.
+
+Before:
+
+```tsx
+export const counter = Publr.reactive({ runs: 0 });
+export function Counter() {
+  return <button onClick={() => { counter.runs = counter.runs + 1; }}>{counter.runs}</button>;
+}
+```
+
+After:
+
+```tsx
+export function Counter() {
+  const runs = Publr.state(0);
+  return <button onClick={() => { runs.value = runs.value + 1; }}>{runs.value}</button>;
+}
+```
+
 ## 0.11.2 (2026-12-17)
 
 ### `call:money.text`
