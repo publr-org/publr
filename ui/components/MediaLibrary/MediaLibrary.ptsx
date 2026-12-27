@@ -372,7 +372,7 @@ export function MediaLibrary({
   const visibilities = (): Choice[] => [{ value: "public", label: Publr.t("Public") }, { value: "private", label: Publr.t("Private") }];
 
   const pill_of = (field: "kind" | "size" | "visibility", label: string, choices: Choice[]): MediaPill => {
-    const current = field === "size" ? size_filter.value : state[field];
+    const current = field === "size" ? size_filter.value : field === "kind" ? kind.value : visibility.value;
     const any = current === "" || current === "any";
     return {
       id: field,

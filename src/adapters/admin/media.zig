@@ -670,6 +670,7 @@ pub const file = @import("media/file.zig");
 
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("media/library_script_tests.zig");
 }
 
 test "media over http: the library, a file's page and its form, the file served" {
