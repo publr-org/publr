@@ -199,6 +199,7 @@ pub const Server = struct {
         errdefer server.definitions.deinit();
 
         server.definitions.lasting.db = &server.connection;
+        server.sandboxed_plugins.definitions = &server.definitions;
 
         try server.plugin_states.init(.{
             .io = process.io,

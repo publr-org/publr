@@ -135,6 +135,9 @@ pub const Host = struct {
     not_loaded: std.ArrayList(NotLoaded) = .empty,
     /// The catalogues they join, told after every load; none in a process without them.
     languages: ?*Languages = null,
+    /// The definitions kept across requests, which name what the loaded manifests hold: told
+    /// before every unload; none in a process that keeps none.
+    definitions: ?*sdk.DefinitionCache = null,
     /// The plugins this server was started with (`serve --plugin`), loaded after the
     /// installed ones; null without any.
     transient: ?*transient_module.Transient = null,
@@ -167,6 +170,7 @@ pub const Host = struct {
         host.translations = .empty;
         host.not_loaded = .empty;
         host.languages = null;
+        host.definitions = null;
         host.transient = null;
         host.requests = 0;
         host.counted = .{};
@@ -303,6 +307,7 @@ pub const Host = struct {
 test {
     _ = @import("sandboxed_plugins/scenarios.zig");
     _ = @import("sandboxed_plugins/scenarios_remotes.zig");
+    _ = @import("sandboxed_plugins/scenarios_kept_definitions.zig");
     _ = @import("sandboxed_plugins/scenarios_hook_runs.zig");
     _ = @import("sandboxed_plugins/scenarios_asks.zig");
     _ = @import("sandboxed_plugins/scenarios_query_hooks.zig");

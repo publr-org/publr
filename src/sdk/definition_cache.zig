@@ -168,6 +168,16 @@ pub const DefinitionCache = struct {
         std.debug.assert(cache.len == 0);
     }
 
+    /// The installed plugins are unloaded: a kept definition names what their manifests hold
+    /// (the statuses one adds to another's type), so nothing kept answers again,
+    /// though no row changed and the schema's generation is the same.
+    pub fn plugins_unloaded(cache: *DefinitionCache) void {
+        cache.forget();
+        cache.lasting.generation = -1;
+
+        std.debug.assert(cache.lasting.suspect);
+    }
+
     /// The arena the cache answers a context on `arena` on: the request's, for a context on
     /// it or on the request's `scratch` (a page read there, whose definitions the request's
     /// arena keeps); null for any other, or between requests.

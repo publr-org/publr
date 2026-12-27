@@ -172,6 +172,7 @@ fn initialize(instance: *State, gpa: std.mem.Allocator) InitError!void {
         return error.Plugins;
     };
     errdefer instance.plugins.deinit();
+    instance.plugins.definitions = &instance.definitions;
     // Nothing is loaded yet: the database is empty until the worker imports this browser's
     // own (`publr_import`), and loading sweeps away every module no row names.
     instance.project.sandboxed_plugins = instance.plugins.sandboxed_plugins();

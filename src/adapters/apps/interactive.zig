@@ -85,7 +85,8 @@ pub fn add(
 
         try assets.append(arena, .{
             .path = path,
-            .data = bundle.browser,
+            // The app outlives the bundle, whose memory goes when the plugins load again.
+            .data = try arena.dupe(u8, bundle.browser),
         });
         try modules.append(arena, path);
         try classes.append(arena, '\n');
@@ -170,8 +171,10 @@ fn join(
     std.debug.assert(components.items.len == renders.items.len);
 
     const listed = bundle.components;
+    // The names are copied: the app outlives the bundle.
     // JSON at the edge: the components list as the plugin's module section stores it.
     const described = try std.json.parseFromSliceLeaky([]const Described, arena, listed, .{
+        .allocate = .alloc_always,
         .ignore_unknown_fields = true,
     });
 
@@ -255,6 +258,56 @@ fn props_of(arena: std.mem.Allocator, described: Described) ![]const engine.Pjsx
 
 test {
     _ = @import("interactive_parity.zig");
+}
+
+test "an app keeps a plugin's interactive components in its own memory" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const browser = "globalThis.counted = 1;";
+    const listed = "[{\"name\":\"Counter\",\"props\":" ++
+        "[{\"name\":\"start\",\"kind\":\"number\",\"has_default\":true}]}]";
+    const kept_browser = try arena.dupe(u8, browser);
+    const kept_listed = try arena.dupe(u8, listed);
+    var spec: Spec = .{
+        .name = "www",
+        .label = "www",
+        .folder = "www",
+        .mount = .{
+            .path = "/",
+        },
+        .roles = &.{},
+        .plugins = null,
+        .templates = &.{.{
+            .path = "content/index.publr",
+            .data = "---\nimport Counter from 'plugin:greeter/Counter.ptsx';\n---\n<Counter />",
+        }},
+        .assets = &.{},
+        .tokens = @import("publr_jit").default_theme,
+        .style_css = "",
+        .interactive_classes = "",
+        .pjsx_components = &.{},
+        .pjsx_renders = &.{},
+        .middleware = null,
+    };
+
+    try add(arena, &spec, &.{.{
+        .plugin = "greeter",
+        .components = kept_listed,
+        .render = "globalThis.render = 1;",
+        .browser = kept_browser,
+        .classes = "p-4",
+    }}, null);
+
+    // The plugins load again: the memory they were read into goes to something else.
+    @memset(kept_browser, 0xaa);
+    @memset(kept_listed, 0xaa);
+
+    try std.testing.expectEqual(@as(usize, 1), spec.assets.len);
+    try std.testing.expectEqualStrings(browser, spec.assets[0].data);
+    try std.testing.expectEqualStrings("Counter", spec.pjsx_components[0].name);
+    try std.testing.expectEqualStrings("start", spec.pjsx_components[0].props[0].name);
 }
 
 /// Where an app read from the project's folder keeps its built interactive components.

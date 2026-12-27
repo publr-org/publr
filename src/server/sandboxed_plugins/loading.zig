@@ -28,6 +28,10 @@ pub fn load_all(host: *Host, connection: *@import("../../lib/db.zig").Db) !void 
     std.debug.assert(connection.transaction_depth == 0);
     std.debug.assert(host.loaded.items.len <= sandboxed_plugins_max);
 
+    if (host.definitions) |definitions| {
+        definitions.plugins_unloaded();
+    }
+
     for (host.loaded.items) |*loaded| {
         loaded.deinit();
     }
