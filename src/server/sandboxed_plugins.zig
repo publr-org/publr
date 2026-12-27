@@ -308,6 +308,7 @@ test {
     _ = @import("sandboxed_plugins/scenarios.zig");
     _ = @import("sandboxed_plugins/scenarios_remotes.zig");
     _ = @import("sandboxed_plugins/scenarios_kept_definitions.zig");
+    _ = @import("sandboxed_plugins/scenarios_onboarding.zig");
     _ = @import("sandboxed_plugins/scenarios_hook_runs.zig");
     _ = @import("sandboxed_plugins/scenarios_asks.zig");
     _ = @import("sandboxed_plugins/scenarios_query_hooks.zig");

@@ -8,8 +8,8 @@ export type PluginSetupProps = {
     title: string;
     description: string;
     save: string;
+    kept: string;
     fields: Array<{
-      asked: boolean;
       name: string;
       label: string;
       kind: string;

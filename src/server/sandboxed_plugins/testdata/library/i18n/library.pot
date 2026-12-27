@@ -1,0 +1,162 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: main.zig
+msgid "How long does a loan last?"
+msgstr ""
+
+#: main.zig
+msgid "What does the slip say?"
+msgstr ""
+
+#: main.zig
+msgid "How long does a book stay in the room?"
+msgstr ""
+
+#: main.zig
+msgid "Loans"
+msgstr ""
+
+#: main.zig
+msgid "Reading room"
+msgstr ""
+
+#: main.zig
+msgid "Library"
+msgstr ""
+
+#: main.zig
+msgid "How a library lends, kept both ways a plugin keeps settings: how it lends in a settings\nrecord (`library.rules`), its reading room in an internal record (`library.room`). Each has\na form page, saved whole, and first questions that ask only some of it."
+msgstr ""
+
+#: main.zig
+msgid "Book"
+msgstr ""
+
+#: main.zig
+msgid "What the library lends."
+msgstr ""
+
+#: main.zig
+msgid "Rules"
+msgstr ""
+
+#: main.zig
+msgid "How the library lends, with every kind of value settings can hold."
+msgstr ""
+
+#: main.zig
+msgid "Room"
+msgstr ""
+
+#: main.zig
+msgid "The reading room's own rules."
+msgstr ""
+
+#: main.zig
+msgid "How the library lends"
+msgstr ""
+
+#: main.zig
+msgid "Says how the library lends"
+msgstr ""
+
+#: main.zig
+msgid "The reading room's rules"
+msgstr ""
+
+#: main.zig
+msgid "Says the reading room's rules"
+msgstr ""
+
+#: main.zig
+msgid "Days a book stays in the room"
+msgstr ""
+
+#: main.zig
+msgid "Words on its door"
+msgstr ""
+
+#: main.zig
+msgid "Opened at"
+msgstr ""
+
+#: main.zig
+msgid "Entry"
+msgstr ""
+
+#: main.zig
+msgid "Days a loan lasts"
+msgstr ""
+
+#: main.zig
+msgid "Words on the slip"
+msgstr ""
+
+#: main.zig
+msgid "Holidays"
+msgstr ""
+
+#: main.zig
+msgid "Visits"
+msgstr ""
+
+#: main.zig
+msgid "Words over the door"
+msgstr ""
+
+#: main.zig
+msgid "Address"
+msgstr ""
+
+#: main.zig
+msgid "Counted at"
+msgstr ""
+
+#: main.zig
+msgid "Deposit"
+msgstr ""
+
+#: main.zig
+msgid "Fine a day"
+msgstr ""
+
+#: main.zig
+msgid "Book of the month"
+msgstr ""
+
+#: main.zig
+msgid "Seats kept free"
+msgstr ""
+
+#: main.zig
+msgid "Street"
+msgstr ""
+
+#: main.zig
+msgid "Floor"
+msgstr ""
+
+#: main.zig
+msgid "Who came"
+msgstr ""
+
+#: main.zig
+msgid "When"
+msgstr ""
+
+#: main.zig
+msgid "Name"
+msgstr ""
+
+#: main.zig
+msgid "Days"
+msgstr ""
+
+#: main.zig
+msgid "Title"
+msgstr ""
+

@@ -11,15 +11,16 @@ import { Text } from "@publr/ui/Text.ptsx";
 
 export type PluginSetupFlowProps = {
   /** Every step, those of one plugin together. `key` names it when the flow ends
-   * (`orders.1`); `save` is the write its answers go through. A field's `kind`: string,
+   * (`orders.1`); `save` is the write its answers go through, with `kept`: what the save
+   * takes and the step does not ask, as it is now, a JSON object. A field's `kind`: string,
    * number, boolean or choice (one of `choices`). */
   steps: Array<{
     key: string;
     title: string;
     description: string;
     save: string;
+    kept: string;
     fields: Array<{
-      asked: boolean;
       name: string;
       label: string;
       kind: string;
@@ -142,13 +143,19 @@ const follow = () => {
   setTimeout(ask, 300);
 };
 
-/** Saves the step's answers through its plugin's own save; true once saved. */
+/** Saves the step's answers through its plugin's own save, which takes the settings whole:
+ * the ones the step does not ask go back as they are; true once saved. */
 const saved = (index: number): Promise<boolean> => {
   const step = state.steps[index];
   if (!step || step.fields.length === 0) return Promise.resolve(true);
   state.problem = "";
-  const input = Object.fromEntries(step.fields.map((field) => [field.name, typed_value(field.kind, field.value)]));
-  return send(step.save, input).then(() => {
+  const answers = Object.fromEntries(step.fields.map((field) => [field.name, typed_value(field.kind, field.value)]));
+  return send(step.save, { ...JSON.parse(step.kept), ...answers }).then(() => {
+    // Another step over the same settings keeps these answers.
+    state.steps = state.steps.map((one) => one.save !== step.save || one.key === step.key ? one : {
+      ...one,
+      kept: JSON.stringify({ ...JSON.parse(one.kept), ...answers }),
+    });
     if (state.preview !== "") follow();
     return true;
   }, (error: unknown) => {
@@ -273,9 +280,9 @@ export function PluginSetupFlow({ steps, back, closed_action, site }: PluginSetu
                     {step.description !== "" && <Text as="p" variant="body-lg" tone="muted">{step.description}</Text>}
                   </div>
                   <div class="flex flex-col gap-6">
-                    {step.fields.map((field) => field.asked && (
+                    {step.fields.map((field) => (
                       <div class="flex flex-col gap-3" data-part="plugin-setup-field">
-                        {step.fields.filter((one) => one.asked).length > 1 && <Text as="span" variant="label-md-strong">{field.label}</Text>}
+                        {step.fields.length > 1 && <Text as="span" variant="label-md-strong">{field.label}</Text>}
                         {field.kind === "choice" && field.choices.length <= cards_max && (
                           <div class="flex flex-col gap-3" role="radiogroup" aria-label={field.label}>
                             {field.choices.map((choice) => (
@@ -330,7 +337,7 @@ export function PluginSetupFlow({ steps, back, closed_action, site }: PluginSetu
                           <Input name={`${index}:${field.name}`} value={field.value} type={field.kind === "number" ? "number" : "text"}
                             label={field.label} onInput={typed} onChange={typed} />
                         )}
-                        {field.help !== "" && step.fields.filter((one) => one.asked).length > 1 && <Text as="p" variant="body-sm" tone="muted">{field.help}</Text>}
+                        {field.help !== "" && step.fields.length > 1 && <Text as="p" variant="body-sm" tone="muted">{field.help}</Text>}
                       </div>
                     ))}
                     {state.problem !== "" && <Text as="p" variant="body-sm" tone="error">{state.problem}</Text>}

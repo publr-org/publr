@@ -24,7 +24,7 @@ pub fn show(session: *Session, page: pages.Page) Error!void {
         return show_tab(session, all, page, parent);
     }
 
-    const fields = try fields_of(session, page, PageField) orelse return;
+    const form = try form_of(session, page, .{}) orelse return;
     const options: admin.chrome.Options = .{
         .settings_path = session.request.path(),
         .section_page = session.request.path(),
@@ -33,7 +33,8 @@ pub fn show(session: *Session, page: pages.Page) Error!void {
     try admin.screen(session, .ok, admin.views.PluginFormPage, .{
         .title = try session.declared_by(page.plugin, page.label),
         .operation = page.save,
-        .fields = fields,
+        .fields = form.fields,
+        .kept = form.kept,
         .preview = page.preview,
     }, options);
 }
@@ -48,13 +49,14 @@ fn show_tab(
 ) Error!void {
     std.debug.assert(parent.len > 0);
 
-    const fields = try fields_of(session, page, PageField) orelse return;
+    const form = try form_of(session, page, .{}) orelse return;
     const header = try pages.header_of(Tab, session, all, page, parent);
 
     try admin.screen(session, .ok, admin.views.PluginFormPage, .{
         .title = try session.declared_by(page.plugin, page.label),
         .operation = page.save,
-        .fields = fields,
+        .fields = form.fields,
+        .kept = form.kept,
         .preview = page.preview,
         .parent = header.title,
         .description = header.description,
@@ -69,9 +71,35 @@ fn show_tab(
 
 const Tab = admin.views.PluginFormPage.TabsItem;
 
-/// The form's fields as the view `Item` takes them, filled from what its read answers; null
-/// once a failure is shown.
-pub fn fields_of(session: *Session, page: pages.Page, comptime Item: type) Error!?[]const Item {
+/// A form as it is drawn, and what it saves besides.
+pub const Form = struct {
+    fields: []const PageField,
+    /// What the save takes and the form does not draw, as the read answered it: a JSON object
+    /// the form sends back with its fields. The save takes the settings whole, and a field
+    /// left out of it would go back to its default.
+    kept: []const u8,
+};
+
+/// Which of the save's fields are drawn.
+pub const Wanted = struct {
+    /// By name; every one when empty.
+    names: []const []const u8 = &.{},
+    /// Whether a list of items is drawn, as rows.
+    rows: bool = true,
+
+    fn has(wanted: Wanted, item: PageField) bool {
+        std.debug.assert(item.name.len > 0);
+
+        if (!wanted.rows and std.mem.eql(u8, item.kind, "rows")) {
+            return false;
+        }
+
+        return wanted.names.len == 0 or named_in(wanted.names, item.name);
+    }
+};
+
+/// The page's form filled from what its read answers; null once a failure is shown.
+pub fn form_of(session: *Session, page: pages.Page, wanted: Wanted) Error!?Form {
     std.debug.assert(page.declared());
 
     const described = try described_of(session, page);
@@ -90,14 +118,147 @@ pub fn fields_of(session: *Session, page: pages.Page, comptime Item: type) Error
         };
     }
 
-    const items = try items_of(Item, session.arena, described, values, suggested, .{
+    const all = try items_of(PageField, session.arena, described, values, suggested, .{
         .only_one = page.only_one,
         .blank_in_one = blanks,
     });
+    var items: std.ArrayList(PageField) = .empty;
+    var names: std.ArrayList([]const u8) = .empty;
 
-    try spoken(Item, session, items);
+    for (all) |item| {
+        if (wanted.has(item)) {
+            try items.append(session.arena, item);
+            try names.append(session.arena, item.name);
+        }
+    }
 
-    return items;
+    try spoken(PageField, session, items.items);
+
+    return .{
+        .fields = items.items,
+        .kept = try kept_of(session.arena, described, values, names.items),
+    };
+}
+
+/// What `values` holds of the fields the save takes, but for those drawn (`names`), as JSON.
+fn kept_of(
+    arena: std.mem.Allocator,
+    described: Described,
+    values: std.json.Value,
+    names: []const []const u8,
+) Error![]const u8 {
+    std.debug.assert(names.len <= described.fields.len);
+
+    var kept: std.json.ObjectMap = .empty;
+
+    if (values == .object) {
+        for (described.fields) |field| {
+            const value = values.object.get(field.name) orelse continue;
+            const node = child_of(described.input, 0, field.name);
+            const refused = value == .null and !takes_null(described.input, node);
+
+            if (!refused and !named_in(names, field.name)) {
+                const taken = try taken_of(arena, described.input, node, value, 0);
+
+                try kept.put(arena, field.name, taken);
+            }
+        }
+    }
+
+    // JSON at the edge: the browser sends it back with the form.
+    return std.json.Stringify.valueAlloc(arena, std.json.Value{
+        .object = kept,
+    }, .{});
+}
+
+/// The part of `value` the save takes at `node`: a list's items without what the read adds
+/// to them (an example), which the save would refuse.
+fn taken_of(
+    arena: std.mem.Allocator,
+    input: []const contract.Node,
+    node: ?i32,
+    value: std.json.Value,
+    depth: u32,
+) Error!std.json.Value {
+    std.debug.assert(depth <= contract.depth_max);
+
+    const at = node orelse return value;
+
+    switch (value) {
+        .array => |array| {
+            const item = child_of(input, at, "[]");
+            var items: std.json.Array = try .initCapacity(arena, array.items.len);
+
+            for (array.items) |given| {
+                items.appendAssumeCapacity(try taken_of(arena, input, item, given, depth + 1));
+            }
+
+            return .{
+                .array = items,
+            };
+        },
+        .object => |object| {
+            // A record the read answers opened: the save takes its id.
+            if (input[@intCast(at)].kind == .reference) {
+                return object.get("id") orelse value;
+            }
+
+            // One value written as an object of its own: money, by currency.
+            if (!has_children(input, at)) {
+                return value;
+            }
+
+            var taken: std.json.ObjectMap = .empty;
+
+            for (object.keys(), object.values()) |name, given| {
+                const child = child_of(input, at, name) orelse continue;
+
+                if (given == .null and !takes_null(input, child)) {
+                    continue;
+                }
+
+                try taken.put(arena, name, try taken_of(arena, input, child, given, depth + 1));
+            }
+
+            return .{
+                .object = taken,
+            };
+        },
+        else => return value,
+    }
+}
+
+/// A node the shape does not name takes what it is given.
+fn takes_null(input: []const contract.Node, node: ?i32) bool {
+    std.debug.assert(input.len <= contract.nodes_max);
+
+    const at = node orelse return true;
+
+    return input[@intCast(at)].optional;
+}
+
+fn has_children(nodes: []const contract.Node, parent: i32) bool {
+    std.debug.assert(parent >= 0);
+
+    for (nodes) |node| {
+        if (node.parent == parent) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+fn named_in(names: []const []const u8, name: []const u8) bool {
+    std.debug.assert(name.len > 0);
+
+    for (names) |one| {
+        if (std.mem.eql(u8, one, name)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /// The form's words in the person's language: each field's label and help, and its
@@ -188,9 +349,10 @@ fn answered(session: *Session, operation: []const u8) Error!?std.json.Value {
     };
 }
 
-/// The save operation's input, and the shape the read answers in.
+/// The save operation's input, field by field and whole, and the shape the read answers in.
 const Described = struct {
     fields: []const model.Field,
+    input: []const contract.Node = &.{},
     output: []const contract.Node = &.{},
 };
 
@@ -207,6 +369,7 @@ fn described_of(session: *const Session, page: pages.Page) Error!Described {
             if (same) {
                 return .{
                     .fields = comptime manifest_module.fields_of(declared.save, owned.docs),
+                    .input = comptime contract.describe(declared.save.In),
                     .output = comptime contract.describe(declared.read.Out),
                 };
             }
@@ -228,6 +391,7 @@ fn described_of(session: *const Session, page: pages.Page) Error!Described {
         for (manifest.operations) |operation| {
             if (std.mem.eql(u8, operation.name, page.save)) {
                 described.fields = operation.fields;
+                described.input = operation.input;
             }
 
             if (std.mem.eql(u8, operation.name, page.read)) {
@@ -772,4 +936,79 @@ test "a one-value text field the suggest read offers values for is a choice amon
     try std.testing.expectEqualStrings("EUR", items[0].choices[1].label);
     try std.testing.expectEqualStrings("PLN", items[0].value);
     try std.testing.expectEqualStrings("string", plain[0].kind);
+}
+
+test "what a form does not draw is kept as the save takes it" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const Input = struct {
+        title: []const u8 = "",
+        words: []const []const u8 = &.{},
+        offers: []const struct {
+            code: []const u8,
+        } = &.{},
+        place: struct {
+            street: []const u8 = "",
+        } = .{},
+        until: ?i64 = null,
+        size: i64 = 1,
+        keeper: ?struct {
+            pub const reference = "books";
+        } = null,
+    };
+    const described: Described = .{
+        .fields = &.{
+            .{
+                .name = "title",
+                .shape = .string,
+                .required = false,
+            },
+            .{
+                .name = "words",
+                .shape = .strings,
+                .required = false,
+            },
+            .{
+                .name = "offers",
+                .shape = .json,
+                .required = false,
+            },
+            .{
+                .name = "place",
+                .shape = .json,
+                .required = false,
+            },
+            .{
+                .name = "until",
+                .shape = .integer,
+                .required = false,
+            },
+            .{
+                .name = "size",
+                .shape = .integer,
+                .required = false,
+            },
+            .{
+                .name = "keeper",
+                .shape = .string,
+                .required = false,
+            },
+        },
+        .input = comptime contract.describe(Input),
+    };
+    // `example` and `now` are only read, a size is never null, and a record goes by its id.
+    const text =
+        \\{"title":"A","words":["b"],"offers":[{"code":"PL","example":"1 zl"}],
+        \\"place":{"street":"Long","now":"open"},"until":null,"now":3,
+        \\"size":null,"keeper":{"id":"k1","title":"Ann"}}
+    ;
+    const values = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
+    const kept = try kept_of(arena, described, values, &.{"title"});
+
+    try std.testing.expectEqualStrings(
+        "{\"words\":[\"b\"],\"offers\":[{\"code\":\"PL\"}],\"place\":{\"street\":\"Long\"}," ++
+            "\"until\":null,\"keeper\":\"k1\"}",
+        kept,
+    );
 }

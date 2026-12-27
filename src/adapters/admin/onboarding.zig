@@ -229,42 +229,30 @@ fn step_of(session: *Session, shown: []const Shown, index: u32) Error!?StepItem 
 
     page.read = one.declared.read;
 
-    const all_fields = try form.fields_of(session, page, PageField) orelse return null;
+    // A list of items is left to the settings page.
+    const asked = try form.form_of(session, page, .{
+        .names = one.declared.fields,
+        .rows = false,
+    }) orelse return null;
 
     return .{
         .key = try onboarding.name_of(session.arena, one.step),
         .title = try session.declared_by(one.step.plugin, one.declared.title),
         .description = try session.declared_by(one.step.plugin, one.declared.description),
         .save = one.declared.save,
-        .fields = try asked_of(session.arena, all_fields, one.declared.fields),
+        .fields = try asked_of(session.arena, asked.fields),
+        .kept = asked.kept,
     };
 }
 
-/// The save's fields as the flow takes them, those the step asks (`fields`, every one when
-/// empty) drawn, the rest sent as the read answered them; a list of rows is left to the
-/// settings page.
-fn asked_of(
-    arena: std.mem.Allocator,
-    all: []const PageField,
-    names: []const []const u8,
-) Error![]const FieldItem {
-    std.debug.assert(all.len <= 256);
+/// The fields the step asks, in the view's own shape.
+fn asked_of(arena: std.mem.Allocator, fields: []const PageField) Error![]const FieldItem {
+    std.debug.assert(fields.len <= 256);
 
-    var asked: std.ArrayList(FieldItem) = .empty;
+    const asked = try arena.alloc(FieldItem, fields.len);
 
-    for (all) |field| {
-        const named = names.len == 0 or for (names) |name| {
-            if (std.mem.eql(u8, name, field.name)) {
-                break true;
-            }
-        } else false;
-
-        if (std.mem.eql(u8, field.kind, "rows")) {
-            continue;
-        }
-
-        try asked.append(arena, .{
-            .asked = named,
+    for (fields, asked) |field, *one| {
+        one.* = .{
             .name = field.name,
             .label = field.label,
             .kind = field.kind,
@@ -272,10 +260,10 @@ fn asked_of(
             .help = field.help,
             .value = field.value,
             .choices = try choices_of(arena, field.choices),
-        });
+        };
     }
 
-    return asked.items;
+    return asked;
 }
 
 /// A field's choices in the view's own shape.

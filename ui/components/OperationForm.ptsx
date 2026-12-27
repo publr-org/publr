@@ -50,6 +50,9 @@ export type OperationFormProps = {
     }>;
     suggestions: Array<{ label: string; values: string[] }>;
   }>;
+  /** What the save takes and the form does not draw, as it is now: a JSON object sent back
+   * with the fields. */
+  kept?: string;
   /** A read taking the save's input and answering as the form's read does: the shown
    * columns follow what is typed. Empty for none. */
   preview?: string;
@@ -67,6 +70,7 @@ export const state = Publr.reactive({
   save: "",
   preview: "",
   fields: [] as Field[],
+  kept: "{}",
   status: Publr.t("All changes saved"),
   busy: false,
   /** What the last save's refusal said of each field, by its name. */
@@ -101,7 +105,7 @@ const fresh = (field: Field, values: string[]): Row => ({
 const picked = (row: Row) => row.cells.some((cell) => cell.kind === "one" && cell.value === "true");
 
 /** A column true in one row only stays true in one: the first row's, once its own is gone. */
-const kept = (rows: Row[]): Row[] =>
+const one_true = (rows: Row[]): Row[] =>
   rows.map((row, index) => ({
     ...row,
     cells: row.cells.map((cell, at) => cell.kind !== "one" || rows.some((one) => one.cells[at].value === "true")
@@ -110,7 +114,7 @@ const kept = (rows: Row[]): Row[] =>
   }));
 
 const changed = (name: string, rows: (field: Field) => Row[]) => {
-  state.fields = state.fields.map((field) => (field.name !== name ? field : { ...field, rows: kept(rows(field)) }));
+  state.fields = state.fields.map((field) => (field.name !== name ? field : { ...field, rows: one_true(rows(field)) }));
   previewed();
 };
 
@@ -172,9 +176,9 @@ const typedValue = (kind: string, text: string): unknown =>
   kind === "number" ? Number(text) : kind === "boolean" ? text === "true" : text;
 
 /** Every field's value as the operation takes it, a list's rows as items without the
- * columns it only shows. */
+ * columns it only shows, and what the form does not draw as it was. */
 const input = (): Record<string, unknown> => {
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = JSON.parse(state.kept);
   for (const field of state.fields) {
     out[field.name] = field.kind === "rows"
       ? field.rows.map((row) => Object.fromEntries(field.columns.flatMap((column, at) =>
@@ -217,10 +221,11 @@ const previewed = () => {
 
 /** A plugin's form by declaration: its fields drawn with the admin's controls, saved
  * through one operation, the status line and the save as on every editor. */
-export function OperationForm({ title, operation, fields, preview = "", note = "", header }: OperationFormProps) {
+export function OperationForm({ title, operation, fields, kept = "{}", preview = "", note = "", header }: OperationFormProps) {
   state.save = operation;
   state.preview = preview;
   state.fields = fields;
+  state.kept = kept;
   state.status = Publr.t("All changes saved");
   state.busy = false;
   state.problems = {};

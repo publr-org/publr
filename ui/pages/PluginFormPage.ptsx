@@ -31,6 +31,9 @@ export type PluginFormPageProps = {
     }>;
     suggestions: Array<{ label: string; values: string[] }>;
   }>;
+  /** What the save takes and the form does not draw, as it is now: a JSON object sent back
+   * with the fields. */
+  kept?: string;
   /** The read previewing a save; empty for none. */
   preview?: string;
   /** A tab of a tabbed page: that page's title and description over its tabs, this one
@@ -46,7 +49,7 @@ export type PluginFormPageProps = {
 /** A plugin's page by declaration, drawn by the admin itself: no markup of the plugin's,
  * so it needs no frame, and an installed plugin has it as a compiled-in one does. A tab of
  * a tabbed page is drawn in that page, its title and tabs over the form. */
-export function PluginFormPage({ title, operation, fields, preview = "", parent = "", description = "", tabs = [],
+export function PluginFormPage({ title, operation, fields, kept = "{}", preview = "", parent = "", description = "", tabs = [],
   action_label = "", action_href = "" }: PluginFormPageProps) {
   return (
     <FormPage
@@ -56,6 +59,7 @@ export function PluginFormPage({ title, operation, fields, preview = "", parent 
           title={title}
           operation={operation}
           fields={fields}
+          kept={kept}
           preview={preview}
           header={
             tabs.length > 0 && (
