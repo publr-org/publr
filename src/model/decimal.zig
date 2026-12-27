@@ -81,6 +81,22 @@ pub fn text_of(units: i64, places: u8, buffer: *[text_len_max]u8) []const u8 {
     return buffer[0 .. head.len + 1 + places];
 }
 
+/// `text` without the zeros after its last digit, the same number: `0.23450000` is `0.2345`.
+pub fn short(text: []const u8) []const u8 {
+    std.debug.assert(text.len <= text_len_max);
+
+    const dot = std.mem.indexOfScalar(u8, text, '.') orelse return text;
+    const kept = std.mem.trimEnd(u8, text, "0");
+
+    return if (kept.len == dot + 1) kept[0..dot] else kept;
+}
+
+test "a decimal is shown without the zeros after its last digit" {
+    try std.testing.expectEqualStrings("0.2345", short("0.23450000"));
+    try std.testing.expectEqualStrings("10", short("10.000"));
+    try std.testing.expectEqualStrings("100", short("100"));
+}
+
 test "a decimal is read as units of its places and written back with every place" {
     try std.testing.expectEqual(@as(i64, 1250), try units_of("1.25", 3));
     try std.testing.expectEqual(@as(i64, -500), try units_of("-0.5", 3));

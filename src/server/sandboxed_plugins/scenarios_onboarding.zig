@@ -27,6 +27,7 @@ const loans: Kept = .{
     .save = "library.save_loans",
     .filled =
     \\{"days":9,"slip":"Bring it back","holidays":[{"name":"Easter","days":2}],
+    \\"fees":[{"currency":"EUR","rate":"0.23450000"}],
     \\"visits":[{"name":"Ann","at":1700000000000}],"words":["Read","Return"],
     \\"address":{"street":"Long Street 1","floor":2},"counted":1700000000000,
     \\"deposit":{"PLN":2000},"fine":"0.25","book":"BOOK","free":3}
@@ -176,6 +177,10 @@ const Desk = struct {
             const kind = field.get("kind").?.string;
             const text = if (std.mem.eql(u8, name, "days")) days else given;
 
+            if (left_out(kind, text)) {
+                continue;
+            }
+
             try input.put(arena, name, if (std.mem.eql(u8, kind, "rows"))
                 try rows_of(arena, field)
             else
@@ -212,6 +217,13 @@ fn sent_of(kind: []const u8, text: []const u8) !Value {
     };
 }
 
+/// An empty decimal is left out, so the save uses its default.
+fn left_out(kind: []const u8, text: []const u8) bool {
+    std.debug.assert(kind.len > 0);
+
+    return text.len == 0 and std.mem.eql(u8, kind, "decimal");
+}
+
 /// A list's rows as items.
 fn rows_of(arena: std.mem.Allocator, field: std.json.ObjectMap) !Value {
     std.debug.assert(field.count() > 0);
@@ -225,6 +237,10 @@ fn rows_of(arena: std.mem.Allocator, field: std.json.ObjectMap) !Value {
         for (columns, row.object.get("cells").?.array.items) |column, cell| {
             const kind = column.object.get("kind").?.string;
             const text = cell.object.get("value").?.string;
+
+            if (left_out(kind, text)) {
+                continue;
+            }
 
             try item.put(arena, column.object.get("name").?.string, try sent_of(kind, text));
         }
@@ -293,4 +309,34 @@ test "saving a page's form leaves the settings it does not draw as they were" {
 
         try std.testing.expectEqualStrings(after, try desk.read(kept));
     }
+}
+
+test "a list with a decimal among its columns is drawn, the number as it was written" {
+    var desk: Desk = undefined;
+    try desk.open();
+    defer desk.close();
+
+    _ = try desk.fill(loans);
+
+    const form = try desk.page(loans.page, "operation-form");
+    var listed: ?std.json.ObjectMap = null;
+
+    for (form.get("fields").?.array.items) |field| {
+        if (std.mem.eql(u8, field.object.get("name").?.string, "fees")) {
+            listed = field.object;
+        }
+    }
+
+    const fees = listed orelse return error.ListNotDrawn;
+    const rate = fees.get("columns").?.array.items[1].object;
+    const rows = fees.get("rows").?.array.items;
+
+    try std.testing.expectEqualStrings("decimal", rate.get("kind").?.string);
+    try std.testing.expectEqual(@as(i64, 8), rate.get("places").?.integer);
+    try std.testing.expectEqualStrings("0", rate.get("initial").?.string);
+    try std.testing.expectEqual(@as(usize, 1), rows.len);
+    try std.testing.expectEqualStrings(
+        "0.2345",
+        rows[0].object.get("cells").?.array.items[1].object.get("value").?.string,
+    );
 }

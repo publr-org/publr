@@ -351,6 +351,9 @@ pub const Field = struct {
     fields: []const Field = &.{},
     /// An item field's value when a new item is added (`{symbol}{amount}`), as text.
     default: []const u8 = "",
+    /// How many places a decimal (`publr.Decimal`) keeps, written as text; null for any other
+    /// value.
+    places: ?u8 = null,
 
     pub const Shape = enum { string, integer, number, boolean, strings, json };
 

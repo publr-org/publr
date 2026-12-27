@@ -38,6 +38,15 @@ pub const Visit = struct {
     at: ?publr.Time = null,
 };
 
+pub const Fee = struct {
+    /// Paid in
+    currency: []const u8 = "",
+    /// Rate
+    rate: publr.Decimal(8) = .{
+        .units = 0,
+    },
+};
+
 pub const Address = struct {
     /// Street
     street: []const u8 = "",
@@ -55,6 +64,8 @@ pub const Rules = struct {
     slip: []const u8 = "",
     /// Holidays
     holidays: []const Holiday = &.{},
+    /// Fees paid in other currencies
+    fees: []const Fee = &.{},
     /// Visits
     visits: []const Visit = &.{},
     /// Words over the door

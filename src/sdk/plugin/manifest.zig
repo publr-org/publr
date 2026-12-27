@@ -12,6 +12,7 @@ const job_define = @import("../../publr/plugin/job_define.zig");
 const help = @import("../help.zig");
 const find_hint = @import("../../publr/hint.zig");
 const shapes = @import("../../model/contract.zig");
+const model_decimal = @import("../../model/decimal.zig");
 
 /// The name of the custom section the manifest travels in.
 pub const section_name = "publr";
@@ -685,6 +686,7 @@ pub fn fields_of(comptime Declared: type, comptime Docs: type) []const Field {
                 .values = values_of(FieldType),
                 .words = words_of(FieldType, Docs),
                 .fields = item_fields_of(FieldType, Docs),
+                .places = places_of(FieldType),
             }};
         }
 
@@ -716,7 +718,8 @@ fn item_fields_of(comptime Type: type, comptime Docs: type) []const Field {
             std.meta.fieldTypes(Item),
             @typeInfo(Item).@"struct".field_attrs,
         ) |field_name, FieldType, field_attrs| {
-            const shape = shape_of(FieldType);
+            const places = places_of(FieldType);
+            const shape = if (places != null) .string else shape_of(FieldType);
 
             if (shape == .strings or shape == .json) {
                 return &.{};
@@ -730,10 +733,24 @@ fn item_fields_of(comptime Type: type, comptime Docs: type) []const Field {
                 .values = values_of(FieldType),
                 .words = words_of(FieldType, Docs),
                 .default = default_text(FieldType, field_attrs),
+                .places = places,
             }};
         }
 
         return list;
+    }
+}
+
+/// The places a decimal keeps, one that may be null too; null for any other type.
+fn places_of(comptime Type: type) ?u8 {
+    comptime {
+        std.debug.assert(@typeInfo(Type) != .@"fn");
+
+        return switch (@typeInfo(Type)) {
+            .optional => |optional| places_of(optional.child),
+            .@"struct" => if (@hasDecl(Type, "decimal_places")) Type.decimal_places else null,
+            else => null,
+        };
     }
 }
 
@@ -802,6 +819,13 @@ fn default_text(
             .@"enum" => @tagName(value),
             .int, .float => std.fmt.comptimePrint("{d}", .{value}),
             .pointer => if (Value == []const u8) value else "",
+            .@"struct" => if (@hasDecl(Value, "decimal_places")) decimal: {
+                var buffer: [model_decimal.text_len_max]u8 = undefined;
+                const text = model_decimal.short(value.text(&buffer));
+                const kept = text[0..text.len].*;
+
+                break :decimal &kept;
+            } else "",
             else => "",
         };
     }
@@ -889,6 +913,27 @@ fn operation_types(comptime Plugin: type) []const type {
 
         return list;
     }
+}
+
+test "a list with a decimal among its items' fields keeps every column" {
+    const public = @import("../../publr/root.zig");
+    const Offer = struct {
+        code: []const u8,
+        rate: public.Decimal(8) = .{
+            .units = 23_450_000,
+        },
+        least: ?public.Decimal(2) = null,
+    };
+    const fields = comptime item_fields_of([]const Offer, plugin_define.Words(.{}));
+
+    try std.testing.expectEqual(@as(usize, 3), fields.len);
+    try std.testing.expectEqual(@as(?u8, null), fields[0].places);
+    try std.testing.expectEqual(@as(?u8, 8), fields[1].places);
+    // As text, so a Publr that knows no decimals draws it as one line.
+    try std.testing.expectEqual(sandboxed_plugin.Field.Shape.string, fields[1].shape);
+    try std.testing.expectEqualStrings("0.2345", fields[1].default);
+    try std.testing.expectEqual(@as(?u8, 2), fields[2].places);
+    try std.testing.expectEqualStrings("", fields[2].default);
 }
 
 test "a plugin's manifest names its operation, fields, hook and record" {

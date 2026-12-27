@@ -8,6 +8,7 @@ const pages = @import("pages.zig");
 const model = @import("../../../model/sandboxed_plugin.zig");
 const manifest_module = @import("../../../sdk/plugin/manifest.zig");
 const contract = @import("../../../model/contract.zig");
+const model_decimal = @import("../../../model/decimal.zig");
 const Json = @import("../../../publr/operation.zig").Json;
 
 const Session = admin.Session;
@@ -440,7 +441,8 @@ fn items_of(
             .kind = kind,
             .required = field.required,
             .help = field.doc,
-            .value = if (rows) "" else try text_of(arena, field.name, values),
+            .value = if (rows) "" else try drawn_text(arena, field, values),
+            .places = field.places orelse 0,
             .choices = if (offered.len > 0)
                 offered
             else
@@ -457,6 +459,10 @@ fn items_of(
 /// How a field is drawn; null for one a form does not draw (a list of text, an object).
 fn kind_of(field: model.Field) ?[]const u8 {
     std.debug.assert(field.name.len > 0);
+
+    if (field.places != null) {
+        return "decimal";
+    }
 
     return switch (field.shape) {
         .boolean => "boolean",
@@ -630,6 +636,7 @@ fn view_columns_of(
             .name = column.name,
             .label = try label_of(arena, column.name),
             .kind = cell_kind(column, drawn.only_one),
+            .places = column.places orelse 0,
             .choices = try choices_of(Each(Column, "choices"), arena, column),
             // A new row's value: the field's default, else a choice's first.
             .initial = if (column.default.len > 0 or column.values.len == 0)
@@ -666,7 +673,7 @@ fn rows_of(
             cell.* = .{
                 .kind = cell_kind(column, only_one),
                 .label = try label_of(arena, column.name),
-                .value = try text_of(arena, column.name, item),
+                .value = try drawn_text(arena, column, item),
                 .choices = try choices_of(Each(Cell, "choices"), arena, column),
             };
         }
@@ -698,7 +705,7 @@ fn suggestions_of(
         const texts = try arena.alloc([]const u8, columns.len);
 
         for (columns, texts) |column, *text| {
-            text.* = try text_of(arena, column.name, item);
+            text.* = try drawn_text(arena, column, item);
         }
 
         const label = try text_of(arena, "name", item);
@@ -735,6 +742,21 @@ fn label_of(arena: std.mem.Allocator, name: []const u8) Error![]const u8 {
     label[0] = std.ascii.toUpper(label[0]);
 
     return label;
+}
+
+/// What the read answered for `field`, as its control starts: a decimal without the zeros
+/// after its last digit.
+fn drawn_text(
+    arena: std.mem.Allocator,
+    field: model.Field,
+    values: std.json.Value,
+) Error![]const u8 {
+    std.debug.assert(field.name.len > 0);
+
+    const text = try text_of(arena, field.name, values);
+    const fits = text.len <= model_decimal.text_len_max;
+
+    return if (field.places != null and fits) model_decimal.short(text) else text;
 }
 
 /// What the read answered for `name`, as the form shows it; empty when it answered none.

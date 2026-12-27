@@ -101,6 +101,10 @@ msgid "Holidays"
 msgstr ""
 
 #: main.zig
+msgid "Fees paid in other currencies"
+msgstr ""
+
+#: main.zig
 msgid "Visits"
 msgstr ""
 
@@ -138,6 +142,14 @@ msgstr ""
 
 #: main.zig
 msgid "Floor"
+msgstr ""
+
+#: main.zig
+msgid "Paid in"
+msgstr ""
+
+#: main.zig
+msgid "Rate"
 msgstr ""
 
 #: main.zig

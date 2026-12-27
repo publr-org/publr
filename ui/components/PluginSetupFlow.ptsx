@@ -13,7 +13,7 @@ export type PluginSetupFlowProps = {
   /** Every step, those of one plugin together. `key` names it when the flow ends
    * (`orders.1`); `save` is the write its answers go through, with `kept`: what the save
    * takes and the step does not ask, as it is now, a JSON object. A field's `kind`: string,
-   * number, boolean or choice (one of `choices`). */
+   * number, decimal (sent as it is typed), boolean or choice (one of `choices`). */
   steps: Array<{
     key: string;
     title: string;
@@ -149,7 +149,9 @@ const saved = (index: number): Promise<boolean> => {
   const step = state.steps[index];
   if (!step || step.fields.length === 0) return Promise.resolve(true);
   state.problem = "";
-  const answers = Object.fromEntries(step.fields.map((field) => [field.name, typed_value(field.kind, field.value)]));
+  const answers = Object.fromEntries(step.fields
+    .filter((field) => field.kind !== "decimal" || field.value !== "")
+    .map((field) => [field.name, typed_value(field.kind, field.value)]));
   return send(step.save, { ...JSON.parse(step.kept), ...answers }).then(() => {
     // Another step over the same settings keeps these answers.
     state.steps = state.steps.map((one) => one.save !== step.save || one.key === step.key ? one : {
@@ -333,8 +335,9 @@ export function PluginSetupFlow({ steps, back, closed_action, site }: PluginSetu
                               title={Publr.t("No")} classes="px-6 py-5" onChange={picked} />
                           </div>
                         )}
-                        {(field.kind === "string" || field.kind === "number") && (
+                        {(field.kind === "string" || field.kind === "number" || field.kind === "decimal") && (
                           <Input name={`${index}:${field.name}`} value={field.value} type={field.kind === "number" ? "number" : "text"}
+                            inputMode={field.kind === "decimal" ? "decimal" : undefined}
                             label={field.label} onInput={typed} onChange={typed} />
                         )}
                         {field.help !== "" && step.fields.length > 1 && <Text as="p" variant="body-sm" tone="muted">{field.help}</Text>}
