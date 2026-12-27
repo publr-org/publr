@@ -4,6 +4,7 @@ import { Button } from "@publr/ui/Button.ptsx";
 import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
 import { Heading } from "@publr/ui/Heading.ptsx";
 import { Mark } from "./Mark.ptsx";
+import { is_number, number_problem, NumberInput, typed_value } from "./NumberInput.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Input } from "@publr/ui/Input.ptsx";
 import { SearchField } from "@publr/ui/SearchField.ptsx";
@@ -13,7 +14,7 @@ export type PluginSetupFlowProps = {
   /** Every step, those of one plugin together. `key` names it when the flow ends
    * (`orders.1`); `save` is the write its answers go through, with `kept`: what the save
    * takes and the step does not ask, as it is now, a JSON object. A field's `kind`: string,
-   * number, decimal (sent as it is typed), boolean or choice (one of `choices`). */
+   * integer, number, decimal, boolean or choice (one of `choices`). */
   steps: Array<{
     key: string;
     title: string;
@@ -27,6 +28,10 @@ export type PluginSetupFlowProps = {
       required: boolean;
       help: string;
       value: string;
+      places: number;
+      least: string;
+      most: string;
+      clears: boolean;
       choices: Array<{ value: string; label: string }>;
     }>;
   }>;
@@ -75,9 +80,9 @@ Publr.effect(() => {
   });
 });
 
-/** A value as the save takes it: numbers and switches typed. */
-const typed_value = (kind: string, text: string): unknown =>
-  kind === "number" ? Number(text) : kind === "boolean" ? text === "true" : text;
+/** Whether a value of `kind` is typed as a number. The view asks it by this name: a helper
+ * imported for the view alone is left out of the page's script. */
+const typed_number = (kind: string) => is_number(kind);
 
 const changed = (index: number, name: string, value: string) => {
   state.steps = state.steps.map((step, at) => at !== index ? step : {
@@ -149,9 +154,13 @@ const saved = (index: number): Promise<boolean> => {
   const step = state.steps[index];
   if (!step || step.fields.length === 0) return Promise.resolve(true);
   state.problem = "";
-  const answers = Object.fromEntries(step.fields
-    .filter((field) => field.kind !== "decimal" || field.value !== "")
-    .map((field) => [field.name, typed_value(field.kind, field.value)]));
+  for (const field of step.fields) {
+    const problem = number_problem(field, field.value);
+    if (problem === "") continue;
+    state.problem = step.fields.length > 1 ? `${field.label}: ${problem}` : problem;
+    return Promise.resolve(false);
+  }
+  const answers = Object.fromEntries(step.fields.map((field) => [field.name, typed_value(field, field.value)]));
   return send(step.save, { ...JSON.parse(step.kept), ...answers }).then(() => {
     // Another step over the same settings keeps these answers.
     state.steps = state.steps.map((one) => one.save !== step.save || one.key === step.key ? one : {
@@ -335,9 +344,12 @@ export function PluginSetupFlow({ steps, back, closed_action, site }: PluginSetu
                               title={Publr.t("No")} classes="px-6 py-5" onChange={picked} />
                           </div>
                         )}
-                        {(field.kind === "string" || field.kind === "number" || field.kind === "decimal") && (
-                          <Input name={`${index}:${field.name}`} value={field.value} type={field.kind === "number" ? "number" : "text"}
-                            inputMode={field.kind === "decimal" ? "decimal" : undefined}
+                        {typed_number(field.kind) && (
+                          <NumberInput kind={field.kind} name={`${index}:${field.name}`} value={field.value}
+                            label={field.label} onInput={typed} onChange={typed} />
+                        )}
+                        {field.kind === "string" && (
+                          <Input name={`${index}:${field.name}`} value={field.value}
                             label={field.label} onInput={typed} onChange={typed} />
                         )}
                         {field.help !== "" && step.fields.length > 1 && <Text as="p" variant="body-sm" tone="muted">{field.help}</Text>}

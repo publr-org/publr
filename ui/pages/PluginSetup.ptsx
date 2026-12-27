@@ -16,6 +16,10 @@ export type PluginSetupProps = {
       required: boolean;
       help: string;
       value: string;
+      places: number;
+      least: string;
+      most: string;
+      clears: boolean;
       choices: Array<{ value: string; label: string }>;
     }>;
   }>;

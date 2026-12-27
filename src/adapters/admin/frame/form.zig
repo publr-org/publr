@@ -238,6 +238,24 @@ fn takes_null(input: []const contract.Node, node: ?i32) bool {
     return input[@intCast(at)].optional;
 }
 
+/// Whether the save takes none for the field `name` of `parent`: its box may be left empty.
+fn clears(input: []const contract.Node, parent: i32, name: []const u8) bool {
+    std.debug.assert(name.len > 0);
+
+    const at = child_of(input, parent, name) orelse return false;
+
+    return input[@intCast(at)].optional;
+}
+
+/// The least or the most a whole number may be, as text; empty for none.
+fn bound_text(arena: std.mem.Allocator, bound: ?i64) Error![]const u8 {
+    std.debug.assert(@sizeOf(i64) == 8);
+
+    const number = bound orelse return "";
+
+    return std.fmt.allocPrint(arena, "{d}", .{number});
+}
+
 fn has_children(nodes: []const contract.Node, parent: i32) bool {
     std.debug.assert(parent >= 0);
 
@@ -443,11 +461,14 @@ fn items_of(
             .help = field.doc,
             .value = if (rows) "" else try drawn_text(arena, field, values),
             .places = field.places orelse 0,
+            .least = try bound_text(arena, field.least),
+            .most = try bound_text(arena, field.most),
+            .clears = clears(described.input, 0, field.name),
             .choices = if (offered.len > 0)
                 offered
             else
                 try choices_of(Each(Item, "choices"), arena, field),
-            .columns = try view_columns_of(Item, arena, field, columns, drawn),
+            .columns = try view_columns_of(Item, arena, field, columns, described.input, drawn),
             .rows = try rows_of(Item, arena, field.name, columns, values, drawn.only_one),
             .suggestions = try suggestions_of(Item, arena, field.name, columns, suggested),
         });
@@ -466,7 +487,8 @@ fn kind_of(field: model.Field) ?[]const u8 {
 
     return switch (field.shape) {
         .boolean => "boolean",
-        .integer, .number => "number",
+        .integer => "integer",
+        .number => "number",
         .string => if (field.values.len > 0) "choice" else "string",
         .json => if (field.fields.len > 0) "rows" else null,
         .strings => null,
@@ -617,6 +639,7 @@ fn view_columns_of(
     arena: std.mem.Allocator,
     field: model.Field,
     columns: []const model.Field,
+    input: []const contract.Node,
     drawn: Drawn,
 ) Error![]const Each(Item, "columns") {
     std.debug.assert(columns.len <= 64);
@@ -624,6 +647,8 @@ fn view_columns_of(
 
     const Column = Each(Item, "columns");
     const listed = try arena.alloc(Column, columns.len);
+    const list = child_of(input, 0, field.name);
+    const item = if (list) |at| child_of(input, at, "[]") else null;
 
     for (columns, listed) |column, *one| {
         const blank = for (drawn.blank_in_one) |candidate| {
@@ -637,6 +662,9 @@ fn view_columns_of(
             .label = try label_of(arena, column.name),
             .kind = cell_kind(column, drawn.only_one),
             .places = column.places orelse 0,
+            .least = try bound_text(arena, column.least),
+            .most = try bound_text(arena, column.most),
+            .clears = if (item) |at| clears(input, at, column.name) else false,
             .choices = try choices_of(Each(Column, "choices"), arena, column),
             // A new row's value: the field's default, else a choice's first.
             .initial = if (column.default.len > 0 or column.values.len == 0)
@@ -817,6 +845,7 @@ test "a declared form's fields: kinds, labels and values from what the read answ
     try std.testing.expectEqualStrings("string", items[1].kind);
     try std.testing.expectEqualStrings("Under the title", items[1].help);
     try std.testing.expectEqualStrings("3", items[2].value);
+    try std.testing.expectEqualStrings("integer", items[2].kind);
 }
 
 test "a list of plain items is drawn as rows, a cell per item field" {
@@ -1033,4 +1062,8 @@ test "what a form does not draw is kept as the save takes it" {
             "\"until\":null,\"keeper\":\"k1\"}",
         kept,
     );
+}
+
+test {
+    _ = @import("form_script_tests.zig");
 }

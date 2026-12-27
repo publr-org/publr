@@ -1,0 +1,55 @@
+import { Publr } from "publr-jsx";
+import { Input } from "@publr/ui/Input.ptsx";
+
+export type NumberInputProps = {
+  /** integer, number or decimal. */
+  kind: string;
+  name: string;
+  value: string;
+  id?: string;
+  /** Its name where no label stands beside it. */
+  label?: string;
+  required?: boolean;
+  onInput?: (event: Event) => void;
+  onChange?: (event: Event) => void;
+};
+
+/** What a number may be: `kind` integer, number or decimal, anything else no number;
+ * `places` a decimal's; `least` and `most` an integer's, empty for no bound; `clears`: it
+ * may be left empty. */
+export type NumberKind = { kind: string; places: number; least: string; most: string; clears: boolean };
+
+export const is_number = (kind: string) => kind === "integer" || kind === "number" || kind === "decimal";
+
+/** What is wrong with `text`; empty when it can be sent. */
+export const number_problem = (one: NumberKind, text: string): string => {
+  const value = text.trim();
+  if (!is_number(one.kind) || (value === "" && one.clears)) return "";
+  if (one.kind === "integer") {
+    if (!/^-?\d+$/.test(value)) return Publr.t("A whole number.");
+    const outside = one.least !== "" && (BigInt(value) < BigInt(one.least) || BigInt(value) > BigInt(one.most));
+    return outside ? Publr.t("A whole number from {least} to {most}.", { least: one.least, most: one.most }) : "";
+  }
+  const parts = /^-?\d+(?:\.(\d+))?$/.exec(value);
+  if (one.kind === "number") return parts ? "" : Publr.t("A number, as 2.5.");
+  return parts && (parts[1] ?? "").length <= one.places
+    ? ""
+    : Publr.t("A number with up to {places} decimal places, as 0.25.", { places: one.places });
+};
+
+/** What is typed as an operation takes it: a number as it is written, a switch as yes or no,
+ * and none for one left empty that may be. */
+export const typed_value = (one: { kind: string; clears: boolean }, text: string): string | boolean | null => {
+  if (one.kind === "boolean" || one.kind === "one") return text === "true";
+  if (one.clears && text.trim() === "") return null;
+  return is_number(one.kind) ? text.trim() : text;
+};
+
+/** A number, typed in a text box with a number keyboard and sent as it is written: a number
+ * box has no value while "2." is typed, and a script's number would round a long one. */
+export function NumberInput({ kind, name, value, id, label, required = false, onInput, onChange }: NumberInputProps) {
+  return (
+    <Input id={id} name={name} value={value} label={label} required={required}
+      inputMode={kind === "integer" ? "numeric" : "decimal"} onInput={onInput} onChange={onChange} />
+  );
+}

@@ -126,6 +126,8 @@ const Desk = struct {
         const got = try desk.flow.call("GET", path, "");
 
         try std.testing.expectEqual(.ok, got.status);
+        // A number box loses what is before the point while it is typed.
+        try std.testing.expect(std.mem.indexOf(u8, got.body, "type=\"number\"") == null);
 
         const arena = desk.arena_state.allocator();
         const opening = try std.fmt.allocPrint(arena, "data-p-store=\"{s}\" data-p=\"", .{store});
@@ -177,14 +179,10 @@ const Desk = struct {
             const kind = field.get("kind").?.string;
             const text = if (std.mem.eql(u8, name, "days")) days else given;
 
-            if (left_out(kind, text)) {
-                continue;
-            }
-
             try input.put(arena, name, if (std.mem.eql(u8, kind, "rows"))
                 try rows_of(arena, field)
             else
-                try sent_of(kind, text));
+                try sent_of(field, text));
         }
 
         // JSON at the edge: what the browser sends.
@@ -196,8 +194,11 @@ const Desk = struct {
     }
 };
 
-/// A value as the browser sends it: numbers and switches typed, an empty number as 0.
-fn sent_of(kind: []const u8, text: []const u8) !Value {
+/// What is typed in `one`, a field or a column, as the browser sends it: a number as it is
+/// written, a switch typed, none for one left empty that may be.
+fn sent_of(one: std.json.ObjectMap, text: []const u8) !Value {
+    const kind = one.get("kind").?.string;
+
     std.debug.assert(kind.len > 0);
 
     if (std.mem.eql(u8, kind, "boolean")) {
@@ -206,22 +207,13 @@ fn sent_of(kind: []const u8, text: []const u8) !Value {
         };
     }
 
-    if (std.mem.eql(u8, kind, "number")) {
-        return .{
-            .integer = if (text.len == 0) 0 else try std.fmt.parseInt(i64, text, 10),
-        };
+    if (text.len == 0 and one.get("clears").?.bool) {
+        return .null;
     }
 
     return .{
         .string = text,
     };
-}
-
-/// An empty decimal is left out, so the save uses its default.
-fn left_out(kind: []const u8, text: []const u8) bool {
-    std.debug.assert(kind.len > 0);
-
-    return text.len == 0 and std.mem.eql(u8, kind, "decimal");
 }
 
 /// A list's rows as items.
@@ -235,14 +227,13 @@ fn rows_of(arena: std.mem.Allocator, field: std.json.ObjectMap) !Value {
         var item: std.json.ObjectMap = .empty;
 
         for (columns, row.object.get("cells").?.array.items) |column, cell| {
-            const kind = column.object.get("kind").?.string;
             const text = cell.object.get("value").?.string;
 
-            if (left_out(kind, text)) {
-                continue;
-            }
-
-            try item.put(arena, column.object.get("name").?.string, try sent_of(kind, text));
+            try item.put(
+                arena,
+                column.object.get("name").?.string,
+                try sent_of(column.object, text),
+            );
         }
 
         try items.append(.{

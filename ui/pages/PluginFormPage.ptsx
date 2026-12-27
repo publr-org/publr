@@ -18,6 +18,9 @@ export type PluginFormPageProps = {
     help: string;
     value: string;
     places: number;
+    least: string;
+    most: string;
+    clears: boolean;
     choices: Array<{ value: string; label: string }>;
     columns: Array<{
       name: string;
@@ -27,6 +30,9 @@ export type PluginFormPageProps = {
       initial: string;
       blank: string;
       places: number;
+      least: string;
+      most: string;
+      clears: boolean;
     }>;
     rows: Array<{
       cells: Array<{ kind: string; label: string; value: string; choices: Array<{ value: string; label: string }> }>;

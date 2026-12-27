@@ -2135,8 +2135,9 @@ const settings: publr.plugin.Page = .{
 `Read` is a read with no input answering the values; `Save` is a write taking every
 field. Each field's `///` is its help; an enum is a dropdown, each value named by its `///`
 (`/// 1,000`); a list of plain items is a table whose rows are added, removed and
-reordered, and its columns only `Read` answers are shown. A `publr.Decimal` is typed and
-sent exactly as written, never as a float. `.only_one = &.{"main"}` names a
+reordered, and its columns only `Read` answers are shown. A number is typed and sent
+exactly as written, and refused at its field when it is none; a field left empty is `null` when it
+takes none (`?u32`). `.only_one = &.{"main"}` names a
 list's boolean columns true in one row only, drawn as a radio; `.blank_in_one = &.{.{ .column =
 "address", .says = "The site's own" }}` leaves a column empty and disabled in that row. A new
 row starts from each item field's default. `.suggest` (a read, no input, answering items by list) offers items to add, each named by its `name`, and for a one-value text field the values to pick it from (`{ "currency": [{ "value": "PLN", "label": "Zloty (zł)" }] }`);

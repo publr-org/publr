@@ -687,6 +687,8 @@ pub fn fields_of(comptime Declared: type, comptime Docs: type) []const Field {
                 .words = words_of(FieldType, Docs),
                 .fields = item_fields_of(FieldType, Docs),
                 .places = places_of(FieldType),
+                .least = range_of(FieldType)[0],
+                .most = range_of(FieldType)[1],
             }};
         }
 
@@ -734,6 +736,8 @@ fn item_fields_of(comptime Type: type, comptime Docs: type) []const Field {
                 .words = words_of(FieldType, Docs),
                 .default = default_text(FieldType, field_attrs),
                 .places = places,
+                .least = range_of(FieldType)[0],
+                .most = range_of(FieldType)[1],
             }};
         }
 
@@ -750,6 +754,25 @@ fn places_of(comptime Type: type) ?u8 {
             .optional => |optional| places_of(optional.child),
             .@"struct" => if (@hasDecl(Type, "decimal_places")) Type.decimal_places else null,
             else => null,
+        };
+    }
+}
+
+/// The least and the most a whole number of `Type` may be, one that may be null too; nulls
+/// for any other type, and for one that takes every 64-bit number.
+fn range_of(comptime Type: type) [2]?i64 {
+    comptime {
+        std.debug.assert(@typeInfo(Type) != .@"fn");
+
+        const none: [2]?i64 = .{ null, null };
+
+        return switch (@typeInfo(Type)) {
+            .optional => |optional| range_of(optional.child),
+            .int => if (std.math.minInt(Type) <= std.math.minInt(i64))
+                none
+            else
+                .{ std.math.minInt(Type), @min(std.math.maxInt(Type), std.math.maxInt(i64)) },
+            else => none,
         };
     }
 }
@@ -923,10 +946,12 @@ test "a list with a decimal among its items' fields keeps every column" {
             .units = 23_450_000,
         },
         least: ?public.Decimal(2) = null,
+        days: ?u8 = null,
+        at: i64 = 0,
     };
     const fields = comptime item_fields_of([]const Offer, plugin_define.Words(.{}));
 
-    try std.testing.expectEqual(@as(usize, 3), fields.len);
+    try std.testing.expectEqual(@as(usize, 5), fields.len);
     try std.testing.expectEqual(@as(?u8, null), fields[0].places);
     try std.testing.expectEqual(@as(?u8, 8), fields[1].places);
     // As text, so a Publr that knows no decimals draws it as one line.
@@ -934,6 +959,9 @@ test "a list with a decimal among its items' fields keeps every column" {
     try std.testing.expectEqualStrings("0.2345", fields[1].default);
     try std.testing.expectEqual(@as(?u8, 2), fields[2].places);
     try std.testing.expectEqualStrings("", fields[2].default);
+    try std.testing.expectEqual(@as(?i64, 0), fields[3].least);
+    try std.testing.expectEqual(@as(?i64, 255), fields[3].most);
+    try std.testing.expectEqual(@as(?i64, null), fields[4].least);
 }
 
 test "a plugin's manifest names its operation, fields, hook and record" {

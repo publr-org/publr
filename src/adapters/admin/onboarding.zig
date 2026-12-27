@@ -259,6 +259,10 @@ fn asked_of(arena: std.mem.Allocator, fields: []const PageField) Error![]const F
             .required = field.required,
             .help = field.help,
             .value = field.value,
+            .places = field.places,
+            .least = field.least,
+            .most = field.most,
+            .clears = field.clears,
             .choices = try choices_of(arena, field.choices),
         };
     }

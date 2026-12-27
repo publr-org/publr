@@ -354,6 +354,10 @@ pub const Field = struct {
     /// How many places a decimal (`publr.Decimal`) keeps, written as text; null for any other
     /// value.
     places: ?u8 = null,
+    /// The least and the most a whole number may be, when its type holds fewer than 64 bits
+    /// or none below zero; null for any other value.
+    least: ?i64 = null,
+    most: ?i64 = null,
 
     pub const Shape = enum { string, integer, number, boolean, strings, json };
 

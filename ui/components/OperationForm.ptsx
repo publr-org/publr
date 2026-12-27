@@ -2,6 +2,7 @@ import { Publr } from "publr-jsx";
 import { call, Refused, send } from "publr/operations";
 import { EditorAsideSection } from "./EditorAsideSection.ptsx";
 import { FormBody } from "./FormBody.ptsx";
+import { is_number, number_problem, NumberInput, typed_value } from "./NumberInput.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { FieldRow } from "@publr/ui/FieldRow.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
@@ -23,10 +24,10 @@ export type OperationFormProps = {
   title: string;
   /** The operation a save calls with every field's value: `site_info.save`. */
   operation: string;
-  /** The fields in order. `kind`: string (a line), text (lines), number, decimal (exact, sent
-   * as it is typed, with up to `places` places), boolean, choice (one of `choices`), or
+  /** The fields in order. `kind`: string (a line), text (lines), integer (from `least` to
+   * `most`), number, decimal (up to `places` places), boolean, choice (one of `choices`), or
    * rows: a list of items, one row each, in order, a column per `columns` (`kind` string,
-   * number, decimal, boolean, one: true in one row only, choice, or
+   * integer, number, decimal, boolean, one: true in one row only, choice, or
    * shown: the read's, never sent; `initial` its value in a new row; `blank`, when not
    * empty, what it says, disabled, in the row a `one` column picks), its values in `rows`;
    * `suggestions` are items to add from a list. */
@@ -38,6 +39,9 @@ export type OperationFormProps = {
     help: string;
     value: string;
     places: number;
+    least: string;
+    most: string;
+    clears: boolean;
     choices: Array<{ value: string; label: string }>;
     columns: Array<{
       name: string;
@@ -47,6 +51,9 @@ export type OperationFormProps = {
       initial: string;
       blank: string;
       places: number;
+      least: string;
+      most: string;
+      clears: boolean;
     }>;
     rows: Array<{
       cells: Array<{ kind: string; label: string; value: string; choices: Array<{ value: string; label: string }> }>;
@@ -76,6 +83,8 @@ export const state = Publr.reactive({
   kept: "{}",
   status: Publr.t("All changes saved"),
   busy: false,
+  /** Whether the last save was refused: what is typed is not saved. */
+  refused: false,
   /** What the last save's refusal said of each field, by its name. */
   problems: {} as Record<string, string>,
 });
@@ -88,12 +97,13 @@ Publr.effect(() => {
   state.busy = saveForm.isPending;
   const refused = saveForm.isError && saveForm.error instanceof Refused ? saveForm.error.problems : [];
   state.problems = Object.fromEntries(refused.map((problem) => [problem.field, problem.message]));
+  state.refused = saveForm.isError;
   state.status = state.busy
     ? Publr.t("Saving…")
     : refused.length > 0
-      ? Publr.t("Not saved: check the marked fields")
+      ? Publr.t("Check the marked fields")
       : saveForm.isError
-        ? Publr.t("Not saved: {reason}", { reason: (saveForm.error as Error).message })
+        ? (saveForm.error as Error).message
         : Publr.t("All changes saved");
 });
 
@@ -174,56 +184,44 @@ export const clicked = (event: MouseEvent) => {
   if (button.name === "row-down") changed(name, (field) => moved(field.rows, 1));
 };
 
-/** A value as the operation takes it: numbers and switches typed. */
-const typedValue = (kind: string, text: string): unknown =>
-  kind === "number" ? Number(text) : kind === "boolean" ? text === "true" : text;
-
-/** An empty decimal is left out, so the save uses its default: no number is written so. */
-const left_out = (kind: string, value: string) => kind === "shown" || (kind === "decimal" && value === "");
+/** Whether a value of `kind` is typed as a number. The view asks it by this name: a helper
+ * imported for the view alone is left out of the page's script. */
+const typed_number = (kind: string) => is_number(kind);
 
 /** Every field's value as the operation takes it, a list's rows as items without the
  * columns it only shows, and what the form does not draw as it was. */
 const input = (): Record<string, unknown> => {
   const out: Record<string, unknown> = JSON.parse(state.kept);
   for (const field of state.fields) {
-    if (left_out(field.kind, field.value)) continue;
     out[field.name] = field.kind === "rows"
       ? field.rows.map((row) => Object.fromEntries(field.columns.flatMap((column, at) =>
-        left_out(column.kind, row.cells[at].value) ? [] : [[column.name, typedValue(column.kind === "one" ? "boolean" : column.kind, row.cells[at].value)]])))
-      : typedValue(field.kind, field.value);
+        column.kind === "shown" ? [] : [[column.name, typed_value(column, row.cells[at].value)]])))
+      : typed_value(field, field.value);
   }
   return out;
 };
 
-/** Whether `value` is no number of up to `places` decimal places. */
-const wrong = (kind: string, value: string, places: number) => {
-  if (kind !== "decimal" || value === "") return false;
-  const parts = /^-?\d+(?:\.(\d+))?$/.exec(value);
-  return !parts || (parts[1] ?? "").length > places;
-};
-
-/** What is wrong with the decimals typed, by field: a list's says the row and the column. */
-const wrong_decimals = (): Record<string, string> => {
+/** What is wrong with the numbers typed, by field: a list's says the row and the column. */
+const wrong_numbers = (): Record<string, string> => {
   const found: Record<string, string> = {};
   for (const field of state.fields) {
-    if (wrong(field.kind, field.value, field.places)) {
-      found[field.name] = Publr.t("A number with up to {places} decimal places, as 0.25.", { places: field.places });
-    }
+    const problem = number_problem(field, field.value);
+    if (problem !== "") found[field.name] = problem;
     field.rows.forEach((row, place) => field.columns.forEach((column, at) => {
-      if (found[field.name] || !wrong(column.kind, row.cells[at].value, column.places)) return;
-      found[field.name] = Publr.t("Row {row}, {column}: a number with up to {places} decimal places, as 0.25.", {
-        row: place + 1, column: column.label, places: column.places,
-      });
+      const wrong = number_problem(column, row.cells[at].value);
+      if (found[field.name] || wrong === "") return;
+      found[field.name] = Publr.t("Row {row}, {column}: {problem}", { row: place + 1, column: column.label, problem: wrong });
     }));
   }
   return found;
 };
 
 export const save = () => {
-  const found = wrong_decimals();
+  const found = wrong_numbers();
   if (Object.keys(found).length > 0) {
     state.problems = found;
-    state.status = Publr.t("Not saved: check the marked fields");
+    state.refused = true;
+    state.status = Publr.t("Check the marked fields");
     return;
   }
   saveForm(input());
@@ -265,6 +263,7 @@ export function OperationForm({ title, operation, fields, kept = "{}", preview =
   state.kept = kept;
   state.status = Publr.t("All changes saved");
   state.busy = false;
+  state.refused = false;
   state.problems = {};
   // A list of rows needs the room: the save goes under the form, as on a list page.
   const wide = fields.some((field) => field.kind === "rows");
@@ -275,7 +274,8 @@ export function OperationForm({ title, operation, fields, kept = "{}", preview =
         title={title}
         header={header}
         wide={wide}
-        meta={<StatusStrip status={Publr.t("Saved")} tone="success" note={state.status} />}
+        meta={<StatusStrip status={state.refused ? Publr.t("Not saved") : Publr.t("Saved")}
+          tone={state.refused ? "error" : "success"} note={state.status} />}
         aside={
           !wide && fields.length > 0 && (
             <EditorAsideSection>
@@ -297,12 +297,8 @@ export function OperationForm({ title, operation, fields, kept = "{}", preview =
               {field.kind === "string" && (
                 <Input id={`field-${field.name}`} name={field.name} value={field.value} required={field.required} />
               )}
-              {field.kind === "number" && (
-                <Input id={`field-${field.name}`} name={field.name} value={field.value} type="number" required={field.required} />
-              )}
-              {/* A text box: a number box gives no value while "0." is typed, and loses it. */}
-              {field.kind === "decimal" && (
-                <Input id={`field-${field.name}`} name={field.name} value={field.value} inputMode="decimal" required={field.required} />
+              {typed_number(field.kind) && (
+                <NumberInput id={`field-${field.name}`} kind={field.kind} name={field.name} value={field.value} required={field.required} />
               )}
               {field.kind === "choice" && (
                 <NativeSelect id={`field-${field.name}`} name={field.name} required={field.required}>
@@ -347,13 +343,12 @@ export function OperationForm({ title, operation, fields, kept = "{}", preview =
                                 {cell.kind === "shown" && (
                                   <Text as="span" variant="body-md">{cell.value}</Text>
                                 )}
-                                {(cell.kind === "string" || cell.kind === "number" || cell.kind === "decimal") && (
+                                {(cell.kind === "string" || typed_number(cell.kind)) && (
                                   <Input name={`${field.name}[${place}][${at}]`} size="sm"
                                     value={field.columns[at].blank !== "" && picked(row) ? "" : cell.value}
                                     placeholder={field.columns[at].blank !== "" && picked(row) ? field.columns[at].blank : ""}
                                     disabled={field.columns[at].blank !== "" && picked(row)}
-                                    type={cell.kind === "number" ? "number" : "text"}
-                                    inputMode={cell.kind === "decimal" ? "decimal" : undefined} aria-label={cell.label}
+                                    inputMode={cell.kind === "integer" ? "numeric" : typed_number(cell.kind) ? "decimal" : undefined} aria-label={cell.label}
                                     classes={field.columns[at].initial.length > 8 ? "min-w-44" : "min-w-14"} />
                                 )}
                               </TableCell>
