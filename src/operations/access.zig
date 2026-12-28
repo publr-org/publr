@@ -432,7 +432,8 @@ fn reached_def(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!model.con
         return error.NotFound;
     };
     const def = row.def;
-    const in_reach = granted.allows_type(def.handle) and granted.allows_owner(def.owner);
+    const in_reach = granted.allows_type(def.handle) and granted.allows_owner(def.owner) and
+        (def.public or granted.reaches_roles(def.roles));
 
     if (!in_reach) {
         return error.NotFound;

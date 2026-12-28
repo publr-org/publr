@@ -1946,6 +1946,14 @@ fn card_file_of(context: *const Context, instance: anytype) Error!void {
         instance.card_type = if (def) |known| try context.session.declared(known.name) else "";
     }
 
+    // A file of a type kept to other roles is neither named nor opened from here.
+    // Dropped error: when it cannot be told, the file is treated as kept to others.
+    const opens = media_serve.open_to(ctx, row, "", end_to_end) catch false;
+
+    if (!opens) {
+        return;
+    }
+
     if (end_to_end) {
         if (std.mem.eql(u8, instance.card_title, instance.value)) {
             instance.card_title = try context.session.declared("Sealed file");

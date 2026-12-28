@@ -7,6 +7,9 @@ const registry = @import("../registry.zig");
 const scenarios = @import("scenarios.zig");
 const scenarios_remotes = @import("scenarios_remotes.zig");
 const files_module = @import("../../lib/files.zig");
+const admin_adapter = @import("../../adapters/admin.zig");
+const media_read = @import("../../operations/media/read.zig");
+const vaulted = @import("../../operations/media/vaulted.zig");
 const media = @import("../../operations/media.zig");
 const link = @import("../../operations/link.zig");
 const store = @import("../../store.zig");
@@ -16,6 +19,11 @@ const admin = scenarios.admin;
 const invoicer = @embedFile("sandboxed_plugin_invoicer");
 const made = media.made;
 
+const Environment = struct {
+    extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+    extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+};
+
 const Issued = struct {
     file: []const u8,
     size: u64,
@@ -23,6 +31,12 @@ const Issued = struct {
 };
 
 test "an installed plugin makes a file in pieces, kept private, opened by its link alone" {
+    // The project's key from the environment: the test database has no folder to keep it in.
+    const secret_key = "44444444444444444444444444444444" ++ "44444444444444444444444444444444";
+
+    try std.testing.expectEqual(0, Environment.setenv("PUBLR_SECRET_KEY", secret_key, 1));
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
     var scenario: Scenario = undefined;
     try scenario.init();
     defer scenario.deinit();
@@ -62,7 +76,14 @@ test "an installed plugin makes a file in pieces, kept private, opened by its li
     try std.testing.expectEqualStrings("application/pdf", row.mime_type);
     try std.testing.expectEqual(@as(i64, @intCast(issued.size)), row.size);
 
-    const bytes = try files.read(arena, .files, row.storage_key, files_module.bytes_max);
+    // Sealed on disk with the system vault's key, opened for whoever may read it.
+    try std.testing.expectEqualStrings("system", row.vault);
+
+    const stored = try files.read(arena, .files, row.storage_key, files_module.bytes_max);
+
+    try std.testing.expect(std.mem.indexOf(u8, stored, "%PDF") == null);
+
+    const bytes = try vaulted.open(&system, row.vault, stored);
 
     try std.testing.expect(std.mem.startsWith(u8, bytes, "%PDF-1.4\n% Invoice FK-1\n"));
     try std.testing.expect(std.mem.endsWith(u8, bytes, "%%EOF\n"));
@@ -133,6 +154,72 @@ test "an installed plugin makes a file in pieces, kept private, opened by its li
         .offset = 64 << 20,
         .data = "JVBERi0xLjQK",
     }));
+}
+
+test "a sealed file a plugin made opens whole: by the link it signed, and for staff who read it" {
+    const secret_key = "44444444444444444444444444444444" ++ "44444444444444444444444444444444";
+
+    try std.testing.expectEqual(0, Environment.setenv("PUBLR_SECRET_KEY", secret_key, 1));
+    defer _ = Environment.unsetenv("PUBLR_SECRET_KEY");
+
+    var scenario: Scenario = undefined;
+    try scenario.init();
+    defer scenario.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const root = try scenario.temporary.dir.realPathFileAlloc(std.testing.io, ".", arena);
+    var disk = try files_module.Disk.open(std.testing.io, root);
+    defer disk.close();
+
+    const files: files_module.Files = .{
+        .disk = &disk,
+    };
+
+    _ = try scenarios_remotes.put(&scenario, "invoicer.wasm", invoicer);
+    try scenarios_remotes.enable(&scenario, "invoicer");
+
+    var issuing = scenario.ctx(admin);
+
+    issuing.files = files;
+
+    const answer = try registry.SDK.call_json(&issuing, "invoicer.issue", "{\"number\":\"FK-2\"}");
+    const issued = try std.json.parseFromSliceLeaky(Issued, arena, answer, .{});
+    var flow: admin_adapter.Flow = .{
+        .inner = undefined,
+    };
+
+    flow.inner.init(.{
+        .connection = &scenario.harness.fixture.connection,
+        .auth = &scenario.harness.auth,
+        .io = std.testing.io,
+        .files = files,
+        .sandboxed_plugins = scenario.host.sandboxed_plugins(),
+    }, arena);
+    // Room for the whole file, as `serve` has.
+    flow.inner.app.engine.options.response_bytes_max = 2 << 20;
+
+    const linked = try flow.call("GET", issued.link, "");
+
+    try std.testing.expectEqual(.ok, linked.status);
+    try std.testing.expectEqualStrings("application/pdf", linked.header("Content-Type").?);
+    try std.testing.expect(std.mem.startsWith(u8, linked.body, "%PDF-1.4\n% Invoice FK-2\n"));
+    try std.testing.expectEqual(issued.size, linked.body.len);
+
+    var reading = scenario.ctx(admin);
+
+    reading.files = files;
+
+    const row = (try store.media.get(reading.db, arena, issued.file)).?;
+    const read = try registry.SDK.dispatch(&reading, media_read.Read, .{
+        .key = row.storage_key,
+    });
+
+    // `%PDF-1.4`, base64.
+    try std.testing.expect(std.mem.startsWith(u8, read.data, "JVBERi0xLjQ"));
+    try std.testing.expectEqual(issued.size, read.size);
 }
 
 test "a part's name is the plugin's own word, and only a plugin writes one" {

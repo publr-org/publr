@@ -37,7 +37,7 @@ pub const Destroy = struct {
 
         // Every record first, so a refusal (a file still in use) leaves every byte in place.
         for (in.ids, 0..) |id, index| {
-            const row = try library.row_of(ctx, id);
+            const row = try library.row_for(ctx, granted, id);
 
             keys[index] = row.storage_key;
             _ = try registry.SDK.dispatch(ctx, record.Purge, .{

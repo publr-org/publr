@@ -142,7 +142,11 @@ pictures pasted into a conversation with the agent. Media types are kept out of 
 its lists and the type list, and one type's files never show among another's: each shows
 only where its owner draws it (the library on the Media page, chat pictures in their
 conversation). A file of a Private media type other than the library is private: only
-signed-in callers who may read the type open it (`media read`). A media field points at
+signed-in callers who may read the type open it (`media read`, `/media/<key>`). A type
+kept to some staff roles (`publr.media.define(..., .{ .roles = &.{"nurse"} })`, or the
+type's settings) is theirs and administrators' alone: to other staff its files are not
+there, to open, name, change, remove or give away. Whoever sent a file, and whoever
+`access give` names on it, still open that file. A media field points at
 a record of the library. The editor's file chooser and picker offer only the
 families a field takes; the other rules a media field carries (file size, image
 dimensions) are not checked on save yet. See

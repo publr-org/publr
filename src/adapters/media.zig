@@ -245,9 +245,44 @@ fn sealed(
     try response.set_header("Cache-Control", "private, no-store");
     try response.set_header("X-Content-Type-Options", "nosniff");
 
+    if (!facts.on_device) {
+        if (try disposition_of(ctx.arena, request.query(), key)) |value| {
+            try response.set_header("Content-Disposition", value);
+        }
+
+        try sandboxed(response, facts.mime_type);
+    }
+
+    try opened(response, ctx, sdk_ctx, files, .{
+        .key = key,
+        .mime_type = facts.mime_type,
+        .vault = facts.vault,
+        .on_device = facts.on_device,
+    });
+}
+
+pub const Sealed = struct {
+    key: []const u8,
+    mime_type: []const u8,
+    vault: []const u8,
+    on_device: bool,
+};
+
+/// The bytes of a file sealed in a vault, for a reader already let in: opened with the vault's
+/// key, or as they are when only its sender's device opens them.
+pub fn opened(
+    response: *http.Response,
+    ctx: *http.Context,
+    sdk_ctx: *@import("../sdk.zig").Ctx,
+    files: files_module.Files,
+    file: Sealed,
+) !void {
+    std.debug.assert(file.vault.len > 0);
+    std.debug.assert(files_module.valid_key(file.key));
+
     const room = ctx.options.response_bytes_max - 4096;
     const limit: u32 = @min(room, files_module.bytes_max);
-    const bytes = files.read(ctx.arena, .files, key, limit) catch |err| {
+    const bytes = files.read(ctx.arena, .files, file.key, limit) catch |err| {
         return switch (err) {
             error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
             error.TooLarge => response.text(.payload_too_large, "Too large to serve whole"),
@@ -255,20 +290,15 @@ fn sealed(
         };
     };
 
-    if (facts.on_device) {
+    if (file.on_device) {
         return response.set_body(.ok, "application/octet-stream", bytes);
     }
 
-    const opened = media.vaulted.open(sdk_ctx, facts.vault, bytes) catch {
+    const plain = media.vaulted.open(sdk_ctx, file.vault, bytes) catch {
         return response.text(.service_unavailable, "This file does not open");
     };
 
-    if (try disposition_of(ctx.arena, request.query(), key)) |value| {
-        try response.set_header("Content-Disposition", value);
-    }
-
-    try sandboxed(response, facts.mime_type);
-    try response.set_body(.ok, facts.mime_type, opened);
+    try response.set_body(.ok, file.mime_type, plain);
 }
 
 /// The file as uploaded, when it fits one response.

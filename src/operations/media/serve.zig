@@ -82,8 +82,9 @@ pub fn sealed_on_device(ctx: *Ctx, row: store.media.Row) Error!bool {
 }
 
 /// Whether the caller may download the file `id`: staff whose roles read the library do,
-/// whatever access says; anyone else when access opens the file to them.
-fn open_to(ctx: *Ctx, row: store.media.Row, holder: []const u8, on_device: bool) Error!bool {
+/// whatever access says, unless its type is kept to roles they do not hold; anyone else when
+/// access opens the file to them.
+pub fn open_to(ctx: *Ctx, row: store.media.Row, holder: []const u8, on_device: bool) Error!bool {
     std.debug.assert(row.record.len > 0);
     std.debug.assert(ctx.now_ms >= 0);
 
@@ -110,7 +111,10 @@ fn open_to(ctx: *Ctx, row: store.media.Row, holder: []const u8, on_device: bool)
         };
 
         if (staff) |granted| {
-            if (granted.allows() and granted.reader == null and !library.public_only(&granted)) {
+            const all = granted.allows() and granted.reader == null and
+                !library.public_only(&granted);
+
+            if (all and library.reaches(&granted, try library.type_of_record(ctx, id))) {
                 return true;
             }
         }

@@ -101,8 +101,22 @@ fn made_file(
     try response.set_header("Content-Disposition", disposition);
     try response.set_header("Cache-Control", "private, no-store");
 
-    return media_adapter.original(response, ctx, files, made.key, made.mime_type);
+    const row = try store.media.get(running.db, ctx.arena, id) orelse {
+        return response.text(.not_found, "This link does not work any more.");
+    };
+
+    if (row.vault.len == 0) {
+        return media_adapter.original(response, ctx, files, made.key, made.mime_type);
+    }
+
+    return media_adapter.opened(response, ctx, running, files, .{
+        .key = made.key,
+        .mime_type = made.mime_type,
+        .vault = row.vault,
+        .on_device = try media.serve.sealed_on_device(running, row),
+    });
 }
 
 const media = @import("../../operations/media.zig");
 const media_adapter = @import("../media.zig");
+const store = @import("../../store.zig");

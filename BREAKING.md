@@ -14,6 +14,14 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:media.file`, `call:media.view`, `call:access.give`: a type kept to roles
+
+A Private type that names staff roles (`.roles`, or its settings) keeps its files to them and to
+administrators everywhere: other staff get "not found" at `/media/<key>`, from `media file` and
+`media view`, and cannot give access to its records. Before, those ways let in
+whoever read the media library. The sender of a file, and whoever `access give` names on it, still
+open it. Nothing to do, unless staff relied on it: give them one of the type's roles.
+
 ### `cli:site export`
 
 The project's `tests/` folder goes with the site: `site export`, a pack, a push, a pull, a clone

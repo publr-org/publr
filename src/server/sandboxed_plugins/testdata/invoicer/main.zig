@@ -21,6 +21,7 @@ pub const InvoiceFile = struct {
 
 pub const Invoices = publr.media.define(InvoiceFile, .{
     .name = "invoicer.invoice",
+    .encrypted = true,
     .title_field = .title,
 });
 

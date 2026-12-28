@@ -2,7 +2,9 @@ const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const public = @import("../../publr/operations/media/view.zig");
 const store = @import("../../store.zig");
+const model = @import("../../model.zig");
 const library = @import("library.zig");
+const serve = @import("serve.zig");
 const media_base = @import("../../sdk/media_base.zig");
 const site_dimensions = @import("../dimensions.zig");
 
@@ -40,6 +42,15 @@ pub const View = struct {
             return error.NotFound;
         }
 
+        // A file of a type kept to roles, for someone without them: only when it opens to them.
+        if (row.private and kept_from(ctx.caller, try library.type_of_record(ctx, row.record))) {
+            const on_device = try serve.sealed_on_device(ctx, row);
+
+            if (!try serve.open_to(ctx, row, "", on_device)) {
+                return error.NotFound;
+            }
+        }
+
         // The row and two words of its record, nothing more: a page may show dozens of
         // files within its render's memory.
         const url = try media_base.url(ctx, row.storage_key);
@@ -58,6 +69,24 @@ pub const View = struct {
         };
     }
 };
+
+/// Whether the type names roles and the person holds none of them. Asked of who calls: anyone
+/// may view, so the grant says nothing of roles.
+fn kept_from(caller: sdk.Caller, def: model.content_type.Def) bool {
+    std.debug.assert(def.handle.len > 0);
+
+    if (def.public or def.roles.len == 0 or caller.roles() == null) {
+        return false;
+    }
+
+    for (def.roles) |name| {
+        if (caller.holds(name)) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 /// The file's title and alt text as its record holds them, in the page's language
 /// (`ctx.address_code`), the main one for what that language leaves unwritten.

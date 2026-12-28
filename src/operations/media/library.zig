@@ -278,3 +278,25 @@ pub fn row_of(ctx: *Ctx, id: []const u8) Error!store.media.Row {
 
     return found;
 }
+
+/// The row of the file `id`, when the caller reaches its type (`reaches`).
+pub fn row_for(ctx: *Ctx, granted: *const sdk.Grant, id: []const u8) Error!store.media.Row {
+    std.debug.assert(granted.allows());
+
+    const row = try row_of(ctx, id);
+
+    if (!reaches(granted, try type_of_record(ctx, row.record))) {
+        return error.NotFound;
+    }
+
+    return row;
+}
+
+/// Whether the caller holds one of the roles a Private type keeps its records to; an
+/// administrator and Publr itself always do, and so does anyone for a type that names none.
+pub fn reaches(granted: *const sdk.Grant, def: model.content_type.Def) bool {
+    std.debug.assert(granted.allows());
+    std.debug.assert(def.handle.len > 0);
+
+    return def.public or granted.reaches_roles(def.roles);
+}

@@ -45,7 +45,7 @@ pub const Get = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.now_ms >= 0);
 
-        const row = try library.row_of(ctx, in.id);
+        const row = try library.row_for(ctx, granted, in.id);
 
         if (row.private and library.public_only(granted)) {
             return error.NotFound;
@@ -138,7 +138,7 @@ pub const Update = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        const row = try library.row_of(ctx, in.id);
+        const row = try library.row_for(ctx, granted, in.id);
         const focal_moved = in.focal_x != null or in.focal_y != null;
 
         if ((in.focal_x orelse 0) > 100 or (in.focal_y orelse 0) > 100) {
@@ -310,7 +310,7 @@ pub const Delete = struct {
         // be undone; the files move only once every record has gone, so a refusal (a file in
         // use) leaves every file where it was.
         for (in.ids, 0..) |id, index| {
-            const row = try library.row_of(ctx, id);
+            const row = try library.row_for(ctx, granted, id);
 
             keys[index] = row.storage_key;
 
@@ -391,7 +391,7 @@ pub const Move = struct {
         }
 
         for (in.ids) |id| {
-            const row = try library.row_of(ctx, id);
+            const row = try library.row_for(ctx, granted, id);
 
             try library.save(ctx, row.record, Changes{
                 .folder = in.folder,
@@ -429,7 +429,7 @@ pub const Tag = struct {
         var changed: u32 = 0;
 
         for (in.ids) |id| {
-            const row = try library.row_of(ctx, id);
+            const row = try library.row_for(ctx, granted, id);
             const written = try library.written_of(ctx, row.record);
             const next = try tags.toggled(ctx.arena, written.media_tags, tag_id, in.remove);
 

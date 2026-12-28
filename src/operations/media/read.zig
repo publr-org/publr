@@ -9,6 +9,8 @@ const store = @import("../../store.zig");
 const files_module = @import("../../lib/files.zig");
 const image = @import("../../lib/image.zig");
 const library = @import("library.zig");
+const serve = @import("serve.zig");
+const vaulted = @import("vaulted.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -55,8 +57,14 @@ pub const Read = struct {
 
         const files = try library.files_of(ctx);
         const params = try params_of(ctx, in, row.record);
-        const resized = params != null and image.processable(row.mime_type);
-        const bytes, const mime_type = if (resized) converted: {
+        // A sealed file is never resized: no copy of it is kept in clear.
+        const resized = params != null and row.vault.len == 0 and
+            image.processable(row.mime_type);
+        const on_device = try serve.sealed_on_device(ctx, row);
+        const bytes, const mime_type = if (row.vault.len > 0) .{
+            try opened(ctx, files, row, on_device),
+            if (on_device) "application/octet-stream" else row.mime_type,
+        } else if (resized) converted: {
             var asked = params.?;
             const format = asked.format orelse source_format(row.mime_type);
 
@@ -92,6 +100,36 @@ pub const Read = struct {
             .data = data,
         };
     }
+};
+
+/// A sealed file's bytes: opened with its vault's key, or as they are when only its sender's
+/// device opens them.
+fn opened(
+    ctx: *Ctx,
+    files: files_module.Files,
+    row: store.media.Row,
+    on_device: bool,
+) Error![]const u8 {
+    std.debug.assert(row.vault.len > 0);
+    std.debug.assert(row.storage_key.len > 0);
+
+    const kept = files.read(ctx.arena, .files, row.storage_key, read_bytes_max) catch |err| {
+        return library.fail(err);
+    };
+
+    if (on_device) {
+        return kept;
+    }
+
+    return vaulted.open(ctx, row.vault, kept) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else ctx.fail(unopened);
+    };
+}
+
+const unopened: sdk.operation.Failure = .{
+    .name = "Sealed",
+    .status = 503,
+    .message = "The file does not open: its vault's key is not here",
 };
 
 const too_large: sdk.operation.Failure = .{

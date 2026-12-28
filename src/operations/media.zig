@@ -41,6 +41,7 @@ pub const bootstrap = library.bootstrap;
 
 test {
     @import("std").testing.refAllDecls(@This());
+    _ = @import("media/roles_tests.zig");
 }
 
 test "media: upload in pieces, list and count, write, tag, move, fold a folder, delete" {
