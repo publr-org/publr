@@ -160,6 +160,12 @@ pub const steps = [_][]const []const u8{
     &.{ "--as", admin, "sampler", "greeting" },
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "Welcome" },
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "" },
+    // The least and the most its whole number may be, and its decimal, in the quotes an
+    // installed plugin's `--help` shows. Past them both refuse, not compared: installed, it
+    // says "invalid input" alone; compiled in, it names the field.
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--times", "0" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--times", "255" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--pace", "\"0.5\"" },
     &.{ "--as", admin, "sampler", "greeting" },
     // A plugin's command list: greeter's; the sampler's also lists `settings`, compiled in
     // only.

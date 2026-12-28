@@ -406,6 +406,22 @@ msgstr ""
 msgid "Words"
 msgstr ""
 
+#: operations/greeting.zig
+msgid "How many times it says them"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "Times"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "Seconds between two greetings"
+msgstr ""
+
+#: operations/greeting.zig
+msgid "Pace"
+msgstr ""
+
 #: operations/hello.zig
 #: operations/hi.zig
 msgid "Who to greet"
