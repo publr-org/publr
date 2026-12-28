@@ -1,7 +1,7 @@
 //! Every `Example:` a plugin's operations give, run as a test against an empty site with the
 //! plugin and what it stands on (`examples/site.zig`): `zig build`'s `test-native-plugins`
-//! runs one per compiled-in plugin. The example is called by an administrator; it passes
-//! when the answer has the shape its `out:` shows.
+//! runs one test per compiled-in plugin, all in one program. The example is called by an
+//! administrator; it passes when the answer has the shape its `out:` shows.
 //! A refusal for what an empty site lacks (nothing found, credentials it never issued, a
 //! declared failure, someone else's, a service down) passes too; a refusal of the example's
 //! own input fails, as does a crash.
