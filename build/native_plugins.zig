@@ -360,6 +360,8 @@ fn compiled_in(
     return storage[0..count];
 }
 
+/// One test program per plugin with tests of its own, and one for every plugin's examples:
+/// each program that runs operations compiles Publr with all the plugins again.
 pub fn add_tests(
     builder: *std.Build,
     library: *std.Build.Module,
@@ -371,6 +373,7 @@ pub fn add_tests(
 
     const listing = library.import_table.get("native_plugins") orelse
         @panic("native plugins not added");
+    var names: std.ArrayList([]const u8) = .empty;
 
     for (listing.import_table.keys(), listing.import_table.values()) |name, module| {
         if (std.mem.startsWith(u8, name, "docs:")) {
@@ -383,27 +386,43 @@ pub fn add_tests(
         });
 
         test_step.dependOn(&builder.addRunArtifact(tests).step);
-        test_step.dependOn(&builder.addRunArtifact(examples_test(builder, library, name)).step);
+        names.append(builder.allocator, name) catch @panic("OOM");
+    }
+
+    if (names.items.len > 0) {
+        const examples = examples_test(builder, library, names.items, filters);
+
+        test_step.dependOn(&builder.addRunArtifact(examples).step);
     }
 }
 
-/// Every `Example:` of the plugin's operations, run against an empty site with it.
+/// Every `Example:` of the plugins' operations, a test per plugin, each run against an empty
+/// site with it.
 fn examples_test(
     builder: *std.Build,
     library: *std.Build.Module,
-    name: []const u8,
+    names: []const []const u8,
+    filters: []const []const u8,
 ) *std.Build.Step.Compile {
-    std.debug.assert(name.len > 0);
+    std.debug.assert(names.len > 0);
+    std.debug.assert(names.len <= plugins_max);
+
+    var source: std.ArrayList(u8) = .empty;
+
+    source.appendSlice(builder.allocator, "const core = @import(\"p\");\n") catch @panic("OOM");
+
+    for (names) |name| {
+        source.appendSlice(builder.allocator, builder.fmt(
+            \\
+            \\test "every example of {s} runs against an empty site with it" {{
+            \\    try core.sdk.testing.examples(core.registry, "{s}");
+            \\}}
+            \\
+        , .{ name, name })) catch @panic("OOM");
+    }
 
     const files = builder.addWriteFiles();
-    const root = files.add("examples.zig", builder.fmt(
-        \\const core = @import("p");
-        \\
-        \\test "every example of {s} runs against an empty site with it" {{
-        \\    try core.sdk.testing.examples(core.registry, "{s}");
-        \\}}
-        \\
-    , .{ name, name }));
+    const root = files.add("examples.zig", source.items);
     const module = builder.createModule(.{
         .root_source_file = root,
         .target = library.resolved_target,
@@ -413,8 +432,9 @@ fn examples_test(
     module.addImport("p", library);
 
     return builder.addTest(.{
-        .name = builder.fmt("examples-{s}", .{name}),
+        .name = "examples",
         .root_module = module,
+        .filters = filters,
     });
 }
 

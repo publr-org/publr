@@ -90,6 +90,7 @@ On a type or taxonomy a plugin declares, a change to anything the plugin declare
 `dimensions`, its rules, the type's name) is refused, naming it. Before, the update answered as
 done and left it out. Send what `content_type get` gave with only your own fields, field group
 and taxonomies changed.
+## 0.11.4 (2026-12-28)
 
 ## 0.11.3 (2026-12-22)
 

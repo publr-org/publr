@@ -197,6 +197,18 @@ const exercised = [_]Part{
         .where = "sampler echo --mood angry",
     },
     .{
+        .name = "places",
+        .where = "sampler's greeting form, its pace kept at 0.5",
+    },
+    .{
+        .name = "least",
+        .where = "sampler's greeting form, its times kept at 0",
+    },
+    .{
+        .name = "most",
+        .where = "sampler's greeting form, its times kept at 255",
+    },
+    .{
         .name = "ledger",
         .where = "sampler's tips, moved by `sampler tip`, read by `ledger accounts`",
     },
