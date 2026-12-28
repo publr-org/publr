@@ -255,7 +255,9 @@ fn check(
     };
 }
 
-/// The printed example run; a sign-on token is made fresh, as a printed one is long spent.
+/// The printed example run; a sign-on token is made fresh, as a printed one is long spent, and
+/// `media add` runs for the operator: the `publr` command sends the file for anyone else, and
+/// here Publr runs without it.
 fn run_example(
     init: std.process.Init,
     binary: []const u8,
@@ -272,10 +274,20 @@ fn run_example(
         std.mem.eql(u8, Operation.name, "device.redeem");
     const arguments = if (redeems)
         try world.fresh_sign_on(arena, printed, core.sdk.context.wall_clock_ms(init.io))
+    else if (comptime std.mem.eql(u8, Operation.name, "media.add"))
+        try for_operator(arena, printed)
     else
         printed;
 
     return capture(init, binary, dir, arguments, Operation);
+}
+
+/// The command line with `--as <email>` turned into `--as-admin`.
+fn for_operator(arena: std.mem.Allocator, printed: []const []const u8) ![]const []const u8 {
+    std.debug.assert(printed.len > 2);
+    std.debug.assert(std.mem.eql(u8, printed[0], "--as"));
+
+    return std.mem.concat(arena, []const u8, &.{ &.{"--as-admin"}, printed[2..] });
 }
 
 /// One operation's site: the world, what its example names beside it, and the branches and

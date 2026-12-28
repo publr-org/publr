@@ -1,7 +1,7 @@
 //! Every name a plugin registers where the whole site shares names, read from its options
 //! and checked to be under the plugin's name (`model/owned_name.zig`): its roles, types of
-//! user, secrets, dimensions, sign-in provider, providers, record addresses and what it reads
-//! of visitors' requests.
+//! user, secrets, dimensions, sign-in provider, providers and what it reads of visitors'
+//! requests.
 const std = @import("std");
 const plugin_define = @import("bound.zig");
 const owned_name = @import("../../model/owned_name.zig");
@@ -72,7 +72,7 @@ pub fn of(comptime Plugin: type) []const Named {
             list = list ++ one(.provider, registered.name);
         }
 
-        list = list ++ urls_of(Plugin) ++ requests_of(Plugin);
+        list = list ++ requests_of(Plugin);
 
         const done = list;
 
@@ -102,34 +102,6 @@ fn dimensions_of(comptime Plugin: type) []const Named {
 
             if (@hasDecl(api, "read")) {
                 list = list ++ one(.read_option, api.read.name);
-            }
-        }
-
-        const done = list;
-
-        return done;
-    }
-}
-
-fn urls_of(comptime Plugin: type) []const Named {
-    comptime {
-        std.debug.assert(Plugin.manifest.name.len > 0);
-
-        var list: []const Named = &.{};
-
-        if (!@hasField(@TypeOf(Plugin.options), "records")) {
-            return list;
-        }
-
-        for (Plugin.options.records) |Record| {
-            if (Record.is_internal or !@hasField(@TypeOf(Record.given), "url")) {
-                continue;
-            }
-
-            const url: []const u8 = Record.given.url;
-
-            if (url.len > 0) {
-                list = list ++ one(.url, url);
             }
         }
 

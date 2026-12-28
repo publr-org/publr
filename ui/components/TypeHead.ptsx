@@ -1,7 +1,6 @@
 import { Publr } from "publr-jsx";
 import { CheckboxField } from "@publr/ui/CheckboxField.ptsx";
 import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
-import { InputGroup } from "@publr/ui/InputGroup.ptsx";
 import { Switch } from "@publr/ui/Switch.ptsx";
 import { Field } from "@publr/ui/Field.ptsx";
 import { FieldDescription } from "@publr/ui/FieldDescription.ptsx";
@@ -15,11 +14,7 @@ export const state = Publr.reactive({
   name: "",
   handle: "",
   description: "",
-  url: "",
-  has_url: false,
-  is_record: true,
   handle_edited: false,
-  url_edited: false,
   name_count: "",
   handle_count: "",
   description_count: "",
@@ -44,9 +39,6 @@ export const onName = (event: Event) => {
     state.handle = slugify(state.name);
     state.handle_count = count_text(state.handle, handle_max);
   }
-  if (!state.url_edited) {
-    state.url = slugify(state.name);
-  }
 };
 
 export const onHandle = (event: Event) => {
@@ -58,19 +50,6 @@ export const onHandle = (event: Event) => {
 export const onDescription = (event: Event) => {
   state.description = (event.target as HTMLTextAreaElement).value;
   state.description_count = count_text(state.description, description_max);
-};
-
-export const onUrl = (event: Event) => {
-  state.url = (event.target as HTMLInputElement).value;
-  state.url_edited = true;
-};
-
-export const toggleUrl = () => {
-  state.has_url = !state.has_url;
-};
-
-export const onKind = (event: Event) => {
-  state.is_record = (event.target as HTMLInputElement).value === "record";
 };
 
 export type TypeHeadProps = {
@@ -89,15 +68,10 @@ export type TypeHeadProps = {
   name_error: string;
   handle_error: string;
   description_error: string;
-  /** The type's address: its records live at `<base_url>/<url>/<slug>` in the app that
-   * routes them. */
-  url: string;
-  has_url: boolean;
-  base_url: string;
-  /** A new type: the handle and the URL follow the name until edited by hand. */
+  /** A new type: the handle follows the name until edited by hand. */
   is_new: boolean;
   choose_kind: boolean;
-  /** A taxonomy has no kind and no URL: it is hierarchical or flat. */
+  /** A taxonomy has no kind: it is hierarchical or flat. */
   is_taxonomy: boolean;
   hierarchical: boolean;
   single: boolean;
@@ -106,9 +80,8 @@ export type TypeHeadProps = {
 };
 
 /** The kind, the name, the handle and the description of a content type, kept in step
- * in the browser: on a new type the handle and the URL path are made from the name as
- * it is typed, until either is edited by hand; every text shows how much of its room is
- * used. The form posts plain fields; nothing here is required for the post to work. */
+ * in the browser: on a new type the handle is made from the name as it is typed, until it
+ * is edited by hand; every text shows how much of its room is used. The form posts plain fields; nothing here is required for the post to work. */
 export function TypeHead({
   is_record,
   is_settings,
@@ -122,9 +95,6 @@ export function TypeHead({
   name_error,
   handle_error,
   description_error,
-  url,
-  has_url,
-  base_url,
   is_new,
   choose_kind,
   is_taxonomy,
@@ -132,17 +102,13 @@ export function TypeHead({
   single,
   internal,
 }: TypeHeadProps) {
-  state.is_record = is_record;
   state.name = name;
   state.handle = handle;
   state.description = description;
   state.name_count = name_count;
   state.handle_count = handle_count;
   state.description_count = description_count;
-  state.url = url;
-  state.has_url = has_url;
   state.handle_edited = !is_new;
-  state.url_edited = !is_new;
 
   return (
     <div class="space-y-6">
@@ -160,7 +126,6 @@ export function TypeHead({
             checked={is_record}
             title={Publr.t("Record type")}
             description={Publr.t("Holds any number of records: posts, pages, hotels, players.")}
-            onChange={onKind}
           />
           <ChoiceCard
             name="kind"
@@ -168,7 +133,6 @@ export function TypeHead({
             checked={is_component}
             title={Publr.t("Component")}
             description={Publr.t("Holds no records of its own: a set of fields for other types to reuse.")}
-            onChange={onKind}
           />
         </div>
       </fieldset>
@@ -280,34 +244,6 @@ export function TypeHead({
             {Publr.t("Never on the site: no term pages, nothing in templates or in a visitor's queries. For labels such as order tags or “Needs legal review”.")}
           </FieldDescription>
         </Field>
-      )}
-      {!is_taxonomy && (
-      <div class="hidden" hidden={!state.is_record}>
-        <Field>
-          <div class="flex items-center gap-2.5">
-            <Switch
-              id="has_url"
-              name="has_url"
-              value="1"
-              checked={state.has_url}
-              onChange={toggleUrl}
-            />
-            <FieldLabel htmlFor="has_url">{Publr.t("Accessible via URL")}</FieldLabel>
-          </div>
-          <div class="hidden" hidden={!state.has_url}>
-            <InputGroup leading={`${base_url}/`} trailing="/{slug}">
-              <Input
-                id="url"
-                name="url"
-                value={state.url}
-                placeholder="posts"
-                inset
-                onInput={onUrl}
-              />
-            </InputGroup>
-          </div>
-        </Field>
-      </div>
       )}
     </div>
   );

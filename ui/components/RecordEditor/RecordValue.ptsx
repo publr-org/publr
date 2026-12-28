@@ -1,6 +1,7 @@
 import { Publr } from "publr-jsx";
 import { ChoiceButton } from "@publr/ui/ChoiceButton.ptsx";
 import { FieldControl } from "../FieldControl.ptsx";
+import { RecordEditorContext } from "../RecordEditor.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Radio } from "@publr/ui/Radio.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
@@ -93,6 +94,7 @@ export function RecordValue({
   accept = "",
   can_upload = true,
 }: RecordValueProps) {
+  const { addresses } = RecordEditorContext.use();
   return (
     <FieldControl
       name={name}
@@ -106,8 +108,8 @@ export function RecordValue({
       min={min}
       max={max}
       step={step}
-      prefix={prefix}
-      suffix={suffix}
+      prefix={addresses.value[name]?.before ?? prefix}
+      suffix={addresses.value[name]?.after ?? suffix}
       card_type={card_type}
       card_title={card_title}
       card_status={card_status}

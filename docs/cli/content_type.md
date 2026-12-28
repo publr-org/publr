@@ -2,8 +2,7 @@
 
 Content types are data: a handle, names, a kind (`record`, the default, holds
 any number of records; `settings` exactly one; `component` none, its fields are
-for other types to reuse), `url` (`posts`: where its records live on the site;
-a type with a url needs a slug field), whether the type is public, where it lives (`app`, an
+for other types to reuse), whether the type is public, where it lives (`app`, an
 app's `.name`, empty for Global), who it is shared with (`shared`: `{ "all": true }` or
 `{ "apps": ["www"] }`; left out, every app for a Global type and none for an app's), the
 taxonomies it is filed under (`taxonomies`: `[{ "taxonomy": "topics" }]`; a plugin's

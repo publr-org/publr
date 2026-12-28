@@ -9,9 +9,8 @@ const model = @import("../../../model.zig");
 const template_module = @import("../../../template.zig");
 const project_operations = @import("../../../operations/project.zig");
 const fields = @import("../fields.zig");
-const type_pages = @import("../types.zig");
+const record_page = @import("../record_page.zig");
 const rows_module = @import("impact/rows.zig");
-const apps_state = @import("../../apps/state.zig");
 const apps_artifacts = @import("../../apps/artifacts.zig");
 
 const Session = admin.Session;
@@ -70,7 +69,7 @@ pub fn node_of(
         const source: Source = .{
             .arena = arena,
             .def = def,
-            .base_url = try url_of(session, app),
+            .base_url = try record_page.url_of(session, app),
             .artifacts = try artifacts_of(arena, recorded.artifacts, app.spec.name),
         };
         const slug: ?[]const u8 = if (full) |got| got.slug else null;
@@ -80,19 +79,6 @@ pub fn node_of(
     }
 
     return try dialog(session, def, full, recorded.keys, rows.items, failed);
-}
-
-/// Where the app's pages open from the admin: under this host for a path mount, at the
-/// app's own address for a subdomain.
-fn url_of(session: *const Session, app: *const apps_state.App) Error![]const u8 {
-    std.debug.assert(session.signed_in());
-    std.debug.assert(app.url.len > 0);
-
-    if (app.own_host()) {
-        return app.url;
-    }
-
-    return print(session.arena, "{s}{s}", .{ try type_pages.host_url_of(session), app.base() });
 }
 
 /// The index's artifacts that `app` built, named by their URL inside it.

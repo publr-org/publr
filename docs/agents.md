@@ -577,8 +577,8 @@ never content: `getEntry` and `getCollection` refuse it.
   names is the plugin's name or starts with it: a role, a user type, a provider, a
   dimension (its `.param`, field option and read option too), a query parameter or cookie
   in `.request`: `shop` or `shop_<rest>`. A secret: `SHOP` or `SHOP_<REST>`. A mod or an
-  event: `shop.<rest>`. A record's `.url`: `shop` or `shop/<rest>`; a redirect's
-  `.prefix`: `/shop/<rest>`. A table (`host.table`) and its indexes: `shop_<rest>`. The
+  event: `shop.<rest>`. A redirect's `.prefix`: `/shop/<rest>`. A table (`host.table`) and
+  its indexes: `shop_<rest>`. The
   build fails on any other, saying what the name must look like; an installed plugin is
   refused the same way. A name under a longer plugin's name is that plugin's: `shop` may
   not name a role `shop_extra_tag` while plugin `shop_extra` is there. Core's roles
@@ -1180,7 +1180,10 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **What a page can read.** Built pages see live records open to anyone: give the plugin's
   record `.public = true` (or access as above), and for pages per record a slug field,
   `slug: ?[]const u8 = null` with `.fields = .{ .slug = .{ .kind = "slug", .options =
-  .{ .source = "title" } } }`. A record reads as a query answers it: its fields
+  .{ .source = "title" } } }`. The type says nothing else about pages: a record has one where
+  a `[slug]` template reads its type, unless its `where` leaves the record out, and the
+  editor shows that page's address around the slug. A record reads as a query answers it:
+  its fields
   (`lesson.title`, `lesson.body`), then `_id`, `_type`, `_createdAt` and `_updatedAt`, the
   same shape from `getEntry`, `getCollection`, `find` and `query`.
 - **Terms.** A **public** taxonomy's live terms read as records do, under the taxonomy's

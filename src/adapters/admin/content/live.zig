@@ -7,7 +7,7 @@ const admin = @import("../../admin.zig");
 const fields = @import("../fields.zig");
 const model = @import("../../../model.zig");
 const site_dimensions = @import("../../../operations/dimensions.zig");
-const page_module = @import("../preview/page.zig");
+const record_page = @import("../record_page.zig");
 
 const Error = admin.Error;
 const Session = admin.Session;
@@ -240,6 +240,7 @@ fn preview_of(
 
     const arena = session.arena;
     var address: []const u8 = "";
+    var code: []const u8 = "";
     var slug = preview.slug;
     var query: std.Io.Writer.Allocating = .init(arena);
 
@@ -252,6 +253,7 @@ fn preview_of(
 
         if (dimension.addresses) {
             address = value.address;
+            code = value.code;
             slug = try slug_in(arena, preview, dimension.name, value.code) orelse slug;
             continue;
         }
@@ -264,9 +266,12 @@ fn preview_of(
     }
 
     const project = session.project;
-    const own = page_module.own_path(project, arena, preview.app, preview.type, slug) catch {
-        return error.OutOfMemory;
-    } orelse return "";
+    const page = try record_page.previewed(session, .{
+        .handle = preview.type,
+        .app = preview.app,
+        .id = preview.id,
+    }, code) orelse return "";
+    const own = try record_page.path_of(project, arena, page, slug);
     const path = try std.mem.concat(arena, u8, &.{ address, own, query.written() });
     var encoded: std.Io.Writer.Allocating = .init(arena);
 

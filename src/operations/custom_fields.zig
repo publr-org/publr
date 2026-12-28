@@ -128,7 +128,7 @@ pub const Validate = struct {
         try valid_handle(in.group);
 
         const invalid = def.kind != .component or def.public or def.system or
-            def.owner.len > 0 or !std.mem.eql(u8, def.handle, in.group) or def.url.len > 0 or
+            def.owner.len > 0 or !std.mem.eql(u8, def.handle, in.group) or
             !try valid_location(ctx, def.group.location);
 
         if (invalid) {

@@ -18,6 +18,7 @@ const identity_module = @import("../rest/identity.zig");
 const shell = @import("../apps/shell.zig");
 const hosts = @import("../../server/hosts.zig");
 const page_module = @import("preview/page.zig");
+const record_page = @import("record_page.zig");
 const Project = @import("../../server/project.zig").Project;
 
 const Session = admin.Session;
@@ -35,10 +36,6 @@ pub const routes_count: u32 = 3;
 
 /// The tab's script: posts the form the editor left into the frame.
 const holder = @embedFile("preview/holder.js");
-
-pub const page_for = page_module.page_for;
-/// A record's own page inside the project: its address, by its type's page and its slug.
-pub const record_path = page_module.own_path;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len < router.routes.len - routes_count);
@@ -176,7 +173,11 @@ fn own_path(session: *Session, id: []const u8) admin.Error!?[]const u8 {
     if (std.mem.eql(u8, id, "new")) {
         const handle = admin.query_param(session, "type") orelse return null;
 
-        return page_module.own_path(session.project, arena, null, handle, null);
+        const page = try record_page.previewed(session, .{
+            .handle = handle,
+        }, "") orelse return null;
+
+        return try record_page.path_of(session.project, arena, page, null);
     }
 
     const got = registry.SDK.dispatch(&session.ctx, record_operations.Get, .{
@@ -189,7 +190,13 @@ fn own_path(session: *Session, id: []const u8) admin.Error!?[]const u8 {
     };
     const record = got.record;
 
-    return page_module.own_path(session.project, arena, record.app, record.type, record.slug);
+    const page = try record_page.previewed(session, .{
+        .handle = record.type,
+        .app = record.app,
+        .id = record.id,
+    }, "") orelse return null;
+
+    return try record_page.path_of(session.project, arena, page, record.slug);
 }
 
 /// A page of the site in preview mode, for whoever holds the pass: the session never reaches

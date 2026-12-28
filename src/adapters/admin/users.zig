@@ -463,7 +463,6 @@ fn field_rows(session: *Session, shape: Shape) Error!?admin.render.Node {
         .referenced = try editor.referenced_of(session, def, shape.document),
         .types = try editor.types_of(session, def),
         .terms = try editor.terms_of(session, def),
-        .slug_prefix = "",
         .files = try fields.media.files_of(session, def.fields, shape.document),
         .zone_name = clock.name,
         .zone_rule = clock.rule,

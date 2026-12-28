@@ -129,10 +129,8 @@ pub const Page = opaque {
         std.debug.assert(handle.len > 0);
 
         const session = session_of(page);
-        const preview = admin.preview_pages;
 
-        return preview.record_path(session.project, session.arena, null, handle, slug) catch
-            error.OutOfMemory;
+        return admin.record_page.first_path(session.project, session.arena, handle, slug);
     }
 
     /// The route of the app `app_name` that draws `path` (`/posts/:slug` for `/posts/hello`),

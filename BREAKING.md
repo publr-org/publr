@@ -90,6 +90,25 @@ On a type or taxonomy a plugin declares, a change to anything the plugin declare
 `dimensions`, its rules, the type's name) is refused, naming it. Before, the update answered as
 done and left it out. Send what `content_type get` gave with only your own fields, field group
 and taxonomies changed.
+
+### `sdk:record.define`, `sdk:content_type.Def`
+
+A content type no longer has a `url` ("Accessible via URL" in the admin). It built nothing:
+which records have a page is decided by the apps' templates alone, a `[slug]` route's
+`Publr.build.getEntry({ type, where })`. The admin's editor takes the address it shows from
+them, and a slug field is no longer required by the type. Take `.url` out of
+`publr.record.define`: a plugin that has it does not build (``no option `url` ``). An installed
+module built before keeps running, its `url` ignored. Types on a site need nothing done.
+
+Before: `publr.record.define(Post, .{ .name = "blog.post", .public = true, .url = "blog" })`
+
+After: `publr.record.define(Post, .{ .name = "blog.post", .public = true })`
+
+### `call:content_type.create`, `call:content_type.update`, `call:content_type.validate`
+
+A definition with `url` is refused as any key no definition has: leave it out.
+`content_type.get` no longer answers it.
+
 ## 0.11.4 (2026-12-28)
 
 ## 0.11.3 (2026-12-22)

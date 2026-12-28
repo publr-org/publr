@@ -167,9 +167,14 @@ fn previews_of(
 ) Error![]const views.RecordAccess.PreviewsItem {
     std.debug.assert(record.id.len > 0);
 
-    const shown = admin.preview_pages.page_for(session.project, record.app, record.type);
+    const pages = try admin.record_page.pages_of(
+        session.project,
+        session.arena,
+        record.app,
+        record.type,
+    );
 
-    if (shown == null) {
+    if (pages.len == 0) {
         return &.{};
     }
 

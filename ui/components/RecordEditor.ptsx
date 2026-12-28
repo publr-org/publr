@@ -13,6 +13,7 @@ import { RecordMany } from "./RecordEditor/RecordMany.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
 import { mutation } from "publr";
 import { invalidate } from "publr/query";
+import { mergeClasses } from "publr/class-merge";
 import { Publr } from "publr-jsx";
 import { FormBody } from "./FormBody.ptsx";
 import { TabNav } from "@publr/ui/TabNav.ptsx";
@@ -310,6 +311,9 @@ export function RecordEditor({
   const part_problems = Publr.state({} as Record<string, string>);
   const groups_refused = Publr.state({} as Record<string, boolean>);
   const helps = Publr.state({} as Record<string, string>);
+  /** The page's address around each slug field, as the last save left it: which page a record
+   * has, if any, follows its values. */
+  const addresses = Publr.state({} as Record<string, { before: string; after: string }>);
 
   /** Each field's help as plugins left it, by the field's name. */
   const helps_by_field = (list: Array<{ field: string; help: string }>) => {
@@ -425,7 +429,7 @@ export function RecordEditor({
       const kind = field.dataset.layoutKind;
       if (kind === "tab") {
         if (!tabs) {
-          tabs = document.createElement("div"); tabs.className = "flex flex-wrap gap-1";
+          tabs = document.createElement("div"); tabs.className = mergeClasses("flex flex-wrap gap-1");
           tabs.setAttribute("role", "tablist"); tabs.addEventListener("keydown", tabKeys); tabs.dataset.layoutTabs = "true";
           field.before(tabs);
         }
@@ -433,17 +437,17 @@ export function RecordEditor({
         const first = tabs.children.length === 0;
         button.setAttribute("aria-selected", String(first)); button.tabIndex = first ? 0 : -1;
         tabs.append(button);
-        panel = document.createElement("div"); panel.className = "flex flex-col gap-7";
+        panel = document.createElement("div"); panel.className = mergeClasses("flex flex-col gap-7");
         panel.id = button.getAttribute("aria-controls")!;
         panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", button.id);
         panel.hidden = !first;
         field.replaceWith(panel); section = panel;
       } else if (kind === "accordion") {
         const details = document.createElement("details"); details.open = true;
-        const summary = document.createElement("summary"); summary.className = "cursor-pointer py-3";
+        const summary = document.createElement("summary"); summary.className = mergeClasses("cursor-pointer py-3");
         while (field.firstChild) summary.append(field.firstChild);
         details.append(summary);
-        section = document.createElement("div"); section.className = "flex flex-col gap-7 py-4";
+        section = document.createElement("div"); section.className = mergeClasses("flex flex-col gap-7 py-4");
         details.append(section);
         if (panel === form) field.replaceWith(details);
         else { field.remove(); panel.append(details); }
@@ -708,6 +712,7 @@ export function RecordEditor({
       status?: string; status_label?: string; changed?: boolean; parks?: boolean;
       has_destructive?: boolean; actions?: RecordAction[];
       problems?: Array<{ field: string; message: string }>;
+      addresses?: Array<{ field: string; before: string; after: string }>;
     };
     problems.value = problems_by_field(answer.problems ?? []);
     tell_parts(answer.problems ?? []);
@@ -715,6 +720,7 @@ export function RecordEditor({
     if (!answer.saved) throw new Error(answer.reason ?? Publr.t("Cannot save yet"));
     if (disposed) return false;
     current_version.value = String(answer.version ?? "");
+    addresses.value = Object.fromEntries((answer.addresses ?? []).map((item) => [item.field, item]));
     if (answer.actions) {
       status.value = answer.status ?? status.value;
       status_label.value = answer.status_label ?? status_label.value;
@@ -1026,7 +1032,7 @@ export function RecordEditor({
   tell_parts(problems_given.map((problem) => ({ field: problem.code, message: problem.text })));
 
   return (
-    <RecordEditorContext value={{ compare_label, destroy_armed, type, opened, listed, opening, open_failed, current_id, current_version, save_url, submit_url, create_url, record_url, base_url, csrf, in_drawer, settings, saved_text, dirty, busy, submitting, refresh_error, save_error, edit_revision, current_title, status, status_label, changed, parks, has_destructive, has_primary, actions, values_count, values_max, values_near, values_over, values_text, current_chosen, current_dimensions, markers, problems, part_problems, groups_refused, helps, form_ref, root_ref, onLayoutTab, onCompareCombination, onDimension, onOpen, retrySave, saveNow, onPreview, markDirty, onPicked, onInput, onSubmit, cancel_destroy, onOpenReference, onReference, onItemUp, onItemDown, onItemRemove }}>
+    <RecordEditorContext value={{ compare_label, destroy_armed, type, opened, listed, opening, open_failed, current_id, current_version, save_url, submit_url, create_url, record_url, base_url, csrf, in_drawer, settings, saved_text, dirty, busy, submitting, refresh_error, save_error, edit_revision, current_title, status, status_label, changed, parks, has_destructive, has_primary, actions, values_count, values_max, values_near, values_over, values_text, current_chosen, current_dimensions, markers, problems, part_problems, groups_refused, helps, addresses, form_ref, root_ref, onLayoutTab, onCompareCombination, onDimension, onOpen, retrySave, saveNow, onPreview, markDirty, onPicked, onInput, onSubmit, cancel_destroy, onOpenReference, onReference, onItemUp, onItemDown, onItemRemove }}>
       <div
         class="flex grow items-stretch"
         onInput={onInput}

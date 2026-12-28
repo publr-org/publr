@@ -246,7 +246,7 @@ pub fn serve_kept(
     const path = try std.fmt.allocPrint(ctx.arena, "/{s}", .{font.?.path});
     const bytes_max = ctx.options.response_bytes_max;
 
-    switch (try http.static.serve_file(root, path, response, ctx.arena, bytes_max)) {
+    switch (try read_file(app, root, path, response, ctx.arena, bytes_max)) {
         .served => {},
         .not_found => return response.text(.not_found, "Not Found"),
         .too_large => return response.text(.internal_server_error, "file exceeds response cap"),
@@ -301,13 +301,8 @@ fn serve_from(
     std.debug.assert(inside[0] == '/');
 
     const bytes_max = ctx.options.response_bytes_max;
-    const browser = @import("builtin").target.cpu.arch == .wasm32;
-    const result = if (browser)
-        try read_whole(app, root, inside, response, ctx.arena, bytes_max)
-    else
-        try http.static.serve_file(root, inside, response, ctx.arena, bytes_max);
 
-    switch (result) {
+    switch (try read_file(app, root, inside, response, ctx.arena, bytes_max)) {
         .served => {
             try apps_adapter.edge.tag(response, app, ctx.arena, inside);
 
@@ -323,6 +318,25 @@ fn serve_from(
     }
 
     return true;
+}
+
+/// A file under `root` as the response's body, read the way this build reads files.
+fn read_file(
+    app: *const state.App,
+    root: []const u8,
+    inside: []const u8,
+    response: *Response,
+    arena: std.mem.Allocator,
+    bytes_max: u32,
+) !http.static.Serve {
+    std.debug.assert(root.len > 0);
+    std.debug.assert(inside[0] == '/');
+
+    if (@import("builtin").target.cpu.arch == .wasm32) {
+        return read_whole(app, root, inside, response, arena, bytes_max);
+    }
+
+    return http.static.serve_file(root, inside, response, arena, bytes_max);
 }
 
 /// The browser build's way to a file: its folder is WASI's, read whole, with no server's

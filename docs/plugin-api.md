@@ -429,7 +429,6 @@ mistake: the admin's editor never runs it.
 | `.public` | apps' built pages may read its live records |
 | `.access` | who else reads its live records by default: `&.{ "signed_in" }`, `"role:<name>"`, `"person:<id>"`, `"field:<name>"` (the person the record's field holds), a plugin's key `"<plugin>:<key>"` or rule `"rule:<plugin>.<rule>"` ([Access keys and rules](#access-keys-and-rules)); anyone is `.public`. A record is opened or closed one by one with `publr.operations.access.Give` and moved with `access.Transition` ([Access](content.md#access)) |
 | `.sign_in_message`, `.access_message` | what stands in place of a record closed to someone not signed in, or signed in without access |
-| `.url` | records get pages at `/<url>/<slug>` |
 | `.title_field` | the field a record is listed by, named: `.title`; the first text field when left out, none for `.settings` or `.none` |
 | `.editor`, `.plural_name`, `.app` | as on any content type |
 | `.kind` | `.record` (default), `.settings` (one record; the admin draws its page), `.component` |
@@ -1998,7 +1997,6 @@ at enable the same way, each message saying what the name must look like. For pl
 | a dimension, its `.param`, its field option and read option | `.dimensions` | `shop`, `shop_<rest>` |
 | a sign-in provider | `.sign_in_providers` | `shop`, `shop_<rest>`; its `.path` in `/auth/<path>` is the service's (`github`), one per site |
 | a provider | `.register_providers` | `shop`, `shop_<rest>` |
-| a record's address | `.url` | `shop`, `shop/<rest>` |
 | a query parameter, a cookie | `.request` | `shop`, `shop_<rest>` |
 | a redirect | `.request.redirects[].prefix` | `/shop/<rest>` |
 | a path gate | `.request.gates[].prefix` | `/shop/<rest>` |

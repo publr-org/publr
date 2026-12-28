@@ -10,7 +10,7 @@ implicit `terms` field named after it, and its records select terms there;
 `single` makes them take one term instead of several, `internal` keeps it off
 the site. Definitions are JSON with the keys of a content type definition
 (`publr content_type create --help`) plus `hierarchical`, `single` and
-`internal`; the kind is always `record`, there is no `url`. Signed-in
+`internal`; the kind is always `record`. Signed-in
 users may read taxonomies; changing them needs an admin. Back to the
 [CLI reference](../cli.md); how classification is modelled is in
 [Content](../content.md#taxonomies).

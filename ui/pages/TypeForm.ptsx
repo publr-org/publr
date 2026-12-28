@@ -68,14 +68,10 @@ export type TypeFormProps = {
   name_error: string;
   handle_error: string;
   description_error: string;
-  /** The type's place on the site (`posts`), and whether it has one. */
-  url: string;
-  has_url: boolean;
   /** Which kind is chosen; exactly one is true. */
   is_record: boolean;
   is_settings: boolean;
   is_component: boolean;
-  base_url: string;
   visibility: string;
   is_public: boolean;
   /** Where it lives, who it is shared with: see TypePlacement. */
@@ -141,12 +137,9 @@ export function TypeForm({
   name_error,
   handle_error,
   description_error,
-  url,
-  has_url,
   is_record,
   is_settings,
   is_component,
-  base_url,
   visibility,
   is_public,
   access,
@@ -242,9 +235,6 @@ export function TypeForm({
             name_error={name_error}
             handle_error={handle_error}
             description_error={description_error}
-            url={url}
-            has_url={has_url}
-            base_url={base_url}
             is_new={is_new}
             choose_kind={choose_kind}
             is_taxonomy={is_taxonomy}

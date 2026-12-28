@@ -92,7 +92,7 @@ pub const Create = struct {
         \\Admins only. The definition takes the keys of a content type definition
         \\(`handle`, `name`, `public`, `title_field`, `statuses`, `fields`; see
         \\`content_type create`) plus `hierarchical` (default false: terms may have a
-        \\parent term). Its kind is always `record`, it has no `url`, and no field of
+        \\parent term). Its kind is always `record`, and it has no field of
         \\kind `terms`. Use `taxonomy validate` to see problems.
     ;
     pub const kind: operation.Kind = .write;

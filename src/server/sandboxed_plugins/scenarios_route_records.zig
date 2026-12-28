@@ -13,15 +13,27 @@ const type_operations = @import("../../operations/content_type.zig");
 const record_operations = @import("../../operations/record.zig");
 const Json = @import("../../publr/operation.zig").Json;
 const Site = @import("scenarios_language_choice.zig").Site;
+const admin_adapter = @import("../../adapters/admin.zig");
 
 const page_source =
     \\---
-    \\const page = Publr.build.getEntry({ type: 'sheet', where: 'layout != "home"' });
+    \\const page = Publr.build.getEntry({
+    \\  type: 'sheet',
+    \\  where: 'layout != "home" && layout != "landing"',
+    \\});
     \\---
     \\<html><head></head><body><h1>{page.title}</h1></body></html>
 ;
 
-/// The site with one app of a home page and a `[slug]` page per record not laid out as home.
+const landing_source =
+    \\---
+    \\const page = Publr.build.getEntry({ type: 'sheet', where: 'layout == "landing"' });
+    \\---
+    \\<html><head></head><body><h1>{page.title}</h1></body></html>
+;
+
+/// The site with one app of a home page, a `[slug]` page per record not laid out as home, and
+/// one under `/landing` for those laid out so.
 const Pages = struct {
     site: Site,
     program: *engine.Program,
@@ -51,6 +63,7 @@ const Pages = struct {
                         .name = "slug",
                         .label = "Slug",
                         .kind = "slug",
+                        .dimensions = &.{"bilingual"},
                     },
                     .{
                         .name = "layout",
@@ -78,6 +91,10 @@ const Pages = struct {
             .{
                 .rel = "content/[slug].publr",
                 .source = page_source,
+            },
+            .{
+                .rel = "content/landing/[slug].publr",
+                .source = landing_source,
             },
         }, &diagnostic, app.pages().options);
         app.program = pages.program;
@@ -245,6 +262,111 @@ test "a record that stops matching a route's `where` loses its page, and gets it
         try std.testing.expectEqual(@as(u16, 200), try pages.status(url));
         try std.testing.expect(pages.built(url) != null);
     }
+}
+
+/// Whether the page shows `address` before a slug's input.
+fn shows(body: []const u8, address: []const u8) bool {
+    std.debug.assert(address.len > 0);
+
+    var buffer: [128]u8 = undefined;
+    const leading = std.fmt.bufPrint(&buffer, ">{s}</span>", .{address}) catch unreachable;
+
+    return std.mem.indexOf(u8, body, leading) != null;
+}
+
+test "the editor's address is the page the templates have for the record, in each language" {
+    var pages: Pages = undefined;
+    try pages.init();
+    defer pages.deinit();
+
+    var system = pages.site.system();
+    var flow: admin_adapter.Flow = .{
+        .inner = undefined,
+    };
+
+    try registry.SDK.bootstrap(&system);
+    flow.inner.init(pages.site.harness.flow.project, pages.arena());
+
+    const account = "email=ada%40example.com&display_name=Ada&password=correct+horse+battery";
+
+    _ = try flow.call("POST", "/admin/setup", account);
+    pages.site.host.request_begin();
+    defer pages.site.host.request_end();
+
+    const Case = struct {
+        document: []const u8,
+        main: []const u8,
+        polish: []const u8,
+    };
+    const cases = [_]Case{
+        .{
+            .document = "{\"title\":\"About\",\"layout\":\"plain\"}",
+            .main = "http://h/",
+            .polish = "http://h/pl/",
+        },
+        .{
+            .document = "{\"title\":\"Start\",\"layout\":\"home\"}",
+            .main = "",
+            .polish = "",
+        },
+        .{
+            .document = "{\"title\":\"Terms\",\"layout\":\"plain\"," ++
+                "\"layout@bilingual=pl\":\"home\"}",
+            .main = "http://h/",
+            .polish = "",
+        },
+        .{
+            .document = "{\"title\":\"Offer\",\"layout\":\"landing\"}",
+            .main = "http://h/landing/",
+            .polish = "http://h/pl/landing/",
+        },
+    };
+
+    for (cases) |case| {
+        const id = try pages.publish(case.document);
+        const path = try std.fmt.allocPrint(pages.arena(), "/admin/content/{s}", .{id});
+        const answered = try flow.call("GET", path, "");
+
+        try std.testing.expectEqual(.ok, answered.status);
+
+        for ([_][]const u8{
+            "http://h/",         "http://h/pl/",
+            "http://h/landing/", "http://h/pl/landing/",
+        }) |address| {
+            const wanted = std.mem.eql(u8, address, case.main) or
+                std.mem.eql(u8, address, case.polish);
+
+            try std.testing.expectEqual(wanted, shows(answered.body, address));
+        }
+    }
+
+    // One not saved yet, with nothing in it: where the first route that keeps it has it.
+    const fresh = try flow.call("GET", "/admin/content/new?type=sheet", "");
+
+    try std.testing.expect(shows(fresh.body, "http://h/"));
+    try std.testing.expect(!shows(fresh.body, "http://h/landing/"));
+
+    // A save that moves the record's page answers with the new address.
+    const id = try pages.publish("{\"title\":\"Moved\",\"layout\":\"plain\"}");
+    const save = try std.fmt.allocPrint(pages.arena(), "/admin/content/{s}/save", .{id});
+    const form = try std.fmt.allocPrint(
+        pages.arena(),
+        "csrf={s}&expected_version=2&title=Moved&slug=moved&layout=landing",
+        .{flow.csrf_of(fresh.body)},
+    );
+    const saved = try flow.post_fragment(save, form, "json");
+    const told = "{\"field\":\"slug\",\"before\":\"http://h/landing/\",\"after\":\"\"}";
+
+    try std.testing.expect(std.mem.indexOf(u8, saved.body, told) != null);
+
+    // The preview goes to that page too, and shows a record no route has a page for.
+    const preview = try flow.call("GET", try std.fmt.allocPrint(
+        pages.arena(),
+        "/admin/preview/{s}",
+        .{id},
+    ), "");
+
+    try std.testing.expect(std.mem.indexOf(u8, preview.body, "/site/landing/moved\"") != null);
 }
 
 test "a condition a route cannot use fails the load, naming the template and why" {

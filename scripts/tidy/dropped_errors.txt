@@ -217,7 +217,7 @@
 2 src/adapters/admin/type_placement.zig
 6 src/adapters/admin/design/files.zig
 1 src/adapters/admin/plugins.zig
-38 src/adapters/admin/editor.zig
+37 src/adapters/admin/editor.zig
 1 src/adapters/admin/queue.zig
 5 src/adapters/admin/ledger/shown.zig
 2 src/adapters/admin/connect.zig

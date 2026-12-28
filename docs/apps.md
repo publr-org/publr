@@ -72,6 +72,11 @@ in the template or in a helper the page calls, and it reads the record's own fie
 other record (`*`, `->`), parameter (`$`) or `now()`, since those change without a save of the
 record. A condition that cannot be used fails `publr apps load`, naming the template.
 
+The templates alone decide which records have pages: a content type has no setting for it. The
+admin's editor reads them too, and shows the page's address around the record's slug, in each
+language. With several routes for one type it is the first that keeps the record: the record's
+own app before the others, then by the route's path. No address means no page.
+
 ### Templates the apps share
 
 An import may leave the app, by `../`, to any template in the project's apps folder:
