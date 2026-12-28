@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.11.4 (2026-12-28)
+
 ## 0.11.3 (2026-12-22)
 
 ### `template:Publr.t`, `template:Publr.tx`, `template:Publr.tn`
