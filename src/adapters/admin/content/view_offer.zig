@@ -91,15 +91,22 @@ const across_orders = [_]view_default.Named{
 /// The columns a list across types shows when its view says none.
 pub const across_default_columns = [_][]const u8{ "type", "slug", "status", "updated" };
 
-/// The view the offer starts at.
-pub fn start(arena: std.mem.Allocator, offer: Offer) Filters {
+/// The view the offer starts at. Its title field is no column of its own: the list's first
+/// column shows it, also when the type's plugin names it in `.columns`.
+pub fn start(arena: std.mem.Allocator, offer: Offer) Error!Filters {
     std.debug.assert(offer.query.bytes.len > 0);
 
     // Dropped error: an offer whose query cannot be written starts with no filters, as one
     // that does not decode does.
     const text = offer.query.to_text(arena) catch return .{};
 
-    return model.view.decode(arena, text) catch .{};
+    var out: Filters = model.view.decode(arena, text) catch .{};
+
+    if (out.columns) |names| {
+        out.columns = try after_title(arena, names, offer);
+    }
+
+    return out;
 }
 
 /// The view with only what the type offers: clauses on fields it filters by, with their
@@ -122,7 +129,7 @@ pub fn kept(arena: std.mem.Allocator, filters: Filters, offer: Offer) Error!Filt
     }
 
     out.clauses = clauses.items;
-    out.columns = if (filters.columns) |names| try named(arena, names, offer.columns) else null;
+    out.columns = if (filters.columns) |names| try after_title(arena, names, offer) else null;
 
     if (filters.order) |order| {
         const name = (order);
@@ -175,20 +182,44 @@ pub fn find_named(list: []const view_default.Named, name: []const u8) ?view_defa
     return null;
 }
 
-fn named(
+/// The columns after the first: those the type offers, but its title field.
+fn after_title(
     arena: std.mem.Allocator,
     names: []const []const u8,
-    offered: []const view_default.Named,
+    offer: Offer,
 ) Error![]const []const u8 {
     std.debug.assert(names.len <= model.view.columns_max);
 
     var out: std.ArrayList([]const u8) = .empty;
 
     for (names) |name| {
-        if (find_named(offered, name) != null) {
+        const titled = std.mem.eql(u8, name, offer.title_field);
+
+        if (!titled and find_named(offer.columns, name) != null) {
             out.append(arena, name) catch return error.OutOfMemory;
         }
     }
 
     return out.items;
+}
+
+test "the title field, shown first always, is no column a second time" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var offer = view_default.Default.example_out;
+
+    offer.query = .example_of("{\"types\":[\"post\"],\"columns\":[\"title\",\"slug\"]}");
+
+    const started = try start(arena, offer);
+
+    try std.testing.expectEqual(@as(usize, 1), started.columns.?.len);
+    try std.testing.expectEqualStrings("slug", started.columns.?[0]);
+
+    const kept_view = try kept(arena, .{
+        .columns = &.{ "title", "status" },
+    }, offer);
+
+    try std.testing.expectEqual(@as(usize, 1), kept_view.columns.?.len);
+    try std.testing.expectEqualStrings("status", kept_view.columns.?[0]);
 }

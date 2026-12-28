@@ -113,7 +113,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
     const resting = if (saved != null)
         base
     else if (base.type_view and typed != null)
-        view_offer.start(arena, typed.?)
+        try view_offer.start(arena, typed.?)
     else
         try default_base(arena, address, listed_types.types);
 
@@ -134,7 +134,7 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
         .statuses = statuses.known(&session.ctx) catch |err| return admin.fail(&session, err, back),
         .offer = offer,
         .resting = resting,
-        .default_columns = default_columns_of(arena, typed),
+        .default_columns = try default_columns_of(arena, typed),
     };
     var list_in = try filters.list_in(arena, effective);
     list_in.count = true;
@@ -182,12 +182,17 @@ pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {
 }
 
 /// The columns a view saying none shows: the type's start, or core's across types.
-fn default_columns_of(arena: std.mem.Allocator, typed: ?view_offer.Offer) []const []const u8 {
+fn default_columns_of(
+    arena: std.mem.Allocator,
+    typed: ?view_offer.Offer,
+) Error![]const []const u8 {
     std.debug.assert(view_offer.across_default_columns.len > 0);
 
     const found = typed orelse return &view_offer.across_default_columns;
 
-    return view_offer.start(arena, found).columns orelse &view_offer.across_default_columns;
+    const started = try view_offer.start(arena, found);
+
+    return started.columns orelse &view_offer.across_default_columns;
 }
 
 /// One page of the records, the address's `page` (from 1). Past the last one (its records
