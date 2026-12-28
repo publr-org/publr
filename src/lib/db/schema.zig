@@ -97,6 +97,7 @@ pub const tables = [_][]const u8{
     "ledger_accounts",
     "ledger_transfers",
     "merge_states",
+    "merge_held",
     "merge_resolutions",
     "merge_reviews",
     "schema_generation",

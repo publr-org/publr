@@ -306,6 +306,7 @@ pub const Host = struct {
 
 test {
     _ = @import("sandboxed_plugins/scenarios.zig");
+    _ = @import("sandboxed_plugins/scenarios_missing.zig");
     _ = @import("sandboxed_plugins/scenarios_remotes.zig");
     _ = @import("sandboxed_plugins/scenarios_kept_definitions.zig");
     _ = @import("sandboxed_plugins/scenarios_onboarding.zig");
@@ -345,6 +346,8 @@ test {
     _ = @import("sandboxed_plugins/scenarios_described.zig");
     _ = @import("sandboxed_plugins/scenarios_counted.zig");
     _ = @import("sandboxed_plugins/scenarios_page_hooks.zig");
+    _ = @import("sandboxed_plugins/scenarios_language_choice.zig");
+    _ = @import("sandboxed_plugins/scenarios_route_records.zig");
     _ = @import("sandboxed_plugins/paged.zig");
     _ = @import("sandboxed_plugins/scenarios_data_browse.zig");
     _ = files_module;

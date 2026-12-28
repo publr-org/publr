@@ -183,7 +183,7 @@ fn speak_page_language(
     std.debug.assert(target.path.len > 0);
     std.debug.assert(sdk_ctx.now_ms >= 0);
 
-    const located = try languages.locate(project, arena, .{
+    const located = (try languages.read(project, arena)).locate(.{
         .app = target.app,
         .path = page_path(request.header("referer") orelse ""),
     });

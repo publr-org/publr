@@ -55,6 +55,23 @@ CSV page an expression is written as it is, not escaped (build JSON with
 `feed.xml/index.html`), so the build folder serves right from any static host; a public file
 at the same path fails the build. The sitemap lists only HTML pages.
 
+A `[slug]` page is built for every live record of the type its `getEntry()` reads. `where`
+leaves some out, such as a page another template already draws at `/`:
+
+```astro
+---
+const page = Publr.build.getEntry({ type: 'page', where: 'layout != "home"' });
+---
+```
+
+A record it leaves out has no built page, its address answers 404, and neither the sitemap
+nor another page's language links name it. When a save makes it stop matching, its page goes;
+when it matches again, the page is back. In a site with languages each one is asked in its own
+values. `where` is a GROQ filter, as between the brackets of `query('*[…]')`. It is one text
+in the template or in a helper the page calls, and it reads the record's own fields only: no
+other record (`*`, `->`), parameter (`$`) or `now()`, since those change without a save of the
+record. A condition that cannot be used fails `publr apps load`, naming the template.
+
 ### Templates the apps share
 
 An import may leave the app, by `../`, to any template in the project's apps folder:
@@ -349,6 +366,8 @@ const dots = Array.from({ length: 20 }, () => ({ x: random() * 100, y: random() 
 Imports may name a `.publr` component or a relative `.js` / `.ts` helper. Helpers
 use ES module imports and exports, including live bindings and reexports. Imports
 stay inside the project's apps folder and participate in dependency tracking.
+A helper reads through `Publr` as the template that calls it does: `Publr.build` in any,
+`Publr.request` only where every template that calls it is `.dynamic`.
 Named npm packages, Node APIs, filesystem access, network access, dynamic imports,
 and asynchronous rendering are not available.
 
@@ -378,13 +397,19 @@ a static page in its build, a dynamic one on the request that reaches it.
 Zig writes the output: interpolated text and attributes are escaped, arrays flatten,
 and computed `null`, `undefined`, and boolean children emit nothing. An address computed
 into `href`, `src`, `action`, `formaction` or `poster` is often content: one that would run
-as a script (`javascript:`, `vbscript:`) is written as `#`, on the server and in the browser. `set:html` prints
-markup, always sanitized: headings, lists, links, images, tables and inline SVG drawings
-are kept; scripts, styles, frames, embeds, `on…` attributes and `javascript:` or `data:`
-addresses are removed. In an SVG, references point only at its own parts (`#id`,
-`url(#id)`), its ids are prefixed `svg-`, an animation never targets an address, a style or
-a handler, and `<style>` or `style` never reach the page. Nothing skips it. A page that needs a script gets it from the
-app's own files (`public/`, linked from a template), an island or an approved plugin
+as a script (`javascript:`, `vbscript:`) is written as `#`, on the server and in the
+browser. `set:html` prints markup, always sanitized, and adds nothing to it. Kept: text,
+headings, lists, links, images (`<picture>` too), `<video>` and `<audio>`, tables and inline
+SVG drawings, with `class`, `id`, `role`, `aria-*`, `target`, `rel`, `loading` and the
+attributes that describe them. Removed with everything inside: scripts, styles, frames,
+embeds, `<template>`, `<noscript>`, `<select>`, `<textarea>`, `<math>`, `<head>`; and
+`<link>`, `<meta>`, `<base>`. Removed, their text kept: forms and controls, `<canvas>` and
+unknown tags. Removed from what is kept: `on…`, `style`, `name` and `data-*` attributes,
+comments, and an address that is not `http(s)`, `mailto`, `tel`, `sms` or a path on the
+site. In an SVG, references point only at its own parts (`#id`, `url(#id)`), its ids are
+prefixed `svg-`, an animation never targets an address, a style or a handler, and `<style>`
+or `style` never reach the page. Nothing skips it. A page that needs a script gets it from
+the app's own files (`public/`, linked from a template), an island or an approved plugin
 script, never from printed markup. `set:markdown` prints a string of Markdown (a text field
 set to Markdown) as that markup: it is converted to HTML first, then sanitized the same way.
 An element takes one of the two. A `<script>` with `set:json={value}` and no content of its
@@ -444,7 +469,7 @@ It is an object of the set's fields, a field never saved left out. A repeater fi
 
 | Static, `Publr.build.*` | Dynamic, `Publr.request.*` |
 |---|---|
-| `getEntry()`: the live record this `[slug]` page is for; `getEntry({ type: 'post' })` another type at this slug, or, off a `[slug]` route, the type's one record; `getEntry({ type: 'page', slug: 'home' })` one record by slug | `session`: who is signed in (`.email`, or null) |
+| `getEntry()`: the live record this `[slug]` page is for; `getEntry({ type: 'post' })` another type at this slug, or, off a `[slug]` route, the type's one record; `getEntry({ type: 'page', slug: 'home' })` one record by slug; on a `[slug]` page `where: 'layout != "home"'` leaves records out of the route | `session`: who is signed in (`.email`, or null) |
 | | `visitor`: the id Publr keeps for this visitor in a cookie, signed in or not: the one operations see as `ctx.caller().visitor` (a cart is kept by it); empty in a dynamic island's prerender |
 | `getCollection({ type, limit, offset })`: live records, newest first | `header('name')`, `cookie('name')` |
 | `getReferences(entry, 'field')`: the live records a reference field points at, in the order stored; `getReference(entry, 'field')` the first, blank when none | |
@@ -1063,7 +1088,9 @@ On a site with languages (the languages plugin), each language other than the ma
 its pages under its address: `/pl/products/kubek` is the app's `/products/:slug` page read
 in Polish, the record found by its Polish slug (or its main one where it has none). One
 template serves every language. Every root path the page writes keeps the address (`/pl`),
-its islands too; the head gets `<link rel="alternate" hreflang>` for each language the page
+its islands too, except the library's files: `/media/…` is one address in every language,
+whether it comes from `media()`, `mediaUrl()` or a richtext body. The head gets
+`<link rel="alternate" hreflang>` for each language the page
 is in, and `x-default` for the main one; the build writes each language's pages and the
 sitemap lists them all. A layout writes `<html lang={locale}>` from
 `Publr.build.locale()`, and a switch from `Publr.build.languages()`, whose addresses are
@@ -1075,6 +1102,9 @@ language their browser asks for (`Accept-Language`) that the site has: `/about` 
 `publr_language` cookie), so following the switch is choosing, and they are not sent
 anywhere again. A static host without Publr serves the main language until the visitor
 switches.
+
+`publr languages save --detect_language false`, or Detect language in Settings › System ›
+Languages, turns both off: no cookie, nobody is sent on, every address opens as it is.
 
 ## Building and serving
 
@@ -1180,6 +1210,13 @@ live page is rendered per request (`no-store`), assets generated by Publr under 
 carry a fingerprint (`?v=<token>`) and are immutable for a year. Public files keep
 their literal URLs and are served from disk like built pages: kept a minute, then
 revalidated by `ETag` (`304`, no body); they are never gated.
+A font in `public/` (`.woff2`, `.woff`, `.ttf`, `.otf`) is kept a year: write its plain
+address (`/fonts/inter.woff2`) in the templates and in `public/style.css`, and the pages
+hold `/_app/public/<hash of the file>/fonts/inter.woff2`, which changes with the file. The
+hashes are read when the app loads, so a font replaced on a running server is picked up by
+`publr apps load`; until then the pages' address answers the new file with `no-store`. A
+font that another stylesheet or script in `public/` names keeps its plain address on every
+page, or a page would download it twice. The plain address goes on answering.
 A page at a fixed path wins over a public file of the same path;
 any other path is a public file before it is a `[slug]` page or the 404. Every build
 copies public files and removes the copies it made of files since deleted, independently

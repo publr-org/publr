@@ -11,7 +11,8 @@ Two axes. **Status** is publication: `draft`, `published`, `archived`,
 `trashed`, changed by `record transition` (and `publish`/`delete` as shortcuts);
 every transition is reversible, `record purge` is the only thing that removes. **Changed**
 is editing: `record save` writes the fields its document gives (the others keep their
-values); on a live record (or one that already has pending edits) it parks them in a
+values, inside a group too: `{"hero":{"title":"Hi"}}` keeps the rest of `hero`, its
+translations as well; a list is given whole, null empties a field); on a live record (or one that already has pending edits) it parks them in a
 *pending copy* and sets `changed`; the live document is untouched until `record publish`
 applies the copy or `record discard_changes` drops it. A new record starts in its flow's
 first status, and neither create nor save changes the status: only a transition does. Unpublish, archive and delete keep pending edits as they are. Whenever a live

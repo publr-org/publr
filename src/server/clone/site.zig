@@ -32,6 +32,9 @@ pub const Size = struct {
     plugins_bytes: u64 = 0,
     /// The newest activity entry: a clone that took an older one is behind.
     latest_change: i64 = 0,
+    /// What of a project's folder this Publr takes (`project_items.all`): whoever sends it a
+    /// site leaves the rest out.
+    items: []const []const u8 = &@import("../project_items.zig").all,
 };
 
 /// A media file a clone has already, by its storage key and its hash.

@@ -4,6 +4,7 @@
 //! slug there, or its main one where it has none. Absolute, so a root path written into a
 //! page under one language's address never takes that address.
 const std = @import("std");
+const route_records = @import("route_records.zig");
 const engine = @import("../../template.zig");
 const registry = @import("../../server/registry.zig");
 const site_dimensions = @import("../../operations/dimensions.zig");
@@ -109,6 +110,12 @@ fn path_in(
         .dimensions = site_dimensions.asked_in(&sdk_ctx, code),
     }) catch return null;
     const slug = got.record.slug orelse return null;
+    const template = &ctx.app.pages().templates[route.template];
+
+    // No page in that language when the route's `where` leaves the record out there.
+    if (!try route_records.shows(ctx.project, ctx.arena, template, code, record)) {
+        return null;
+    }
 
     return try engine.substitute(ctx.arena, route.pattern, slug);
 }

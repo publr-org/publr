@@ -775,6 +775,8 @@ test "media over http: the library, a file's page and its form, the file served"
 
     try std.testing.expectEqual(.created, (try flow.inner.call(crowded, png)).status);
 
+    try expect_device_uploads(&flow, &harness, arena, png);
+
     const saved = try flow.call("POST", page_path, form);
 
     try std.testing.expect(std.mem.endsWith(u8, saved.header("Location").?, "?saved=1"));
@@ -793,6 +795,28 @@ test "media over http: the library, a file's page and its form, the file served"
     try std.testing.expectEqual(.ok, served.status);
     try std.testing.expectEqualStrings("image/png", served.header("Content-Type").?);
     try std.testing.expect(std.mem.startsWith(u8, served.body, "\x89PNG"));
+    try std.testing.expect(std.mem.indexOf(u8, served.header("Vary").?, "Accept") != null);
+
+    // The file as uploaded is the same for every browser.
+    const whole_path = try std.fmt.allocPrint(arena, "/media/{s}", .{uploaded.key});
+    const whole = try flow.call("GET", whole_path, "");
+    const varies = whole.header("Vary") orelse "";
+
+    try std.testing.expectEqual(.ok, whole.status);
+    try std.testing.expect(std.mem.indexOf(u8, varies, "Accept") == null);
+    try std.testing.expect(std.mem.endsWith(u8, whole.header("Cache-Control").?, "immutable"));
+
+    // One whose bytes are gone is kept by no cache: they may come back.
+    project.files.?.remove(.files, uploaded.key);
+
+    for ([_][]const u8{ "", "?w=3" }) |query| {
+        const gone_path = try std.fmt.allocPrint(arena, "{s}{s}", .{ whole_path, query });
+        const gone = try flow.call("GET", gone_path, "");
+
+        try std.testing.expectEqual(.not_found, gone.status);
+        try std.testing.expectEqualStrings("no-store", gone.header("Cache-Control").?);
+    }
+
     _ = try registry.SDK.dispatch(&system, media.Update, .{
         .id = uploaded.id,
         .private = true,
@@ -802,6 +826,58 @@ test "media over http: the library, a file's page and its form, the file served"
     const hidden = try flow.call("GET", served_path, "");
 
     try std.testing.expectEqual(.not_found, hidden.status);
+}
+
+/// A device adds a file by its token alone, held to what a device may do.
+fn expect_device_uploads(
+    flow: *admin.Flow,
+    harness: *@import("../../sdk.zig").testing.Harness,
+    arena: std.mem.Allocator,
+    png: []const u8,
+) !void {
+    const store = @import("../../store.zig");
+    const connection = &harness.fixture.connection;
+    const owner = (try store.users.find_by_email(connection, arena, "ada@example.com")).?.user.id;
+    const Case = struct {
+        scope: []const u8,
+        status: @import("../../lib/http.zig").Status,
+    };
+    const cases = [_]Case{
+        .{
+            .scope = "publish",
+            .status = .created,
+        },
+        .{
+            .scope = "read",
+            .status = .forbidden,
+        },
+    };
+
+    for (cases, 1..) |case, at| {
+        const made = try store.devices.create(connection, std.testing.io, arena, .{
+            .user_id = owner,
+            .name = "Agent",
+            .scope = case.scope,
+        }, @intCast(at));
+        const head = try std.fmt.allocPrint(
+            arena,
+            "POST /media/upload?filename=sent.png HTTP/1.1\r\nHost: h\r\n" ++
+                "Authorization: Bearer {s}\r\nContent-Length: {d}\r\n\r\n",
+            .{ &made.token, png.len },
+        );
+        const sent = try flow.inner.call(head, png);
+
+        try std.testing.expectEqual(case.status, sent.status);
+    }
+
+    const unknown = try std.fmt.allocPrint(
+        arena,
+        "POST /media/upload?filename=sent.png HTTP/1.1\r\nHost: h\r\n" ++
+            "Authorization: Bearer nobody\r\nContent-Length: {d}\r\n\r\n",
+        .{png.len},
+    );
+
+    try std.testing.expectEqual(.unauthorized, (try flow.inner.call(unknown, png)).status);
 }
 
 /// `facts` followed by each plugin column's label and value the file has: ` · Uses 3`.

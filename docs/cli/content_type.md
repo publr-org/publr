@@ -99,6 +99,11 @@ through when the field holds no values, or with `--drop_content true`, which del
 first; otherwise the update is refused, naming the field and both kinds. References,
 images, groups and repeaters never convert to another kind: remove and re-add.
 
+A type a plugin declares takes fields of your own, a field group and taxonomies. A change to
+anything the plugin declared (a field's kind, its languages, the type's name) is refused,
+naming it: send what `content_type get` gave as it was. To have it another way, add a field
+of your own, or make a type of your own.
+
 ```
 $ publr --as ada@example.com content_type create --definition '{"handle":"post","name":"Post",
   "public":true,"fields":[

@@ -395,7 +395,7 @@ pub fn Of(comptime Domain: type) type {
             }
 
             const row = try find_raw(ctx, handle_or_id) orelse return error.NotFound;
-            var def = if (row.def.system and ctx.caller != .system)
+            var def = if (row.def.system and by_hand(ctx))
                 try added_by_hand(ctx, row.def, definition)
             else
                 try prepared(ctx, definition);
@@ -913,24 +913,40 @@ pub fn Of(comptime Domain: type) type {
             return def;
         }
 
-        /// A system definition edited by hand: everything declared stays as declared;
-        /// only fields added by hand (after the locked ones) may change.
+        /// Whether a person asks for the change, the local operator's own command
+        /// (`--as-admin`) included: never core writing what a plugin declares.
+        fn by_hand(ctx: *const Ctx) bool {
+            std.debug.assert(ctx.now_ms >= 0);
+
+            if (ctx.caller != .system) {
+                return true;
+            }
+
+            return ctx.operator.len > 0 and !ctx.declaring;
+        }
+
+        /// A system definition edited by hand: only fields added by hand (after the locked
+        /// ones), its field group and its own taxonomies may change; a change to anything
+        /// declared is refused by name.
         fn added_by_hand(ctx: *Ctx, current: Def, definition: Def) Error!Def {
             std.debug.assert(current.system);
-            std.debug.assert(ctx.caller != .system);
+            std.debug.assert(!ctx.declaring);
 
             const with_presets = try content_type.with_presets(ctx.arena, definition);
             const given = try Domain.config.prepare_def(ctx, with_presets);
             const unlocked = @import("../../sdk/plugin/types.zig").unlocked_of(current).len;
-            const locked = current.fields.len - unlocked;
+            const locked: u32 = @intCast(current.fields.len - unlocked);
+            const read = try find(ctx, current.handle) orelse return error.NotFound;
 
-            if (given.fields.len < locked) {
-                return error.Invalid;
-            }
+            try @import("declared.zig").refuse_changes(ctx, current, read.def, given, locked);
 
             for (given.fields[locked..]) |candidate| {
                 if (candidate.locked) {
-                    return error.Invalid;
+                    return ctx.refuse(&.{.{
+                        .field = candidate.name,
+                        .message = "`locked` marks a field declared in code: leave it out of " ++
+                            "a field of your own",
+                    }});
                 }
             }
 

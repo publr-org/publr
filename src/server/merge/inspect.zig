@@ -50,9 +50,17 @@ pub fn unit(
     var into = try compare.open(here, into_ref);
     defer into.close();
 
-    const base = try units.capture(io, arena, from.copy, found);
     const theirs = try units.capture(io, arena, to.copy, found);
     const ours = try units.capture(io, arena, into.copy, found);
+    const base = try compare.common_base(arena, .{
+        .from = from.copy.database,
+        .to = to.copy.database,
+        .into = into.copy.database,
+    }, found, .{
+        .base = try units.capture(io, arena, from.copy, found),
+        .ours = ours,
+        .theirs = theirs,
+    });
     var reader: shown_files.Reader = .{
         .io = io,
         .blobs = here.copy().blobs,

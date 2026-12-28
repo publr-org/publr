@@ -459,6 +459,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `model/key_page.zig` | 90 | A page of a list held in memory, in the order of its keys: the window after `after` and the next page's key |
 | `model/document.zig` | 487 | A document as rows and back: `flatten` (object to rows, dotted paths, ordinals), `assemble` (rows to object), title and slug rules, path lookup |
 | `model/json_fields.zig` | 180 | A JSON object cut to some of its fields, and one text field read from it, where the text lies: nothing is built in between |
+| `model/partial.zig` | 220 | A document given in part over the one it changes: groups field by field, lists and values whole; a group meant whole |
 | `model/status.zig` | 189 | The status registry (`draft/published/archived/trashed`, transitions), extensible by plugins |
 | `model/convert.zig` | 159 | Value conversion when a field changes kind |
 | `model/evolution.zig` | 200 | Diff two type definitions into a plan (removed, converted, needs rewrite) |
@@ -502,7 +503,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `operations/user.zig` | 540 | `user create/list/password_link/set_password` |
 | `operations/sign_in.zig` | 188 | `user sign_in/sign_out`: throttle, session |
 | `operations/status.zig` | 51 | `status list` |
-| `operations/document.zig` + `document/*.zig` | 60 + 1600 | One implementation of document CRUD for both domains: `access` (grant-checked load, statuses), `document` (parse, assemble, unique slug, revisions), `crud` (create/get/save/list/referrers/validate), `lifecycle` (transition/publish/discard/delete/purge), `definition` (find, create/update/get/list/delete/validate with evolution) |
+| `operations/document.zig` + `document/*.zig` | 60 + 1600 | One implementation of document CRUD for both domains: `access` (grant-checked load, statuses), `document` (parse, assemble, unique slug, revisions), `crud` (create/get/save/list/referrers/validate), `lifecycle` (transition/publish/discard/delete/purge), `definition` (find, create/update/get/list/delete/validate with evolution), `declared` (what a plugin declared, refused by name when changed by hand) |
 | `operations/content_type.zig` | 250 | `content_type create/update/get/list/delete/validate`, declared over the record domain |
 | `operations/record.zig` | 900 | The record domain (`document.Domain`), `record create/get/save/list/referrers/validate` declared over it, the record rules (kinds, `terms` fields name a taxonomy, assigned terms exist) + the tests |
 | `operations/record/lifecycle.zig` | 227 | `record transition/publish/discard_changes/delete/purge`, declared |

@@ -132,7 +132,7 @@ test "a packed site unpacks elsewhere as it was, without this machine's things" 
     try make_site(&source, &runtime, arena);
 
     const file = try std.fs.path.join(arena, &.{ source.root, "ada.exported" });
-    const made = try bundle.export_to(try source.site(arena), arena, file, "ada", null);
+    const made = try bundle.export_to(try source.site(arena), arena, file, "ada", .{});
 
     try std.testing.expectEqualStrings("0.4.0", made.manifest.release);
     try std.testing.expectEqual(@as(u32, 7), made.files);
@@ -238,6 +238,146 @@ test "a clone goes without other people, secrets, logs and the site's copies" {
     try std.testing.expectError(error.FileNotFound, cwd.access(std.testing.io, copies, .{}));
 }
 
+test "a project on Cloud, its data and its files in one folder, goes with its modules" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var runtime = try db.Runtime.init(.{});
+    defer runtime.deinit();
+    var cloud = try Scratch.init(arena);
+    defer cloud.folder.cleanup();
+    var pulled = try Scratch.init(arena);
+    defer pulled.folder.cleanup();
+    var moved = try Scratch.init(arena);
+    defer moved.folder.cleanup();
+    const hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const module = "plugins/" ++ hash ++ ".wasm";
+
+    for ([_][2][]const u8{
+        .{ module, "code" },
+        .{ "plugins/shop/main.zig", "pub const shop = 1;" },
+        .{ "plugins/incoming/half.wasm", "half" },
+        .{ "apps/www/app.zon", ".{}" },
+        .{ "publr.zon", ".{ .name = \"ada\" }" },
+    }) |file| {
+        try cloud.write(file[0], file[1]);
+    }
+
+    const database = try std.fs.path.joinZ(arena, &.{ cloud.root, "publr.db" });
+    var connection = try db.open(&runtime, database);
+
+    try connection.exec(tables);
+    connection.close();
+
+    // Never into the drive itself, which would pack it into itself.
+    var outside = try Scratch.init(arena);
+    defer outside.folder.cleanup();
+    const to = try std.fs.path.join(arena, &.{ outside.root, "down.exported" });
+
+    _ = try bundle.export_to(drive(&cloud), arena, to, "ada", .{});
+    _ = try bundle.import_from(try pulled.site(arena), arena, to, .{});
+
+    // The module beside the database, never among the sources.
+    try std.testing.expect(pulled.has("data/" ++ module));
+    try std.testing.expect(!pulled.has(module));
+    try std.testing.expect(pulled.has("plugins/shop/main.zig"));
+
+    for ([_][]const u8{ "data/plugins/shop", "data/plugins/incoming", "data/apps" }) |left| {
+        try std.testing.expect(!pulled.has(left));
+    }
+
+    const back = try std.fs.path.join(arena, &.{ outside.root, "back.exported" });
+
+    _ = try bundle.export_to(try pulled.site(arena), arena, back, "ada", .{});
+    _ = try bundle.import_from(drive(&moved), arena, back, .{});
+
+    try std.testing.expect(moved.has(module));
+    try std.testing.expect(moved.has("plugins/shop/main.zig"));
+}
+
+test "a project's tests go to Cloud and come back, never among its data" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var runtime = try db.Runtime.init(.{});
+    defer runtime.deinit();
+    var source = try Scratch.init(arena);
+    defer source.folder.cleanup();
+    var cloud = try Scratch.init(arena);
+    defer cloud.folder.cleanup();
+    var pulled = try Scratch.init(arena);
+    defer pulled.folder.cleanup();
+    var outside = try Scratch.init(arena);
+    defer outside.folder.cleanup();
+
+    try make_site(&source, &runtime, arena);
+    try source.write("tests/buy.spec.ts", "test");
+    try source.write("tests/node_modules/playwright/index.js", "installed");
+
+    const up = try std.fs.path.join(arena, &.{ outside.root, "up.exported" });
+    const down = try std.fs.path.join(arena, &.{ outside.root, "down.exported" });
+
+    _ = try bundle.export_to(try source.site(arena), arena, up, "ada", .{});
+    _ = try bundle.import_from(drive(&cloud), arena, up, .{});
+    try std.testing.expect(cloud.has("tests/buy.spec.ts"));
+    try std.testing.expect(!cloud.has("tests/node_modules"));
+
+    _ = try bundle.export_to(drive(&cloud), arena, down, "ada", .{});
+    _ = try bundle.import_from(try pulled.site(arena), arena, down, .{});
+    try std.testing.expect(pulled.has("tests/buy.spec.ts"));
+    try std.testing.expect(!pulled.has("data/tests"));
+}
+
+test "an export with tests is told as newer, and one without them is as it was" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var runtime = try db.Runtime.init(.{});
+    defer runtime.deinit();
+    var source = try Scratch.init(arena);
+    defer source.folder.cleanup();
+    var target = try Scratch.init(arena);
+    defer target.folder.cleanup();
+    var outside = try Scratch.init(arena);
+    defer outside.folder.cleanup();
+
+    try make_site(&source, &runtime, arena);
+
+    const site = try source.site(arena);
+    const before = try std.fs.path.join(arena, &.{ outside.root, "before" });
+    const along = try std.fs.path.join(arena, &.{ outside.root, "along" });
+    const left = try std.fs.path.join(arena, &.{ outside.root, "left" });
+    const none = try bundle.export_to(site, arena, before, "ada", .{});
+
+    try std.testing.expectEqual(bundle.format_version_without_tests, none.manifest.version);
+    try source.write("tests/buy.spec.ts", "test");
+
+    const with = try bundle.export_to(site, arena, along, "ada", .{});
+    const without = try bundle.export_to(site, arena, left, "ada", .{
+        .tests = false,
+    });
+
+    try std.testing.expectEqual(bundle.format_version, with.manifest.version);
+    try std.testing.expectEqual(bundle.format_version_without_tests, without.manifest.version);
+    try std.testing.expect(outside.has("along/site/tests/buy.spec.ts"));
+    try std.testing.expect(!outside.has("left/site/tests"));
+
+    _ = try bundle.import_from(try target.site(arena), arena, left, .{});
+    try std.testing.expect(!target.has("tests"));
+}
+
+/// A project on Cloud: one folder holds its database, its modules and its files.
+fn drive(scratch: *const Scratch) backup.Site {
+    std.debug.assert(scratch.root.len > 0);
+
+    return .{
+        .io = std.testing.io,
+        .database = "publr.db",
+        .data_dir = scratch.root,
+        .project_dir = scratch.root,
+    };
+}
+
 test "importing refuses what is not an export, and one past the limit" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -259,7 +399,7 @@ test "importing refuses what is not an export, and one past the limit" {
 
     const file = try std.fs.path.join(arena, &.{ source.root, "ada.exported" });
 
-    _ = try bundle.export_to(try source.site(arena), arena, file, "ada", null);
+    _ = try bundle.export_to(try source.site(arena), arena, file, "ada", .{});
 
     const big = bundle.import_from(try target.site(arena), arena, file, .{
         .bytes_max = 8,

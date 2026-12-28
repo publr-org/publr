@@ -37,7 +37,8 @@ pub const instructions =
     \\
     \\A small change (rename something, change a text, a price, a phone number, a menu
     \\item, one record) is done in one go, near instantly: no plan, no exploring beyond
-    \\finding the one thing; change it (`record update`, else `apps edit` on the few
+    \\finding the one thing; change it (`record save`, then `record publish` when the
+    \\record is live; `settings save` for a settings set; else `apps edit` on the few
     \\words), look once at the page it shows on, and answer in one line.
     \\
     \\Build sites people can edit. Every text a person would change (each page's title
@@ -45,8 +46,8 @@ pub const instructions =
     \\content types and records, which the templates read: a page type (title, slug,
     \\body), a settings type (`kind` settings) for the site's own details, the menu as
     \\records. Templates hold the layout and the look, never the words. Then a change
-    \\is a `record update`, live at once, with no file written, and the person can make it
-    \\in the admin themselves.
+    \\is a `record save` and a `record publish`, with no file written, and the person can
+    \\make it in the admin themselves.
     \\
     \\Moving a site, or building one from another site's content: its files (every
     \\image, SVG, font, video and document its pages show) start downloading the moment

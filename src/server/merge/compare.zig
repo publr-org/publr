@@ -12,6 +12,8 @@ const merge = @import("three_way.zig");
 const labels = @import("labels.zig");
 const engine = @import("engine.zig");
 const settle = @import("settle.zig");
+const held = @import("held.zig");
+const state_module = @import("state.zig");
 const interface = @import("../../publr/operations/merge.zig");
 
 const Here = engine.Here;
@@ -106,14 +108,23 @@ fn change_of(here: Here, copies: Copies, unit: Unit) !?interface.Change {
     const arena = here.kept();
     const working = here.transient();
     const io = publr.Host.io(here.ctx);
-    const base = try units.capture(io, working, from, unit);
+    const base_kept = try units.capture(io, working, from, unit);
     const theirs = try units.capture(io, working, to, unit);
 
-    if (std.mem.eql(u8, base, theirs)) {
+    if (std.mem.eql(u8, base_kept, theirs)) {
         return null;
     }
 
     const ours = try units.capture(io, working, copies.into, unit);
+    const base = try common_base(working, .{
+        .from = from.database,
+        .to = to.database,
+        .into = copies.into.database,
+    }, unit, .{
+        .base = base_kept,
+        .ours = ours,
+        .theirs = theirs,
+    });
     const merged = try merge.three_way(working, unit.kind, base, ours, theirs);
     const source = if (theirs.len > 0) to.ctx else from.ctx;
     const named = try labels.of(working, source, unit);
@@ -139,6 +150,72 @@ fn change_of(here: Here, copies: Copies, unit: Unit) !?interface.Change {
         .conflict_parts = try kept_conflicts(arena, parts),
         .unchanged = merged.unchanged,
     };
+}
+
+/// A unit's state in the base and on each side.
+pub const Sides = struct {
+    base: []const u8,
+    ours: []const u8,
+    theirs: []const u8,
+};
+
+/// The databases of the base and of each side: what each one's last merges left.
+pub const Databases = struct {
+    from: publr.Host.Database,
+    to: publr.Host.Database,
+    into: publr.Host.Database,
+};
+
+/// The state both sides started from: the base's, unless the last merge on one side left it
+/// exactly as the other is now (a branch merged in both, say, after the base was made). That
+/// side moved on from there, so only it changed the unit. In doubt the base decides, and a part
+/// both changed is a conflict: when each side moved on from the other's state, when the base
+/// was made after that merge, and when the copy merged into has a part of the other side's back
+/// as the base has it, which a person undid there.
+pub fn common_base(
+    arena: std.mem.Allocator,
+    databases: Databases,
+    unit: Unit,
+    sides: Sides,
+) ![]const u8 {
+    const settled = std.mem.eql(u8, sides.ours, sides.theirs) or
+        std.mem.eql(u8, sides.ours, sides.base) or std.mem.eql(u8, sides.theirs, sides.base);
+
+    if (settled) {
+        return sides.base;
+    }
+
+    const name = try unit.text(arena);
+    const there = try moved_on(arena, databases.to, databases.from, name, sides.ours);
+    const here = try moved_on(arena, databases.into, databases.from, name, sides.theirs);
+
+    if (there == here) {
+        return sides.base;
+    }
+
+    if (there) {
+        return sides.ours;
+    }
+
+    const undone = try merge.set_back(arena, unit.kind, sides.base, sides.ours, sides.theirs);
+
+    return if (undone) sides.base else sides.theirs;
+}
+
+/// Whether `copy` moved on from `state` since its base was made: its last merge left the unit
+/// there, and the base has not that merge already.
+fn moved_on(
+    arena: std.mem.Allocator,
+    copy: publr.Host.Database,
+    from: publr.Host.Database,
+    name: []const u8,
+    state: []const u8,
+) !bool {
+    std.debug.assert(name.len > 0);
+
+    const hash = try units.hash_of(arena, state);
+
+    return try held.is(copy, name, hash) and !try held.is(from, name, hash);
 }
 
 /// A change's conflicts kept past the unit's working memory.
@@ -372,9 +449,14 @@ pub fn open(here: Here, ref: []const u8) !Opened {
             .database = connection,
             .ctx = reader,
             .folder = folder,
+            .data = state_module.data_of(db_path),
             .blobs = here.state.blobs,
         },
         .owned = connection,
         .memory = arena,
     };
+}
+
+test {
+    _ = @import("compare_test.zig");
 }

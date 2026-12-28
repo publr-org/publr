@@ -33,6 +33,9 @@ pub const State = struct {
     latest_change: i64,
     /// The newest write to the site (`activity.latest_site_write`).
     latest_write: i64,
+    /// What of the project's folder this Publr takes along (`project_items.all`): a command
+    /// newer than it leaves the rest of the folder alone.
+    items: []const []const u8 = &@import("../project_items.zig").all,
     media: []const Media,
 };
 

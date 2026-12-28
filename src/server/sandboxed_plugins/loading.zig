@@ -5,6 +5,7 @@
 const std = @import("std");
 const wasm = @import("publr_wasm");
 const model = @import("../../model.zig");
+const missing = @import("../../operations/plugin/missing.zig");
 const store = @import("../../store.zig");
 const sandboxed_plugins = @import("../sandboxed_plugins.zig");
 const reserved = @import("../reserved.zig");
@@ -207,8 +208,7 @@ fn reason_of(host: *Host, row: store.sandboxed_plugins.Row, err: anyerror) ![]co
 
     return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
-        error.FileNotFound => std.fmt.allocPrint(arena, "{s} {s}'s module is not on this " ++
-            "computer. Install it again.", .{ row.name, row.version }),
+        error.FileNotFound => missing.text(arena, row.name, row.version),
         else => std.fmt.allocPrint(arena, "{s} {s} did not load: {t}.", .{
             row.name,
             row.version,

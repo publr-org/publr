@@ -32,11 +32,11 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             const dot = std.mem.indexOfScalar(u8, name, '.') orelse return error.InvalidPublrCall;
             const request = std.mem.eql(u8, name[0..dot], "request");
 
-            if (request and !frame.template.dynamic) {
-                return error.StaticRequestAccess;
-            }
-
             const method = name[dot + 1 ..];
+
+            if (request and !frame.template.dynamic) {
+                return static_request(vm, frame, method);
+            }
 
             if (std.mem.eql(u8, method, "getEntry")) {
                 return get_entry(vm, frame, args);
@@ -103,6 +103,26 @@ pub fn Host(comptime Renderer: type, comptime Ctx: type) type {
             }
 
             return request_call(vm, frame, method, args);
+        }
+
+        /// `Publr.request` reached from a template built ahead by a way the compiler does not
+        /// follow (a helper, an alias): refused, saying which template and what to do.
+        fn static_request(vm: *VM, frame: *Frame, method: []const u8) anyerror {
+            std.debug.assert(!frame.template.dynamic);
+
+            if (@hasDecl(Ctx, "report_javascript_error")) {
+                const rel = frame.template.rel;
+
+                frame.ctx.report_javascript_error(try std.fmt.allocPrint(
+                    vm.arena,
+                    "{s} is built ahead, and Publr.request.{s} is only known per request: " ++
+                        "read it through Publr.build, or rename the template to end in " ++
+                        ".dynamic.publr",
+                    .{ rel, method },
+                ));
+            }
+
+            return error.StaticRequestAccess;
         }
 
         /// What the page knows of where it runs: its language, who runs the site, and where

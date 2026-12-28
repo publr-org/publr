@@ -160,6 +160,11 @@ pub fn apply_one(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
 
     const wanted = try content_type.encode(ctx.arena, def);
 
+    const declaring = ctx.declaring;
+
+    ctx.declaring = true;
+    defer ctx.declaring = declaring;
+
     if (existing) |row| {
         const stored = try content_type.encode(ctx.arena, row.def);
 
@@ -212,6 +217,11 @@ pub fn apply_taxonomy(ctx: *sdk.Ctx, declared: Declared) sdk.Error!void {
     def.fields = fields;
 
     const wanted = try content_type.encode(ctx.arena, def);
+
+    const declaring = ctx.declaring;
+
+    ctx.declaring = true;
+    defer ctx.declaring = declaring;
 
     if (existing) |row| {
         if (std.mem.eql(u8, try content_type.encode(ctx.arena, row.def), wanted)) {
@@ -442,10 +452,10 @@ test "declared types: locked fields stay, hand-added fields survive a redeclarat
         \\ {"name":"slug","label":"Slug","kind":"slug","options":{"source":"note"},"locked":true},
         \\ {"name":"mood","label":"Mood","kind":"string"}]}
     ;
-    _ = try registry.SDK.dispatch(&admin, types.Update, .{
+    try std.testing.expectError(error.Invalid, registry.SDK.dispatch(&admin, types.Update, .{
         .type = "greeting",
         .definition = try content_type.read(admin.arena, tampered),
-    });
+    }));
     const still = try registry.SDK.dispatch(&admin, types.Get, .{
         .type = "greeting",
     });
@@ -474,6 +484,81 @@ test "declared types: locked fields stay, hand-added fields survive a redeclarat
         .definition = try content_type.read(admin.arena, by_hand),
     });
     try std.testing.expectError(error.Invalid, refused);
+}
+
+test "a change to what a plugin declared is refused by name, and sent back unchanged is not" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try registry.SDK.bootstrap(&system);
+    try apply(&system, &declared_greeting);
+
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u_ad",
+            .roles = &.{"admin"},
+        },
+    });
+    const read = (try registry.SDK.dispatch(&admin, types.Get, .{
+        .type = "greeting",
+    })).definition;
+    // As a caller sends it: written out and read back.
+    const text = try content_type.encode(admin.arena, read);
+
+    _ = try registry.SDK.dispatch(&admin, types.Update, .{
+        .type = "greeting",
+        .definition = try content_type.read(admin.arena, text),
+    });
+
+    const fields = try admin.arena.dupe(field.Def, read.fields);
+    var translated = read;
+
+    fields[0].dimensions = &.{"languages"};
+    translated.fields = fields;
+    try std.testing.expectError(error.Invalid, registry.SDK.dispatch(&admin, types.Update, .{
+        .type = "greeting",
+        .definition = translated,
+    }));
+    try std.testing.expectEqual(@as(usize, 1), admin.problems.len);
+    try std.testing.expectEqualStrings("note", admin.problems[0].field);
+    try std.testing.expectEqualStrings(
+        "`dimensions` of the field `note` is declared by the greeter plugin and can't be " ++
+            "changed here: send the field as you read it. To have it another way, add a " ++
+            "field of your own to `greeting`, or make one of your own",
+        admin.problems[0].message,
+    );
+
+    // The local operator's own command (`--as-admin`) is a person's too.
+    var operator = harness.ctx(.system);
+
+    operator.operator = "u_ad";
+    try std.testing.expectError(error.Invalid, registry.SDK.dispatch(&operator, types.Update, .{
+        .type = "greeting",
+        .definition = translated,
+    }));
+
+    var private = read;
+
+    private.public = false;
+    private.name = "Hello";
+    try std.testing.expectError(error.Invalid, registry.SDK.dispatch(&admin, types.Update, .{
+        .type = "greeting",
+        .definition = private,
+    }));
+    try std.testing.expectEqual(@as(usize, 2), admin.problems.len);
+    try std.testing.expectEqualStrings("name", admin.problems[0].field);
+    try std.testing.expectEqualStrings("public", admin.problems[1].field);
+
+    var shorter = read;
+
+    shorter.fields = read.fields[0..1];
+    try std.testing.expectError(error.Invalid, registry.SDK.dispatch(&admin, types.Update, .{
+        .type = "greeting",
+        .definition = shorter,
+    }));
+    try std.testing.expectEqualStrings("slug", admin.problems[0].field);
 }
 
 test "a declared definition refused names itself and the field: a name past 50 characters" {

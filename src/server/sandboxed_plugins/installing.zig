@@ -125,7 +125,8 @@ pub fn stage(
         };
     }
 
-    var hash: [hash_len]u8 = undefined;
+    var hash = files_module.hash_of(bytes);
+    const fresh = host.files.bytes_of(&hash) == 0;
 
     host.files.store(bytes, &hash) catch return error.Unavailable;
 
@@ -133,6 +134,7 @@ pub fn stage(
         .hash = arena.dupe(u8, &hash) catch return error.OutOfMemory,
         .manifest = arena.dupe(u8, manifest) catch return error.OutOfMemory,
         .source = arena.dupe(u8, source) catch return error.OutOfMemory,
+        .fresh = fresh,
         .translated = translations != null,
     };
 }

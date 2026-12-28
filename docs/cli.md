@@ -174,8 +174,9 @@ SQLite memory and the site keeps answering; and `site export`, `site import`, `s
 state` and `site placeholders` below do the data work of a pack, a clone, a pull and a
 push in the folder.
 
-`--env <name>` runs a command in that branch (or environment) of this Publr. A branch is
-made with `publr branch create --name <what>`. A device without **Write on production**
+`--env <name>` runs a command in that branch (or environment) of this Publr; the `publr`
+command takes it after the command too, unless the command has a field of that name. A
+branch is made with `publr branch create --name <what>`. A device without **Write on production**
 may make one, but every other write to production is refused with `WorksOnCopies`. On
 this computer, `--device <id>` runs a command as a device approved here, with its access
 and under its name in the activity log, as `--as` does for an account. A device belongs to
@@ -218,13 +219,14 @@ every plugin and builds every page, and exits 1 when something that works would 
 `publr` command to move it (its pack, push, deploy and clone): a manifest
 (`publr-site.json`: format, version, the Publr that exported it, the release that last
 opened the database, name, time), `data/` (a consistent snapshot of the database, media,
-installed plugins, the secrets' key) and `site/` (`publr.zon`, `apps/`, `plugins/`). What is
+installed plugins, the secrets' key) and `site/` (`publr.zon`, `apps/`, `plugins/`, `tests/`). What is
 only this computer's stays behind: sessions, devices, used sign-on tokens and whom the site
 trusts to sign people in, live agents, the build index, caches, backups, agents' logs,
 plugin builds, built pages and the serve marker. It is safe while `serve` runs, and refused
 into the site's data folder. `--clone` leaves what a
 clone leaves (the activity, error and plugin logs, secrets and their key, internal records),
-`--no-media` leaves the media files (their records stay), and `--placeholders <file>` names
+`--no-media` leaves the media files (their records stay), `--no-tests` leaves `tests/` (for a
+Publr from before it travelled, which refuses an export that holds it), and `--placeholders <file>` names
 media storage keys, one a line, whose files stay behind (the manifest lists them).
 `publr site import --from <folder> [--no-media]` takes such a folder into this one, with
 every check: refused while `serve` runs, into a folder with a site, from a

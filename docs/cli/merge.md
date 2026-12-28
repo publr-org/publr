@@ -14,8 +14,12 @@ answering; from elsewhere, `publr --env <it>`), else `Elsewhere`. Lists every un
 changed since it was made, content and structure: records and terms (grouped by their type),
 content types and taxonomies with their fields, custom field groups, apps (with how many
 files changed), installed plugins, and a native plugin's source. Each says whether it was
-added, changed or removed, and the parts changed here too, differently: its conflicts. 200
-changes a page, by unit (`next` is the next page's `--after`), each page with `totals`.
+added, changed or removed, and the parts changed here too, differently: its conflicts. Where
+the last merge on one side left it exactly as the other has it now (the same branch merged in
+both), only that side changed it since: no conflict. A merge rolled back or reverted no longer
+counts, nor one where a part was set back by hand: those are conflicts again. The project's
+tests are one change (`file:tests`). 200 changes a page, by unit (`next` is the next page's
+`--after`), each page with `totals`.
 
 ## `accept --branch <slug> [--exclude <units>] [--resolve <choices>]`
 
@@ -53,7 +57,9 @@ Run in the branch itself. `mark` keeps what a reviewer said: `approved`, `needs_
 branch's newest write. `status` answers the verdict standing, whether the branch is still as
 it was then (`current`), its newest write (`newest`), and every review said. With `--wait`
 (1 to 3600 seconds) it answers once another review is said, asking again every 3 seconds in
-its own process, or after the time given ("nothing new").
+its own process, or after the time given ("nothing new"). The `publr` command asks the branch
+`--branch` names by itself; in a folder that is a copy of a site elsewhere, that is the branch
+it pushed, on that site, with no `--branch` needed.
 
 ## The admin
 

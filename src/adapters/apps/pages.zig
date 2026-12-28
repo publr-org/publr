@@ -20,6 +20,7 @@ const build = @import("build.zig");
 const visitor = @import("visitor.zig");
 const public = @import("public.zig");
 const block_css = @import("block_css.zig");
+const kept_fonts = @import("kept_fonts.zig");
 const shell = @import("shell.zig");
 const framed = @import("framed.zig");
 const ids = @import("../../lib/id.zig");
@@ -78,7 +79,9 @@ pub fn render_page(
     const rel = app.pages().templates[index].rel;
     const designed = try @import("design.zig").apply(context, rel, html);
 
-    return block_css.apply(arena, app, designed);
+    const styled = try block_css.apply(arena, app, designed);
+
+    return kept_fonts.apply(arena, context, styled);
 }
 
 /// One page of the app into `arena`, as its files have it.

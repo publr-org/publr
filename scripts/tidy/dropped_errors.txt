@@ -329,7 +329,7 @@
 4 src/adapters/rest/providers.zig
 1 src/adapters/rest/answer.zig
 7 src/adapters/rest/identity.zig
-2 src/adapters/media/upload.zig
+1 src/adapters/media/upload.zig
 4 src/sdk/events.zig
 1 src/sdk/user_types.zig
 3 src/sdk/free_comptime.zig

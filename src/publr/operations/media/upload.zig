@@ -46,12 +46,16 @@ pub const Upload = struct {
 
 pub const Add = struct {
     pub const name = "media.add";
-    pub const description = "Add a file on this machine to the media library";
+    pub const description = "Add a file on your computer to the media library";
+    pub const find_words = "local file, file from my computer, upload an image, upload a file, " ++
+        "add an image, add a picture, optimised copy of an image";
     pub const details =
-        \\For the local operator only (`--as-admin`): `file` is any path this machine reads.
-        \\Checked and added as an upload is, named after the file unless `filename` says.
+        \\The `publr` command reads `file` on the computer it runs on and sends its bytes, to
+        \\a site here or, with `--site <address>`, to one elsewhere; whoever may upload to the
+        \\library may add one. Checked and added as an upload is, up to 32 MiB, named after
+        \\the file unless `filename` says. A site's Publr run by itself reads the path only
+        \\for its operator (`--as-admin`).
     ;
-    pub const operator_only = true;
     pub const kind: operation.Kind = .write;
     pub const In = struct {
         file: []const u8,

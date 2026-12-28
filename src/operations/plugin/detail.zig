@@ -5,6 +5,7 @@
 const std = @import("std");
 const sdk = @import("../../sdk.zig");
 const model = @import("../../model.zig");
+const missing = @import("missing.zig");
 const state = @import("state.zig");
 const store = @import("../../store.zig");
 const versions = @import("versions.zig");
@@ -45,20 +46,40 @@ pub fn summary_of(ctx: *Ctx, decoded: state.Decoded) Error!Summary {
         .enabled = decoded.row.enabled,
         .pending = pending,
         .update = decoded.row.next_version,
-        .problem = problem_of(ctx, decoded),
+        .problem = try problem_of(ctx, decoded),
+        .module_missing = try module_missing(ctx, decoded),
     };
 }
 
-/// Why an enabled plugin is not running here; empty when it runs, or is not enabled.
-fn problem_of(ctx: *Ctx, decoded: state.Decoded) []const u8 {
+/// Whether an installed plugin's module is not here (`missing.zig`), enabled or not.
+fn module_missing(ctx: *Ctx, decoded: state.Decoded) Error!bool {
     std.debug.assert(decoded.row.name.len > 0);
 
-    const sandboxed = ctx.sandboxed_plugins orelse return "";
+    return decoded.mode == .sandboxed and try missing.is(ctx, decoded.row.hash);
+}
 
-    return if (decoded.row.enabled and decoded.mode == .sandboxed)
-        sandboxed.problem(decoded.row.name)
-    else
-        "";
+/// Why an enabled plugin is not running here; empty when it runs, or is not enabled. In the
+/// call's own memory: an operation that changes the plugins loads them again, and what the
+/// host kept goes, before its answer is written.
+fn problem_of(ctx: *Ctx, decoded: state.Decoded) Error![]const u8 {
+    std.debug.assert(decoded.row.name.len > 0);
+
+    const host = ctx.sandboxed_plugins orelse return "";
+
+    if (!decoded.row.enabled or decoded.mode != .sandboxed) {
+        return "";
+    }
+
+    const gone = try missing.text(ctx.arena, decoded.row.name, decoded.row.version);
+
+    if (try module_missing(ctx, decoded)) {
+        return gone;
+    }
+
+    const kept = host.problem(decoded.row.name);
+
+    // Missing when it was last loaded and back since: it loads again now.
+    return if (std.mem.eql(u8, kept, gone)) "" else ctx.arena.dupe(u8, kept);
 }
 
 /// Its requests as they stand, or (disabled) as enabling it would leave them.
@@ -112,7 +133,8 @@ pub fn detail_among(
         .operations = names,
         .update = try next_of(ctx, decoded),
         .previous = decoded.row.previous_version,
-        .problem = problem_of(ctx, decoded),
+        .problem = try problem_of(ctx, decoded),
+        .module_missing = try module_missing(ctx, decoded),
         .left_out = manifest.left_out,
         .warnings = try warnings_of(ctx, manifest),
         .blocked = remotes.blocked,

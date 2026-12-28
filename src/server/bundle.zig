@@ -8,7 +8,7 @@
 //! publr-site.json   the manifest, always first
 //! data/publr.db     the database: a consistent snapshot, this machine's rows taken out
 //! data/...          media, installed plugins (`plugins/<hash>.wasm`), the secrets' key
-//! site/...          the project folder's publr.zon, apps/ and plugins/ (their sources)
+//! site/...          the project folder's publr.zon, apps/, plugins/ (their sources), tests/
 //! ```
 //!
 //! What only this machine needs stays behind: sessions, devices, used sign-on tokens and
@@ -30,11 +30,14 @@ pub const Clone = @import("bundle/clone.zig").Clone;
 pub const UnpackOptions = @import("bundle/unpack.zig").Options;
 
 pub const format_name = "publr-site";
-pub const format_version: u32 = 1;
+pub const format_version: u32 = 2;
+/// Without the project's tests a bundle is as it was before they travelled: a Publr from then
+/// takes it, and refuses one with them as made by a newer Publr.
+pub const format_version_without_tests: u32 = 1;
 pub const manifest_name = "publr-site.json";
 pub const extension = ".site.tar.gz";
 /// What the project folder holds that a site is.
-pub const project_items = [_][]const u8{ "publr.zon", "apps", "plugins" };
+pub const project_items = @import("project_items.zig").all;
 
 pub const Manifest = struct {
     format: []const u8 = format_name,
@@ -90,12 +93,13 @@ pub const Parts = struct {
 };
 
 pub const help =
-    \\  site export --to <folder> [--clone] [--no-media] [--placeholders <file>]
+    \\  site export --to <folder> [--clone] [--no-media] [--no-tests] [--placeholders <file>]
     \\                    The site's files for another computer, unpacked into a new or
     \\                    empty folder (this computer's rows left out); safe while `serve`
     \\                    runs. --clone: without its people, logs and secrets, as a clone
-    \\                    is; --no-media: no media files; --placeholders: a file of media
-    \\                    storage keys, one a line, whose files stay behind
+    \\                    is; --no-media: no media files; --no-tests: without tests/, for
+    \\                    a Publr that does not take it; --placeholders: a file of
+    \\                    media storage keys, one a line, whose files stay behind
     \\  site import --from <folder> [--no-media] [--keep-local <database>]
     \\                    An exported site taken into this folder, which must have none;
     \\                    --keep-local: this computer's rows (sign-on, sessions, devices)
@@ -152,6 +156,7 @@ const ExportArgs = struct {
     to: []const u8 = "",
     clone: bool = false,
     media: bool = true,
+    tests: bool = true,
     placeholders: []const u8 = "",
 };
 
@@ -175,6 +180,8 @@ fn export_args(args: []const []const u8) ?ExportArgs {
             parsed.clone = true;
         } else if (std.mem.eql(u8, word, "--no-media")) {
             parsed.media = false;
+        } else if (std.mem.eql(u8, word, "--no-tests")) {
+            parsed.tests = false;
         } else {
             return null;
         }
@@ -210,7 +217,10 @@ fn export_here(
         .placeholders = try keys_in(init, parsed.placeholders),
     } else null;
     const name = std.fs.path.basename(site.project_dir);
-    const made = export_to(site, arena, parsed.to, name, clone) catch |err| {
+    const made = export_to(site, arena, parsed.to, name, .{
+        .clone = clone,
+        .tests = parsed.tests,
+    }) catch |err| {
         const why = switch (err) {
             error.FolderNotEmpty => "the folder is not empty",
             error.FolderInsideSite => "the folder is inside the site's data folder",

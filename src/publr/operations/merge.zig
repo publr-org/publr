@@ -68,6 +68,13 @@ pub const nothing_to_merge: operation.Failure = .{
     .message = "Nothing left to merge: every change is here already or left out",
 };
 
+/// Its message names the plugin and the command that brings its module back.
+pub const module_missing: operation.Failure = .{
+    .name = "ModuleMissing",
+    .status = 409,
+    .message = "A plugin the branch changes has no module there",
+};
+
 /// Its message names the units changed on both sides.
 pub const conflict: operation.Failure = .{
     .name = "Conflict",
@@ -307,7 +314,9 @@ pub const Review = struct {
         \\plugins. Each says what it is, whether it was added, changed or removed, and the
         \\parts changed here too, differently: a conflict, each with its values here, in the
         \\branch and in the base, to settle (or leave out) when accepting. The states are kept
-        \\here for `merge accept`. A page at a time, by unit: `totals` counts every page's.
+        \\here for `merge accept`. `warnings` names each installed plugin whose module is
+        \\missing: bring it back before accepting. A page at a time, by unit: `totals` counts
+        \\every page's.
     ;
     pub const kind: operation.Kind = .write;
     pub const failures = [_]operation.Failure{
@@ -327,6 +336,7 @@ pub const Review = struct {
         changes: []const Change,
         settled: []const []const u8,
         next: []const u8 = "",
+        warnings: []const []const u8 = &.{},
     };
     pub const example: In = .{
         .branch = "add-courses",
@@ -363,6 +373,8 @@ pub const Review = struct {
             "conflicts, unchanged (here already)",
         .settled = "This page's conflicting units settled already (`merge settle`)",
         .next = "The next page's `after`; empty after the last",
+        .warnings = "Each plugin whose module is missing, and the command that brings it " ++
+            "back: merged as it is, the plugin does not run",
     };
 };
 
@@ -376,7 +388,8 @@ pub const Accept = struct {
         \\nothing is written yet (`held`). Every conflicting part of a change merged needs a
         \\choice in `resolve`, or one kept with `merge settle`: `ours` (as here), `theirs` (as
         \\in the branch), or `values` (a JSON array, both sides put together). The branch
-        \\keeps everything, merged or not, and can be merged again.
+        \\keeps everything, merged or not, and can be merged again. Fails `ModuleMissing`,
+        \\with nothing written, when a plugin it changes has no module in the branch.
     ;
     pub const kind: operation.Kind = .write;
     pub const failures = [_]operation.Failure{
@@ -385,6 +398,7 @@ pub const Accept = struct {
         unsettled,
         nothing_to_merge,
         conflict,
+        module_missing,
         unavailable_here,
     };
     pub const In = struct {
@@ -450,6 +464,7 @@ pub const Pull = struct {
     pub const failures = [_]operation.Failure{
         nothing_pulled,
         conflict,
+        module_missing,
         unavailable_here,
     };
     pub const In = struct {};
@@ -811,7 +826,7 @@ pub const Write = struct {
     };
     pub const field_docs: operation.Docs(In) = .{
         .title = "What the change is called (`Merge add-courses`)",
-        .source = "What made it (`merge`, `revert`)",
+        .source = "What made it: `merge` or `promote`, or what takes one back (`revert`)",
         .origin = "The branch it came from; empty when none",
         .moves = "Each unit: unit, label, from, to (state hashes)",
         .held = "Kept for later by a plugin hooking the write: nothing is written",

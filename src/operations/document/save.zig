@@ -192,7 +192,8 @@ pub fn Of(comptime Domain: type) type {
         }
 
         /// The copy in `slot`, with the given fields over it, parsed and validated as a whole
-        /// document: a field left out keeps its value. A draft may leave required ones out.
+        /// document: a field left out keeps its value, a group's own fields too. A draft may
+        /// leave required ones out.
         fn merged(
             ctx: *Ctx,
             row: Record,
@@ -230,7 +231,17 @@ pub fn Of(comptime Domain: type) type {
                     continue;
                 }
 
-                try base.object.put(ctx.arena, field.key_ptr.*, field.value_ptr.*);
+                const key = field.key_ptr.*;
+                const held = base.object.get(key);
+                const laid = try model.partial.over(
+                    ctx.arena,
+                    def.fields,
+                    key,
+                    held,
+                    field.value_ptr.*,
+                );
+
+                try base.object.put(ctx.arena, key, laid);
             }
 
             // The merge checked as the tree it is: never written as text to be parsed again.

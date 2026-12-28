@@ -13,6 +13,8 @@ const resolutions = @import("resolutions.zig");
 const settling = @import("settling.zig");
 const review_status = @import("review_status.zig");
 const pulled = @import("pulled.zig");
+const held = @import("held.zig");
+const modules = @import("modules.zig");
 
 const Ctx = publr.Ctx;
 const Error = publr.Error;
@@ -276,7 +278,80 @@ pub fn review(ctx: *publr.Ctx, in: shapes.Review.In) publr.Error!shapes.Review.O
         .changes = page,
         .settled = settled_here.items,
         .next = if (end < sorted.len) sorted[end - 1].unit else "",
+        .warnings = try warnings_of(ctx, found.branch.name, "", found.changes),
     };
+}
+
+/// Each plugin that merging `changes` of `from` into `into` leaves without its module, in
+/// words; "" is the copy answering.
+pub fn warnings_of(
+    ctx: *Ctx,
+    from: []const u8,
+    into: []const u8,
+    changes: []const Change,
+) Error![]const []const u8 {
+    const said = try warned(ctx, from, into, changes);
+    const texts = try ctx.arena().alloc([]const u8, said.len);
+
+    for (said, texts) |one, *text| {
+        text.* = one.message;
+    }
+
+    std.debug.assert(texts.len == said.len);
+
+    return texts;
+}
+
+/// `warnings_of` as a page's notice lists them (`Item`: `code` and `text`).
+pub fn notices_of(
+    comptime Item: type,
+    ctx: *Ctx,
+    from: []const u8,
+    into: []const u8,
+    changes: []const Change,
+) Error![]const Item {
+    const said = try warned(ctx, from, into, changes);
+    const items = try ctx.arena().alloc(Item, said.len);
+
+    for (said, items) |one, *item| {
+        item.* = .{
+            .code = "",
+            .text = one.message,
+        };
+    }
+
+    std.debug.assert(items.len == said.len);
+
+    return items;
+}
+
+const warned = modules.missing;
+
+/// Refuses to write a plugin among `moves` whose module is nowhere: the write would fail, or
+/// the site would go live with a plugin that does not run.
+fn refuse_missing(ctx: *Ctx, found: Reviewed, moves: []const shapes.Move) Error!void {
+    std.debug.assert(found.branch.name.len > 0);
+
+    for (try modules.missing(ctx, found.branch.name, "", found.changes)) |one| {
+        const written = for (moves) |move| {
+            if (std.mem.eql(u8, move.unit, one.unit)) {
+                break true;
+            }
+        } else false;
+
+        if (one.blocks and written) {
+            // What a pull brought down is only a copy: the site itself is put right.
+            const place = if (std.mem.eql(u8, found.branch.name, pulled.name))
+                "on the site it came from, then pull again"
+            else
+                "in the branch, then merge again";
+
+            return ctx.fail(.ModuleMissing, "{text} Do it {place}.", .{
+                .text = one.text,
+                .place = place,
+            });
+        }
+    }
 }
 
 fn unit_first(_: void, left: Change, right: Change) bool {
@@ -378,6 +453,8 @@ pub fn accept(ctx: *publr.Ctx, in: shapes.Accept.In) publr.Error!shapes.Accept.O
         );
     }
 
+    try refuse_missing(ctx, found, moves.items);
+
     const written = try ctx.call(calls.Write, .{
         .title = try std.fmt.allocPrint(ctx.arena(), "Merge {s}", .{found.branch.title}),
         .source = "merge",
@@ -441,6 +518,8 @@ pub fn pull(ctx: *publr.Ctx, in: shapes.Pull.In) publr.Error!shapes.Pull.Out {
             .to = change.merged,
         });
     }
+
+    try refuse_missing(ctx, found, moves.items);
 
     const written = try ctx.call(calls.Write, .{
         .title = try std.fmt.allocPrint(ctx.arena(), "Pulled {s}", .{found.branch.title}),
@@ -511,6 +590,10 @@ fn pulled_in(ctx: *Ctx) Error!void {
         publr.Host.database(ctx),
         pulled.name,
     ) catch return error.Unavailable;
+    held.forget_all(publr.Host.database(ctx)) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.Unavailable,
+    };
 }
 
 /// The units changed on both sides, by name, up to what a failure's message holds.

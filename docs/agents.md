@@ -132,10 +132,11 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   anywhere else (Publr Cloud, a server) never does this: there the preview link is how
   your person watches.
 - **Files** live in the branch's folder (`folder` in `branch locate`'s answer, under
-  `data/branches/`): every `apps/`, `plugins/` and `publr.zon` this guide names is there,
+  `data/branches/`): every `apps/`, `plugins/`, `tests/` and `publr.zon` this guide names is there,
   not in the site's own folder. Run commands from the site's folder, never from the
   branch's.
-- **Commands** run in the branch with `--env <name>` first: `publr --env <name> <command>`.
+- **Commands** run in the branch with `--env <name>`: `publr --env <name> <command>`, or
+  after the command (`publr <command> --env <name>`).
   In it you may do anything, publishing included.
 - **Look at what you built** before you hand it over: `publr --env <name> screenshot
   /<path>` draws the page in Chrome, Chromium, Edge or Brave on this computer and prints the
@@ -149,7 +150,7 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   in to the site's admin opens it too. Merged, the branch's work is live and the branch is
   gone; for the next task, make a new one.
 - **What they said:** on the review page your person approves, asks for changes or
-  comments, with words. `publr --env <name> merge status --branch <name>` answers
+  comments, with words. `publr merge status --branch <name>` answers
   the verdict standing (`status`: `approved`, `needs_changes` or empty) and every review,
   oldest first, with what they wrote (`body`). Read it when they say they reviewed, and
   before you start again on a branch: work on what they asked, then end with the `review`
@@ -194,7 +195,11 @@ publr job answer --id <asked>        # `done` once they run
 
 Both are an administrator's: your agent device runs them as your person.
 `find` offers only plugins this Publr runs, and `install` takes the newest version that runs
-here; `--version 0.2.3` installs an earlier one, as the marketplace keeps every version.
+here; `--version 0.2.3` installs an earlier one, as the marketplace keeps every version. A
+plugin installed already keeps its version. When `plugin list` answers `module_missing` for
+one, it is listed but does not run: `plugin install --name <name>` fetches its module again,
+and for one of the project's own `plugin build --name <name>` puts it back. `publr push`,
+`pull` and `deploy` warn of each, and the merge review names them before anything goes live.
 
 Both ask another server, so both answer at once with an id (`asked`) and do the work in
 the background; `job answer` reads what landed. Each answer says what the plugin gives and
@@ -1036,9 +1041,9 @@ record of the `pages` plugin's `pages.page` (title, slug, body; `[slug].publr` d
 all, `index.publr` the one chosen as the app's home page); the menu is records, or a list
 in a settings set; the site's name, phone, address and opening hours are a settings set
 (`publr settings define`). Templates hold the layout and the look, never the words. A site
-built this way is edited in the admin by its owner, and a small change is one `record
-update`: live at once, no file written, nothing loaded. Hard-coded text in a template is a
-site its owner cannot edit.
+built this way is edited in the admin by its owner, and a small change is a `record save`
+and a `record publish` (`settings save` alone for a settings set): no file written, nothing
+loaded. Hard-coded text in a template is a site its owner cannot edit.
 
 ```
 apps/courses/app.zon                      .{ .name = "courses", .label = "Courses", .mount = .{ .path = "/learn" } }
@@ -1108,7 +1113,24 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   trashed.
   Never make a content type or a settings set for a page or a home page.
   Find: home page, homepage, front page, landing page, about page, contact page, pages,
-  page with sections, hero, one-page site, marketing site, add a page
+  page with sections, hero, marketing site, add a page
+- **Move, copy or draw a site.** A site from elsewhere, a static HTML page, a design or a
+  one-page site is built the same way as any other: its markup goes in the app's templates
+  (`layouts/`, `components/`, one component per section), its CSS in `public/style.css`, its
+  scripts in `public/` or an island. Its words and pictures go in fields the owner edits:
+  what every page shows in a settings set, projects or people in a content type, and a
+  page's own in its `pages.page` record, with the fields its sections need added to it
+  (`publr content_type add_field --type pages.page --field '<json>'`): a group for a section,
+  a repeater for cards, steps or questions, `media` for each picture, `reference` for a link
+  to a record. The template draws them:
+  `{page.steps.map((step) => (<li><h3>{step.title}</h3><p>{step.text}</p></li>))}`. Never
+  paste a page's HTML into a record: the owner cannot edit it, and what a page may not take
+  from a field (its scripts, `style`, forms) is lost. `set:html` is the last resort, for a
+  `richtext` body whose shape only the writer knows: an article, a policy. Compare with the
+  original, page by page, before you call it done.
+  Find: move my site, migrate, import a website, clone a site, copy a static site, static
+  HTML, HTML file, convert a site, rebuild an existing site, from WordPress, from a design,
+  one-page site, single page site, sections
 - **Site settings.** What is not a page: the site's name, phone, address, opening hours,
   footer text. A settings set: one set of values, edited in the admin under Settings, live
   once saved: `publr settings define --definition '{"name":"site","label":"Site","fields":
@@ -1187,19 +1209,42 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
   resized. Never query the `media` type: it is the admin's library, closed to visitors.
   Bring images in with `media import_many --urls <a>,<b>,…` (up to 20 a call; one with
   `media import --url`). An address that names no file (`…/photo-1?w=800`) goes in
-  `--files '[{"url":"…","filename":"quay.jpg"}]'` with the name to keep it under.
+  `--files '[{"url":"…","filename":"quay.jpg"}]'` with the name to keep it under. A file on
+  your computer goes in with `media add --file quay.jpg`, to a site elsewhere too. A file
+  has one address in every language: write `url` as it is on `/en` pages too.
 - **Ask with a query when the reads do not fit.** `Publr.build.query(groq, params)` (or
   `Publr.request.query`) reads with GROQ: several types joined, nested lists, any filter,
   counts, order by anything, in one call. `*[_type == "variant" && product == $id] |
   order(price.GBP) { _id, title, price }`. Its answer is plain JSON shaped by the query, not
   entries; references are record ids (`product == ^._id`, `author->name`). The URL's query
   string is `Publr.request.param('error')`.
-- **The body** takes `{value}` (escaped), `set:html={value}` (markup, sanitized: no
-  scripts, styles, frames or `on…` attributes survive), `set:markdown={value}` (a Markdown
-  text field, converted to HTML and sanitized the same way), `{items.map((item) =>
-  (...))}`, `{test ? (...) : null}`, and `<Component prop="..." />` with `<slot />`. A
-  layout or component reads `props.name`. Keep island directives and PJSX component calls
-  in the outer markup; computed JSX can embed static `.publr` components.
+- **The body** takes `{value}` (escaped), `set:html={value}` (HTML from a field, see below),
+  `set:markdown={value}` (a Markdown text field, converted to HTML and sanitized the same
+  way), `{items.map((item) => (...))}`, `{test ? (...) : null}`, and `<Component prop="..."
+  />` with `<slot />`. A layout or component reads `props.name`. Keep island directives and
+  PJSX component calls in the outer markup; computed JSX can embed static `.publr`
+  components.
+- **HTML from a field.** `<div set:html={post.body} />` prints a `richtext` body, sanitized.
+  Use it only for a body whose shape the writer decides; anything else is markup in the
+  template with a field for each text and picture. What is taken out:
+  - with everything inside: `<script>`, `<style>`, `<iframe>`, `<object>`, `<embed>`,
+    `<template>`, `<noscript>`, `<select>`, `<textarea>`, `<math>`, `<title>`, `<head>`, and
+    old tags like them (`<frame>`, `<applet>`); also `<link>`, `<meta>` and `<base>`;
+  - the tag, its text kept: `<form>`, `<input>`, `<button>` and `<label>`,
+    `<canvas>`, `<html>`, `<body>` and any tag HTML does not have;
+  - attributes: `on…`, `style`, `name`, `data-*` and any other that is not on the list
+    below; an address that is not `http(s)`, `mailto`, `tel`, `sms` or a path on the site;
+    an `id` of Publr's own (`Publr`, `publr-icon-…`); comments.
+
+  The rest stays as you wrote it: `class`, `id`, `title`, `lang`, `dir`, `role` and `aria-*`
+  on any tag; `href`, `target`, `rel`, `hreflang` and `download` on a link; `src`, `srcset`,
+  `sizes`, `alt`, `width`, `height`, `loading`, `decoding` and `fetchpriority` on an image;
+  `<picture>`, `<video>` and `<audio>` with their `<source>` and `<track>` (`src`, `poster`,
+  `controls`, `preload`, `loop`, `muted`, `autoplay`, `playsinline`, a track's `kind`,
+  `srclang`, `label` and `default`); a table's, a list's and `<details>`' own attributes; SVG
+  drawings. Nothing is added: write `rel="nofollow"` yourself where you want it.
+  Find: set:html, raw HTML, print HTML, rich text body, sanitize, sanitizer, HTML stripped,
+  attributes removed, nofollow, noopener, embed a video, iframe
 - **Markdown pages.** `content/faq.md` is a page: `key: value` frontmatter, `layout:
   ../layouts/base.publr` with the other keys as the layout's props, the Markdown as its
   slot. It suits writing kept with the code (docs, a changelog); words the owner edits stay
@@ -1207,11 +1252,15 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **Styles.** Templates take Tailwind classes, and the page carries a short name for each.
   `public/style.css` is the app's own stylesheet: a class it styles (`.grid`, `.card`) is
   written on the page as it is, and a utility of the same name (`grid`) still applies,
-  beneath your rule. A component's class props (`classes`, `line_classes`) are styled
-  written as plain attributes too.
-- **Computed markup.** JavaScript expressions can generate arrays of JSX elements,
-  including SVG patterns. Relative `.js` and `.ts` helpers use ES module imports.
-  Static pages save the HTML; no browser JavaScript or Node installation is needed.
+  beneath your rule: `apps load` warns when one adds what your rule does not set (`.h-xl` is
+  also `height: 36rem`), so give your class another name. A component's class props
+  (`classes`, `line_classes`) are styled written as plain attributes too.
+- **Computed markup.** JavaScript expressions can generate arrays of JSX elements, including
+  SVG patterns. Relative `.js` and `.ts` helpers use ES module imports, and call
+  `Publr.build` as a template does (`Publr.request` where only `.dynamic` ones import them).
+  An island's `.ptsx` runs in the browser, where there is no `Publr.build`: read in the
+  template, not there. Static pages save the HTML; no browser JavaScript or Node
+  installation is needed.
 - **Time and randomness.** `Date.now()` and `new Date()` give the time the page is drawn: the
   build's for a page built ahead, the request's for a `.dynamic` one. `Math.random()` on a page
   built ahead draws anew on every build, so the page is rewritten and its cache purged each
@@ -1248,6 +1297,43 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **Forms.** A form posts its fields, named as the operation's input, to
   `<mount>/_actions/app.<plugin>.<verb>`; a hidden `redirect` field (a path on this site)
   is where it goes after, else back to the page, with `?error=<Name>` added when refused.
+  From JavaScript, post JSON with the header `Publr-Request: 1` (JSON without it answers
+  403): `fetch('/_actions/app.guestbook.sign', { method: 'POST', headers: { 'Content-Type':
+  'application/json', 'Publr-Request': '1' }, body: JSON.stringify({ name, message }) })`.
+  It answers the operation's output, or a refusal: `{ "error", "message", "problems": [ {
+  "field", "message" } ] }`. A form or `FormData` (how files are sent) is taken only from
+  the site's own pages: from another site, or from `curl` with no `Origin` header, it
+  answers 415, "Send JSON from another site".
+  Find: contact form, submit a form, post a form, form from JavaScript, fetch, ajax, send
+  JSON, FormData, multipart, 415, 403, unsupported media type
+- **A page for a missing address.** `content/404.publr` (or `404.md`) is shown, with the
+  status 404, for every address the app has no page for. Without one the visitor reads
+  "Not Found".
+  Find: custom 404 page, not found page, page not found, error page, missing page, broken
+  link, unmatched path, show a page when an address does not exist
+- **Which page is open.** A template is not told its own address: each page passes it to its
+  layout, `<Base path="/work">`, in `[slug].publr` ``<Base path={`/${page.slug}`}>``. The
+  layout reads `props.path`: `aria-current={props.path === '/work' ? 'page' : null}` marks
+  the menu's link, `Publr.build.baseUrl() + props.path` is the page's full address. On a site
+  with languages, `Publr.build.languages().find((one) => one.current)?.href` is that address
+  in the page's language.
+  Find: current page path in a template, current url, page address, pathname, active menu
+  link, highlight the current page, canonical link, breadcrumbs
+- **robots.txt.** Publr writes none: put yours in the app's `public/robots.txt`, served at
+  `/robots.txt` as every file in `public/` is at its own path.
+  Find: robots.txt, block crawlers, search engines, crawl rules, llms.txt, favicon, file at
+  the root of the site, verification file
+- **The sitemap.** Publr writes `/sitemap.xml` with the build: every page of the app, the
+  records' pages and the request-time ones too; a `public/sitemap.xml` is refused. A record
+  that should have no page of its own is left out by the `[slug]` template:
+  `Publr.build.getEntry({ type: 'page', where: 'layout != "home"' })`. It then has no built
+  page, no sitemap line and no language links, and its address answers 404. `where` is a
+  GROQ filter over the record's own fields, written as one text (no `->`, `*`, `$` or
+  `now()`); each language is asked in its own values. A page that exists is always in the
+  sitemap: to keep one out of search results, put
+  `<meta name="robots" content="noindex">` in its `<head>`.
+  Find: leave a page out of the sitemap, exclude a page, leave a record out of a slug route,
+  a record without a page, hide a page from search engines, sitemap.xml, noindex
 - **A plugin's components.** A plugin brings parts pages place: `components/<Name>.publr`,
   imported as `import DatePicker from 'plugin:booking/DatePicker'`, and
   `components/<Name>.dynamic.publr`, drawn for each visitor, imported as
@@ -1306,8 +1392,9 @@ in. An `{expression}` in the opening tag of a `<script>` or `<style>` fails the 
 (``src={`${base}/app.js`}`` would reach the page as text): write `src="/app.js"`, which is put
 under the base path by itself. Structured data takes `set:json`, which writes a value as
 JSON a script holds safely:
-`<script type="application/ld+json" set:json={{ "@type": "Product", name: product.title }} />`.
-HTML from a field (`set:html`) is sanitized and never carries a script.
+`<script type="application/ld+json" set:json={{ "@type": "Product", name: product.title }} />`,
+inside a condition or a list too. HTML from a field (`set:html`) is sanitized and never
+carries a script.
 
 ## A second language
 
@@ -1323,12 +1410,18 @@ publr languages save --languages '[{"code":"pl","name":"Polski","main":true},
   {"code":"en","name":"English","address":"/en"}]'
 ```
 
+A visitor's first page goes to the language their browser asks for, and the one they read is
+kept in a cookie, `publr_language`, for a year: say so in the privacy policy, or turn both off
+with `publr languages save --detect_language false`.
+
 The main language is at `/`, every other at its address. A content type's field holds a
 value per language when it lists `"dimensions": ["languages"]` (`content_type create` or
 `update`); a value in a language is the field's name with the language,
 `"title@languages=en"`, written beside `title` in the same record. One template serves every
-language: `/en/about` is the `/about` page read in English, its links keep `/en`. A
-plugin's own records cannot be translated yet. Taking `languages` off a field drops its
+language: `/en/about` is the `/about` page read in English, its links keep `/en`. A field a
+plugin declares holds one value unless the plugin says otherwise, and `content_type update`
+refuses to change that: for a page in several languages (`pages.page` holds one), make a
+type of your own. Taking `languages` off a field drops its
 translations, so `content_type update` asks for `--drop_content`. `--language` on an
 account is the admin's language, not the site's.
 
@@ -2152,9 +2245,12 @@ branch for your person to review and merge. A folder with `.publr/clone.json` is
 copy: it never writes to the live site and makes no branches of its own (the folder is the
 branch), and an agent opened in it works on the project itself. `publr pull` there takes the
 live site's changes since the copy was made: with work not yet pushed, they are merged into
-it and the copy's work is kept; what both changed is settled on the copy's admin, on the same
-merge review page (the copy's server starts, and `pull` prints its address), and until it is
-the copy neither pushes nor pulls again.
+it and the copy's work is kept, pushed or not; what both changed is settled on the copy's
+admin, on the same merge review page (the copy's server starts, and `pull` prints its
+address), and until it is the copy neither pushes nor pulls again. Once your push is merged,
+keep working in the same folder: the next push carries only what you made since. In the copy
+`publr merge status` answers what the review of its pushed branch says. `publr pull` before
+`publr push` when the person says the live site changed.
 
 The person chooses what you may do: read only; read and write, in branches only (the
 default); write on production, where your changes wait as drafts; and publish. Never ask them

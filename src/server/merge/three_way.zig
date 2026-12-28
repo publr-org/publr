@@ -349,6 +349,41 @@ pub fn parts_of(arena: std.mem.Allocator, kind: units.Kind, state: []const u8) !
     return parts;
 }
 
+/// Whether `ours` has a part `theirs` changed back as `base` has it: undone there, whole or in
+/// part. A unit removed is not one set back.
+pub fn set_back(
+    arena: std.mem.Allocator,
+    kind: units.Kind,
+    base: []const u8,
+    ours: []const u8,
+    theirs: []const u8,
+) !bool {
+    std.debug.assert(!std.mem.eql(u8, ours, theirs));
+
+    if (ours.len == 0) {
+        return false;
+    }
+
+    const base_parts = try parts_of(arena, kind, base);
+    const our_parts = try parts_of(arena, kind, ours);
+    const their_parts = try parts_of(arena, kind, theirs);
+
+    for ([_]Parts{ base_parts, their_parts }) |side| {
+        for (side.keys()) |name| {
+            const was = base_parts.get(name);
+            const changed = !try same(arena, their_parts.get(name), was);
+
+            if (changed and !is_derived(kind, name) and
+                try same(arena, our_parts.get(name), was))
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 fn is_field_group(table: []const u8) bool {
     return std.mem.eql(u8, table, "field_groups");
 }

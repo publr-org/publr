@@ -117,7 +117,28 @@ fn publish_page(request: *Request, response: *Response, ctx: *Context) Error!voi
         else
             try std.fmt.allocPrint(arena, prefix ++ "/{s}", .{branch}),
         .back_href = try std.fmt.allocPrint(arena, prefix ++ "/{s}/approve", .{branch}),
+        .warnings = if (discarding)
+            &.{}
+        else
+            warned(publr.views.all.MergePublish.Props, session, branch, found.changes) catch |err| {
+                return session.fail(err, sessions_page);
+            },
     }, .{});
+}
+
+/// The plugins merging `branch` here leaves without their module, as `Props.warnings` lists
+/// them.
+fn warned(
+    comptime Props: type,
+    session: *Session,
+    branch: []const u8,
+    changes: []const Change,
+) publr.Error!@FieldType(Props, "warnings") {
+    std.debug.assert(branch.len > 0);
+
+    const Item = std.meta.Elem(@FieldType(Props, "warnings"));
+
+    return merge.notices_of(Item, session.ctx(), branch, "", changes);
 }
 
 fn discard(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -160,6 +181,9 @@ fn review(request: *Request, response: *Response, ctx: *Context) Error!void {
     const path = try std.fmt.allocPrint(arena, prefix ++ "/{s}", .{branch});
 
     chips.fill(Page.Props, &props, pair.from, pair.into);
+    props.warnings = warned(Page.Props, session, branch, found.changes) catch |err| {
+        return session.fail(err, sessions_page);
+    };
     props.close_label = try close_label_of(arena, pair.from);
     props.branch = found.branch.name;
     props.title = try std.fmt.allocPrint(

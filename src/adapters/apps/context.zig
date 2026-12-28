@@ -3,6 +3,7 @@
 //! records of public types. Every read is written down in `Deps` when a build asks for it.
 
 const Json = @import("../../publr/operation.zig").Json;
+const route_records = @import("route_records.zig");
 const std = @import("std");
 const site_dimensions = @import("../../operations/dimensions.zig");
 const jit = @import("publr_jit");
@@ -232,12 +233,14 @@ pub const Memo = struct {
     entries: std.StringHashMapUnmanaged(Context.Entry) = .empty,
     /// Each type's fields, read once when a template prints a field of a plugin's kind.
     fields: std.StringHashMapUnmanaged([]const model_field.Def) = .empty,
-    /// Where media addresses start (`Context.media_base`), read once a render.
-    media_base: ?[]const u8 = null,
+    /// Where a plugin has media addresses start (`Context.media_origin`), read once a render.
+    media_origin: ?[]const u8 = null,
     /// The keys plugins said the reader holds, asked once a render.
     held: sdk.HeldKeys = .{},
     /// What plugins add to the page (`site_output.zig`), asked once a render.
     site_output: ?@import("../../sdk/site_output.zig").Output = null,
+    /// The page's record is one its route has a page for (`Context.refuse_left_out`).
+    route_shows: bool = false,
 };
 
 const model_field = @import("../../model/field.zig");
@@ -706,14 +709,25 @@ pub const Context = struct {
         return std.mem.concat(ctx.arena, u8, &.{ base, ctx.place.address }) catch base;
     }
 
-    /// Where the media library's addresses start on this page (`sdk/media_base.zig`): empty
-    /// for the site's own, else what a plugin gave through the mod `media.base`. Read once a
-    /// render; a page depends on it as it depends on what it reads.
+    /// Where the media library's addresses start on this page: what a plugin gave, else the
+    /// path the project is served under. Never the language's (`/en`): a file has one address,
+    /// whatever language the page showing it is in.
     pub fn media_base(ctx: *const Context) ![]const u8 {
+        std.debug.assert(ctx.app.options.base_url.len > 0);
+
+        const origin = try ctx.media_origin();
+
+        return if (origin.len > 0) origin else ctx.preview_base orelse ctx.app.link_root();
+    }
+
+    /// Where a plugin has media addresses start, through the mod `media.base`
+    /// (`sdk/media_base.zig`); empty for the site's own. Read once a render; a page depends
+    /// on it as it depends on what it reads.
+    pub fn media_origin(ctx: *const Context) ![]const u8 {
         std.debug.assert(ctx.app.spec.name.len > 0);
 
         if (ctx.memo) |memo| {
-            if (memo.media_base) |read| {
+            if (memo.media_origin) |read| {
                 return read;
             }
         }
@@ -728,7 +742,7 @@ pub const Context = struct {
         std.debug.assert(base.len == 0 or base[0] != '/');
 
         if (ctx.memo) |memo| {
-            memo.media_base = base;
+            memo.media_origin = base;
         }
 
         return base;
@@ -852,7 +866,42 @@ pub const Context = struct {
             return ctx.closed_entry(type_id, slug);
         }
 
+        try ctx.refuse_left_out(type_id, slug, listed.records[0].id);
+
         return ctx.load(listed.records[0].id);
+    }
+
+    /// Not found when `id` is the page's own record and its route's `where` leaves it out: the
+    /// address then answers as one no record has. A preview shows it all the same.
+    fn refuse_left_out(
+        ctx: *const Context,
+        type_id: []const u8,
+        slug: []const u8,
+        id: []const u8,
+    ) !void {
+        std.debug.assert(type_id.len > 0);
+        std.debug.assert(id.len > 0);
+
+        const route = ctx.route orelse return;
+        const template = &ctx.app.pages().templates[route.template];
+        const read = template.entry orelse return;
+        const own = route.kind == .dynamic and std.mem.eql(u8, read.type_id, type_id) and
+            std.mem.eql(u8, slug, ctx.params.slug orelse "");
+        const known = if (ctx.memo) |memo| memo.route_shows else false;
+
+        if (!own or known or ctx.preview or ctx.shown != null) {
+            return;
+        }
+
+        const code = ctx.place.code;
+
+        if (!try route_records.shows(ctx.project, ctx.arena, template, code, id)) {
+            return error.EntryNotFound;
+        }
+
+        if (ctx.memo) |memo| {
+            memo.route_shows = true;
+        }
     }
 
     /// The live record of `type_id` at `slug` that access keeps from this reader: what
@@ -876,6 +925,8 @@ pub const Context = struct {
         if (listed.records.len == 0) {
             return error.EntryNotFound;
         }
+
+        try ctx.refuse_left_out(type_id, slug, listed.records[0].id);
 
         const closed = try ctx.restriction(listed.records[0].id) orelse {
             return error.EntryNotFound;
@@ -913,6 +964,8 @@ pub const Context = struct {
         if (listed.terms.len == 0) {
             return error.EntryNotFound;
         }
+
+        try ctx.refuse_left_out(handle, slug, listed.terms[0].id);
 
         return ctx.adopt_term(listed.terms[0], listed.documents[0]);
     }

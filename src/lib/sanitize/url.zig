@@ -1,6 +1,6 @@
 //! Attribute values for the sanitizer: entities decoded before anything is judged (so
 //! `jav&#x61;script:` is seen for what it is), and addresses kept only when they are
-//! `http(s)`, `mailto` or a path on the site.
+//! `http(s)`, `mailto`, `tel`, `sms` or a path on the site.
 
 const std = @import("std");
 
@@ -89,9 +89,9 @@ pub fn entity_length(text: []const u8) u32 {
     return index + 1;
 }
 
-/// Whether an address (decoded) may stay: `http://`, `https://`, `mailto:`, or a path on
-/// the site (`/x`, `#x`, `?x`, `x/y`). Never `javascript:`, `data:`, `vbscript:` or any
-/// scheme hidden behind spaces or control characters; never `//host`.
+/// Whether an address (decoded) may stay: `http://`, `https://`, `mailto:`, `tel:`, `sms:`,
+/// or a path on the site (`/x`, `#x`, `?x`, `x/y`). Never `javascript:`, `data:`, `vbscript:`
+/// or any scheme hidden behind spaces or control characters; never `//host`.
 pub fn safe(address: []const u8) bool {
     std.debug.assert(address.len <= 4 << 20);
 
@@ -105,7 +105,7 @@ pub fn safe(address: []const u8) bool {
         return true;
     }
 
-    const schemes = [_][]const u8{ "http://", "https://", "mailto:" };
+    const schemes = [_][]const u8{ "http://", "https://", "mailto:", "tel:", "sms:" };
 
     for (schemes) |scheme| {
         if (std.ascii.startsWithIgnoreCase(address, scheme)) {

@@ -13,6 +13,8 @@ const watched = @import("apps/live.zig");
 pub const live_pages = watched;
 const islands = @import("apps/islands.zig");
 const assets = @import("apps/assets.zig");
+const public = @import("apps/public.zig");
+const kept_fonts = @import("apps/kept_fonts.zig");
 const toolbar = @import("apps/toolbar.zig");
 const shell = @import("apps/shell.zig");
 pub const framed = @import("apps/framed.zig");
@@ -131,10 +133,14 @@ pub fn dispatch_sent(
 
         return response.text(.not_found, "Not Found");
     };
-    const target = try @import("apps/languages.zig").locate(project, ctx.arena, resolved);
+    const languages = try @import("apps/languages.zig").read(project, ctx.arena);
+    const target = languages.locate(resolved);
 
     // The app's own scripts and styles go out to anyone: the sign-in page may need them.
-    if (std.mem.startsWith(u8, target.path, assets.prefix)) {
+    // A font from its `public/` waits for the door, as its other public files do.
+    const kept_font = std.mem.startsWith(u8, target.path, kept_fonts.prefix);
+
+    if (std.mem.startsWith(u8, target.path, assets.prefix) and !kept_font) {
         return assets.serve(target.app, target.path, request, response, ctx);
     }
 
@@ -150,6 +156,10 @@ pub fn dispatch_sent(
         std.log.warn("site access: answer not kept private: {t}", .{err});
     };
 
+    if (kept_font) {
+        return public.serve_kept(target.app, target.path, request, response, ctx);
+    }
+
     if (std.mem.startsWith(u8, target.path, api.actions_prefix)) {
         return api.call(project, target, request, response, ctx, sent);
     }
@@ -161,13 +171,13 @@ pub fn dispatch_sent(
     } else {
         const choice = @import("apps/language_choice.zig");
 
-        if (try choice.redirect(project, target, request, response)) {
+        if (try choice.redirect(project, languages, target, request, response)) {
             return;
         }
 
-        try choice.remember(project, target, request, response);
+        try choice.remember(project, languages, target, request, response);
         try pages.dispatch(project, target, request, response, ctx);
-        try choice.vary(project, target, request, response);
+        try choice.vary(languages, target, request, response);
     }
 }
 
@@ -324,7 +334,8 @@ test {
     std.testing.refAllDecls(middleware);
     std.testing.refAllDecls(edge);
     std.testing.refAllDecls(tried);
-    std.testing.refAllDecls(@import("apps/public.zig"));
+    std.testing.refAllDecls(public);
+    std.testing.refAllDecls(kept_fonts);
     std.testing.refAllDecls(@import("apps/imported.zig"));
     std.testing.refAllDecls(toolbar);
     std.testing.refAllDecls(@import("apps/design.zig"));
@@ -612,6 +623,59 @@ const middleware_testing = struct {
         return null;
     }
 };
+
+test "a font a page names is kept a year under its hash, and never stale once it changed" {
+    const io = std.testing.io;
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    var scratch = std.testing.tmpDir(.{});
+    defer scratch.cleanup();
+
+    const arena = harness.arena_state.allocator();
+    const app = harness.app;
+    const fonts = try std.fmt.allocPrint(arena, "{s}/public/fonts", .{app.spec.folder});
+    const file = try std.fmt.allocPrint(arena, "{s}/serif.woff2", .{fonts});
+
+    try scratch.dir.createDirPath(io, fonts);
+    try scratch.dir.writeFile(io, .{
+        .sub_path = file,
+        .data = "one",
+    });
+    app.options.apps_dir = try scratch.dir.realPathFileAlloc(io, ".", arena);
+    app.fonts = try kept_fonts.read(std.testing.allocator, io, try app.public_dir(arena));
+
+    try std.testing.expectEqual(@as(usize, 1), app.fonts.len);
+
+    const address = try std.fmt.allocPrint(arena, "/_app/public/{s}/fonts/serif.woff2", .{
+        &app.fonts[0].hash,
+    });
+    const kept = try harness.get(address);
+    const immutable = "public, max-age=31536000, immutable";
+
+    try std.testing.expectEqual(.ok, kept.status);
+    try std.testing.expectEqualStrings("one", kept.body);
+    try std.testing.expectEqualStrings(immutable, kept.header("Cache-Control").?);
+
+    // `nested.publr` preloads it by its plain address.
+    try std.testing.expect(contains((try harness.get("/nested")).body, address));
+
+    try scratch.dir.writeFile(io, .{
+        .sub_path = file,
+        .data = "two",
+    });
+
+    const changed = try harness.get(address);
+
+    try std.testing.expectEqualStrings("two", changed.body);
+    try std.testing.expectEqualStrings("no-store", changed.header("Cache-Control").?);
+
+    const plain = try harness.get("/fonts/serif.woff2");
+
+    try std.testing.expectEqualStrings("public, max-age=60", plain.header("Cache-Control").?);
+    try std.testing.expectEqual(.not_found, (try harness.get("/_app/public/x/a.woff2")).status);
+}
 
 test "a public file is kept like a built page, then revalidated by its ETag" {
     var harness: Harness = undefined;

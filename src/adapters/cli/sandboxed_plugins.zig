@@ -60,13 +60,16 @@ pub fn fill(
 
         const text = args[index + 1];
         const field = field_named(found.fields, flag[2..]) orelse {
-            var names: [sdk.operation.fields_max][]const u8 = undefined;
+            var takes: [sdk.operation.fields_max]cli.Taken = undefined;
 
             for (found.fields, 0..) |known, field_index| {
-                names[field_index] = known.name;
+                takes[field_index] = .{
+                    .name = known.name,
+                    .names_one = known.required and known.shape == .string,
+                };
             }
 
-            problem.unknown_flag(flag, names[0..found.fields.len]);
+            problem.unknown_flag(flag, takes[0..found.fields.len], args);
             return error.UnknownFlag;
         };
         const value = value_of(arena, field, text) catch {
@@ -374,5 +377,11 @@ test "flags become JSON by the field shapes; unknown and missing flags are named
     const unknown = parse(arena, found, &.{ "--nope", "x" }, &problem);
 
     try std.testing.expectError(error.UnknownFlag, unknown);
+
+    const named = parse(arena, found, &.{ "--name", "x" }, &problem);
+
+    try std.testing.expectError(error.UnknownFlag, named);
+    try std.testing.expectEqualStrings("unknown flag \"--name\"; use \"--note\" (this command " ++
+        "takes --note, --times, --tags)", problem.text());
     try std.testing.expectError(error.Invalid, parse(arena, found, &.{ "--times", "x" }, &problem));
 }

@@ -2,6 +2,9 @@
 
 `publr test` opens the site in a browser and does what its visitors do: fills the cart, sends the
 form, pays, and checks what came of it. The tests are files in the site's folder, under `tests/`.
+They go where the site goes: into its branches and back when one is merged, and with a push, a
+pull, a clone and a move to Publr Cloud (`node_modules` stays behind). Visitors never get them.
+A site on a Publr that does not take tests yet gets the rest: the push says the tests stay here.
 
 ```sh
 publr test                                                  # every test, on the site in this folder

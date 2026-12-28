@@ -23,7 +23,9 @@ pub const Dimension = struct {
     /// A read of the plugin's own (`publr.operation.define`) taking nothing and answering
     /// `values`: every `Value` in the order people see them, the main one first. Or a family:
     /// answering `dimensions`, each a `Member` with values of its own (each A/B test), kept
-    /// under `<name>-<member>`; a field holding the family holds each.
+    /// under `<name>-<member>`; a field holding the family holds each. With `addresses` it may
+    /// answer `detect_language` too: false, and no visitor is sent to the pages of the value
+    /// their browser asks for, nor given the cookie that keeps the one they read.
     list: type,
     /// A family's read taking `type` and `id` (a record) and answering `shown`: each field of
     /// it a member shows on (`Shown`). Without it, every field holding the family shows each.

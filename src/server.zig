@@ -172,6 +172,8 @@ pub const Server = struct {
             .quiet_ms = deps.quiet_ms,
         });
 
+        try server.put_back_misplaced(process, db_path);
+
         server.media = try files.Disk.open(process.io, try sibling_dir(
             process.arena.allocator(),
             db_path,
@@ -253,6 +255,36 @@ pub const Server = struct {
                 .backup = options.backup,
             },
         );
+    }
+
+    /// Files an earlier release's merge put where nothing looks (`server/misplaced.zig`), back
+    /// in place before the library and the plugins read them.
+    fn put_back_misplaced(
+        server: *Server,
+        process: std.process.Init,
+        db_path: [:0]const u8,
+    ) !void {
+        std.debug.assert(server.connection.transaction_depth == 0);
+        std.debug.assert(db_path.len > 0);
+
+        if (builtin.os.tag == .wasi or db_path[0] == ':') {
+            return;
+        }
+
+        const parent = std.fs.path.dirname(db_path) orelse ".";
+
+        _ = @import("server/misplaced.zig").put_back(
+            process.io,
+            process.gpa,
+            &server.connection,
+            &server.index,
+            if (parent.len == 0) "." else parent,
+        ) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            // Dropped error: said; the site opens as it did before, and the next opening tries
+            // again.
+            else => std.log.warn("files a merge misplaced were not put back: {t}", .{err}),
+        };
     }
 
     /// Where the media library's files are, for every context this server makes.
@@ -392,6 +424,7 @@ test {
         _ = browser_heads;
         _ = gate;
         _ = @import("server/find_queries.zig");
+        _ = @import("server/misplaced.zig");
         _ = @import("server/edge_inputs.zig");
         _ = @import("server/mcp.zig");
     }

@@ -1,7 +1,8 @@
 //! Which language a visitor reads the site in: theirs once they chose (the
 //! `publr_language` cookie, set to the language of every page they open, so following the
 //! site's language switch is the choice), else their browser's (`Accept-Language`) on
-//! their first page, when the site has it.
+//! their first page, when the site has it. An owner may turn it off in Settings › System ›
+//! Languages: then no cookie, no sending on, and every address opens as it is.
 const std = @import("std");
 const http = @import("../../lib/http.zig");
 const identity = @import("../rest/identity.zig");
@@ -9,6 +10,7 @@ const languages = @import("languages.zig");
 
 const Project = @import("../../server/project.zig").Project;
 const Target = Project.Target;
+const Languages = languages.Languages;
 const Place = @import("../../model.zig").dimension.Place;
 const Request = http.Request;
 const Response = http.Response;
@@ -20,6 +22,7 @@ const max_age_s: u32 = 365 * 24 * 60 * 60;
 /// in the first language their browser asks for that the site has. True when it did.
 pub fn redirect(
     project: *const Project,
+    site: Languages,
     target: Target,
     request: *Request,
     response: *Response,
@@ -34,13 +37,11 @@ pub fn redirect(
         return false;
     }
 
-    const all = try languages.places(project, response.arena);
-
-    if (all.len < 2) {
+    if (site.places.len < 2 or !site.detected) {
         return false;
     }
 
-    const wanted = asked_of(all, request.header("accept-language") orelse "") orelse {
+    const wanted = asked_of(site.places, request.header("accept-language") orelse "") orelse {
         return false;
     };
     const query = request.query();
@@ -64,7 +65,7 @@ pub fn redirect(
 /// A page of the main language that was served, not sent on: another visitor's browser
 /// language or choice may send them on, so a cache keeps a copy per both, and a CDN, which
 /// ignores `Vary`, keeps none.
-pub fn vary(project: *const Project, target: Target, request: *Request, response: *Response) !void {
+pub fn vary(site: Languages, target: Target, request: *Request, response: *Response) !void {
     std.debug.assert(target.path.len > 0);
 
     const reading = request.method() == .get or request.method() == .head;
@@ -73,9 +74,7 @@ pub fn vary(project: *const Project, target: Target, request: *Request, response
         return;
     }
 
-    const all = try languages.places(project, response.arena);
-
-    if (all.len < 2) {
+    if (site.places.len < 2 or !site.detected) {
         return;
     }
 
@@ -127,6 +126,7 @@ fn matches(tag: []const u8, locale: []const u8) bool {
 /// The page's language as the visitor's choice from now on, when it differs from it.
 pub fn remember(
     project: *const Project,
+    site: Languages,
     target: Target,
     request: *Request,
     response: *Response,
@@ -137,7 +137,7 @@ pub fn remember(
     const cookies = request.header("cookie") orelse "";
     const held = identity.cookie_value(cookies, cookie_name) orelse "";
 
-    if (locale.len == 0 or std.mem.eql(u8, held, locale)) {
+    if (!site.detected or locale.len == 0 or std.mem.eql(u8, held, locale)) {
         return;
     }
 

@@ -2,7 +2,7 @@
 
 The site's copies: production (the site's own folder) and its branches, each a folder under
 `data/branches/` with its own database and server, reached at `<site>/branches/<name>/`.
-Every operation is for administrators; `--env <name>` runs any other command inside a copy.
+A copy has the site's apps, plugins, tests and `publr.zon`. Every operation is for administrators; `--env <name>` runs any other command inside a copy.
 The browser build keeps none: there every call answers `NoBranches` ("Branches are
 unavailable here"). Back to the [CLI reference](../cli.md).
 

@@ -2,9 +2,10 @@
 //! library or another media type, its
 //! bytes the request's body as they are. The body is taken as it arrives and written into
 //! the library's uploads area a piece at a time, so a file of any size the library takes
-//! never sits in memory; once it is in, `media.upload` checks it and adds it. Signed-in
-//! callers from the admin only: the same origin and the session's CSRF token in
-//! `X-Csrf-Token`. Answers 201 with the file as the library lists it.
+//! never sits in memory; once it is in, `media.upload` checks it and adds it, for a caller who
+//! may. Signed-in callers only: from the admin, the same origin and the session's CSRF token
+//! in `X-Csrf-Token`; a device by its token (`publr --site <address> media add`). Answers 201
+//! with the file as the library lists it.
 
 const std = @import("std");
 const http = @import("../../lib/http.zig");
@@ -18,6 +19,12 @@ const media = @import("../../operations/media.zig");
 const sessions = @import("../../store/sessions.zig");
 
 const token_len: u32 = 20;
+/// The longest token a caller is read again by: a session's or a device's.
+const caller_token_len_max: u32 = 256;
+
+comptime {
+    std.debug.assert(caller_token_len_max >= sessions.token_len);
+}
 
 /// One upload under way: what `finish` needs once the request's head is gone.
 const Upload = struct {
@@ -31,8 +38,10 @@ const Upload = struct {
     folder_len: u32,
     type_buffer: [model.content_type.handle_len_max]u8 = undefined,
     type_len: u32,
-    session_buffer: [sessions.token_len]u8 = undefined,
-    session_len: u32,
+    /// The session's token, or the device's (`by_device`).
+    token_buffer: [caller_token_len_max]u8 = undefined,
+    token_len: u32,
+    by_device: bool,
 
     fn filename(state: *const Upload) []const u8 {
         std.debug.assert(state.filename_len > 0);
@@ -62,7 +71,7 @@ fn open(request: *http.Request, response: *http.Response, ctx: *http.Context) an
     };
     const who = try identity.identify(request, ctx.arena, project);
 
-    if (who.session == null) {
+    if (who.session == null and who.caller != .token) {
         try response.json(.unauthorized, .{
             .@"error" = "Unauthorized",
         });
@@ -80,9 +89,13 @@ fn open(request: *http.Request, response: *http.Response, ctx: *http.Context) an
     // Only the session cookie: the whole header carries every cookie the host has, and on
     // a shared host such as 127.0.0.1 that is every other instance's too.
     const cookie = request.header("cookie") orelse "";
-    const session = identity.cookie_value(cookie, project.session_cookie) orelse "";
+    const by_device = who.caller == .token;
+    const token = if (by_device)
+        device_token(request)
+    else
+        identity.cookie_value(cookie, project.session_cookie) orelse "";
     const valid = model.media.valid_filename(filename) and folder.len <= 64 and
-        session.len <= sessions.token_len and type_handle.len > 0 and
+        token.len <= caller_token_len_max and type_handle.len > 0 and
         type_handle.len <= model.content_type.handle_len_max;
 
     if (!valid) {
@@ -101,15 +114,30 @@ fn open(request: *http.Request, response: *http.Response, ctx: *http.Context) an
         .filename_len = @intCast(filename.len),
         .folder_len = @intCast(folder.len),
         .type_len = @intCast(type_handle.len),
-        .session_len = @intCast(session.len),
+        .token_len = @intCast(token.len),
+        .by_device = by_device,
     };
     token_of(ctx, &state.token);
     @memcpy(state.filename_buffer[0..filename.len], filename);
     @memcpy(state.folder_buffer[0..folder.len], folder);
     @memcpy(state.type_buffer[0..type_handle.len], type_handle);
-    @memcpy(state.session_buffer[0..session.len], session);
+    @memcpy(state.token_buffer[0..token.len], token);
 
     return state;
+}
+
+/// The device token the request carries, as `identity` read it.
+fn device_token(request: *const http.Request) []const u8 {
+    std.debug.assert(request.method() == .post);
+
+    if (request.header(identity.device_header)) |token| {
+        return std.mem.trim(u8, token, " ");
+    }
+
+    const authorization = request.header("authorization") orelse "";
+    const space = std.mem.indexOfScalar(u8, authorization, ' ') orelse return "";
+
+    return std.mem.trim(u8, authorization[space + 1 ..], " ");
 }
 
 /// Lowercase letters and digits, as an upload's token is.
@@ -172,24 +200,27 @@ fn finish(context: *anyopaque, response: *http.Response, ctx: *http.Context) any
     try response.json(.created, added);
 }
 
-/// Who the upload is for, worked out again from the session cookie its head carried. The
-/// head's host and proxy were checked in `open`; only the session is read again here, since
-/// the rebuilt head has neither.
+/// Who the upload is for, worked out again from the session cookie or the device's token its
+/// head carried. The head's host and proxy were checked in `open`; only the session or the
+/// device is read again here, since the rebuilt head has neither.
 fn caller_of(
     state: *const Upload,
     arena: std.mem.Allocator,
 ) identity.IdentifyError!@import("../../sdk.zig").Caller {
-    std.debug.assert(state.session_len <= sessions.token_len);
+    std.debug.assert(state.token_len <= caller_token_len_max);
 
-    const head = std.fmt.allocPrint(
-        arena,
-        "POST {s} HTTP/1.1\r\nHost: h\r\nCookie: {s}={s}\r\n\r\n",
-        .{
-            "/media/upload",
+    const token = state.token_buffer[0..state.token_len];
+    const start = "POST /media/upload HTTP/1.1\r\nHost: h\r\n";
+    const head = try if (state.by_device)
+        std.fmt.allocPrint(arena, start ++ "{s}: {s}\r\n\r\n", .{
+            identity.device_header,
+            token,
+        })
+    else
+        std.fmt.allocPrint(arena, start ++ "Cookie: {s}={s}\r\n\r\n", .{
             state.project.session_cookie,
-            state.session_buffer[0..state.session_len],
-        },
-    ) catch return .anonymous;
+            token,
+        });
     const parsed = http.parse(head) catch return .anonymous;
     const request: http.Request = .{
         .inner = &parsed.complete,

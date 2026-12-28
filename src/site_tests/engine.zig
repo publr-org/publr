@@ -371,7 +371,7 @@ pub const Engine = struct {
             return source;
         }
 
-        return syntax.dom.stripTypes(engine.arena, source, path) catch |err| switch (err) {
+        return syntax.dom.stripTypes(engine.arena, source, path, .{}) catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             else => {
                 engine.failure = try engine.arena.dupe(u8, syntax.lastError());

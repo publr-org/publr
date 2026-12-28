@@ -7,6 +7,11 @@ const std = @import("std");
 const builtin = @import("builtin");
 const sdk = @import("../../sdk.zig");
 const hint = @import("../../publr/hint.zig");
+const words_of_text = @import("find/words.zig");
+
+const Words = words_of_text.Words;
+const stem = words_of_text.stem;
+const stop_word = words_of_text.stop_word;
 
 pub const Error = error{ WriteFailed, OutOfMemory };
 
@@ -14,6 +19,8 @@ pub const Error = error{ WriteFailed, OutOfMemory };
 pub const matches_max: u32 = 5;
 /// The longest guide entry it answers, cut at a line's end past it.
 pub const entry_len_max: u32 = 900;
+/// How much more a document counts when one of its find words' phrases is the whole query.
+const phrase_bonus: f32 = 1.5;
 /// The words of a query it reads.
 pub const query_words_max: u32 = 32;
 
@@ -110,8 +117,151 @@ pub fn rank(
     all: []const Document,
     query: []const u8,
 ) Error![]const Match {
+    const index = try Index.init(arena, all);
+
+    return index.rank(arena, query);
+}
+
+/// The documents' words, read once: for each, the documents that hold it and how much the best
+/// field it is in weighs. Queries look words up here instead of reading every text again.
+pub const Index = struct {
+    all: []const Document,
+    words: std.StringArrayHashMapUnmanaged(std.ArrayList(Held)),
+
+    const Held = struct {
+        document: u32,
+        weight: f32,
+    };
+
+    pub fn init(arena: std.mem.Allocator, all: []const Document) Error!Index {
+        std.debug.assert(all.len <= std.math.maxInt(u32));
+
+        var index: Index = .{
+            .all = all,
+            .words = .empty,
+        };
+
+        for (all, 0..) |document, at| {
+            const number: u32 = @intCast(at);
+
+            try index.read(arena, number, document.command, 8);
+            try index.read(arena, number, document.guide, 6);
+            try index.read(arena, number, document.words, 6);
+            try index.read(arena, number, document.summary, 5);
+            try index.read(arena, number, document.details, 1);
+        }
+
+        return index;
+    }
+
+    /// One field's words, each kept at the weight of the best field that holds it.
+    fn read(
+        index: *Index,
+        arena: std.mem.Allocator,
+        document: u32,
+        text: []const u8,
+        weight: f32,
+    ) Error!void {
+        std.debug.assert(weight > 0);
+
+        var each = Words.init(text);
+
+        while (each.next()) |raw| {
+            const word = stem(raw);
+            const entry = try index.words.getOrPut(arena, word);
+
+            if (!entry.found_existing) {
+                entry.key_ptr.* = try arena.dupe(u8, word);
+                entry.value_ptr.* = .empty;
+            }
+
+            const held = entry.value_ptr;
+
+            // Documents are read in order, so this one is the last there if it is there.
+            if (held.items.len > 0 and held.items[held.items.len - 1].document == document) {
+                const last = &held.items[held.items.len - 1];
+                last.weight = @max(last.weight, weight);
+            } else {
+                try held.append(arena, .{
+                    .document = document,
+                    .weight = weight,
+                });
+            }
+        }
+    }
+
+    pub fn rank(
+        index: *const Index,
+        arena: std.mem.Allocator,
+        query: []const u8,
+    ) Error![]const Match {
+        const words = try words_of(arena, query);
+        const scores = try arena.alloc(f32, index.all.len);
+        // How many of the query's words each document holds.
+        const holding = try arena.alloc(u32, index.all.len);
+        const best = try arena.alloc(f32, index.all.len);
+
+        @memset(scores, 0);
+        @memset(holding, 0);
+
+        for (words) |word| {
+            index.weigh(word, best);
+
+            const rarity = rarity_of(best);
+
+            for (best, scores, holding) |weight, *score, *count| {
+                score.* += weight * rarity;
+                count.* += @intFromBool(weight > 0);
+            }
+        }
+
+        var found: std.ArrayList(Match) = .empty;
+
+        for (index.all, scores, holding) |document, score, count| {
+            if (score == 0) {
+                continue;
+            }
+
+            const whole = words.len > 1 and count == words.len and
+                phrase_holds(document.words, words);
+
+            try found.append(arena, .{
+                .document = document,
+                .score = if (whole) score * phrase_bonus else score,
+            });
+        }
+
+        std.mem.sort(Match, found.items, {}, better);
+
+        return found.items[0..@min(found.items.len, matches_max)];
+    }
+
+    /// How well a query word matches each document: its best field's weight, a whole word
+    /// counting more than the start of one.
+    fn weigh(index: *const Index, word: []const u8, best: []f32) void {
+        std.debug.assert(best.len == index.all.len);
+        @memset(best, 0);
+
+        for (index.words.keys(), index.words.values()) |its, held| {
+            const how = likeness(its, word);
+
+            if (how == 0) {
+                continue;
+            }
+
+            for (held.items) |one| {
+                best[one.document] = @max(best[one.document], how * one.weight);
+            }
+        }
+    }
+};
+
+/// The words of a query that say something, as the index holds them.
+fn words_of(arena: std.mem.Allocator, query: []const u8) Error![]const []const u8 {
     var words: std.ArrayList([]const u8) = .empty;
     var each = Words.init(query);
+
+    std.debug.assert(each.at == 0);
 
     while (each.next()) |word| {
         if (words.items.len == query_words_max) break;
@@ -121,56 +271,70 @@ pub fn rank(
         try words.append(arena, try arena.dupe(u8, stem(word)));
     }
 
-    var found: std.ArrayList(Match) = .empty;
+    return words.items;
+}
 
-    if (words.items.len == 0) {
-        return found.items;
+/// 1 for the word itself, 0.6 for one that starts with it, else 0.
+fn likeness(its: []const u8, word: []const u8) f32 {
+    std.debug.assert(word.len > 0);
+
+    if (!std.mem.startsWith(u8, its, word)) {
+        return 0;
     }
 
-    const rarities = try arena.alloc(f32, words.items.len);
-
-    for (words.items, rarities) |word, *rarity| {
-        rarity.* = rarity_of(all, word);
+    if (its.len == word.len) {
+        return 1;
     }
 
-    for (all) |document| {
-        var score: f32 = 0;
+    return if (word.len >= 3) 0.6 else 0;
+}
 
-        for (words.items, rarities) |word, rarity| {
-            score += best(document, word) * rarity;
+/// Whether one of the find words' phrases, which commas part, holds every word of the query:
+/// `update a record` is `record save`, though `content_type update` has the word in its name.
+fn phrase_holds(text: []const u8, query: []const []const u8) bool {
+    std.debug.assert(query.len > 0);
+
+    var phrases = std.mem.splitScalar(u8, text, ',');
+
+    while (phrases.next()) |phrase| {
+        for (query) |word| {
+            if (!holds(phrase, word)) break;
+        } else {
+            return true;
         }
+    }
 
-        if (score > 0) {
-            try found.append(arena, .{
-                .document = document,
-                .score = score,
-            });
+    return false;
+}
+
+fn holds(phrase: []const u8, word: []const u8) bool {
+    std.debug.assert(word.len > 0);
+
+    var each = Words.init(phrase);
+
+    while (each.next()) |raw| {
+        if (std.mem.eql(u8, stem(raw), word)) {
+            return true;
         }
     }
 
-    std.mem.sort(Match, found.items, {}, better);
-
-    return found.items[0..@min(found.items.len, matches_max)];
+    return false;
 }
 
 /// How much a query word counts: more the fewer documents hold it, so `currencies` outweighs
 /// `set`, which a dozen commands' names hold.
-fn rarity_of(all: []const Document, word: []const u8) f32 {
-    std.debug.assert(word.len > 0);
-
+fn rarity_of(best: []const f32) f32 {
     var holding: u32 = 0;
 
-    for (all) |document| {
-        if (best(document, word) > 0) {
-            holding += 1;
-        }
+    for (best) |weight| {
+        holding += @intFromBool(weight > 0);
     }
 
     if (holding == 0) {
         return 0;
     }
 
-    const total: f32 = @floatFromInt(all.len);
+    const total: f32 = @floatFromInt(best.len);
     const rarity = 1 + @log(total / @as(f32, @floatFromInt(holding)));
 
     std.debug.assert(rarity >= 1);
@@ -187,143 +351,6 @@ fn better(_: void, left: Match, right: Match) bool {
 
     // A command before a guide entry: it can be run.
     return left.document.command.len > right.document.command.len;
-}
-
-/// How well one query word matches one document: its best field's weight, a whole word
-/// counting more than the start of one.
-fn best(document: Document, word: []const u8) f32 {
-    std.debug.assert(word.len > 0);
-
-    const fields = [_]struct {
-        text: []const u8,
-        weight: f32,
-    }{
-        .{
-            .text = document.command,
-            .weight = 8,
-        },
-        .{
-            .text = document.guide,
-            .weight = 6,
-        },
-        .{
-            .text = document.words,
-            .weight = 6,
-        },
-        .{
-            .text = document.summary,
-            .weight = 5,
-        },
-        .{
-            .text = document.details,
-            .weight = 1,
-        },
-    };
-    var top: f32 = 0;
-
-    for (fields) |field| {
-        const how = matches(field.text, word);
-
-        top = @max(top, how * field.weight);
-    }
-
-    return top;
-}
-
-/// 1 when the text holds the word, 0.6 when a word of it starts with the word, else 0.
-fn matches(text: []const u8, word: []const u8) f32 {
-    std.debug.assert(word.len > 0);
-
-    var each = Words.init(text);
-    var how: f32 = 0;
-
-    while (each.next()) |raw| {
-        const its = stem(raw);
-
-        if (std.mem.eql(u8, its, word)) {
-            return 1;
-        }
-
-        if (word.len >= 3 and std.mem.startsWith(u8, its, word)) {
-            how = 0.6;
-        }
-    }
-
-    return how;
-}
-
-/// Words in lower case: letters and digits, split on everything else (`content_type` is two).
-const Words = struct {
-    text: []const u8,
-    at: usize = 0,
-    buffer: [48]u8 = undefined,
-
-    fn init(text: []const u8) Words {
-        return .{
-            .text = text,
-        };
-    }
-
-    fn next(words: *Words) ?[]u8 {
-        std.debug.assert(words.at <= words.text.len);
-
-        while (words.at < words.text.len and !std.ascii.isAlphanumeric(words.text[words.at])) {
-            words.at += 1;
-        }
-
-        if (words.at == words.text.len) {
-            return null;
-        }
-
-        var len: usize = 0;
-
-        while (words.at < words.text.len and std.ascii.isAlphanumeric(words.text[words.at])) {
-            if (len < words.buffer.len) {
-                words.buffer[len] = std.ascii.toLower(words.text[words.at]);
-                len += 1;
-            }
-
-            words.at += 1;
-        }
-
-        return words.buffer[0..len];
-    }
-};
-
-/// A word with its plural ending taken off, in place: `categories` and `category` are one.
-fn stem(word: []u8) []u8 {
-    std.debug.assert(word.len <= 48);
-
-    if (word.len > 4 and std.mem.endsWith(u8, word, "ies")) {
-        word[word.len - 3] = 'y';
-
-        return word[0 .. word.len - 2];
-    }
-
-    if (word.len > 3 and std.mem.endsWith(u8, word, "s") and !std.mem.endsWith(u8, word, "ss")) {
-        return word[0 .. word.len - 1];
-    }
-
-    return word;
-}
-
-const stop_words = [_][]const u8{
-    "a",    "an",   "the",  "to",   "of",    "for",  "in",   "on",    "and",   "or",
-    "is",   "it",   "my",   "i",    "me",    "we",   "our",  "you",   "your",  "with",
-    "how",  "do",   "can",  "want", "need",  "into", "from", "by",    "at",    "be",
-    "that", "this", "some", "make", "using", "use",  "what", "which", "there", "as",
-};
-
-fn stop_word(word: []const u8) bool {
-    std.debug.assert(stop_words.len > 0);
-
-    for (stop_words) |stop| {
-        if (std.mem.eql(u8, stop, word)) {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 /// The matches as JSON, one per line: a command with its summary and how to read its help,

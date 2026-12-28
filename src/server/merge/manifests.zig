@@ -50,16 +50,16 @@ pub fn of_module(io: std.Io, arena: std.mem.Allocator, path: []const u8) Error![
 
 /// The plugin's row in `rows` (`{"sandboxed_plugins":[{…}]}`) given each manifest its module
 /// carries whose hash the row this copy has now (`before`, its own rows) does not name: the
-/// others this copy holds already, and its put takes them from there. `folder` is the copy's,
-/// where the merge put the modules (`data/plugins/<hash>.wasm`).
+/// others this copy holds already, and its put takes them from there. `data` is the copy's data
+/// folder, where the merge put the modules (`plugins/<hash>.wasm`).
 pub fn supply(
     io: std.Io,
     arena: std.mem.Allocator,
-    folder: []const u8,
+    data: []const u8,
     rows: *std.json.ObjectMap,
     before: ?std.json.ObjectMap,
 ) Error!void {
-    std.debug.assert(folder.len > 0);
+    std.debug.assert(data.len > 0);
 
     const own = rows.get("sandboxed_plugins") orelse return;
 
@@ -77,7 +77,7 @@ pub fn supply(
         }
 
         const name = try std.fmt.allocPrint(arena, "{s}.wasm", .{hash});
-        const path = try std.fs.path.join(arena, &.{ folder, "data", "plugins", name });
+        const path = try std.fs.path.join(arena, &.{ data, "plugins", name });
 
         try row.put(arena, slot.column, .{
             .string = try of_module(io, arena, path),

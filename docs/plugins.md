@@ -1651,7 +1651,8 @@ operation, event or mod it uses (`plugin surface` lists them), it is refused as 
 installed and as it is loaded, saying why. Then it is added
 and enabled (a new plugin) or applied as its next version (one already there, the previous
 kept to roll back to). What it asks for is granted by tier; high requests wait for an
-administrator. Built again unchanged, it is up to date. `zig build sandboxed-plugins` builds
+administrator. Built again unchanged, it is up to date; if its module was missing, it is put
+back. `zig build sandboxed-plugins` builds
 every plugin under `plugins/` that is not compiled in the same way into
 `zig-out/sandboxed-plugins/<name>.wasm`, compiled with LLVM for speed; see
 [Build](contributing/build.md#the-plugins).

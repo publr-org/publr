@@ -73,8 +73,9 @@ fn object_of(
             continue;
         }
         // Saving keeps a field the document leaves out, so a top-level field the form
-        // posted blank (a list under its bare name) is written as null: cleared.
-        const posted_blank = prefix.len == 0 and form.get(def.name) != null;
+        // posted blank (a list under its bare name, a group with nothing filled in) is
+        // written as null: cleared.
+        const posted_blank = prefix.len == 0 and try was_drawn(arena, def, form);
         const value = (try field_value(arena, known, zone, def, form, prefix)) orelse
             if (posted_blank) Value.null else continue;
 
@@ -84,6 +85,18 @@ fn object_of(
     return .{
         .object = object,
     };
+}
+
+/// Whether the form drew the top-level field: it posted its name, or a part of the group.
+fn was_drawn(arena: std.mem.Allocator, def: Def, form: *const Form) Error!bool {
+    std.debug.assert(def.name.len > 0);
+
+    if (form.get(def.name) != null) {
+        return true;
+    }
+
+    return model.field.is_group(def.kind) and
+        has_prefix(form, try print(arena, "{s}.", .{def.name}));
 }
 
 /// Null when the field was left empty; an error when what was typed does not parse.
@@ -722,7 +735,7 @@ test "a field the form posted blank is cleared; one it left out is kept" {
     );
 }
 
-test "a group left empty but for an unticked checkbox is left out" {
+test "a group left empty but for an unticked checkbox is cleared; one not drawn is kept" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -750,7 +763,8 @@ test "a group left empty but for an unticked checkbox is left out" {
         },
     };
 
-    const untouched = Form.parse(arena, "link.url=").?;
+    const emptied = Form.parse(arena, "link.url=").?;
+    const absent = Form.parse(arena, "title=x").?;
     const ticked = Form.parse(arena, "link.url=&link.new_window=1").?;
 
     const empty = try written(arena, document_of(
@@ -758,10 +772,14 @@ test "a group left empty but for an unticked checkbox is left out" {
         registry.Kinds.all,
         "UTC0",
         &link,
-        &untouched,
+        &emptied,
     ));
 
-    try std.testing.expectEqualStrings("{}", empty);
+    try std.testing.expectEqualStrings("{\"link\":null}", empty);
+    try std.testing.expectEqualStrings(
+        "{}",
+        try written(arena, document_of(arena, registry.Kinds.all, "UTC0", &link, &absent)),
+    );
     try std.testing.expectEqualStrings(
         "{\"link\":{\"new_window\":true}}",
         try written(arena, document_of(arena, registry.Kinds.all, "UTC0", &link, &ticked)),

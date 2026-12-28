@@ -378,6 +378,7 @@ test "a bundle's names land in the site's two folders, nowhere else" {
         .{ "data/media/a/photo.webp", "/site/data/media/a/photo.webp" },
         .{ "site/apps/www/app.zon", "/site/apps/www/app.zon" },
         .{ "site/publr.zon", "/site/publr.zon" },
+        .{ "site/tests/buy.spec.ts", "/site/tests/buy.spec.ts" },
         .{ "site/output/index.html", null },
         .{ "site/site.json", null },
         .{ "data/../../etc/passwd", null },

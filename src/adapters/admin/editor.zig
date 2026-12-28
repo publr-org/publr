@@ -337,15 +337,19 @@ pub fn Editor(comptime domain: Domain) type {
                 }
             }
 
+            const whole = try with_whole_groups(session.arena, shape, document) orelse {
+                return admin.fail(session, error.Invalid, back);
+            };
+
             if (shape.def.kind == .settings) {
-                _ = try live_settings(session, shape, form, document) orelse return;
+                _ = try live_settings(session, shape, form, whole) orelse return;
 
                 return saved(session, id);
             }
 
             var in: operations.Save.In = .{
                 .id = id,
-                .document = document,
+                .document = whole,
                 .expected_version = expected,
             };
 
@@ -358,6 +362,25 @@ pub fn Editor(comptime domain: Domain) type {
             };
 
             try saved(session, id);
+        }
+
+        /// The form's document for a save: it posts a group's every filled field and leaves
+        /// out the empty ones, which the save would otherwise keep as they were. Null when
+        /// what is kept does not read as a document.
+        fn with_whole_groups(
+            arena: std.mem.Allocator,
+            shape: Shape,
+            document: Json,
+        ) Error!?Json {
+            std.debug.assert(document.bytes.len > 0);
+
+            const loaded = shape.loaded orelse return document;
+            const held = try read_loaded(arena, loaded.document) orelse return null;
+            const given = document.tree(arena) catch return error.OutOfMemory;
+            const fields_given = shape.def.fields;
+            const whole = try model.partial.with_whole_groups(arena, fields_given, held, given);
+
+            return Json.from_tree(arena, whole) catch return error.OutOfMemory;
         }
 
         /// A settings set's values saved through the settings API, live at once: the id of

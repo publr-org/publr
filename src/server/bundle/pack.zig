@@ -5,7 +5,9 @@ const activity = @import("../../store/activity.zig");
 const backup = @import("../gate/backup.zig");
 const gate = @import("../gate.zig");
 const bundle = @import("../bundle.zig");
+const project_items = @import("../project_items.zig");
 const clone_rules = @import("clone.zig");
+const module_files = @import("../sandboxed_plugins/files.zig");
 
 /// Folders under the data folder that are this machine's: backups, agents' logs and
 /// screens, plugin builds, and installs that never finished.
@@ -27,6 +29,7 @@ const local_rows = [_][:0]const u8{
     "DELETE FROM deps_pending",
     "DELETE FROM deps_meta",
 };
+const plugins_dir = project_items.plugins;
 pub const Clone = clone_rules.Clone;
 /// Beside the bundle while it is made: the database copied into it.
 pub const snapshot_suffix = ".snapshot";
@@ -70,6 +73,14 @@ const Compressor = struct {
     compress: std.compress.flate.Compress,
 };
 
+/// What an export takes along.
+pub const Taken = struct {
+    /// What a clone leaves stays behind.
+    clone: ?Clone = null,
+    /// False: without the project's tests, for a Publr that does not take them.
+    tests: bool = true,
+};
+
 /// The site written into `folder` (missing or empty) as a bundle's files, unpacked: the
 /// manifest, `data/` with the snapshot, `site/` with the project's items. What `pack` puts in
 /// one archive, for tooling that moves the site in its own way (`site export`). With
@@ -79,7 +90,7 @@ pub fn export_to(
     arena: std.mem.Allocator,
     folder: []const u8,
     name: []const u8,
-    clone: ?Clone,
+    wanted: Taken,
 ) !bundle.Packed {
     std.debug.assert(folder.len > 0);
     std.debug.assert(name.len > 0);
@@ -113,12 +124,13 @@ pub fn export_to(
     try cwd.createDirPath(io, data);
 
     const snapshot = try std.fs.path.joinZ(arena, &.{ data, site.database });
-    const taken = try take_snapshot(site, arena, snapshot, clone);
-    const manifest = manifest_of(site, taken, name, clone);
+    const taken = try take_snapshot(site, arena, snapshot, wanted.clone);
+    const manifest = try manifest_of(site, taken, name, wanted.clone, wanted.tests);
     var archive: Archive = .{
         .site = site,
         .arena = arena,
-        .clone = clone,
+        .clone = wanted.clone,
+        .tests = wanted.tests,
         .folder = folder,
         .tar = .{
             .underlying_writer = undefined,
@@ -152,10 +164,15 @@ fn manifest_of(
     taken: Snapshot,
     name: []const u8,
     clone: ?Clone,
-) bundle.Manifest {
+    tests: bool,
+) !bundle.Manifest {
     std.debug.assert(name.len > 0);
 
     return .{
+        .version = if (tests and try holds_tests(site))
+            bundle.format_version
+        else
+            bundle.format_version_without_tests,
         .release = taken.release,
         .latest_change = taken.latest_change,
         .name = name,
@@ -163,6 +180,20 @@ fn manifest_of(
         .database = site.database,
         .placeholders = if (clone) |wanted| wanted.placeholders else &.{},
     };
+}
+
+fn holds_tests(site: backup.Site) !bool {
+    std.debug.assert(std.fs.path.isAbsolute(site.project_dir));
+
+    var dir = try std.Io.Dir.cwd().openDir(site.io, site.project_dir, .{});
+    defer dir.close(site.io);
+
+    dir.access(site.io, project_items.tests, .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+
+    return true;
 }
 
 /// As `pack`, without what stays behind on a clone.
@@ -198,7 +229,7 @@ fn pack_with(
     };
 
     const taken = try take_snapshot(site, arena, snapshot, clone);
-    const manifest = manifest_of(site, taken, name, clone);
+    const manifest = try manifest_of(site, taken, name, clone, true);
     var file = try cwd.createFile(io, out_path, .{});
     defer file.close(io);
     errdefer remove_if_there(io, out_path) catch |err| {
@@ -280,13 +311,17 @@ fn remove_if_there(io: std.Io, path: []const u8) !void {
     };
 }
 
-const Tree = enum { data, project };
+/// `sources` is the project's `plugins/`, which a project on Cloud shares with its installed
+/// plugins' modules.
+const Tree = enum { data, project, sources, tests };
 
 const Archive = struct {
     site: backup.Site,
     arena: std.mem.Allocator,
     /// Leaves what a clone leaves.
     clone: ?Clone = null,
+    /// False: the project's tests stay behind.
+    tests: bool = true,
     /// Counts the bytes put in, for whoever follows the pack.
     progress: ?*Progress = null,
     /// Only counts the files and their bytes, writing nothing.
@@ -332,6 +367,10 @@ const Archive = struct {
         try archive.add_tree(site.data_dir, "data", .data);
 
         for (bundle.project_items) |item| {
+            if (!archive.tests and std.mem.eql(u8, item, project_items.tests)) {
+                continue;
+            }
+
             try archive.add_project_item(item);
         }
 
@@ -459,7 +498,14 @@ const Archive = struct {
         const name = try join(archive.arena, "site", item);
 
         if (stat.kind == .directory) {
-            return archive.add_tree(path, name, .project);
+            const tree: Tree = if (std.mem.eql(u8, item, plugins_dir))
+                .sources
+            else if (std.mem.eql(u8, item, project_items.tests))
+                .tests
+            else
+                .project;
+
+            return archive.add_tree(path, name, tree);
         }
 
         try archive.add_file(path, name);
@@ -469,7 +515,8 @@ const Archive = struct {
 /// What stays behind: dot files and folders (caches, unfinished uploads, `.DS_Store`),
 /// build output, and in the data folder the database itself (the snapshot stands for it,
 /// its journal and serve marker too) and this machine's folders. In a folder that is
-/// both (a Cloud project), the project's items go under `site/` instead.
+/// both (a Cloud project), the project's items go under `site/` instead, but the installed
+/// plugins' modules, kept among the plugins' sources there, stay `data/`'s.
 pub fn left_out(site: backup.Site, path: []const u8, basename: []const u8, tree: Tree) bool {
     std.debug.assert(path.len > 0);
     std.debug.assert(basename.len > 0);
@@ -480,6 +527,14 @@ pub fn left_out(site: backup.Site, path: []const u8, basename: []const u8, tree:
 
     if (tree == .project) {
         return false;
+    }
+
+    if (tree == .tests) {
+        return project_items.left_behind(project_items.tests, basename);
+    }
+
+    if (tree == .sources) {
+        return is_module(path);
     }
 
     const top_level = std.mem.indexOfScalar(u8, path, std.fs.path.sep) == null;
@@ -500,11 +555,22 @@ pub fn left_out(site: backup.Site, path: []const u8, basename: []const u8, tree:
 
     for (bundle.project_items) |item| {
         if (std.mem.eql(u8, path, item)) {
-            return true;
+            return !std.mem.eql(u8, item, plugins_dir);
         }
     }
 
-    return false;
+    const parent = std.fs.path.dirname(path) orelse return false;
+
+    return std.mem.eql(u8, parent, plugins_dir) and !is_module(basename);
+}
+
+/// Whether `path`, from a `plugins/` folder, is an installed plugin's module: `<hash>.wasm`.
+fn is_module(path: []const u8) bool {
+    std.debug.assert(plugins_dir.len > 0);
+
+    const stem = std.mem.cutSuffix(u8, path, ".wasm") orelse return false;
+
+    return module_files.valid_hash(stem);
 }
 
 const Snapshot = struct {
@@ -664,6 +730,8 @@ test "what stays behind" {
     try std.testing.expect(!left_out(site, "plugins/abc.wasm", "abc.wasm", .data));
     try std.testing.expect(!left_out(site, "secret.key", "secret.key", .data));
     try std.testing.expect(!left_out(site, "apps", "apps", .data));
+    try std.testing.expect(!left_out(site, "buy.spec.ts", "buy.spec.ts", .tests));
+    try std.testing.expect(left_out(site, "node_modules", "node_modules", .tests));
 
     const shared: backup.Site = .{
         .io = std.testing.io,
@@ -672,6 +740,14 @@ test "what stays behind" {
         .project_dir = "/drive",
     };
 
+    const module = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.wasm";
+
     try std.testing.expect(left_out(shared, "apps", "apps", .data));
+    try std.testing.expect(left_out(shared, "tests", "tests", .data));
+    try std.testing.expect(!left_out(shared, "plugins", "plugins", .data));
+    try std.testing.expect(!left_out(shared, "plugins/" ++ module, module, .data));
+    try std.testing.expect(left_out(shared, "plugins/shop", "shop", .data));
+    try std.testing.expect(left_out(shared, module, module, .sources));
+    try std.testing.expect(!left_out(shared, "shop", "shop", .sources));
     try std.testing.expect(!left_out(shared, "media", "media", .data));
 }

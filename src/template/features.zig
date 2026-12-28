@@ -8,7 +8,7 @@ const Deprecated = @import("../sdk/operation.zig").Deprecated;
 const app = @import("../model/app.zig");
 const addresses = @import("../model/app/addresses.zig");
 
-pub const Kind = enum { function, words, directive, attribute, setting };
+pub const Kind = enum { function, option, words, directive, attribute, setting };
 
 pub const Feature = struct {
     name: []const u8,
@@ -55,13 +55,16 @@ pub const functions = [_]Feature{
 
 /// Everything else a template or an app's folder names, each read from where it is handled,
 /// so nothing is listed twice: the page's words (`expression.zig`), the directives
-/// (`markup.zig`, `json_script.zig`), a component tag's attributes (`components.zig`) and the
-/// fields of the structs `app.zon` and `addresses.zon` are read into.
+/// (`markup.zig`, `json_script.zig`), a component tag's attributes (`components.zig`), the
+/// condition a `[slug]` route's `getEntry` takes (`javascript/reads.zig`) and the fields of the
+/// structs `app.zon` and `addresses.zon` are read into.
 pub const others = named("Publr.", &@import("expression.zig").words_functions, .words) ++
     named("", &directives, .directive) ++
     named("", &@import("components.zig").publr_attributes, .attribute) ++
+    named("Publr.build.getEntry.", &entry_options, .option) ++
     settings(app.Config, "app.zon.") ++ settings(addresses.Entry, "addresses.zon.");
 
+const entry_options = .{@import("javascript/reads.zig").condition};
 const directives = @import("markup.zig").directives ++ .{@import("json_script.zig").directive};
 
 /// Each of `names` as a feature of `kind`, `prefix` in front.

@@ -643,7 +643,9 @@ fn fields_name(
 pub const Added = @import("../../publr/operations/plugin.zig").Added;
 
 /// Adds a checked module to the list: a new plugin, disabled; or, for a plugin there
-/// already, its next version, waiting to be applied. Nothing runs yet.
+/// already, its next version, waiting to be applied. Nothing runs yet. The very module a
+/// plugin there names is refused, unless it was missing or did not load: then it is back,
+/// and loads again.
 pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
     std.debug.assert(checked.staged.hash.len > 0);
 
@@ -658,7 +660,21 @@ pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
         var decoded = try state.decode(ctx.arena, row);
 
         if (std.mem.eql(u8, row.hash, checked.staged.hash)) {
-            return error.Conflict;
+            const stopped = row.enabled and (try sandboxed(ctx)).problem(row.name).len > 0;
+
+            if (!checked.staged.fresh and !stopped) {
+                return error.Conflict;
+            }
+
+            // Saved as it is: its new time is what tells each process to load it again.
+            try state.save(ctx, decoded);
+
+            return .{
+                .name = added.name,
+                .version = row.version,
+                .update = false,
+                .restored = true,
+            };
         }
 
         decoded.row.next_version = manifest.version;

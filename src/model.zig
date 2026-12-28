@@ -20,6 +20,7 @@ pub const published = @import("model/published.zig");
 pub const i18n = @import("model/i18n.zig");
 pub const diff = @import("model/diff.zig");
 pub const change_set = @import("model/change_set.zig");
+pub const partial = @import("model/partial.zig");
 pub const content_type = @import("model/content_type.zig");
 pub const stored_definition = @import("model/stored_definition.zig");
 pub const editor = @import("model/editor.zig");

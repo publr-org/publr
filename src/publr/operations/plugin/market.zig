@@ -65,10 +65,13 @@ pub const Install = struct {
         \\In the background, the plugin's built module is fetched from the marketplace and
         \\added, as uploading it does, after every plugin it requires (theirs first), and
         \\each is enabled: low and medium permissions are granted, high ones wait for an
-        \\administrator under Settings › Plugins. One installed already is only enabled. All
-        \\or none; the answer lists every plugin installed or enabled, in order. Fails
-        \\`CatalogUnreachable` when the list of plugins cannot be read, `NeedsNewerPublr`
-        \\when no version of it (or not the one asked for) runs on this Publr, and
+        \\administrator under Settings › Plugins. One installed already keeps its version and is
+        \\only enabled; when its module is missing, that version's is fetched again. All or
+        \\none; the answer lists every plugin installed or enabled, in order. Fails
+        \\`ModuleMissing` when the marketplace does not have the missing module (one of the
+        \\project's own: `plugin build`), `OtherVersionInstalled` when `version` is not the
+        \\one installed, `CatalogUnreachable` when the list of plugins cannot be read,
+        \\`NeedsNewerPublr` when no version of it (or not the one asked for) runs on this Publr, and
         \\`DownloadFailed` naming the plugin's file, its address and what happened (it
         \\timed out, could not be reached, or answered another status) when one of them
         \\cannot be downloaded.

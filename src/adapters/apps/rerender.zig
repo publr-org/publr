@@ -1,4 +1,5 @@
 const std = @import("std");
+const route_records = @import("route_records.zig");
 const site_dimensions = @import("../../operations/dimensions.zig");
 const report_module = @import("../../lib/report.zig");
 const registry = @import("../../server/registry.zig");
@@ -212,6 +213,7 @@ pub fn record_pages(
 
             written += routes_of(app, project, arena, .{
                 .type_handle = got.type,
+                .id = got.id,
                 .slug = slug,
                 .place = place,
                 .mode = mode,
@@ -251,6 +253,7 @@ fn live_of(sdk_ctx: *sdk.Ctx, id: []const u8, term: bool, place: Place) !record_
 
 const Own = struct {
     type_handle: []const u8,
+    id: []const u8,
     slug: []const u8,
     place: Place,
     mode: Mode,
@@ -287,6 +290,24 @@ fn routes_of(app: *App, project: *const Project, arena: std.mem.Allocator, own: 
             remove_url(app, arena, url);
             written += 1;
 
+            continue;
+        }
+
+        // One the route's `where` leaves out has no page; one it had goes with the plan.
+        const template = &app.pages().templates[route.template];
+        const asked = route_records.shows(project, arena, template, place.code, own.id);
+        // Dropped error: said; the page is built on its first visit, or by the next build.
+        const shown = asked catch |err| {
+            report_module.err_reason(reason_of(app), "apps: {s}: {s}: {s}", .{
+                app.spec.name,
+                url,
+                @errorName(err),
+            });
+
+            continue;
+        };
+
+        if (!shown) {
             continue;
         }
 

@@ -67,8 +67,8 @@ pub const Add = struct {
     pub const shape = public.Add;
     pub const name = shape.name;
     pub const description = shape.description;
+    pub const find_words = shape.find_words;
     pub const details = shape.details;
-    pub const operator_only = shape.operator_only;
     pub const kind = shape.kind;
     pub const In = shape.In;
     pub const Out = shape.Out;
@@ -80,8 +80,9 @@ pub const Add = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
+        // Only the machine's operator names a path this process reads.
         if (ctx.caller != .system) {
-            return error.Denied;
+            return ctx.fail(read_elsewhere);
         }
 
         if (in.file.len == 0 or in.file.len > 4096) {
@@ -126,6 +127,14 @@ pub fn valid_token(token: []const u8) bool {
 
     return true;
 }
+
+const read_elsewhere: sdk.operation.Failure = .{
+    .name = "FileNotSent",
+    .status = 422,
+    .message = "The site does not read files from your computer. Run `publr media add --file " ++
+        "<path>` with the `publr` command (with `--site <address>` for a site elsewhere): it " ++
+        "sends the file",
+};
 
 const not_taken: sdk.operation.Failure = .{
     .name = "NotTaken",

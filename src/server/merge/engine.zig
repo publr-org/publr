@@ -9,6 +9,7 @@ const publr = @import("../../publr/root.zig");
 const reach = @import("reach.zig");
 const units = @import("units.zig");
 const states = @import("states.zig");
+const held = @import("held.zig");
 const labels = @import("labels.zig");
 const merge = @import("three_way.zig");
 const State = @import("state.zig").State;
@@ -97,10 +98,10 @@ fn rows_of(arena: std.mem.Allocator, working: std.mem.Allocator, state: []const 
     return Json.from_tree(arena, rows orelse return Json.object);
 }
 
-/// Where the merge put the plugins' modules: the copy's folder.
+/// Where the merge put the plugins' modules: the copy's data folder.
 const Modules = struct {
     io: std.Io,
-    folder: []const u8,
+    data: []const u8,
 };
 
 /// An installed plugin's rows as `rows_of` reads them, with the manifest of each module this
@@ -113,7 +114,7 @@ fn plugin_rows_of(
     modules: Modules,
 ) !Json {
     std.debug.assert(state.len == 0 or state[0] == '{');
-    std.debug.assert(modules.folder.len > 0);
+    std.debug.assert(modules.data.len > 0);
 
     if (state.len == 0) {
         return Json.object;
@@ -123,7 +124,7 @@ fn plugin_rows_of(
     const was_rows = if (before.len > 0) try rows_in(working, before) else null;
     const before_rows = if (was_rows) |value| value.object else null;
 
-    try manifests.supply(modules.io, working, modules.folder, &rows.object, before_rows);
+    try manifests.supply(modules.io, working, modules.data, &rows.object, before_rows);
 
     return Json.from_tree(arena, rows);
 }
@@ -394,7 +395,7 @@ pub const Plan = struct {
             if (unit.has_rows()) {
                 try putting.add(arena, here.transient(), unit, state, try load(here, before), .{
                     .io = publr.Host.io(here.ctx),
-                    .folder = here.copy().folder,
+                    .data = here.copy().data,
                 });
                 try putting.items.append(arena, @intCast(items.items.len));
             }
@@ -413,6 +414,34 @@ pub const Plan = struct {
         try settle_items(unscoped, items.items, putting.items.items);
 
         return items.items;
+    }
+
+    /// What the write of `items` leaves the copy moving on from: each unit's state after a
+    /// merge or a promotion; nothing for one taken back, even one that was so already.
+    pub fn hold(
+        plan: *const Plan,
+        database: publr.Host.Database,
+        source: []const u8,
+        items: []const Item,
+    ) !void {
+        std.debug.assert(items.len <= plan.units.count());
+
+        if (!held.moves_on(source)) {
+            for (plan.units.keys()) |unit| {
+                try held.forget(database, unit);
+            }
+
+            return;
+        }
+
+        for (plan.units.keys(), plan.units.values()) |unit, wanted| {
+            try held.set(database, unit, wanted);
+        }
+
+        // Core may have written a unit a little differently from what was asked.
+        for (items) |item| {
+            try held.set(database, item.unit, item.after);
+        }
     }
 };
 

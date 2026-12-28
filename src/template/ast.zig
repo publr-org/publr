@@ -19,6 +19,9 @@ pub const EntryRead = struct {
     slug: ?[]const u8 = null,
     /// The type's one (newest) record, read from a template that is no route for it.
     first: bool = false,
+    /// Which of the type's records a `[slug]` route has pages for, as a GROQ filter reads it:
+    /// `layout != "home"`. Null for all of them.
+    where: ?[]const u8 = null,
 };
 
 /// What a template reads, as far as its source says: the types named by a literal in its
@@ -28,6 +31,9 @@ pub const Reads = struct {
     entries: []const []const u8 = &.{},
     /// Types it lists.
     lists: []const []const u8 = &.{},
+    /// In a helper module: what `getEntry({ type })` reads at the slug of whichever `[slug]`
+    /// page calls it.
+    at_slug: []const EntryRead = &.{},
     /// A read whose type is not a literal: it may read any type.
     any: bool = false,
 };
@@ -70,7 +76,7 @@ pub const Node = union(enum) {
     url_base,
     /// What a media library address a URL attribute was written with (`src="/media/…"`)
     /// goes under: where the site's media is served when a plugin gave that (the mod
-    /// `media.base`), else the project's base path.
+    /// `media.base`), else the path the project is served under, never a language's.
     media_base,
     /// A literal `class` attribute's value, written by the names the app's sheet styles it
     /// by (the host's `write_classes`), as it is without one.

@@ -14,6 +14,83 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `cli:site export`
+
+The project's `tests/` folder goes with the site: `site export`, a pack, a push, a pull, a clone
+and a move to Cloud carry it, and so do a branch and its merge (`node_modules` stays behind).
+Before, it stayed in the folder it was written in. The `publr` command leaves the tests in the
+folder, and says so, when it pushes or deploys to a site whose Publr is before this one. That
+Publr refuses a packed file or an export that holds tests ("it was made by a newer Publr"):
+update it first, or export with `--no-tests`.
+
+Before: `site/` held `publr.zon`, `apps/`, `plugins/`
+
+After: `site/` holds `publr.zon`, `apps/`, `plugins/`, `tests/`
+
+### `template:public fonts`
+
+A page names a font of the app's `public/` by an address that holds the file's hash, so
+browsers keep it a year. The plain address still answers. A test or a script that looks for
+the plain address in a page's HTML looks for the new one; a tool that copies a page's fonts
+takes them from the addresses in the page. After replacing a font on a running server, run
+`publr apps load`.
+
+```html
+<!-- before -->
+<link rel="preload" as="font" href="/fonts/inter.woff2" crossorigin>
+<!-- now, printed from the same template -->
+<link rel="preload" as="font" href="/_app/public/5f1c0a9be27d4486/fonts/inter.woff2" crossorigin>
+```
+
+### `template:set:html`, `template:set:markdown`
+
+A link in printed markup no longer gets `rel="nofollow noopener"`: the author's `rel` and
+`target` are written as they are, as `id`, `role`, `aria-*`, `<picture>` and `<source>` now
+are. `<video>` and `<audio>` reach the page too. Where links must carry `nofollow` (text
+visitors write), write it in the HTML.
+
+```html
+<!-- before: <a href="https://example.com"> printed as -->
+<a href="https://example.com" rel="nofollow noopener">
+<!-- now, printed as written -->
+<a href="https://example.com">
+```
+
+### `cli:plugin install --version`
+
+For a plugin that is installed, asking for another version fails with
+`OtherVersionInstalled`. Before, it answered as done and the version stayed as it was. Leave
+`--version` out to enable the plugin, or to get its missing module back.
+
+### `cli:merge accept`
+
+Merging a branch that changes a plugin whose module is missing fails with `ModuleMissing`,
+naming the plugin, and nothing is written. Before, it failed with `Unavailable`. `merge
+review` lists each one in `warnings`: build or install the plugin in the branch, or leave it
+out with `exclude`.
+
+### `call:record.save`, `call:term.save`, `call:settings.save`
+
+A group given in part keeps its other fields and their translations, at every depth, as a
+field left out at the top always did. Before, the group became only what was given. To empty a
+field of a group, give it as null; to empty the group, give the group as null. Lists are still
+given whole. A plugin saving its own record through `Records.save` still writes a group as
+its struct, whole.
+
+```sh
+# the rest of hero stays now; before, hero held only portrait
+publr record save --id <id> --document '{"hero":{"portrait":"<media id>"}}'
+# hero with nothing but portrait
+publr record save --id <id> --document '{"hero":{"portrait":"<media id>","title":null}}'
+```
+
+### `call:content_type.update`, `call:taxonomy.update`
+
+On a type or taxonomy a plugin declares, a change to anything the plugin declared (a field's
+`dimensions`, its rules, the type's name) is refused, naming it. Before, the update answered as
+done and left it out. Send what `content_type get` gave with only your own fields, field group
+and taxonomies changed.
+
 ## 0.11.3 (2026-12-22)
 
 ### `template:Publr.t`, `template:Publr.tx`, `template:Publr.tn`

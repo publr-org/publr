@@ -9,7 +9,7 @@ const Case = struct {
 };
 
 /// A link the sanitizer kept, its address gone: what is left of a dangerous one.
-const bare_link = "<a rel=\"nofollow noopener\">go</a>";
+const bare_link = "<a>go</a>";
 
 const hostile = [_]Case{
     .{
@@ -58,7 +58,7 @@ const hostile = [_]Case{
     },
     .{
         .input = "<p style=\"x\" id=\"y\" class=\"c\">t</p>",
-        .wanted = "<p class=\"c\">t</p>",
+        .wanted = "<p id=\"y\" class=\"c\">t</p>",
     },
     .{
         .input = "<a href=\"javascript:alert(1)\" onclick=\"x\">go</a>",
@@ -159,7 +159,7 @@ const kept = [_]Case{
     },
     .{
         .input = "<a href='https://example.com/?a=1&amp;b=2'>x</a>",
-        .wanted = "<a href=\"https://example.com/?a=1&amp;b=2\" rel=\"nofollow noopener\">x</a>",
+        .wanted = "<a href=\"https://example.com/?a=1&amp;b=2\">x</a>",
     },
     .{
         .input = "<h2>Title</h2>",
@@ -197,6 +197,140 @@ const kept = [_]Case{
     .{
         .input = "<br/><hr>",
         .wanted = "<br><hr>",
+    },
+};
+
+/// An author's own markup comes out as it went in: nothing taken, nothing added.
+const authored = [_][]const u8{
+    "<p><a href=\"tel:+48123456789\">call</a> <a href=\"sms:+48123456789\">text</a></p>",
+    "<a href=\"#about\">About</a><h2 id=\"about\">About</h2>",
+    "<a href=\"mailto:a@example.com\">write</a>",
+    "<a href=\"https://example.com\" target=\"_blank\">x</a>",
+    "<a href=\"https://example.com\" rel=\"sponsored\" target=\"_blank\">x</a>",
+    "<section aria-labelledby=\"t\" role=\"region\"><h2 id=\"t\">T</h2></section>",
+    "<img src=\"/media/a.jpg\" srcset=\"/media/a.jpg?w=400 400w, /media/a.jpg?w=800 800w\" " ++
+        "sizes=\"(min-width: 40em) 50vw, 100vw\" alt=\"A\" width=\"800\" height=\"600\" " ++
+        "loading=\"lazy\" decoding=\"async\" fetchpriority=\"high\">",
+    "<picture><source srcset=\"/a.avif 1x,https://cdn.example/b.avif 2x\" " ++
+        "type=\"image/avif\" media=\"(min-width: 40em)\" sizes=\"100vw\" width=\"8\" " ++
+        "height=\"6\"><img src=\"/a.jpg\" alt=\"\"></picture>",
+    "<video src=\"/media/a.mp4\" poster=\"/media/a.jpg\" controls=\"\" width=\"640\" " ++
+        "height=\"360\" preload=\"none\" loop=\"\" muted=\"\" autoplay=\"\" " ++
+        "playsinline=\"\"></video>",
+    "<video controls=\"\"><source src=\"https://cdn.example/a.webm\" type=\"video/webm\">" ++
+        "<track src=\"/a.vtt\" kind=\"captions\" srclang=\"en\" label=\"English\" default=\"\">" ++
+        "<p>Watch it <a href=\"/a.mp4\">here</a></p></video>",
+    "<audio src=\"/a.mp3\" controls=\"\" preload=\"metadata\" loop=\"\" muted=\"\" " ++
+        "autoplay=\"\"></audio>",
+    "<main><nav aria-label=\"Main\"><ul><li value=\"3\">x</li></ul></nav></main>",
+    "<details open=\"\"><summary>More</summary><p>text</p></details>",
+    "<table><colgroup><col span=\"2\"></colgroup><tr><th scope=\"col\">h</th></tr></table>",
+    "<p id=\"publr-cloud\">Publr's own ids are only the ones it looks up</p>",
+};
+
+/// What the attributes and tags a body keeps could carry against the page.
+const hostile_authored = [_]Case{
+    .{
+        .input = "<img srcset=\"javascript:alert(1) 1x\">",
+        .wanted = "<img>",
+    },
+    .{
+        .input = "<img srcset=\"/a.jpg 1x, data:image/svg+xml;base64,PHN2Zz4= 2x\">",
+        .wanted = "<img>",
+    },
+    .{
+        .input = "<img srcset=\"/a.jpg 1x,//evil.example/b.jpg 2x\">",
+        .wanted = "<img>",
+    },
+    .{
+        .input = "<img srcset=\"/a.jpg 1x, &#106;avascript:alert(1) 2x\">",
+        .wanted = "<img>",
+    },
+    .{
+        .input = "<img srcset=\"/a.jpg 1x,\n\tjava&#9;script:x 2x\">",
+        .wanted = "<img>",
+    },
+    // A browser reads the parentheses as one descriptor, so its next address starts later.
+    .{
+        .input = "<img srcset=\"/a.jpg (,/b),data:text/html,x 1x\">",
+        .wanted = "<img>",
+    },
+    .{
+        .input = "<picture><source src=\"/x.mp4\" srcset=\"javascript:x\" onerror=\"x\">" ++
+            "</picture>",
+        .wanted = "<picture><source src=\"/x.mp4\"></picture>",
+    },
+    .{
+        .input = "<video src=\"javascript:x\" poster=\"data:image/svg+xml,x\" onplay=\"x()\" " ++
+            "style=\"top:0\" controls>t</video>",
+        .wanted = "<video controls=\"\">t</video>",
+    },
+    .{
+        .input = "<video src=\"//evil.example/a.mp4\" poster=\"//evil.example/a.jpg\"></video>",
+        .wanted = "<video></video>",
+    },
+    .{
+        .input = "<video src=\"data:video/mp4;base64,x\" poster=\"java&#9;script:x\"></video>",
+        .wanted = "<video></video>",
+    },
+    .{
+        .input = "<audio src=\"&#106;avascript:x\" onerror=\"x\"><source src=\"//evil/a.mp3\">" ++
+            "<source src=\"data:audio/mp3,x\" onerror=\"x\"><track src=\"javascript:x\" " ++
+            "onload=\"x\" default></audio>",
+        .wanted = "<audio><source><source><track default=\"\"></audio>",
+    },
+    // What stands in for a player that does not run is a body as any other.
+    .{
+        .input = "<video><script>alert(1)</script><p onclick=\"x\">a</p><iframe src=\"/x\">" ++
+            "</iframe><a href=\"javascript:x\">b</a><img src=\"x\" onerror=\"x\"></video>",
+        .wanted = "<video><p>a</p><a>b</a><img src=\"x\"></video>",
+    },
+    .{
+        .input = "<video src=\"/a.mp4\"><script>alert(1)",
+        .wanted = "<video src=\"/a.mp4\"></video>",
+    },
+    .{
+        .input = "<video src=\"/a.mp4\" controls>a</video><audio src=\"/a.mp3\">b</audio>",
+        .wanted = "ab",
+        .profile = .admin,
+    },
+    .{
+        .input = "<video src=\"/a.mp4\" controls>a</video><audio src=\"/a.mp3\">b</audio>",
+        .wanted = "ab",
+        .profile = .inline_text,
+    },
+    .{
+        .input = "<p aria-x\"onclick\"=\"alert(1)\" aria-label\u{0}=\"x\" aria-=\"y\">t</p>",
+        .wanted = "<p>t</p>",
+    },
+    .{
+        .input = "<p aria-label='\"><script>alert(1)</script>'>t</p>",
+        .wanted = "<p aria-label=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\">t</p>",
+    },
+    .{
+        .input = "<p id='x\" onclick=\"alert(1)' role=\"&quot;>\">t</p>",
+        .wanted = "<p id=\"x&quot; onclick=&quot;alert(1)\" role=\"&quot;&gt;\">t</p>",
+    },
+    .{
+        .input = "<a id=\"Publr\">a</a><a id=\"&#80;ublr\">b</a><p id=\"publr-icon-cart\">c</p>",
+        .wanted = "<a>a</a><a>b</a><p>c</p>",
+    },
+    .{
+        .input = "<a id=\"x\" name=\"islands\" ping=\"https://evil/\" style=\"top:0\" " ++
+            "data-x=\"y\">t</a>",
+        .wanted = "<a id=\"x\">t</a>",
+    },
+    .{
+        .input = "<a href=\"&#9;javascript:x\" target=\"_blank\" ONCLICK=x>t</a>",
+        .wanted = "<a target=\"_blank\">t</a>",
+    },
+    .{
+        .input = "<details ontoggle=\"x()\" open>t</details>",
+        .wanted = "<details open=\"\">t</details>",
+    },
+    .{
+        .input = "<form action=\"https://evil/\"><input name=\"p\"><button>Go</button></form>",
+        .wanted = "Go",
     },
 };
 
@@ -244,20 +378,54 @@ test "sanitize: allowed markup kept and normalised, the rest as text" {
     try expect_cases(&kept);
 }
 
+test "sanitize: an author's own markup is kept as written, with nothing added" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    for (authored) |markup| {
+        const out = try sanitize(arena_state.allocator(), markup, .content);
+
+        try std.testing.expectEqualStrings(markup, out);
+    }
+}
+
+test "sanitize: what an author's attributes carry never runs, loads elsewhere or escapes" {
+    try expect_cases(&hostile_authored);
+}
+
+test "sanitize: a srcset longer than is read is dropped whole, never kept unread" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var input: std.Io.Writer.Allocating = .init(arena);
+
+    try input.writer.writeAll("<img srcset=\"");
+
+    for (0..64) |_| {
+        try input.writer.writeAll("/a.jpg 1x,");
+    }
+
+    try input.writer.writeAll("data:text/html,x 2x\">");
+    try std.testing.expectEqualStrings("<img>", try sanitize(arena, input.written(), .content));
+}
+
 test "sanitize: the block editor's annotations and settings never reach a page" {
     try expect_cases(&editor_html);
 }
 
 /// Pieces a hostile input is made of, mixed at random.
 const pieces = [_][]const u8{
-    "<",           ">",        "/",         "\"",    "'",
-    "=",           " ",        "\t",        "&",     "#x6a;",
-    "&#106;",      "script",   "SCRIPT",    "img",   "a",
-    "svg",         "style",    "iframe",    "b",     "p",
-    "onerror",     "onload",   "OnClick",   "href",  "src",
-    "javascript:", "jav",      "ascript:",  "data:", "alert(1)",
-    "<!--",        "-->",      "<!",        "?>",    "\x00",
-    "</",          "<script>", "</script>", "x",     "https://ok/",
+    "<",           ">",        "/",         "\"",     "'",
+    "=",           " ",        "\t",        "&",      "#x6a;",
+    "&#106;",      "script",   "SCRIPT",    "img",    "a",
+    "svg",         "style",    "iframe",    "b",      "p",
+    "onerror",     "onload",   "OnClick",   "href",   "src",
+    "javascript:", "jav",      "ascript:",  "data:",  "alert(1)",
+    "<!--",        "-->",      "<!",        "?>",     "\x00",
+    "</",          "<script>", "</script>", "x",      "https://ok/",
+    "srcset",      "source",   "picture",   "id",     "aria-label",
+    "target",      ",",        "(",         "2x",     "//evil",
+    "video",       "audio",    "track",     "poster", "onplay",
 };
 
 test "sanitize: random mixes of hostile pieces never yield a script, handler or bad address" {
@@ -324,17 +492,41 @@ fn unsafe_tag(tag: []const u8) bool {
         "<style",
         "<iframe",
         "<foreignobject",
-        " on",
         "\"javascript:",
         "\"jav&",
         "<!--",
         "href=\"data:image/svg",
         "href=\"http",
         "attributename=\"h",
+        "srcset=\"//",
+        "srcset=\"data:",
+        " src=\"//",
+        " src=\"data:",
+        "poster=\"//",
+        "poster=\"data:",
+        ", //",
+        ", javascript:",
     };
 
     for (banned) |word| {
         if (std.mem.indexOf(u8, tag, word) != null) {
+            return true;
+        }
+    }
+
+    return handler_named(tag);
+}
+
+/// Whether an attribute's own name starts with `on`; a value may hold the words.
+fn handler_named(tag: []const u8) bool {
+    std.debug.assert(tag.len > 0);
+
+    var quoted = false;
+
+    for (tag, 0..) |char, index| {
+        if (char == '"') {
+            quoted = !quoted;
+        } else if (!quoted and std.mem.startsWith(u8, tag[index..], " on")) {
             return true;
         }
     }
@@ -348,6 +540,8 @@ test "sanitize: the admin profile keeps the admin's classes and site images, mar
     const arena = arena_state.allocator();
     const input =
         \\<div class="fixed inset-0 z-50 muted" style="top:0" id="x"><p class="warning">Hi</p>
+        \\<p role="dialog" aria-label="x">a</p><nav>n</nav>
+        \\<picture><source srcset="/a 1x"></picture>
         \\<img src="https://tracker.example/p.gif"><img src="/media/logo.png">
         \\<a href="https://example.com" rel="opener">site</a>
         \\<a href="/admin/plugin/notes/entries">page</a>
@@ -361,6 +555,7 @@ test "sanitize: the admin profile keeps the admin's classes and site images, mar
     try std.testing.expect(std.mem.indexOf(u8, out, "style") == null);
     try std.testing.expect(std.mem.indexOf(u8, out, "id=") == null);
     try std.testing.expect(std.mem.indexOf(u8, out, "tracker") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "<p>a</p>n\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "<img src=\"/media/logo.png\">") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "rel=\"opener\"") == null);
     const away = "href=\"https://example.com\" target=\"_blank\"";

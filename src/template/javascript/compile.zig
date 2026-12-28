@@ -1,9 +1,11 @@
 //! Lowers JSX only; ECMAScript expressions and statements keep their source semantics.
 const std = @import("std");
 const syntax = @import("pjsx_syntax").template_syntax;
+const reads = @import("reads.zig");
 const core = @import("../compile.zig");
 const ast = @import("../ast.zig");
 const markup = @import("../markup.zig");
+const json_script = @import("../json_script.zig");
 const VM = @import("vm.zig").VM;
 const Compiler = core.Compiler;
 const Node = syntax.ast.Node;
@@ -65,6 +67,8 @@ pub fn finish(compiler: *Compiler) core.Error!void {
         );
     }
 
+    try helper_entry(compiler);
+
     // Nothing to run: no program, and its renders never reach the engine.
     const empty = std.mem.trim(u8, compiler.js_frontmatter, " \t\r\n").len == 0 and
         compiler.js_expressions.items.len == 0 and compiler.js_imports.items.len == 0;
@@ -87,6 +91,66 @@ pub fn finish(compiler: *Compiler) core.Error!void {
     };
     template.javascript_embeds = compiler.js_embeds.items;
     template.javascript_modules = compiler.js_modules.items;
+}
+
+/// The record a `[slug]` page is for, when a helper it imports is what reads it
+/// (`getPost()`, whose `getEntry({ type: 'post' })` is at the page's slug): noted on the
+/// page, which the build makes one file per record of. Helpers that read two types this way
+/// say nothing: the page's place in `content/` names its type. A helper's `where` narrows the
+/// page's own read too.
+fn helper_entry(compiler: *Compiler) core.Error!void {
+    const template = compiler.template;
+
+    std.debug.assert(template.compiling);
+
+    const at_slug = std.mem.startsWith(u8, template.rel, "content/") and
+        std.mem.endsWith(u8, core.stem_of(template.rel), "[slug]");
+
+    if (!at_slug) {
+        return;
+    }
+
+    var pending: std.ArrayList(u32) = .empty;
+    var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    const own = template.entry;
+    var entry = own;
+    var several = false;
+
+    try pending.appendSlice(compiler.arena, compiler.js_modules.items);
+
+    while (pending.pop()) |index| {
+        if ((try seen.getOrPut(compiler.arena, index)).found_existing) {
+            continue;
+        }
+
+        try compiler.context.compile(index);
+
+        const helper = compiler.context.templates[index];
+
+        try pending.appendSlice(compiler.arena, helper.javascript_modules);
+
+        for (helper.reads.at_slug) |named| {
+            const known = entry orelse {
+                entry = named;
+                continue;
+            };
+
+            if (named.where != null) {
+                entry = try reads.narrowed(compiler, known, named);
+            } else if (own == null and !std.mem.eql(u8, known.type_id, named.type_id)) {
+                several = true;
+            }
+        }
+    }
+
+    if (several and entry.?.where == null) {
+        return;
+    }
+
+    if (entry) |found| {
+        template.entry = found;
+        template.entry.?.first = false;
+    }
 }
 
 /// The template's program: its imports, then a function of its props whose body is the
@@ -161,6 +225,7 @@ pub fn module(compiler: *Compiler) core.Error!void {
     };
     compiler.template.javascript_modules = compiler.js_modules.items;
     compiler.template.classes = compiler.classes.items;
+    compiler.template.features = compiler.features.items;
     compiler.template.warnings = compiler.warnings.items;
     compiler.template.compiling = false;
     compiler.template.compiled = true;
@@ -177,7 +242,7 @@ fn module_source(userdata: *anyopaque, _: *VM, name: []const u8) anyerror![]cons
     std.debug.assert(name.len > 0);
     const compiler: *Compiler = @ptrCast(@alignCast(userdata));
 
-    for (compiler.context.templates) |template| {
+    for (compiler.context.templates, 0..) |template, index| {
         if (template.kind != .module or !std.mem.eql(u8, template.rel, name)) {
             continue;
         }
@@ -188,7 +253,17 @@ fn module_source(userdata: *anyopaque, _: *VM, name: []const u8) anyerror![]cons
         helper.template = &copy;
         helper.js_modules = .empty;
         helper.js_imports = .empty;
-        return lower(&helper, copy.source);
+
+        return lower(&helper, copy.source) catch |err| {
+            const context = compiler.context;
+
+            // The page that imports it says only that it did not load: why is the helper's.
+            if (err == error.Unsupported and context.failure.len == 0) {
+                context.failure = try context.named_failure(@intCast(index), helper.failure);
+            }
+
+            return err;
+        };
     }
 
     return error.MissingModule;
@@ -196,8 +271,14 @@ fn module_source(userdata: *anyopaque, _: *VM, name: []const u8) anyerror![]cons
 
 fn lower(compiler: *Compiler, source: []const u8) anyerror![]const u8 {
     std.debug.assert(compiler.template.compiling);
-    const stripped = try syntax.dom.stripTypes(compiler.arena, source, compiler.template.rel);
-    const tree = try syntax.syntax.parse(compiler.arena, stripped, compiler.template.rel);
+    const rel = compiler.template.rel;
+    const html = compiler.writes_html();
+    const stripped = try syntax.dom.stripTypes(compiler.arena, source, rel, .{
+        .void_elements = html,
+    });
+    const tree = try syntax.syntax.parse(compiler.arena, stripped, rel, .{
+        .void_elements = html,
+    });
     var output: std.Io.Writer.Allocating = .init(compiler.arena);
     var emitter: Emitter = .{
         .compiler = compiler,
@@ -370,7 +451,7 @@ const Emitter = struct {
         try @import("calls.zig").check(compiler, value, emitter.source);
 
         if (value.type == .CallExpression) {
-            try @import("reads.zig").note(compiler, value);
+            try reads.note(compiler, value);
         }
 
         try emitter.known_function(value);
@@ -504,8 +585,57 @@ const Emitter = struct {
         }
 
         try emitter.out.writeAll("},");
-        try emitter.children(value.children);
+
+        if (std.mem.eql(u8, name, "script")) {
+            try emitter.script_children(opening.attributes, value.children);
+        } else {
+            try emitter.children(value.children);
+        }
+
         try emitter.out.writeAll(")");
+    }
+
+    /// A script's children: none beside `set:json`, whose value is all it holds.
+    fn script_children(
+        emitter: *Emitter,
+        attributes: []const *Node,
+        items: []*Node,
+    ) anyerror!void {
+        std.debug.assert(emitter.compiler.template.compiling);
+
+        for (attributes) |attr| {
+            if (attr.type == .JSXSpreadAttribute or !emitter.named(attr, json_script.directive)) {
+                continue;
+            }
+
+            const value = attr.value_node;
+
+            if (value == null or value.?.type != .JSXExpressionContainer) {
+                return emitter.compiler.fail("{s} takes an {{expression}}", .{
+                    json_script.directive,
+                });
+            }
+
+            for (items) |item| {
+                const text = std.mem.trim(u8, emitter.source[item.start..item.end], " \t\r\n");
+
+                if (text.len > 0) {
+                    return emitter.compiler.fail(json_script.content_refused, .{});
+                }
+            }
+
+            return emitter.out.writeAll("[]");
+        }
+
+        return emitter.children(items);
+    }
+
+    fn named(emitter: *const Emitter, attr: *const Node, name: []const u8) bool {
+        const name_node = attr.name_node.?;
+
+        std.debug.assert(name_node.end <= emitter.source.len);
+
+        return std.mem.eql(u8, emitter.source[name_node.start..name_node.end], name);
     }
 
     fn attribute(emitter: *Emitter, attr: *Node) anyerror!void {
@@ -527,6 +657,10 @@ const Emitter = struct {
             if (std.mem.eql(u8, name, directive)) {
                 return emitter.compiler.fail("place island directives outside computed JSX", .{});
             }
+        }
+
+        if (std.mem.startsWith(u8, name, "set:")) {
+            try core.use_named(emitter.compiler, name);
         }
 
         try emitter.quoted(name);

@@ -121,7 +121,7 @@ pub fn media(ctx: *const Context, id: []const u8) !?std.json.Value {
     var sdk_ctx = ctx.sdk_context();
 
     // Asked once a render, however many files the page shows.
-    sdk_ctx.media_base = try ctx.media_base();
+    sdk_ctx.media_base = try ctx.media_origin();
     const viewed = registry.SDK.dispatch(&sdk_ctx, media_view.View, .{
         .id = id,
     }) catch |err| switch (err) {

@@ -79,10 +79,14 @@ pub fn write(ctx: *publr.Ctx, in: interface.Write.In) publr.Error!interface.Writ
 
     const here = try here_of(ctx);
 
-    return written(here, in.moves) catch |err| failed("write", err);
+    return written(here, in.source, in.moves) catch |err| failed("write", err);
 }
 
-fn written(here: engine.Here, moves: []const interface.Move) !interface.Write.Out {
+fn written(
+    here: engine.Here,
+    source: []const u8,
+    moves: []const interface.Move,
+) !interface.Write.Out {
     std.debug.assert(moves.len > 0);
 
     const arena = here.ctx.arena();
@@ -118,6 +122,9 @@ fn written(here: engine.Here, moves: []const interface.Move) !interface.Write.Ou
     defer engine.end(here);
 
     const made = try plan.write_all(here);
+
+    try plan.hold(publr.Host.database(here.ctx), source, made);
+
     const items = try arena.alloc(interface.Item, made.len);
 
     for (made, items) |item, *out| {

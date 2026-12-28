@@ -1,5 +1,5 @@
 //! Every unit a copy holds: its rows' units through `project.get`, its apps' and plugins'
-//! folders, `publr.zon`.
+//! folders, `publr.zon`, its tests.
 const std = @import("std");
 const publr = @import("../../publr/root.zig");
 const reach = @import("reach.zig");
@@ -37,14 +37,16 @@ pub fn list(io: std.Io, arena: std.mem.Allocator, copy: Copy) ![]const Unit {
         }
     }
 
-    const zon = try std.fs.path.join(arena, &.{ copy.folder, "publr.zon" });
+    for (units.project_files) |name| {
+        const path = try std.fs.path.join(arena, &.{ copy.folder, name });
 
-    if (std.Io.Dir.cwd().access(io, zon, .{})) |_| {
-        try found.append(arena, .{
-            .kind = .file,
-            .key = "publr.zon",
-        });
-    } else |_| {}
+        if (std.Io.Dir.cwd().access(io, path, .{})) |_| {
+            try found.append(arena, .{
+                .kind = .file,
+                .key = name,
+            });
+        } else |_| {}
+    }
 
     return found.items;
 }
@@ -129,6 +131,7 @@ test "units captured, listed and named through project.get, here and on another 
         .database = publr.Host.database(ctx),
         .ctx = ctx,
         .folder = folder,
+        .data = folder,
         .blobs = folder,
     };
     const record: Unit = .{
@@ -174,6 +177,7 @@ test "units captured, listed and named through project.get, here and on another 
         .database = other_database,
         .ctx = try reach.on(ctx, other_database),
         .folder = folder,
+        .data = folder,
         .blobs = folder,
     };
     const there = try list(io, arena, other);

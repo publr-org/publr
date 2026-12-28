@@ -6,8 +6,10 @@ const deps = @import("../../lib/deps.zig");
 const model_app = @import("../../model/app.zig");
 const spec_module = @import("spec.zig");
 const fingerprint = @import("fingerprint.zig");
+const kept_fonts = @import("kept_fonts.zig");
 const middleware = @import("middleware.zig");
 const sheet = @import("sheet.zig");
+const utility_names = @import("utility_names.zig");
 
 pub const Spec = spec_module.Spec;
 pub const Asset = fingerprint.Asset;
@@ -139,6 +141,8 @@ pub const App = struct {
     version: [version_len]u8,
     /// The embedded assets, relative imports between the JS files fingerprinted.
     assets: []const Asset,
+    /// The fonts of `public/` whose addresses in the pages carry their hash.
+    fonts: []const kept_fonts.Font = &.{},
     /// What `stores.js` imports, transitively: the page preloads them beside it.
     stores_imports: []const []const u8,
     /// Where the app answers: `https://example.com/newsletter`, `https://app.example.com`.
@@ -226,11 +230,25 @@ pub const App = struct {
             app.link_root(),
             app.mount_path(),
         });
+        errdefer gpa.free(app.public_base);
+
         // The entries live only as long as the load that read them.
         app.options.addresses = &.{};
-        app.build_stamp = fingerprint.build_stamp(spec, &app.version, app.url);
+        app.fonts = try app.read_fonts();
+        app.build_stamp = fingerprint.build_stamp(spec, &app.version, app.url, app.fonts);
 
         std.debug.assert(app.css.len > 0);
+    }
+
+    fn read_fonts(app: *const App) error{OutOfMemory}![]const kept_fonts.Font {
+        std.debug.assert(app.spec.folder.len > 0);
+
+        var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+        defer arena_state.deinit();
+
+        const from = try app.public_dir(arena_state.allocator());
+
+        return kept_fonts.read(app.gpa, app.io, from);
     }
 
     /// The embedded assets and `class-book.js`, in the book's arena.
@@ -321,6 +339,7 @@ pub const App = struct {
 
         app.gpa.free(app.url);
         app.gpa.free(app.public_base);
+        kept_fonts.free(app.gpa, app.fonts);
         app.gpa.free(app.stores_imports);
         fingerprint.free(app.gpa, app.assets);
         app.unload();
@@ -483,6 +502,7 @@ pub fn engine_options(spec: *const Spec) engine.Options {
         .pjsx = spec.pjsx_components,
         .assets = spec.assets,
         .folder = spec.folder,
+        .condition_problem = @import("route_records.zig").problem_of,
     };
 }
 
@@ -554,9 +574,11 @@ pub fn loaded_warnings(arena: std.mem.Allocator, apps: []const App) ![]const []c
     var out: std.ArrayList([]const u8) = .empty;
 
     for (apps) |*app| {
-        const program = app.program orelse continue;
+        if (app.program) |program| {
+            try warnings_of(arena, app.spec.name, program, &out);
+        }
 
-        try warnings_of(arena, app.spec.name, program, &out);
+        try utility_names.warn(arena, app.spec, app.program, &out);
     }
 
     std.debug.assert(out.items.len <= 1 << 16);
@@ -625,6 +647,10 @@ fn check_app(
     };
 
     gpa.free(compiled.css);
+
+    if (warnings) |out| {
+        try utility_names.warn(arena, spec, program, out);
+    }
 
     return null;
 }

@@ -4,6 +4,7 @@
 //! `rebuild.zig`.
 
 const std = @import("std");
+const route_records = @import("route_records.zig");
 const access_model = @import("../../model/access.zig");
 const site_dimensions = @import("../../operations/dimensions.zig");
 const report = @import("../../lib/report.zig");
@@ -338,8 +339,8 @@ pub const Shown = struct {
 };
 
 /// The records a `[slug]` route has pages for: the live records of the type its template
-/// reads with `getEntry()` (or a taxonomy's live terms, when it names one); none when it
-/// reads no entry.
+/// reads with `getEntry()` (or a taxonomy's live terms, when it names one), those its `where`
+/// keeps; none when it reads no entry.
 pub fn slugs_of(
     app: *const App,
     project: *const Project,
@@ -367,11 +368,17 @@ pub fn slugs_of(
             else
                 .{},
         }) catch |err| switch (err) {
-            error.NotFound => return term_slugs(&sdk_ctx, arena, type_id, place),
+            error.NotFound => return term_slugs(&sdk_ctx, project, arena, &template, place),
             else => return err,
         };
 
+        const shown = try kept_of(project, arena, &template, place, listed.records);
+
         for (listed.records) |record| {
+            if (!route_records.holds(shown, record.id)) {
+                continue;
+            }
+
             try slugs.append(arena, .{
                 .slug = record.slug orelse continue,
                 .id = record.id,
@@ -388,14 +395,37 @@ pub fn slugs_of(
     return slugs.items;
 }
 
+/// The ids of `listed` the route's condition keeps in the language of `place`.
+fn kept_of(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    template: *const engine.Template,
+    place: Place,
+    listed: []const record_operations.Record,
+) ![]const []const u8 {
+    std.debug.assert(listed.len <= record_operations.list_max);
+    std.debug.assert(template.compiled);
+
+    const ids = try arena.alloc([]const u8, listed.len);
+
+    for (listed, ids) |record, *id| {
+        id.* = record.id;
+    }
+
+    return route_records.kept(project, arena, template, place.code, ids);
+}
+
 /// The slugs of a taxonomy's live terms, for a `[slug]` route whose template reads one of
 /// its terms; none when there is no such taxonomy a visitor reads.
 fn term_slugs(
     sdk_ctx: *sdk.Ctx,
+    project: *const Project,
     arena: std.mem.Allocator,
-    handle: []const u8,
+    template: *const engine.Template,
     place: Place,
 ) ![]const Shown {
+    const handle = entry_type_of(template).?;
+
     std.debug.assert(handle.len > 0);
     std.debug.assert(sdk_ctx.caller == .anonymous);
 
@@ -417,7 +447,13 @@ fn term_slugs(
             else => return err,
         };
 
+        const shown = try kept_of(project, arena, template, place, listed.terms);
+
         for (listed.terms) |term| {
+            if (!route_records.holds(shown, term.id)) {
+                continue;
+            }
+
             try slugs.append(arena, .{
                 .slug = term.slug orelse continue,
                 .id = term.id,

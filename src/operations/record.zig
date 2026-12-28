@@ -500,13 +500,44 @@ pub const Save = struct {
         // A virtual field's list is written into the records it names before the save keeps
         // its order.
         // The document as the value it came as, its tree read once and used by both steps.
-        const given = try in.document.tree(ctx.arena);
+        const sent = try in.document.tree(ctx.arena);
+        // A plugin saving a record of its own gives a group as its struct, whole.
+        const typed = in.type != null and ctx.plugin.len > 0;
+        const given = if (typed) try with_whole_groups(ctx, granted, in.id, sent) else sent;
 
         try virtual_edit.apply(ctx, granted, in.id, given);
 
         return crud.save_tree(ctx, granted, in.id, given, in.expected_version, null);
     }
 };
+
+/// `given` for a save of the record `id`, each group in it meant whole: what the group holds
+/// now and `given` leaves out is emptied. For whoever sends a group's every field: a struct,
+/// an older version.
+pub fn with_whole_groups(
+    ctx: *Ctx,
+    granted: *const Grant,
+    id: []const u8,
+    given: std.json.Value,
+) Error!std.json.Value {
+    std.debug.assert(id.len > 0);
+
+    if (given != .object) {
+        return given;
+    }
+
+    const row = try domain.access.load(ctx, id, granted) orelse return error.NotFound;
+    const def = (try domain.definition.find(ctx, row.type_id) orelse return error.NotFound).def;
+
+    if (!model.field.contains_kind(def.fields, "group")) {
+        return given;
+    }
+
+    const slot = if (row.changed) store.values.pending else store.values.live;
+    const held = try document.document_of(ctx, id, slot, def);
+
+    return model.partial.with_whole_groups(ctx.arena, def.fields, held, given);
+}
 
 pub const List = struct {
     pub const shape = public.List;
@@ -1039,6 +1070,7 @@ test {
     _ = @import("record/grant_tests.zig");
     _ = @import("record/access_tests.zig");
     _ = @import("record/sealed_tests.zig");
+    _ = @import("record/partial_tests.zig");
     _ = remote_view;
 }
 

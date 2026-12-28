@@ -40,6 +40,9 @@ pub fn expression_end(compiler: *Compiler, text: []const u8, start: u32) Error!u
         compiler.arena,
         text[start..],
         compiler.template.rel,
+        .{
+            .void_elements = compiler.writes_html(),
+        },
     ) catch |err| {
         if (err == error.OutOfMemory) {
             return error.OutOfMemory;

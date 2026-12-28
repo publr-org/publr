@@ -23,10 +23,11 @@ pub const State = struct {
     db_path: [:0]const u8 = "",
     reader: publr.Host.Database = undefined,
     reader_open: bool = false,
-    /// The copy this process is, its folder, where it keeps file contents; empty until
-    /// first asked.
+    /// The copy this process is, its folder, its database's folder, where it keeps file
+    /// contents; empty until first asked.
     name: []const u8 = "",
     folder: []const u8 = "",
+    data: []const u8 = "",
     blobs: []const u8 = "",
     /// Writing units: set while `merge.write` puts them in place.
     applying: bool = false,
@@ -87,6 +88,7 @@ pub const State = struct {
         const located = try own.call(branches.Locate, .{});
 
         state.folder = try state.arena.dupe(u8, located.folder);
+        state.data = try state.arena.dupe(u8, data_of(located.db_path));
         state.blobs = try blobs_of(state.arena, located.db_path);
         state.name = try state.arena.dupe(u8, located.entry.name);
 
@@ -103,6 +105,7 @@ pub const State = struct {
             .database = database,
             .ctx = ctx,
             .folder = state.folder,
+            .data = state.data,
             .blobs = state.blobs,
         };
     }
@@ -121,19 +124,25 @@ pub const State = struct {
             .database = state.reader,
             .ctx = try reach.on(ctx, state.reader),
             .folder = state.folder,
+            .data = state.data,
             .blobs = state.blobs,
         };
     }
 };
+
+/// The folder a copy's database is in, where its plugins' modules and media files are too.
+pub fn data_of(db_path: []const u8) []const u8 {
+    std.debug.assert(db_path.len > 0);
+
+    return std.fs.path.dirname(db_path) orelse ".";
+}
 
 /// Where a copy whose database is `db_path` keeps the contents of the files its units name,
 /// by hash: `data/merge/files` beside its database.
 pub fn blobs_of(arena: std.mem.Allocator, db_path: []const u8) ![]const u8 {
     std.debug.assert(db_path.len > 0);
 
-    const data_dir = std.fs.path.dirname(db_path) orelse ".";
-
-    return std.fs.path.join(arena, &.{ data_dir, "merge", "files" });
+    return std.fs.path.join(arena, &.{ data_of(db_path), "merge", "files" });
 }
 
 /// What merging keeps in this process; null where it keeps nothing (the browser build, a

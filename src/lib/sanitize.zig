@@ -2,19 +2,22 @@
 //! plugin's filter answers and what a template prints with `set:html`. An allowlist, the
 //! way `wp_kses` works: known harmless tags and attributes are kept, written out again
 //! normalised; scripts, styles, frames and embeds go with everything inside them; other
-//! tags go and their text stays; `on…` attributes never survive; a link or image address
-//! is kept only for `http(s)`, `mailto` or a path on the site. A body may hold inline SVG,
-//! kept by its own rules (`sanitize/svg.zig`). What cannot be read cleanly is written out
-//! as text. No flag skips it.
+//! tags go and their text stays; `on…` attributes never survive; a link or image address,
+//! each one of a `srcset` too, is kept only for `http(s)`, `mailto` or a path on the site.
+//! Nothing is added to a body: what a link says (`rel`, `target`) is its author's. A body
+//! may hold inline SVG, kept by its own rules (`sanitize/svg.zig`). What cannot be read
+//! cleanly is written out as text. No flag skips it.
 
 const std = @import("std");
 const url = @import("sanitize/url.zig");
 const svg = @import("sanitize/svg.zig");
+const srcset = @import("../model/app/srcset.zig");
 
 pub const Profile = enum {
     /// A short piece inside a line: emphasis, links, code.
     inline_text,
-    /// A body: headings, lists, quotes, code blocks, tables, images, inline SVG.
+    /// A body: headings, lists, quotes, code blocks, tables, pictures, inline SVG, with its
+    /// author's attributes (`body_attributes`).
     content,
     /// What a plugin shows inside the admin: a body without drawings, its looks only from
     /// the admin's own classes (`admin_classes`), images only from the site, links off the
@@ -41,6 +44,13 @@ const content_tags = [_][]const u8{
     "article", "aside", "header", "footer",     "caption",
 };
 
+/// More of a body's own tags: the admin profile leaves them out.
+const body_tags = [_][]const u8{
+    "picture", "source", "nav",   "main",  "address", "details", "summary",  "hgroup", "wbr",
+    "var",     "samp",   "dfn",   "bdi",   "bdo",     "ruby",    "colgroup", "col",    "rt",
+    "rp",      "video",  "audio", "track",
+};
+
 /// Gone with everything inside them: what runs, styles, embeds or draws.
 const dropped_whole = [_][]const u8{
     "script",   "style",    "iframe", "object", "embed",   "foreignobject", "math",      "template",
@@ -48,14 +58,14 @@ const dropped_whole = [_][]const u8{
     "frameset", "applet",   "base",   "link",   "meta",    "head",          "plaintext",
 };
 
-const void_tags = [_][]const u8{ "br", "hr", "img" };
+const void_tags = [_][]const u8{ "br", "hr", "img", "source", "track", "wbr", "col" };
 
 const Kept = struct {
     tag: []const u8,
     attribute: []const u8,
 };
 
-/// The attributes a tag keeps; `*` is any kept tag.
+/// The attributes a tag keeps in every profile; `*` is any kept tag.
 const kept_attributes = [_]Kept{
     .{
         .tag = "*",
@@ -120,6 +130,84 @@ const kept_attributes = [_]Kept{
     .{
         .tag = "time",
         .attribute = "datetime",
+    },
+};
+
+const BodyAttributes = struct {
+    tag: []const u8,
+    names: []const []const u8,
+};
+
+/// What a tag keeps besides `kept_attributes` outside the admin profile; `*` is any kept
+/// tag. `aria-*` is kept too (`aria_attribute`), and `id` but for Publr's own
+/// (`publr_own_id`).
+const body_attributes = [_]BodyAttributes{
+    .{
+        .tag = "*",
+        .names = &.{ "id", "role" },
+    },
+    .{
+        .tag = "a",
+        .names = &.{ "target", "hreflang", "download" },
+    },
+    .{
+        .tag = "img",
+        .names = &.{ "srcset", "sizes", "loading", "decoding", "fetchpriority" },
+    },
+    .{
+        .tag = "source",
+        .names = &.{ "src", "srcset", "sizes", "media", "type", "width", "height" },
+    },
+    .{
+        .tag = "video",
+        .names = &.{
+            "src",  "poster", "controls", "width",       "height", "preload",
+            "loop", "muted",  "autoplay", "playsinline",
+        },
+    },
+    .{
+        .tag = "audio",
+        .names = &.{ "src", "controls", "preload", "loop", "muted", "autoplay" },
+    },
+    .{
+        .tag = "track",
+        .names = &.{ "src", "kind", "srclang", "label", "default" },
+    },
+    .{
+        .tag = "th",
+        .names = &.{ "scope", "headers" },
+    },
+    .{
+        .tag = "td",
+        .names = &.{"headers"},
+    },
+    .{
+        .tag = "col",
+        .names = &.{"span"},
+    },
+    .{
+        .tag = "colgroup",
+        .names = &.{"span"},
+    },
+    .{
+        .tag = "ol",
+        .names = &.{ "type", "reversed" },
+    },
+    .{
+        .tag = "li",
+        .names = &.{"value"},
+    },
+    .{
+        .tag = "details",
+        .names = &.{"open"},
+    },
+    .{
+        .tag = "ins",
+        .names = &.{"datetime"},
+    },
+    .{
+        .tag = "del",
+        .names = &.{"datetime"},
     },
 };
 
@@ -312,6 +400,10 @@ const Cleaner = struct {
             return true;
         }
 
+        if (cleaner.profile == .content and listed(&body_tags, name)) {
+            return true;
+        }
+
         const body = listed(&content_tags, name) or std.mem.eql(u8, name, "svg");
 
         return cleaner.profile != .inline_text and body;
@@ -362,7 +454,6 @@ const Cleaner = struct {
         var reader: AttributeReader = .{
             .text = text,
         };
-        var kept_rel = false;
         var external = false;
 
         while (reader.next()) |attribute| {
@@ -374,14 +465,15 @@ const Cleaner = struct {
 
             const name = std.ascii.lowerString(&name_buffer, attribute.name);
 
-            if (!kept_attribute(tag_name, name)) {
+            const authors = cleaner.profile != .admin and body_attribute(tag_name, name);
+
+            if (!authors and !kept_attribute(tag_name, name)) {
                 continue;
             }
 
             const decoded = try url.decode(cleaner.arena, attribute.value);
-            const is_address = std.mem.eql(u8, name, "href") or std.mem.eql(u8, name, "src");
 
-            if (is_address and !url.safe(decoded)) {
+            if (!value_safe(name, decoded)) {
                 continue;
             }
 
@@ -396,7 +488,6 @@ const Cleaner = struct {
                 external = true;
             }
 
-            kept_rel = kept_rel or std.mem.eql(u8, name, "rel");
             try cleaner.out.print(" {s}=\"", .{name});
             try write_escaped(cleaner.out, value);
             try cleaner.out.writeAll("\"");
@@ -405,11 +496,66 @@ const Cleaner = struct {
         if (external) {
             try cleaner.out.writeAll(" target=\"_blank\" rel=\"nofollow noopener noreferrer\"" ++
                 " data-external=\"\"");
-        } else if (std.mem.eql(u8, tag_name, "a") and !kept_rel) {
+        } else if (cleaner.profile == .admin and std.mem.eql(u8, tag_name, "a")) {
             try cleaner.out.writeAll(" rel=\"nofollow noopener\"");
         }
     }
 };
+
+/// Whether an attribute may carry `value` (decoded): an address only one that is safe, an
+/// `id` only one Publr does not use itself.
+fn value_safe(name: []const u8, value: []const u8) bool {
+    std.debug.assert(name.len > 0);
+
+    if (listed(&.{ "href", "src", "poster" }, name)) {
+        return url.safe(value);
+    }
+
+    if (std.mem.eql(u8, name, "srcset")) {
+        return srcset_safe(value);
+    }
+
+    return !std.mem.eql(u8, name, "id") or !publr_own_id(value);
+}
+
+/// Whether every address of a `srcset` is safe. One that is not, more candidates than are
+/// read, or a descriptor that is no size (`2x`, `640w`) drops the whole attribute: a
+/// browser may split those at other commas than `srcset.zig` does.
+fn srcset_safe(value: []const u8) bool {
+    std.debug.assert(value.len <= input_bytes_max);
+
+    var each = srcset.candidates_of(value);
+
+    while (each.next()) |candidate| {
+        if (candidate.url.len == 0 and std.mem.trim(u8, candidate.before, ", \t\r\n").len > 0) {
+            return false;
+        }
+
+        if (!url.safe(candidate.url)) {
+            return false;
+        }
+
+        for (candidate.after) |char| {
+            const size = std.ascii.isDigit(char) or std.ascii.isWhitespace(char) or
+                std.mem.indexOfScalar(u8, ".wxh", char) != null;
+
+            if (!size) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+/// An `id` Publr's pages look up themselves: a browser answers `window.Publr` with the
+/// element of that `id` until a script sets it, and an icon is drawn from the first
+/// `publr-icon-…` on the page.
+fn publr_own_id(id: []const u8) bool {
+    std.debug.assert(id.len <= input_bytes_max);
+
+    return std.mem.eql(u8, id, "Publr") or std.mem.startsWith(u8, id, "publr-icon-");
+}
 
 /// An attribute's value in the admin profile: classes only from `admin_classes`, an
 /// image only from the site, no `rel` of the fragment's own; null drops the attribute.
@@ -645,6 +791,41 @@ fn kept_attribute(tag_name: []const u8, name: []const u8) bool {
     }
 
     return false;
+}
+
+/// Whether a body's tag keeps `name` (lower case) beyond `kept_attributes`.
+fn body_attribute(tag_name: []const u8, name: []const u8) bool {
+    std.debug.assert(tag_name.len > 0);
+
+    for (body_attributes) |entry| {
+        const tag_fits = std.mem.eql(u8, entry.tag, "*") or std.mem.eql(u8, entry.tag, tag_name);
+
+        if (tag_fits and listed(entry.names, name)) {
+            return true;
+        }
+    }
+
+    return aria_attribute(name);
+}
+
+/// `aria-label` and the like. The name is written out as it was read, so it holds letters
+/// only: a quote or an `=` in it would open an attribute of its own.
+fn aria_attribute(name: []const u8) bool {
+    std.debug.assert(name.len <= 32);
+
+    const prefix = "aria-";
+
+    if (!std.mem.startsWith(u8, name, prefix) or name.len == prefix.len) {
+        return false;
+    }
+
+    for (name[prefix.len..]) |char| {
+        if (!std.ascii.isLower(char)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 fn listed(names: []const []const u8, name: []const u8) bool {

@@ -70,6 +70,12 @@ pub const Options = struct {
     assets: []const File = &.{},
     /// The app's folder in the apps folder: an import that leads back into it is the app's.
     folder: []const u8 = "",
+    /// Why a `[slug]` route's `where` cannot be used, or null when it can. The caller knows
+    /// the query language; without it a condition is taken as it is written.
+    condition_problem: ?*const fn (
+        arena: std.mem.Allocator,
+        text: []const u8,
+    ) error{OutOfMemory}!?[]const u8 = null,
 };
 
 /// What `Compiler.run` works on and adds to: the app's templates and the islands its
@@ -113,7 +119,7 @@ pub const Context = struct {
     }
 
     /// A message that already names its template is kept as is.
-    fn named_failure(context: *Context, index: u32, message: []const u8) Error![]const u8 {
+    pub fn named_failure(context: *Context, index: u32, message: []const u8) Error![]const u8 {
         std.debug.assert(index < context.templates.len);
 
         const rel = context.templates[index].rel;
@@ -318,6 +324,16 @@ pub const Compiler = struct {
             .features = .empty,
             .classes = .empty,
         };
+    }
+
+    /// Whether the template writes HTML, whose `<br>` and `<link>` end at their `>`: RSS's
+    /// `<link>` holds its address.
+    pub fn writes_html(compiler: *const Compiler) bool {
+        std.debug.assert(compiler.template.rel.len > 0);
+
+        const page_types = @import("page_types.zig");
+
+        return page_types.is_html(page_types.of_template(compiler.template.rel));
     }
 
     pub fn fail(compiler: *Compiler, comptime format: []const u8, args: anytype) Error {

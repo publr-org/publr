@@ -2,9 +2,15 @@ const std = @import("std");
 const Databases = @import("../../publr/extend/database.zig").Databases;
 const testing = @import("../../publr/testing.zig");
 const place = @import("place.zig");
+const project_items = @import("../project_items.zig");
 
-/// A project's own files: its apps, its plugins' sources and which of them are compiled in.
-const structure_folders = [_][]const u8{ "apps", "plugins" };
+/// A project's own files: its apps, its plugins' sources and which of them are compiled in,
+/// its tests.
+const structure_folders = [_][]const u8{
+    project_items.apps,
+    project_items.plugins,
+    project_items.tests,
+};
 /// What a copy takes from beside its source's database: the database itself is copied, and
 /// the key its secrets are sealed with; nothing heavy is duplicated but the database (Dawid,
 /// 2026-11-27). The plugins' modules and the media files are linked, not copied: each name in
@@ -19,7 +25,7 @@ const linked_folders = [_][]const u8{ "plugins", "media" };
 /// copy too.
 const media_areas_left = [_][]const u8{ ".incoming", ".cache" };
 const key_file = @import("left_behind.zig").key_file;
-const structure_file = "publr.zon";
+const structure_file = project_items.manifest;
 const entries_max: u32 = 100_000;
 /// Room kept free beyond what a copy writes: its server's journal, its log, its first pages.
 pub const room_margin_bytes: u64 = 8 << 20;
@@ -91,7 +97,7 @@ pub fn bytes_needed(io: std.Io, arena: std.mem.Allocator, source: Source) !Neede
     var structure: u64 = size_of(io, try path_in(arena, source.root, structure_file));
 
     for (structure_folders) |name| {
-        structure += try folder_bytes(io, arena, try path_in(arena, source.root, name));
+        structure += try folder_bytes(io, arena, source.root, name);
     }
 
     const data_dir = std.fs.path.dirname(source.db_path) orelse ".";
@@ -112,9 +118,16 @@ fn size_of(io: std.Io, path: []const u8) u64 {
     return stat.size;
 }
 
-/// The bytes of every file `copy_folder` copies from `from`; 0 when it is not there.
-fn folder_bytes(io: std.Io, arena: std.mem.Allocator, from: []const u8) !u64 {
-    std.debug.assert(from.len > 0);
+/// The bytes of every file `copy_folder` copies of `item` in `root`; 0 when it is not there.
+fn folder_bytes(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    root: []const u8,
+    item: []const u8,
+) !u64 {
+    std.debug.assert(root.len > 0);
+
+    const from = try path_in(arena, root, item);
 
     var source = std.Io.Dir.cwd().openDir(io, from, .{
         .iterate = true,
@@ -134,7 +147,7 @@ fn folder_bytes(io: std.Io, arena: std.mem.Allocator, from: []const u8) !u64 {
             return error.TooManyFiles;
         }
 
-        if (built(entry.basename)) {
+        if (project_items.left_behind(item, entry.basename)) {
             if (entry.kind == .directory) {
                 walker.leave(io);
             }
@@ -166,7 +179,7 @@ fn copy_structure(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []
     const cwd = std.Io.Dir.cwd();
 
     for (structure_folders) |name| {
-        try copy_folder(io, arena, try path_in(arena, from, name), try path_in(arena, to, name));
+        try copy_folder(io, arena, from, to, name);
     }
 
     const zon = try path_in(arena, from, structure_file);
@@ -177,19 +190,25 @@ fn copy_structure(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []
     }
 }
 
-/// Every file under `from`, but what a build leaves behind: hidden folders (`.zig-cache`)
-/// and `zig-out`. Nothing when `from` is not there.
-fn copy_folder(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []const u8) !void {
+/// Every file of `item` in `from`, but what stays behind (`project_items.left_behind`).
+/// Nothing when it is not there.
+fn copy_folder(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    from: []const u8,
+    to: []const u8,
+    item: []const u8,
+) !void {
     std.debug.assert(from.len > 0);
     std.debug.assert(!std.mem.eql(u8, from, to));
 
-    var source = std.Io.Dir.cwd().openDir(io, from, .{
+    var source = std.Io.Dir.cwd().openDir(io, try path_in(arena, from, item), .{
         .iterate = true,
     }) catch |err| {
         return if (err == error.FileNotFound) {} else err;
     };
     defer source.close(io);
-    var target = try std.Io.Dir.cwd().createDirPathOpen(io, to, .{});
+    var target = try std.Io.Dir.cwd().createDirPathOpen(io, try path_in(arena, to, item), .{});
     defer target.close(io);
     var walker = try source.walk(arena);
     defer walker.deinit();
@@ -202,7 +221,7 @@ fn copy_folder(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []con
             return error.TooManyFiles;
         }
 
-        if (built(entry.basename)) {
+        if (project_items.left_behind(item, entry.basename)) {
             if (entry.kind == .directory) {
                 walker.leave(io);
             }
@@ -216,12 +235,6 @@ fn copy_folder(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []con
             });
         }
     }
-}
-
-fn built(basename: []const u8) bool {
-    std.debug.assert(basename.len > 0);
-
-    return basename[0] == '.' or std.mem.eql(u8, basename, "zig-out");
 }
 
 /// The database copied whole, in one read, while its server may be writing; with `base`,
@@ -379,6 +392,8 @@ test "a copy carries the structure, the database and the key, and links modules 
         .{ "plugins/lms/.zig-cache/o/junk", "junk" },
         .{ "plugins/lms/zig-out/lms.wasm", "junk" },
         .{ "publr.zon", ".{}" },
+        .{ "tests/buy.spec.ts", "test" },
+        .{ "tests/node_modules/playwright/index.js", "installed" },
         .{ "data/plugins/abc.wasm", "module" },
         .{ "data/plugins/incoming/upload.part", "part" },
         .{ "data/builds/lms.wasm", "built" },
@@ -436,13 +451,14 @@ test "a copy carries the structure, the database and the key, and links modules 
         "apps/www/app.zon",                  "plugins/lms/main.zig",      "publr.zon",
         "data/publr.db",                     "data/plugins/abc.wasm",     "base/apps/www/app.zon",
         "base/publr.zon",                    "base/plugins/lms/main.zig", "base/data/publr.db",
-        "data/media/2026/11/cake-ab12.webp", "data/secret.key",
+        "data/media/2026/11/cake-ab12.webp", "data/secret.key",           "tests/buy.spec.ts",
+        "base/tests/buy.spec.ts",
     };
     const absent = [_][]const u8{
         "plugins/lms/.zig-cache", "plugins/lms/zig-out",                       "data/builds",
         "data/plugins/incoming",  "data/branches",                             "data/environments",
         "data/backups",           "data/agents",                               "data/media/.cache",
-        "data/media/.incoming",   "data/media/2026/11/half-0a0b.webp.writing",
+        "data/media/.incoming",   "data/media/2026/11/half-0a0b.webp.writing", "tests/node_modules",
     };
 
     for (present) |relative| {

@@ -49,6 +49,9 @@ pub const Summary = struct {
     /// Why it is not running although it is enabled: this Publr lacks something it uses, or
     /// its module does not load. Empty when it runs, or is disabled.
     problem: []const u8 = "",
+    /// Its module is not here, enabled or not: `plugin install` brings back one from the
+    /// marketplace, `plugin build` one of the project's own.
+    module_missing: bool = false,
 };
 
 /// A plugin with everything its page shows.
@@ -73,6 +76,8 @@ pub const Detail = struct {
     left_out: []const []const u8 = &.{},
     /// Why it is not running although it is enabled; empty when it runs, or is disabled.
     problem: []const u8 = "",
+    /// Its module is not here, enabled or not (`Summary`).
+    module_missing: bool = false,
     /// What the plugin checks warned of, each `file:line: why`: never a stop.
     warnings: []const []const u8 = &.{},
     /// Why it can't be enabled: each remote it needs (`depends_on`) that does not fit what

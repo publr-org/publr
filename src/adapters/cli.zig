@@ -17,6 +17,9 @@ pub const Error = sdk.Error || error{ UnknownOp, UnknownFlag, MissingValue, Writ
 const runtime_cli = @import("cli/sandboxed_plugins.zig");
 const command_words = @import("cli/words.zig");
 const waiting = @import("cli/wait.zig");
+const meant = @import("cli/meant.zig").meant;
+/// A flag a command takes, as the refusal of an unknown one names it.
+pub const Taken = @import("cli/meant.zig").Taken;
 /// The block an agent reads first when it asks for help (`main.zig` prints it).
 pub const agent_help = @import("cli/agent_help.zig");
 pub const find = @import("cli/find.zig");
@@ -825,10 +828,16 @@ pub const Problem = struct {
         std.debug.assert(problem.len > 0);
     }
 
-    /// A flag the command does not take, with the ones it takes (`takes`, its input's
-    /// fields); `--env` named where it goes, before the command.
-    pub fn unknown_flag(problem: *Problem, flag: []const u8, takes: []const []const u8) void {
-        std.debug.assert(flag.len > 0);
+    /// A flag the command does not take, with the one meant (`cli/meant.zig`) and the ones
+    /// it takes (`takes`, its input's fields); `--env` named where it goes, before the
+    /// command. `args` is the command line, whose given flags are never the one meant.
+    pub fn unknown_flag(
+        problem: *Problem,
+        flag: []const u8,
+        takes: []const Taken,
+        args: []const []const u8,
+    ) void {
+        std.debug.assert(std.mem.startsWith(u8, flag, "--"));
         std.debug.assert(takes.len <= sdk.operation.fields_max);
 
         if (std.mem.eql(u8, flag, "--env")) {
@@ -845,11 +854,20 @@ pub const Problem = struct {
         var list_buffer: [message_len_max]u8 = undefined;
         var list: std.Io.Writer = .fixed(&list_buffer);
 
-        for (takes, 0..) |name, index| {
+        for (takes, 0..) |taken, index| {
             const separator = if (index == 0) "" else ", ";
 
             // Dropped error: a full buffer only cuts the list short; the message stands.
-            list.print("{s}--{s}", .{ separator, name }) catch break;
+            list.print("{s}--{s}", .{ separator, taken.name }) catch break;
+        }
+
+        if (meant(flag[2..], takes, args)) |name| {
+            problem.set("unknown flag \"{s}\"; use \"--{s}\" (this command takes {s})", .{
+                flag,
+                name,
+                list.buffered(),
+            });
+            return;
         }
 
         problem.set("unknown flag \"{s}\"; this command takes {s}", .{ flag, list.buffered() });
@@ -1175,7 +1193,7 @@ pub fn parse_in(
         }
 
         if (!matched and !try gathered(In, arena, &in, &seen, flag[2..], value)) {
-            problem.unknown_flag(flag, comptime input_names(In));
+            problem.unknown_flag(flag, comptime taken_by(In), args);
             return error.UnknownFlag;
         }
     }
@@ -1210,27 +1228,33 @@ pub fn parse_in(
     return in;
 }
 
-/// Whether `--flag` names the field: as written, or with `-` for each `_`
-/// (`--user-has-role` for `user_has_role`).
-/// The names of `In`'s fields: the flags a command with that input takes.
-fn input_names(comptime In: type) []const []const u8 {
+/// The flags a command with that input takes: `In`'s fields.
+fn taken_by(comptime In: type) []const Taken {
     comptime {
-        const fields = std.meta.fieldNames(In);
+        const fields = @typeInfo(In).@"struct";
+        const names = std.meta.fieldNames(In);
+        const types = std.meta.fieldTypes(In);
 
-        std.debug.assert(fields.len <= sdk.operation.fields_max);
+        std.debug.assert(names.len <= sdk.operation.fields_max);
 
-        var names: [fields.len][]const u8 = undefined;
+        var takes: [names.len]Taken = undefined;
 
-        for (fields, 0..) |name, index| {
-            names[index] = name;
+        for (names, types, fields.field_attrs, 0..) |name, FieldType, field_attrs, index| {
+            takes[index] = .{
+                .name = name,
+                .names_one = FieldType == []const u8 and
+                    field_attrs.defaultValue(FieldType) == null,
+            };
         }
 
-        const done = names;
+        const done = takes;
 
         return &done;
     }
 }
 
+/// Whether `--flag` names the field: as written, or with `-` for each `_`
+/// (`--user-has-role` for `user_has_role`).
 fn flag_names(flag: []const u8, field: []const u8) bool {
     std.debug.assert(field.len > 0);
 
@@ -1572,12 +1596,37 @@ test "parse_in fills fields from flags and applies defaults" {
     try std.testing.expectError(error.UnknownFlag, parse_in(In, arena, &nope, &problem, .{}));
     try std.testing.expectEqualStrings("unknown flag \"--nope\"; this command takes " ++
         "--name, --times, --tags, --loud", problem.text());
+
+    // A flag close to one it takes is told which, and nothing runs.
+    const near = [_][]const u8{ "--name", "zig", "--tag", "a" };
+    try std.testing.expectError(error.UnknownFlag, parse_in(In, arena, &near, &problem, .{}));
+    try std.testing.expectEqualStrings("unknown flag \"--tag\"; use \"--tags\" (this command " ++
+        "takes --name, --times, --tags, --loud)", problem.text());
     const missing_value = parse_in(In, arena, &.{"--name"}, &problem, .{});
     const bad_int = parse_in(In, arena, &.{ "--times", "x" }, &problem, .{});
     try std.testing.expectError(error.MissingValue, missing_value);
     try std.testing.expectError(error.Invalid, bad_int);
     const invalid = "invalid value \"x\" for --times (expected integer)";
     try std.testing.expectEqualStrings(invalid, problem.text());
+}
+
+test "an unknown flag of a real command names the one meant" {
+    const content_type = @import("../operations/content_type.zig");
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var problem: Problem = .{};
+    const args = [_][]const u8{ "--name", "post" };
+    const get = parse_in(content_type.Get.In, arena, &args, &problem, .{});
+
+    try std.testing.expectError(error.UnknownFlag, get);
+    try std.testing.expectEqualStrings("unknown flag \"--name\"; use \"--type\" (this command " ++
+        "takes --type)", problem.text());
+
+    const add = parse_in(content_type.AddField.In, arena, &args, &problem, .{});
+
+    try std.testing.expectError(error.UnknownFlag, add);
+    try std.testing.expect(std.mem.indexOf(u8, problem.text(), "; use \"--type\" (") != null);
 }
 
 test "parse_in says where a JSON value does not fit, and why" {
@@ -1899,5 +1948,6 @@ test {
     _ = agent_help;
     _ = find;
     _ = command_words;
+    _ = @import("cli/meant.zig");
     _ = @import("../publr/hint.zig");
 }

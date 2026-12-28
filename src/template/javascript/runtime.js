@@ -81,9 +81,13 @@ globalThis.__publr = (() => {
   const tx = (context, id, values) => host("build.t", [context, id, "", 0, false, words(values)]);
   const tn = (one, other, count, values) =>
     host("build.t", ["", one, other, Number(count), true, words(values)]);
+  const publr = Object.freeze({ build: api("build"), request: api("request"), t, tn, tx });
+  // A helper module is no function of the template's, so it finds `Publr` as a global: the
+  // reads of whichever template is being drawn.
+  Object.defineProperty(globalThis, "Publr", { value: publr });
   return Object.freeze({ element, text, component, interactive, isNode: value => nodes.has(value),
     texted, textOf: value => texts.get(value), amountOf: value => amounts.get(value),
-    api: Object.freeze({ build: api("build"), request: api("request"), t, tn, tx }) });
+    api: publr });
 })();
 // "Now" is the clock the page is drawn by: the build's for a page built ahead, the
 // request's for one drawn per request.

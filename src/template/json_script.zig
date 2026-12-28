@@ -16,6 +16,7 @@ const Error = compile.Error;
 pub const directive = "set:json";
 const attribute = " " ++ directive ++ "=";
 const closing = "</script>";
+pub const content_refused = "<script set:json> takes no content of its own";
 
 /// Takes the `<script>` element `rest` starts with when it sets its content with
 /// `set:json`: the tag without that attribute, the value, the closing tag. False, taking
@@ -72,7 +73,7 @@ fn content_end(compiler: *Compiler, rest: []const u8, from: u32) Error!u32 {
     };
 
     if (std.mem.trim(u8, rest[from..close_at], " \t\r\n").len > 0) {
-        return compiler.fail("<script set:json> takes no content of its own", .{});
+        return compiler.fail(content_refused, .{});
     }
 
     return @intCast(close_at + closing.len);

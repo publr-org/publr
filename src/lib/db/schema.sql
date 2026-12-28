@@ -1829,6 +1829,12 @@ CREATE TABLE IF NOT EXISTS merge_states (
     state TEXT NOT NULL
 ) STRICT;
 
+-- The state the last merge written here left each unit in; forgotten when it is taken back.
+CREATE TABLE IF NOT EXISTS merge_held (
+    unit TEXT PRIMARY KEY,
+    hash TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS merge_resolutions (
     branch TEXT NOT NULL,
     unit   TEXT NOT NULL,

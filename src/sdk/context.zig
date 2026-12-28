@@ -285,6 +285,9 @@ pub const Ctx = struct {
     /// The account the local operator stands for (`--as-admin`, the oldest administrator):
     /// what they write is theirs. Empty otherwise.
     operator: []const u8 = "",
+    /// What a plugin's code declares is being applied (`plugin/types.zig`): the one caller that
+    /// changes a declared type or taxonomy.
+    declaring: bool = false,
     /// Reads made to render a page for a visitor: live records only and never a write,
     /// whoever the caller is, so a signed-in visitor never sees a draft on the site.
     delivery: bool = false,

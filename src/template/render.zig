@@ -18,7 +18,7 @@ const Template = ast.Template;
 pub const Error = error{NestingTooDeep};
 
 /// What `set:html` or `set:markdown` prints, made safe and put under the base path (its
-/// media addresses under `media`, when a plugin gave one): the Markdown converted first,
+/// media addresses under `media`): the Markdown converted first,
 /// then the same sanitizer for both.
 pub fn printed_markup(
     arena: std.mem.Allocator,
@@ -36,18 +36,17 @@ pub fn printed_markup(
 }
 
 /// Where the context's media addresses start (`media_base` in the apps' context), asked
-/// only when `text` holds one; empty for the site's own, and for a context that has no such
-/// idea.
+/// only when `text` holds one; its base path for a context that has no such idea.
 pub fn media_of(ctx: anytype, text: []const u8) ![]const u8 {
     const Context = @typeInfo(@TypeOf(ctx)).pointer.child;
 
-    if (!@hasDecl(Context, "media_base") or std.mem.indexOf(u8, text, "/media/") == null) {
+    if (std.mem.indexOf(u8, text, "/media/") == null) {
         return "";
     }
 
-    const media = try ctx.media_base();
+    const media = if (@hasDecl(Context, "media_base")) try ctx.media_base() else ctx.url_base();
 
-    std.debug.assert(media.len == 0 or media[0] != '/');
+    std.debug.assert(media.len == 0 or media[media.len - 1] != '/');
 
     return media;
 }
@@ -288,11 +287,7 @@ pub fn Renderer(comptime Ctx: type) type {
                 ),
                 .asset => |path| try frame.ctx.asset_url(writer, path),
                 .url_base => try writer.writeAll(frame.ctx.url_base()),
-                .media_base => {
-                    const media = try media_of(frame.ctx, "/media/");
-
-                    try writer.writeAll(if (media.len > 0) media else frame.ctx.url_base());
-                },
+                .media_base => try writer.writeAll(try media_of(frame.ctx, "/media/")),
                 .classes => |text| if (@hasDecl(Ctx, "write_classes")) {
                     try frame.ctx.write_classes(writer, text);
                 } else {

@@ -1,0 +1,70 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: api.zig
+msgid "Whether a field keeps a value per language"
+msgstr ""
+
+#: api.zig
+msgid "Whether a field keeps a value per language."
+msgstr ""
+
+#: api.zig
+msgid "Same in both"
+msgstr ""
+
+#: api.zig
+msgid "One value whatever the language."
+msgstr ""
+
+#: api.zig
+msgid "Same in both\nOne value whatever the language."
+msgstr ""
+
+#: api.zig
+msgid "In each"
+msgstr ""
+
+#: api.zig
+msgid "A value per language; one left empty shows the main one's."
+msgstr ""
+
+#: api.zig
+msgid "In each\nA value per language; one left empty shows the main one's."
+msgstr ""
+
+#: main.zig
+msgid "English"
+msgstr ""
+
+#: main.zig
+msgid "Polski"
+msgstr ""
+
+#: main.zig
+msgid "A site in English and Polish, each language under its own address"
+msgstr ""
+
+#: main.zig
+msgid "A site in English and Polish, each language under its own address."
+msgstr ""
+
+#: main.zig
+msgid "The plugin the visitor's language choice is tested with. Its list says nothing about\n`detect_language`, as a plugin made before core read it."
+msgstr ""
+
+#: main.zig
+msgid "Lists the site's languages"
+msgstr ""
+
+#: main.zig
+msgid "Pages in each language, under its own address"
+msgstr ""
+
+#: main.zig
+msgid "Pages in each language, under its own address."
+msgstr ""
+

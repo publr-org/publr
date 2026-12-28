@@ -31,6 +31,8 @@ export type MergeApproveProps = {
   first_resolve_href: string;
   /** Where the verdict posts (`status`: `approved` or `needs_changes`). */
   mark_action: string;
+  /** Each plugin that merging leaves without its module, and what brings it back. */
+  warnings: Array<{ code: string; text: string }>;
   /** The verdict while the branch is still as it was then; empty for none, or a newer branch. */
   status: string;
   /** The verdict standing (`status`): `you` or empty, when, and what was written. */
@@ -150,6 +152,7 @@ export function MergeApprove(props: MergeApproveProps) {
         unresolved={props.unresolved}
         first_resolve_href={props.first_resolve_href}
         mark_action={props.mark_action}
+        warnings={props.warnings}
         status={props.status}
         standing_who={props.standing_who}
         standing_when={props.standing_when}

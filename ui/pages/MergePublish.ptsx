@@ -1,6 +1,7 @@
 import { Publr } from "publr-jsx";
 import { AroundPage } from "../layouts/AroundPage.ptsx";
 import { Button } from "@publr/ui/Button.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
 import { Heading } from "@publr/ui/Heading.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
@@ -15,11 +16,13 @@ export type MergePublishProps = {
   action: string;
   /** Back to the review, in the branch. */
   back_href: string;
+  /** Each plugin that merging leaves without its module, and what brings it back. */
+  warnings: Array<{ code: string; text: string }>;
 };
 
 /** Publishing what an agent did, or discarding it, asked once more in the copy it merges
  * into: the review was in the branch; what changes this copy is done here. */
-export function MergePublish({ title, into_label, discard, action, back_href }: MergePublishProps) {
+export function MergePublish({ title, into_label, discard, action, back_href, warnings }: MergePublishProps) {
   return (
     <AroundPage title={title}>
       <div class="flex min-h-screen items-center justify-center" data-part="merge-publish">
@@ -37,6 +40,9 @@ export function MergePublish({ title, into_label, discard, action, back_href }: 
               ? Publr.t("The session and everything in it are deleted. Nothing on {environment} changes.", { environment: into_label })
               : Publr.t("Every change you reviewed goes live on {environment} as one change. The session is closed.", { environment: into_label })}
           </Text>
+          {warnings.length > 0 && (
+            <Callout tone="warning" title={Publr.t("A plugin would not run")} items={warnings} />
+          )}
           <div class="flex justify-end gap-2">
             <Button href={back_href} hierarchy="secondary">{Publr.t("Back to the review")}</Button>
             {discard ? (

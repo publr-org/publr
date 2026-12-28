@@ -15,7 +15,7 @@ tags. Signed-in callers only, except `media file` and `media view`. Back to the 
 | Command | What |
 |---|---|
 | `media upload --upload <token> --filename <name> [--folder <id>] [--type <handle>]` | Add the file `POST /media/upload` streamed in under `token` (its `?type=` names the type): the bytes are checked against the extension (an SVG is cleaned of scripts) and the type's families, kept under `YYYY/MM/<stem>-<random>.<ext>` and added as a record of the type, `media` unless `--type` names another. A file of a Private type other than the library is private. Up to 32 MiB |
-| `media add --file <path> [--filename <name>] [--folder <id>] [--type <handle>]` | The local operator's (`--as-admin`): add a file on this machine, checked and kept as an upload is |
+| `media add --file <path> [--filename <name>] [--folder <id>] [--type <handle>]` | Add a file on your computer: the `publr` command reads it and sends its bytes, to the site here or to one elsewhere (`--site <address>`), checked and kept as an upload is, for whoever may upload. A site's Publr run by itself reads the path only for its operator (`--as-admin`) |
 | `media import --url <address> [--filename <name>] [--folder <id>]` | Download a file from a public address on the web (never this machine or its network) and add it as an upload is; named after the address's last part unless `--filename` says |
 | `media list [--type <handle>] [--folder <id>\|unsorted\|unreviewed] [--tags <id> ...] [--search <text>] [--year <y> [--month <m>]] [--kind image\|video\|audio\|pdf\|other] [--size small\|medium\|large] [--visibility public\|private] [--limit <n>] [--offset <n>]` | The files a filter keeps, newest first, with the folder tree and each folder's count under the rest of the filter, each tag's count with it added, the upload months, and what All files, Unsorted and Unreviewed hold. One media type's files: the library's unless `--type` names another, whose list has no folders or tags |
 | `media sync [--check true]` | Take in the files put into the media folder by hand: each becomes a record marked unreviewed, kept where it lies when its path can be a key (lowercase letters, digits, `.-_`, up to four parts), else moved under a dated key; its directories name its folder (`Photos/Trips/a.jpg` goes in Photos › Trips, made when missing; a top directory of four digits names none). Unknown types, empty files and bytes that are not what the extension says are skipped with the reason; files whose bytes are gone are marked missing. `--check` only reports. A server only |
@@ -39,7 +39,7 @@ Folders and tags themselves are terms: `term create --taxonomy media_folders
 --id <id> --document '{"name":"…"}'` and `term publish` to rename, `--parent` to move.
 
 ```
-$ publr --as-admin media add --file harbour.jpg
+$ publr media add --file harbour.jpg
 { "id": "0190…", "title": "harbour", "key": "2026/10/harbour-a1b2c3.jpg", … }
 $ publr --as ada@example.com media list --folder unsorted --limit 2
 { "items": [ … ], "total": 1, "all": 3, "unsorted": 1, "folders": [ … ], "tags": [ … ], "periods": [ … ] }

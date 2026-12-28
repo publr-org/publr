@@ -81,6 +81,10 @@ const pages_message = " Its pages, the home page included, are records of `pages
     "content type or a settings set for a page. Settings (`publr settings define`) are for " ++
     "what is not a page: the site's name, contact details, the footer.";
 
+const move_message = " Its markup goes in templates and components; its words and pictures in " ++
+    "fields the person edits, never a page's HTML pasted into a record (`publr find \"copy a " ++
+    "static site\"` says how).";
+
 const after_message = " For each feature, run `publr find \"<what it needs>\"` first and " ++
     "build it the way the answer says. When it works, show the person the site.";
 
@@ -134,11 +138,11 @@ pub const all = [_]Preset{
             "app, `www`, answering at `/`." ++ pages_message ++ " Move the " ++
             "person's site here: its pages, posts, pictures and look. What they said: " ++
             ask_mark ++ ". Ask for the old site's address or an export if you do not have " ++
-            "it." ++ after_message,
+            "it." ++ move_message ++ after_message,
         .message_unasked = "This Publr project was just set up to take over an existing " ++
             "site: one app, `www`, answering at `/`." ++ pages_message ++ " Ask " ++
             "the person for the old site's address or an export, then move its pages, " ++
-            "posts, pictures and look here." ++ after_message,
+            "posts, pictures and look here." ++ move_message ++ after_message,
         .questions = &.{
             .{
                 .name = "address",

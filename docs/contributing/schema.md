@@ -832,6 +832,18 @@ empty hash is a unit that is not there.
 | `hash` | text | The state's hash; primary key |
 | `state` | text | The unit's state as merge reads it |
 
+## `merge_held`
+
+The state the last merge written in this copy left each unit in: a copy still holding it has
+changed nothing since, so a merge between the two sees one side's change. Written by a merge and
+a promotion; a rollback or a revert forgets the units it takes back, and a pull that is all in
+forgets every one, as the copy's base is new.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `unit` | text | The unit (`record:<id>`, `app:<name>`); primary key |
+| `hash` | text | The state's hash, as in `merge_states` |
+
 ## `merge_resolutions`
 
 How a person settled a merge's conflicts, kept in the copy merged into until the merge is

@@ -115,6 +115,16 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     try fill_header(review, &props, found, pair.from);
     try fill_standing(review, &props, pair.from.created_at_ms);
     try fill_tests(review, &props);
+
+    const Notice = std.meta.Elem(@FieldType(Approve.Props, "warnings"));
+
+    props.warnings = merge.notices_of(
+        Notice,
+        session.ctx(),
+        "",
+        found.into,
+        found.changes,
+    ) catch |err| return session.fail(err, sessions_page);
     try session.screen(.ok, Approve, props, .{});
 }
 

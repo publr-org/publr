@@ -170,10 +170,12 @@ pub const Save = struct {
     pub const name = "record.save";
     pub const description = "Write a record's fields: straight in for drafts, parked when live";
     pub const find_words = "edit a record, update a record, change a record, change its fields, " ++
-        "set a value, record update";
+        "change a text on a record, set a value";
     pub const details =
         \\Writes the fields the document gives over the copy it changes; a field left out
-        \\keeps its value. Validates the whole, keeps the slug unless the document sets one,
+        \\keeps its value, inside a group too (`{"hero":{"title":"Hi"}}` keeps the rest of
+        \\`hero`, its translations as well). A list is given whole; null empties a field.
+        \\Validates the whole, keeps the slug unless the document sets one,
         \\bumps `version`. Pass the `version` you last read as `expected_version` and the
         \\save is refused (`conflict`) if someone saved in between. On a live record (or one
         \\that already has pending edits) the fields are parked in the pending copy and the

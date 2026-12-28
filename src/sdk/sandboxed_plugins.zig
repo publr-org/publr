@@ -121,6 +121,8 @@ pub const Staged = struct {
     manifest: []const u8,
     /// The plugin's source the module carries, JSON (`publr.source`); empty for none.
     source: []const u8 = "",
+    /// No file held the module before this: a plugin whose module was missing has it back.
+    fresh: bool = false,
     /// It carries a PO file (`publr.translations`): only a translation plugin may.
     translated: bool = false,
     /// Why the sandbox will not load the module, such as an import it does not give; empty

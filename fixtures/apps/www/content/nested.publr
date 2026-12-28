@@ -3,6 +3,7 @@ import Base from '../layouts/base.publr';
 import Outer from '../dynamic/outer.dynamic.publr';
 ---
 <Base title="Nested islands · Publr">
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/serif.woff2" crossorigin />
   <section class="mx-auto max-w-prose px-6 pt-16 pb-16">
     <p class="mb-3 text-xs font-semibold tracking-[0.18em] uppercase text-accent">A stress test</p>
     <h1 class="font-serif text-4xl font-semibold tracking-tight">Islands all the way down.</h1>

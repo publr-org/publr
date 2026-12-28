@@ -4,11 +4,14 @@
 //! deploys as it is; `serve` answers them from `public/` itself.
 const std = @import("std");
 const http = @import("../../lib/http.zig");
+const report = @import("../../lib/report.zig");
 const apps_adapter = @import("../apps.zig");
 const state = @import("state.zig");
 const media = @import("media.zig");
 const pages = @import("pages.zig");
 const artifacts = @import("artifacts.zig");
+const assets = @import("assets.zig");
+const kept_fonts = @import("kept_fonts.zig");
 const page_types = @import("../../template/page_types.zig");
 
 const Request = http.Request;
@@ -50,8 +53,19 @@ pub fn sync(app: *const state.App) !Summary {
     };
     defer source.close(app.io);
 
-    return copy_files(arena, app.io, source, target, written);
+    try copy_kept(app, arena, public_dir);
+
+    return copy_files(arena, app.io, source, target, written, .{
+        .app = app.spec.name,
+        .reason = app.options.diagnostic,
+    });
 }
+
+/// Whose files are copied, and where to say why one is refused.
+const CopyOptions = struct {
+    app: []const u8 = "",
+    reason: ?*report.Reason = null,
+};
 
 /// The files the app's pages of another type than HTML are written as: `feed.xml` for
 /// `content/feed.xml.publr`. A public file there would hide the page.
@@ -79,6 +93,7 @@ fn copy_files(
     source: std.Io.Dir,
     target: std.Io.Dir,
     written: []const []const u8,
+    options: CopyOptions,
 ) !Summary {
     std.debug.assert(source.handle != target.handle);
     std.debug.assert(entries_max > 0);
@@ -101,6 +116,11 @@ fn copy_files(
         }
 
         if (reserved(entry.path) or contains(written, entry.path)) {
+            if (options.reason) |reason| {
+                reason.set("[{s}] public/{s}: the build writes this file itself. Remove " ++
+                    "yours, or give it another name", .{ options.app, entry.path });
+            }
+
             return error.ReservedPublicFile;
         }
 
@@ -202,6 +222,70 @@ pub fn serve(
     }
 
     return serve_from(app, root, inside, request, response, ctx);
+}
+
+/// Answers an address that carries a font's hash (`kept_fonts.zig`): while the font is what the
+/// address says, kept a year. A page built before the font changed still finds it: the font as
+/// it is now, kept by nobody.
+pub fn serve_kept(
+    app: *const state.App,
+    inside: []const u8,
+    request: *Request,
+    response: *Response,
+    ctx: *HttpContext,
+) !void {
+    std.debug.assert(std.mem.startsWith(u8, inside, kept_fonts.prefix));
+
+    const font = kept_fonts.asked(inside);
+
+    if (font == null or (request.method() != .get and request.method() != .head)) {
+        return response.text(.not_found, "Not Found");
+    }
+
+    const root = try app.public_dir(ctx.arena);
+    const path = try std.fmt.allocPrint(ctx.arena, "/{s}", .{font.?.path});
+    const bytes_max = ctx.options.response_bytes_max;
+
+    switch (try http.static.serve_file(root, path, response, ctx.arena, bytes_max)) {
+        .served => {},
+        .not_found => return response.text(.not_found, "Not Found"),
+        .too_large => return response.text(.internal_server_error, "file exceeds response cap"),
+    }
+
+    const hash = kept_fonts.hash_of(response.body);
+
+    if (std.mem.eql(u8, &hash, &font.?.hash)) {
+        try apps_adapter.serve(response, app, .memory, .{
+            .max_age = assets.immutable_max_age,
+        });
+    } else {
+        try apps_adapter.serve(response, app, .render, .{});
+    }
+
+    try response.set_header("X-Publr-Served", "file");
+}
+
+/// The app's fonts written where its built pages name them, for a folder that is deployed as
+/// it is.
+fn copy_kept(app: *const state.App, arena: std.mem.Allocator, public_dir: []const u8) !void {
+    std.debug.assert(app.output != null);
+
+    for (app.fonts) |font| {
+        const from = try std.fs.path.join(arena, &.{ public_dir, font.path });
+        const to = try std.fmt.allocPrint(arena, "{s}{s}/{s}", .{
+            kept_fonts.prefix[1..],
+            &font.hash,
+            font.path,
+        });
+
+        std.Io.Dir.cwd().copyFile(from, app.output.?, to, app.io, .{
+            .make_path = true,
+        }) catch |err| switch (err) {
+            // Gone since the app was loaded: its plain address is gone too.
+            error.FileNotFound => {},
+            else => return err,
+        };
+    }
 }
 
 /// A public file is kept as long as a built page, and revalidated by its `ETag` after.
@@ -372,7 +456,7 @@ test "public files copy to the build's root, and only what left public/ is remov
         .data = "<p>page</p>",
     });
 
-    const first = try copy_files(arena, io, source.dir, target.dir, &.{});
+    const first = try copy_files(arena, io, source.dir, target.dir, &.{}, .{});
     try std.testing.expectEqual(@as(u32, 2), first.files);
     const robots = try target.dir.readFileAlloc(io, "robots.txt", arena, .limited(100));
     try std.testing.expectEqualStrings("User-agent: *", robots);
@@ -383,7 +467,7 @@ test "public files copy to the build's root, and only what left public/ is remov
         .data = "replacement",
     });
     try source.dir.deleteFile(io, "robots.txt");
-    _ = try copy_files(arena, io, source.dir, target.dir, &.{});
+    _ = try copy_files(arena, io, source.dir, target.dir, &.{}, .{});
     const logo = try target.dir.readFileAlloc(io, "images/logo.svg", arena, .limited(100));
     try std.testing.expectEqualStrings("replacement", logo);
     try std.testing.expectError(error.FileNotFound, target.dir.access(io, "robots.txt", .{}));
@@ -397,16 +481,21 @@ test "public files copy to the build's root, and only what left public/ is remov
         .sub_path = "feed.xml",
         .data = "<rss>public</rss>",
     });
-    _ = try copy_files(arena, io, source.dir, target.dir, &.{});
-    const refused = copy_files(arena, io, source.dir, target.dir, written);
+    _ = try copy_files(arena, io, source.dir, target.dir, &.{}, .{});
+    var reason: report.Reason = .{};
+    const refused = copy_files(arena, io, source.dir, target.dir, written, .{
+        .app = "www",
+        .reason = &reason,
+    });
     try std.testing.expectError(error.ReservedPublicFile, refused);
+    try std.testing.expect(std.mem.startsWith(u8, reason.text(), "[www] public/feed.xml: "));
 
     try source.dir.deleteFile(io, "feed.xml");
     try target.dir.writeFile(io, .{
         .sub_path = "feed.xml",
         .data = "<rss>built</rss>",
     });
-    _ = try copy_files(arena, io, source.dir, target.dir, written);
+    _ = try copy_files(arena, io, source.dir, target.dir, written, .{});
     const feed = try target.dir.readFileAlloc(io, "feed.xml", arena, .limited(100));
     try std.testing.expectEqualStrings("<rss>built</rss>", feed);
 }

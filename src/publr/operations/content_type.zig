@@ -169,6 +169,8 @@ pub const Update = struct {
         \\value fits, otherwise the update is refused as `conflict`; shape changes
         \\(reference/image/group/repeater to something else) are never conversions,
         \\remove and re-add instead. Toggling `searchable` re-indexes the field.
+        \\On a type a plugin declares, only fields of your own, the field group and the
+        \\taxonomies change: a change to anything the plugin declared is refused by name.
     ;
     pub const kind: operation.Kind = .write;
     pub const In = struct {

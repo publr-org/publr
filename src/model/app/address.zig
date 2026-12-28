@@ -333,13 +333,14 @@ test "a root path is written under the base, once" {
 }
 
 /// What a root path in a URL attribute is written under: a media library address
-/// (`/media/…`) under `media` when a plugin gave one (`sdk/media_base.zig`), any other
-/// root path under `base` when it lacks it; empty for anything else.
+/// (`/media/…`) under `media`, where the site's media is served: never under a language's
+/// address, which `base` may end with (`/en`). Any other root path under `base` when it
+/// lacks it; empty for anything else.
 pub fn prefix_of(base: []const u8, media: []const u8, value: []const u8) []const u8 {
     std.debug.assert(base.len == 0 or base[0] == '/');
-    std.debug.assert(media.len == 0 or media[0] != '/');
+    std.debug.assert(media.len == 0 or media[media.len - 1] != '/');
 
-    if (media.len > 0 and std.mem.startsWith(u8, value, media_prefix)) {
+    if (std.mem.startsWith(u8, value, media_prefix)) {
         return media;
     }
 
@@ -351,7 +352,7 @@ const media_prefix = "/media/";
 /// Markup that arrives as text (a record's rich text, a design override, already sanitized)
 /// with each root path in an address attribute under `base`, as a template's own are: the
 /// block editor writes `/media/…` and `/about`, which a project served under a path needs
-/// carried; a media address goes under `media` when a plugin gave one (`prefix_of`).
+/// carried; a media address goes under `media` (`prefix_of`).
 /// Attributes are read as the sanitizer writes them, `name="value"`.
 pub fn markup_under(
     arena: std.mem.Allocator,
@@ -413,7 +414,7 @@ test "markup from a record carries the base on its root paths, once" {
     const base = "/demo/site";
     const markup = "<a href=\"/about\" class=\"x\"><img src=\"/media/a.jpg\" alt=\"/x\"></a>" ++
         "<a href=\"/demo/site/work\">w</a><a href=\"https://e.com/\">e</a>";
-    const under = try markup_under(arena, base, "", markup);
+    const under = try markup_under(arena, base, base, markup);
 
     try std.testing.expectEqualStrings("<a href=\"/demo/site/about\" class=\"x\">" ++
         "<img src=\"/demo/site/media/a.jpg\" alt=\"/x\"></a>" ++
@@ -432,6 +433,8 @@ test "markup from a record carries the base on its root paths, once" {
     ));
     try std.testing.expectEqualStrings(cdn, prefix_of("", cdn, "/media/a.jpg?w=40"));
     try std.testing.expectEqualStrings("", prefix_of("", cdn, "/mediaeval"));
+    try std.testing.expectEqualStrings("", prefix_of("/en", "", "/media/a.jpg"));
+    try std.testing.expectEqualStrings("/en", prefix_of("/en", "", "/mediaeval"));
     try std.testing.expectEqualStrings("", prefix_of("", "", "/media/a.jpg"));
 }
 
@@ -595,7 +598,7 @@ test "every candidate of a srcset carries the base" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const markup = "<img srcset=\"/media/a.jpg 1x, /media/b.jpg 2x, https://e.com/c.jpg 3x\">";
-    const under = try markup_under(arena, "/branches/menu", "", markup);
+    const under = try markup_under(arena, "/branches/menu", "/branches/menu", markup);
 
     try std.testing.expectEqualStrings("<img srcset=\"/branches/menu/media/a.jpg 1x, " ++
         "/branches/menu/media/b.jpg 2x, https://e.com/c.jpg 3x\">", under);

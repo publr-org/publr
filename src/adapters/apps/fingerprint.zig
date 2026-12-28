@@ -1,5 +1,6 @@
 const std = @import("std");
 const spec_module = @import("spec.zig");
+const kept_fonts = @import("kept_fonts.zig");
 
 const Spec = spec_module.Spec;
 const File = spec_module.File;
@@ -32,12 +33,14 @@ pub fn stamp(spec: *const Spec, css: []const u8) [version_len]u8 {
     return out;
 }
 
-/// Every template's path and text, the fingerprint, the app's address and core's own source
+/// Every template's path and text, the fingerprint, the app's address, the fonts whose hashes
+/// its pages hold and core's own source
 /// (`engine_stamp`: a Publr that renders differently builds every page again), as one stamp.
 pub fn build_stamp(
     spec: *const Spec,
     version: *const [version_len]u8,
     url: []const u8,
+    fonts: []const kept_fonts.Font,
 ) [version_len]u8 {
     std.debug.assert(url.len > 0);
     std.debug.assert(spec.name.len > 0);
@@ -64,6 +67,12 @@ pub fn build_stamp(
 
     hash.update(version);
     hash.update(url);
+
+    for (fonts) |font| {
+        hash.update(font.path);
+        hash.update(&font.hash);
+    }
+
     hash.update(spec_module.engine_stamp);
     _ = std.fmt.bufPrint(&out, "{x:0>16}", .{hash.final()}) catch unreachable;
 
@@ -102,6 +111,7 @@ pub fn rewrite(
     return rewritten;
 }
 
+/// One pass over the text: at every `"./` and `'./`, the sibling it names, if it names one.
 fn fingerprint_imports(
     gpa: std.mem.Allocator,
     files: []const File,
@@ -115,34 +125,58 @@ fn fingerprint_imports(
         return gpa.dupe(u8, embedded.data);
     }
 
-    var arena_state = std.heap.ArenaAllocator.init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var data: []const u8 = embedded.data;
+    const data = embedded.data;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+
+    var copied: usize = 0;
+    var from: usize = 0;
+    var last: []const u8 = "";
+
+    while (std.mem.indexOfPos(u8, data, from, "./")) |dot| {
+        from = dot + 2;
+
+        if (dot == 0 or (data[dot - 1] != '"' and data[dot - 1] != '\'')) {
+            continue;
+        }
+
+        const path = sibling_at(files, data[from..], data[dot - 1]) orelse continue;
+
+        // The quote that ended this name before does not open it again.
+        if (dot - 1 == copied and std.mem.eql(u8, path, last)) {
+            continue;
+        }
+
+        from += path.len;
+        try out.appendSlice(gpa, data[copied..from]);
+        try out.appendSlice(gpa, "?v=");
+        try out.appendSlice(gpa, version);
+        copied = from;
+        last = path;
+    }
+
+    try out.appendSlice(gpa, data[copied..]);
+
+    return out.toOwnedSlice(gpa);
+}
+
+/// The JS file whose whole path `text` starts with, up to the closing quote.
+fn sibling_at(files: []const File, text: []const u8, quote: u8) ?[]const u8 {
+    std.debug.assert(quote == '"' or quote == '\'');
 
     for (files) |sibling| {
         if (!std.mem.endsWith(u8, sibling.path, ".js")) {
             continue;
         }
 
-        for ([_]u8{ '"', '\'' }) |quote| {
-            const bare = try std.fmt.allocPrint(arena, "{c}./{s}{c}", .{
-                quote,
-                sibling.path,
-                quote,
-            });
-            const stamped = try std.fmt.allocPrint(arena, "{c}./{s}?v={s}{c}", .{
-                quote,
-                sibling.path,
-                version,
-                quote,
-            });
+        const len = sibling.path.len;
 
-            data = try std.mem.replaceOwned(u8, arena, data, bare, stamped);
+        if (text.len > len and text[len] == quote and std.mem.startsWith(u8, text, sibling.path)) {
+            return sibling.path;
         }
     }
 
-    return gpa.dupe(u8, data);
+    return null;
 }
 
 pub fn free(gpa: std.mem.Allocator, assets: []const Asset) void {
@@ -253,18 +287,26 @@ const test_spec: Spec = .{
     .middleware = null,
 };
 
-test "the fingerprint follows the stylesheet; the build stamp the fingerprint and the address" {
+test "the build stamp follows the fingerprint, the address and the fonts" {
     const one = stamp(&test_spec, "a{}");
     const two = stamp(&test_spec, "b{}");
 
     try std.testing.expect(!std.mem.eql(u8, &one, &two));
     try std.testing.expectEqualStrings(&one, &stamp(&test_spec, "a{}"));
 
-    const same = build_stamp(&test_spec, &one, "http://a");
+    const same = build_stamp(&test_spec, &one, "http://a", &.{});
+    const again = build_stamp(&test_spec, &one, "http://a", &.{});
+    const styled = build_stamp(&test_spec, &two, "http://a", &.{});
+    const moved = build_stamp(&test_spec, &one, "http://b", &.{});
+    const lettered = build_stamp(&test_spec, &one, "http://a", &.{.{
+        .path = "serif.woff2",
+        .hash = kept_fonts.hash_of("one"),
+    }});
 
-    try std.testing.expectEqualStrings(&same, &build_stamp(&test_spec, &one, "http://a"));
-    try std.testing.expect(!std.mem.eql(u8, &same, &build_stamp(&test_spec, &two, "http://a")));
-    try std.testing.expect(!std.mem.eql(u8, &same, &build_stamp(&test_spec, &one, "http://b")));
+    try std.testing.expectEqualStrings(&same, &again);
+    try std.testing.expect(!std.mem.eql(u8, &same, &styled));
+    try std.testing.expect(!std.mem.eql(u8, &same, &moved));
+    try std.testing.expect(!std.mem.eql(u8, &same, &lettered));
 }
 
 test "relative imports between scripts carry the fingerprint; other files are untouched" {
@@ -280,6 +322,85 @@ test "relative imports between scripts carry the fingerprint; other files are un
 
     try std.testing.expectEqual(@as(usize, 1), imports.len);
     try std.testing.expectEqualStrings("b.js", imports[0]);
+}
+
+test "every way a script names its siblings is rewritten, and nothing beside it" {
+    const version: [version_len]u8 = "0123456789abcdef".*;
+    const cases = [_]struct {
+        path: []const u8,
+        data: []const u8,
+        expected: []const u8,
+    }{
+        // Several imports, both quotes, one of them twice; it is imported back below.
+        .{
+            .path = "href.js",
+            .data = "import { a } from \"./ref.js\";\nimport './base.js';\n" ++
+                "const again = () => import(\"./ref.js\");\n",
+            .expected = "import { a } from \"./ref.js?v=0123456789abcdef\";\n" ++
+                "import './base.js?v=0123456789abcdef';\n" ++
+                "const again = () => import(\"./ref.js?v=0123456789abcdef\");\n",
+        },
+        // Names that end or start as another's; a file importing itself.
+        .{
+            .path = "ref.js",
+            .data = "import './href.js';import './ref.js';import \"./database.js\";" ++
+                "import './nested/ref.js';import './ref.json';",
+            .expected = "import './href.js?v=0123456789abcdef';" ++
+                "import './ref.js?v=0123456789abcdef';" ++
+                "import \"./database.js?v=0123456789abcdef\";" ++
+                "import './nested/ref.js?v=0123456789abcdef';import './ref.json';",
+        },
+        // A quoted name counts wherever it stands; anything else in a text or comment does not.
+        .{
+            .path = "base.js",
+            .data = "const text = './ref.js'; // see ./ref.js, \"ref.js\" and \"../ref.js\"\n" ++
+                "`./ref.js`; './ref.js\"; \"./ref.js'; './gone.js'; \"./ and './ref.js'",
+            .expected = "const text = './ref.js?v=0123456789abcdef'; " ++
+                "// see ./ref.js, \"ref.js\" and \"../ref.js\"\n" ++
+                "`./ref.js`; './ref.js\"; \"./ref.js'; './gone.js'; " ++
+                "\"./ and './ref.js?v=0123456789abcdef'",
+        },
+        // Two names that share a quote, and a text that ends inside a name.
+        .{
+            .path = "database.js",
+            .data = "'./ref.js'./base.js'./base.js' './ref.js",
+            .expected = "'./ref.js?v=0123456789abcdef'" ++
+                "./base.js?v=0123456789abcdef'./base.js' './ref.js",
+        },
+        .{
+            .path = "nested/ref.js",
+            .data = "export const none = 1;",
+            .expected = "export const none = 1;",
+        },
+        .{
+            .path = "empty.js",
+            .data = "",
+            .expected = "",
+        },
+        // Only scripts are rewritten, and only scripts are named with it.
+        .{
+            .path = "ref.json",
+            .data = "{\"from\":\"./ref.js\"}",
+            .expected = "{\"from\":\"./ref.js\"}",
+        },
+    };
+
+    var files: [cases.len]File = undefined;
+
+    for (cases, &files) |case, *file| {
+        file.* = .{
+            .path = case.path,
+            .data = case.data,
+        };
+    }
+
+    const rewritten = try rewrite(std.testing.allocator, &files, &version);
+    defer free(std.testing.allocator, rewritten);
+
+    for (cases, rewritten) |case, file| {
+        try std.testing.expectEqualStrings(case.path, file.path);
+        try std.testing.expectEqualStrings(case.expected, file.data);
+    }
 }
 
 fn check_allocation_failure(gpa: std.mem.Allocator) !void {

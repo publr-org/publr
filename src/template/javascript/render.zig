@@ -309,6 +309,20 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 return;
             }
 
+            if (std.mem.eql(u8, name, "script")) {
+                const json = try vm.get(attributes, json_script.directive);
+                defer vm.free(json);
+
+                if (!api.JS_IsUndefined(json)) {
+                    try write_raw(vm, &buffer.writer, json, .{
+                        .base = "",
+                        .kind = .json,
+                    });
+
+                    return buffer.writer.writeAll("</script>");
+                }
+            }
+
             const raw = try vm.get(attributes, "set:html");
             defer vm.free(raw);
             const markdown = try vm.get(attributes, "set:markdown");
@@ -547,7 +561,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                 text,
                 raw.kind == .markdown,
                 raw.base,
-                if (raw.ctx) |ctx| try media_of(ctx, text) else "",
+                if (raw.ctx) |ctx| try media_of(ctx, text) else raw.base,
             );
 
             try writer.writeAll(markup);
@@ -608,7 +622,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
             try writer.print(" {s}=\"", .{name});
 
             if (srcset.attribute(name)) {
-                const media = if (named.ctx) |ctx| try media_of(ctx, text) else "";
+                const media = if (named.ctx) |ctx| try media_of(ctx, text) else named.base;
 
                 try write_srcset(writer, named.base, media, text);
                 return writer.writeByte('"');
@@ -619,7 +633,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                     return writer.writeAll(address.inert ++ "\"");
                 }
 
-                const media = if (named.ctx) |ctx| try media_of(ctx, text) else "";
+                const media = if (named.ctx) |ctx| try media_of(ctx, text) else named.base;
 
                 try writer.writeAll(address.prefix_of(named.base, media, text));
             }
@@ -690,6 +704,12 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
                     continue;
                 }
 
+                const script = std.mem.eql(u8, place.element, "script");
+
+                if (script and std.mem.eql(u8, name, json_script.directive)) {
+                    continue;
+                }
+
                 const value = try vm.get(attributes, name);
                 defer vm.free(value);
                 try attribute(vm, writer, .{
@@ -705,7 +725,7 @@ pub fn Bridge(comptime Renderer: type, comptime Ctx: type) type {
 }
 
 /// A `srcset` value escaped, each candidate's root path under `base` (a media address under
-/// `media` when a plugin gave one), as a single address is.
+/// `media`), as a single address is.
 fn write_srcset(
     writer: *std.Io.Writer,
     base: []const u8,
@@ -713,7 +733,7 @@ fn write_srcset(
     text: []const u8,
 ) !void {
     std.debug.assert(base.len == 0 or base[0] == '/');
-    std.debug.assert(media.len == 0 or media[0] != '/');
+    std.debug.assert(media.len == 0 or media[media.len - 1] != '/');
 
     var each = srcset.candidates_of(text);
 

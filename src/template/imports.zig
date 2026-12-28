@@ -201,6 +201,31 @@ pub fn component_specs(
 
 const SpecKind = enum { templates, components };
 
+/// The module read for its imports alone: with HTML's `<br>` in its JSX, or with XML's
+/// `<link>…</link>`, whichever it is written in. Compiling the template holds it to its own.
+fn module_tree(
+    comptime syntax: type,
+    arena: std.mem.Allocator,
+    body: []const u8,
+    filename: []const u8,
+) Error!*syntax.ast.Node {
+    std.debug.assert(filename.len > 0);
+
+    for ([_]bool{ true, false }) |void_elements| {
+        return syntax.syntax.parse(arena, body, filename, .{
+            .void_elements = void_elements,
+        }) catch |err| {
+            if (err == error.OutOfMemory) {
+                return error.OutOfMemory;
+            }
+
+            continue;
+        };
+    }
+
+    return error.Unsupported;
+}
+
 fn module_specs(
     comptime syntax: type,
     arena: std.mem.Allocator,
@@ -223,13 +248,7 @@ fn module_specs(
     var found: std.ArrayList([]const u8) = .empty;
     const helper = std.mem.endsWith(u8, filename, ".js") or std.mem.endsWith(u8, filename, ".ts");
     const body = frontmatter(source) orelse if (helper) source else return &.{};
-    const tree = syntax.syntax.parse(arena, body, filename) catch |err| {
-        if (err == error.OutOfMemory) {
-            return error.OutOfMemory;
-        }
-
-        return error.Unsupported;
-    };
+    const tree = try module_tree(syntax, arena, body, filename);
 
     for (tree.statements) |statement| {
         switch (statement.type) {
@@ -386,6 +405,24 @@ test "the frontmatter's .publr imports are listed, nothing else" {
             "index.publr",
         )).len,
     );
+}
+
+test "JSX in the frontmatter, HTML's or XML's, never hides the imports" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const syntax = @import("pjsx_syntax").template_syntax;
+    const sources = [_][]const u8{
+        "---\nimport Base from './base.publr';\nconst icon = <link rel=\"icon\">;\n---\n",
+        "---\nimport Base from './base.publr';\nconst item = <link>{url}</link>;\n---\n",
+    };
+
+    for (sources) |source| {
+        const found = try specs(syntax, arena, source, "content/index.publr");
+
+        try std.testing.expectEqual(@as(usize, 1), found.len);
+        try std.testing.expectEqualStrings("./base.publr", found[0]);
+    }
 }
 
 test "a Markdown page's one import is its layout" {

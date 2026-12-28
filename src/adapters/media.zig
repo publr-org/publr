@@ -45,6 +45,20 @@ fn kept_private(response: *http.Response) void {
     };
 }
 
+/// An answer that is no file is kept nowhere: its bytes may come back under the same address.
+fn refused_kept_nowhere(response: *http.Response) void {
+    std.debug.assert(response.headers_len <= 64);
+
+    if (@backingInt(response.status) < 400) {
+        return;
+    }
+
+    // Dropped error: said; replacing a header that is there cannot fail.
+    response.set_header("Cache-Control", "no-store") catch |err| {
+        std.log.warn("media: a refusal may be kept by a cache: {t}", .{err});
+    };
+}
+
 fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) anyerror!void {
     std.debug.assert(std.mem.startsWith(u8, request.path(), prefix));
     std.debug.assert(ctx.user_data != null);
@@ -63,6 +77,7 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     }
 
     defer if (door == .private) kept_private(response);
+    defer refused_kept_nowhere(response);
 
     const files = project.files orelse return response.text(.service_unavailable, "No files");
     const who = try identity.identify(request, ctx.arena, project);
@@ -137,7 +152,13 @@ fn headers(response: *http.Response, private: bool, etag: []const u8, resized: b
 
     try response.set_header("Cache-Control", cache);
     try response.set_header("ETag", etag);
-    try response.set_header("Vary", "Accept");
+
+    // Only a resized copy differs by what the browser takes; the file as uploaded is one answer,
+    // which a cache in between keeps once.
+    if (resized) {
+        try response.set_header("Vary", "Accept");
+    }
+
     try response.set_header("Accept-Ranges", "bytes");
 }
 

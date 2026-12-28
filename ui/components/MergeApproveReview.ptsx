@@ -43,6 +43,8 @@ export type MergeApproveReviewProps = {
   unresolved: number;
   first_resolve_href: string;
   mark_action: string;
+  /** Each plugin that merging leaves without its module, and what brings it back. */
+  warnings: Array<{ code: string; text: string }>;
   status: string;
   standing_who: string;
   standing_when: string;
@@ -537,6 +539,7 @@ export function MergeApproveReview({
   unresolved,
   first_resolve_href,
   mark_action,
+  warnings,
   status,
   standing_who,
   standing_when,
@@ -769,6 +772,7 @@ export function MergeApproveReview({
         unresolved={unresolved}
         resolve_href={first_resolve_href}
         changes={change_count}
+        warnings={warnings}
       />
     </div>
   );

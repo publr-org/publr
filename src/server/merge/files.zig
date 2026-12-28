@@ -2,6 +2,7 @@
 //! listed by path with the hash of their bytes, and the bytes kept by hash in this copy's
 //! `data/merge/files/`, so any state recorded can be written back.
 const std = @import("std");
+const project_items = @import("../project_items.zig");
 
 pub const file_bytes_max: u32 = 32 << 20;
 const entries_max: u32 = 100_000;
@@ -59,7 +60,7 @@ pub fn listing(
             return error.TooManyFiles;
         }
 
-        if (built(entry.basename)) {
+        if (project_items.left_behind(root, entry.basename)) {
             if (entry.kind == .directory) {
                 walker.leave(io);
             }
@@ -237,12 +238,6 @@ pub fn find(entries: []const Entry, path: []const u8) ?Entry {
     }
 
     return null;
-}
-
-fn built(basename: []const u8) bool {
-    std.debug.assert(basename.len > 0);
-
-    return basename[0] == '.' or std.mem.eql(u8, basename, "zig-out");
 }
 
 fn less(_: void, left: Entry, right: Entry) bool {

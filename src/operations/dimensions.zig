@@ -430,13 +430,31 @@ fn addressed_of(every: []const Setting) ?Setting {
     return null;
 }
 
-/// `addressed`'s values, the main one first; empty on a site without one.
-pub fn addressed_values(ctx: *Ctx) Error![]const Value {
+/// What `addressed`'s list answers: its values, the main one first (none on a site without
+/// one), and whether a visitor's first page goes to the language their browser asks for, the
+/// one they read kept in a cookie.
+pub const Addressed = struct {
+    values: []const Value = &.{},
+    detect_language: bool = true,
+};
+
+pub fn addressed_list(ctx: *Ctx) Error!Addressed {
     std.debug.assert(ctx.now_ms >= 0);
 
-    const dimension = addressed(ctx) orelse return &.{};
+    const dimension = addressed(ctx) orelse return .{};
 
-    return values_of(ctx, dimension);
+    if (dimension.each) {
+        return .{
+            .values = try member_values(ctx, dimension),
+        };
+    }
+
+    return list_of(ctx, dimension);
+}
+
+/// `addressed`'s values, the main one first; empty on a site without one.
+pub fn addressed_values(ctx: *Ctx) Error![]const Value {
+    return (try addressed_list(ctx)).values;
 }
 
 /// `dimension`'s values, the main one first.
@@ -449,16 +467,21 @@ pub fn values_of(ctx: *Ctx, dimension: Setting) Error![]const Value {
         return member_values(ctx, dimension);
     }
 
-    const Answer = struct {
-        values: []const Value = &.{},
-    };
-    const answer = try system_read(ctx, Answer, dimension.list, struct {}{});
+    return (try list_of(ctx, dimension)).values;
+}
+
+/// What `dimension`'s own list answers, asked once.
+fn list_of(ctx: *Ctx, dimension: Setting) Error!Addressed {
+    std.debug.assert(!dimension.each);
+    std.debug.assert(dimension.list.len > 0);
+
+    const answer = try system_read(ctx, Addressed, dimension.list, struct {}{});
 
     if (answer.values.len > values_max) {
         return error.Invalid;
     }
 
-    return answer.values;
+    return answer;
 }
 
 fn member_values(ctx: *Ctx, dimension: Setting) Error![]const Value {

@@ -112,7 +112,9 @@ answers for the files it has.
 body is the file's bytes as they are (no form, no base64), taken as they arrive and
 kept in the library's uploads area until the whole file is in; then `media upload`
 checks and adds it, and the answer is `201` with the file as `media list` gives it.
-Signed-in only, same origin, with `X-Csrf-Token`; up to 32 MiB. A file is read in part
+Signed-in only: from the admin, same origin with `X-Csrf-Token`; from a device, with its
+token (`Authorization: Bearer <token>`), as `publr --site <address> media add --file <path>`
+sends it. Up to 32 MiB. A file is read in part
 with `Range` (`206`), which is how a browser plays a video, so a file larger than one
 response is served that way.
 
@@ -149,7 +151,7 @@ A deprecated operation ([Changing Publr safely for updates](contributing/updates
 | Route | What |
 |---|---|
 | `POST /api/cli` | body `{ "args" }`: a command sent by the `publr` command (`publr --site <address>`), run here as the device whose token comes in `Authorization: Bearer`; answers `{ "code", "out", "err", "failure" }` (`failure` the name of the failure it ended with). `--as` is refused; without a device's token, `401` |
-| `GET /api/sites/size` | an administrator (signed in, or a device with their token): what a clone would bring down, `{ "database_bytes", "media_files", "media_bytes" }` (media without its resized copies). Without one, `401` |
+| `GET /api/sites/size` | an administrator (signed in, or a device with their token): what a clone would bring down, `{ "database_bytes", "media_files", "media_bytes" }` (media without its resized copies), and `items`, what of a project's folder it takes (`tests` among them). Without one, `401` |
 | `POST /api/sites/pack` | an administrator (signed in, or a device with their token): this site made into a bundle for a clone (the `publr` command's `clone`, [CLI](cli.md#the-publr-command)), in a process of its own; `{ "media": "none" }` leaves the media files out. Answers `202` at once; asking again starts it over. Without one, `401` |
 | `GET /api/sites/pack/progress` | the same person: where the pack is, `{ "state", "through", "made", "why" }`: `packing` with `through` in ten-thousandths, `made` with `made` as `{ "bytes", "publr", "name", "parts" }`, `failed` with `why`, or `none` |
 | `GET /api/sites/pack?offset=<n>` | the same person: one piece of it, up to 1 MiB; the last piece removes it |

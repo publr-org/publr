@@ -9,7 +9,6 @@ const compile = @import("compile.zig");
 const expression = @import("expression.zig");
 const blocks = @import("blocks.zig");
 const components = @import("components.zig");
-const page_types = @import("page_types.zig");
 
 const Compiler = compile.Compiler;
 const Error = compile.Error;
@@ -435,7 +434,7 @@ fn tag(compiler: *Compiler) Error!void {
     try compiler.static(">");
 
     // Only HTML has void elements: RSS's <link> holds its URL.
-    if (is_void(name) and page_types.is_html(page_types.of_template(compiler.template.rel))) {
+    if (is_void(name) and compiler.writes_html()) {
         return;
     }
 

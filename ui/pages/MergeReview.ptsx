@@ -5,6 +5,7 @@ import { MergeList } from "../components/MergeList.ptsx";
 import { Empty } from "@publr/ui/Empty.ptsx";
 import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
 import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Callout } from "@publr/ui/Callout.ptsx";
 import { Checkbox } from "@publr/ui/Checkbox.ptsx";
 import { Link } from "@publr/ui/Link.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
@@ -35,6 +36,8 @@ export type MergeReviewProps = {
   into_live: boolean;
   /** `3 changes, 1 resolved`. */
   summary: string;
+  /** Each plugin that merging leaves without its module, and what brings it back. */
+  warnings: Array<{ code: string; text: string }>;
   /** Everything the merge carries, grouped: a conflict leading to the resolver, the rest to
    * its row in the table. */
   groups: Array<{
@@ -82,6 +85,7 @@ export function MergeReview({
   into_icon,
   into_live,
   summary,
+  warnings,
   groups,
   rows,
   change_count,
@@ -121,6 +125,9 @@ export function MergeReview({
         </Empty>
       ) : (
         <div class="contents">
+          {warnings.length > 0 && (
+            <Callout tone="warning" title={Publr.t("A plugin would not run")} items={warnings} />
+          )}
           <form id="merge" method="post" action={`/admin/merge/${branch}`} class="contents">
             <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
             <Table>

@@ -57,11 +57,13 @@ pub const Install = @import("plugin/market.zig").Install;
 pub const Translations = @import("plugin/translations.zig").Translations;
 pub const InstallLanguage = @import("plugin/translations.zig").InstallLanguage;
 
-/// What adding a module did: a plugin new to the list, or a newer version of one there.
+/// What adding a module did: a plugin new to the list, a newer version of one there, or the
+/// missing module of one there put back (`restored`: nothing else about it changed).
 pub const Added = struct {
     name: []const u8,
     version: []const u8,
     update: bool,
+    restored: bool = false,
 };
 
 pub const List = struct {
@@ -153,9 +155,10 @@ pub const Add = struct {
     pub const details =
         \\For the local operator only (`--as-admin`): `file` is any path this machine reads. A
         \\new plugin is added, disabled; a module for a plugin already there becomes its
-        \\next version, applied with `plugin update`. Refused when the module does not load
-        \\in the sandbox, when its name is core's or a built-in plugin's, or when its
-        \\operations or roles reach outside its own namespace.
+        \\next version, applied with `plugin update`; the installed module itself puts one
+        \\that is missing back (`restored`), and is a conflict when it is not. Refused when
+        \\the module does not load in the sandbox, when its name is core's or a built-in
+        \\plugin's, or when its operations or roles reach outside its own namespace.
     ;
     pub const operator_only = true;
     pub const kind: operation.Kind = .write;
@@ -178,6 +181,8 @@ pub const Add = struct {
         .name = "The plugin's name",
         .version = "The module's version",
         .update = "Whether it is the next version of a plugin already there",
+        .restored = "Whether it is the installed module, missing until now: it runs again, " ++
+            "and nothing else changed",
     };
 };
 

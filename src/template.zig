@@ -621,6 +621,89 @@ test "static JavaScript cannot reach request data through an alias" {
     );
 }
 
+test "a helper module reads through Publr, as the template that calls it" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try load_test(&.{
+        source("lib/post.js",
+            \\export const latest = () => Publr.build.getCollection({ type: 'post' });
+            \\export const post = () => Publr.build.getEntry({ type: 'post' });
+            \\export const language = Publr.build.locale();
+        ),
+        source("lib/person.js", "export const email = () => Publr.request.session?.email;"),
+        source("lib/all.js", "export * from './post.js';"),
+        source("content/index.publr",
+            \\---
+            \\import { latest, language } from '../lib/all.js';
+            \\---
+            \\<ul lang={language}>{latest().map((one) => <li>{one.slug}</li>)}</ul>
+        ),
+        source("content/[slug].publr",
+            \\---
+            \\import { post } from '../lib/all.js';
+            \\---
+            \\<h1>{post().slug}</h1>
+        ),
+        source("content/me.dynamic.publr",
+            \\---
+            \\import { email } from '../lib/person.js';
+            \\---
+            \\<p>{email()}</p>
+        ),
+        source("content/me-built.publr",
+            \\---
+            \\import { email } from '../lib/person.js';
+            \\---
+            \\<p>{email()}</p>
+        ),
+    }, .{});
+    defer destroy(program);
+    const ctx: TestContext = .{
+        .arena = arena,
+        .slug = "first",
+        .email = "ada@example.com",
+    };
+    const list = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
+
+    try testing.expect(contains(list, "<li>first</li>"));
+
+    // The build makes the page for each record the helper reads there, not of the type
+    // `content/[slug].publr` names by its place.
+    const page = program.find("content/[slug].publr").?;
+
+    try testing.expectEqualStrings("post", program.templates[page].entry.?.type_id);
+    try testing.expect(contains(try render_test(arena, program, page, &ctx), "<h1>first</h1>"));
+
+    const mine = program.find("content/me.dynamic.publr").?;
+
+    try testing.expect(contains(try render_test(arena, program, mine, &ctx), "ada@example.com"));
+
+    // Refused where it runs, as an alias is.
+    try testing.expectError(
+        error.StaticRequestAccess,
+        render_test(arena, program, program.find("content/me-built.publr").?, &ctx),
+    );
+}
+
+test "a helper module names only what Publr has, and the type it reads" {
+    const page = "---\nimport { read } from '../lib/read.js';\n---\n<p>{read()}</p>";
+    const unknown = try refuse(&.{
+        source("lib/read.js", "export const read = () => Publr.build.nothing();"),
+        source("content/index.publr", page),
+    }, .{});
+    defer testing.allocator.free(unknown);
+    try testing.expect(contains(unknown, "lib/read.js"));
+    try testing.expect(contains(unknown, "Publr.build.nothing is not something"));
+
+    const untyped = try refuse(&.{
+        source("lib/read.js", "export const read = () => Publr.build.getEntry();"),
+        source("content/index.publr", page),
+    }, .{});
+    defer testing.allocator.free(untyped);
+    try testing.expect(contains(untyped, "name the type"));
+}
+
 test "helper modules preserve live bindings and track transitive imports" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -967,6 +1050,8 @@ pub const TestContext = struct {
     site_zone_rule: []const u8 = "UTC0",
     /// Where media addresses start, as a plugin gave it; empty for the site's own.
     media_origin: []const u8 = "",
+    /// The language's address `base` ends with (`/en`), which no media address takes.
+    language: []const u8 = "",
     /// What the engine said when a render threw, when the test wants to see it.
     thrown: ?*[]const u8 = null,
 
@@ -1193,10 +1278,14 @@ pub const TestContext = struct {
     }
 
     pub fn media_base(ctx: *const TestContext) ![]const u8 {
-        std.debug.assert(ctx.media_origin.len == 0 or ctx.media_origin[0] != '/');
+        std.debug.assert(std.mem.endsWith(u8, ctx.base, ctx.language));
         std.debug.assert(ctx.base.len == 0 or ctx.base[0] == '/');
 
-        return ctx.media_origin;
+        if (ctx.media_origin.len > 0) {
+            return ctx.media_origin;
+        }
+
+        return ctx.base[0 .. ctx.base.len - ctx.language.len];
     }
 
     pub fn url_base(ctx: *const TestContext) []const u8 {
@@ -2057,6 +2146,7 @@ test "base: media addresses start where the site's media is served, the rest und
             \\const photo = '/media/b.png?w=400';
             \\---
             \\<img src="/media/c.png"><img src={photo}><a href="/cart">Bag</a>
+            \\<img srcset="/media/d.png 1x, /media/d.png?w=800 2x">
             \\<div set:html={body} />
         ),
     }, .{});
@@ -2072,6 +2162,22 @@ test "base: media addresses start where the site's media is served, the rest und
     try testing.expect(contains(page, "<img src=\"/demo/shop/media/c.png\">"));
     try testing.expect(contains(page, "<img src=\"/demo/shop/media/b.png?w=400\">"));
     try testing.expect(contains(page, "<img src=\"/demo/shop/media/a.png\" alt=\"A\">"));
+
+    // A page in a second language: its links are under the language's address, the library's
+    // files at the one address they have.
+    const english: TestContext = .{
+        .arena = arena,
+        .base = "/demo/shop/en",
+        .language = "/en",
+    };
+    const translated = try render_test(arena, program, index, &english);
+
+    try testing.expect(contains(translated, "<img src=\"/demo/shop/media/c.png\">"));
+    try testing.expect(contains(translated, "<img src=\"/demo/shop/media/b.png?w=400\">"));
+    try testing.expect(contains(translated, "<img src=\"/demo/shop/media/a.png\" alt=\"A\">"));
+    try testing.expect(contains(translated, "srcset=\"/demo/shop/media/d.png 1x, " ++
+        "/demo/shop/media/d.png?w=800 2x\""));
+    try testing.expect(contains(translated, "href=\"/demo/shop/en/cart\""));
 
     const elsewhere: TestContext = .{
         .arena = arena,
@@ -2174,6 +2280,86 @@ test "set:json: a script's data as JSON that cannot close it, a field or a compu
     try testing.expect(contains(with_content, "takes no content"));
 }
 
+test "set:json inside an expression: a script a condition or a list writes" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const program = try load_test(&.{
+        source("content/index.publr",
+            \\---
+            \\const data = { name: 'Sink </script><b>', price: 12 };
+            \\const none = null;
+            \\---
+            \\{data ? <script type="application/ld+json" set:json={data}/> : null}
+            \\{none ? <script type="application/ld+json" set:json={none}/> : null}
+            \\{[1, 2].map((n) => <script type="application/ld+json" set:json={{ n }}></script>)}
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+    };
+    const html = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
+
+    try testing.expect(contains(html, "<script type=\"application/ld+json\">{\"name\":" ++
+        "\"Sink \\u003c/script\\u003e\\u003cb\\u003e\",\"price\":12}</script>"));
+    try testing.expect(contains(html, "{\"n\":1}</script>"));
+    try testing.expect(contains(html, "{\"n\":2}</script>"));
+    try testing.expectEqual(@as(usize, 3), std.mem.count(u8, html, "<script"));
+
+    const with_content = try refuse(&.{
+        source("content/index.publr", "{true ? <script set:json={1}>x</script> : null}"),
+    }, .{});
+    defer testing.allocator.free(with_content);
+
+    try testing.expect(contains(with_content, "takes no content"));
+}
+
+test "void elements inside an expression end at their `>`, as in the markup around it" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const program = try load_test(&.{
+        source("content/index.publr",
+            \\---
+            \\const icon = '/a.svg';
+            \\const tags = <><meta name="a" content="b"><link rel="canonical" href="/x"></>;
+            \\---
+            \\{icon ? <link rel="icon" href={icon}> : <meta name="none">}
+            \\{tags}
+            \\{[1].map(() => <p>one<br>two<img src="/a.png" alt=""><input disabled><hr></p>)}
+            \\{true && <picture><source srcset="/a.avif"><img src="/a.jpg" alt=""/></picture>}
+        ),
+        source("content/feed.xml.publr",
+            \\---
+            \\const urls = ['https://a.test/1'];
+            \\---
+            \\<rss>{urls.map((url) => <item><link>{url}</link></item>)}</rss>
+        ),
+    }, .{});
+    defer destroy(program);
+
+    const ctx: TestContext = .{
+        .arena = arena,
+    };
+    const html = try render_test(arena, program, program.find("content/index.publr").?, &ctx);
+
+    try testing.expect(contains(html, "<link rel=\"icon\" href=\"/a.svg\">"));
+    try testing.expect(contains(html, "<meta name=\"a\" content=\"b\"><link rel=\"canonical\""));
+    try testing.expect(contains(html, "<p>one<br>two<img src=\"/a.png\" alt=\"\"><input " ++
+        "disabled><hr></p>"));
+    try testing.expect(contains(html, "<source srcset=\"/a.avif\"><img src=\"/a.jpg\""));
+    try testing.expect(!contains(html, "</link>"));
+
+    const feed_index = program.find("content/feed.xml.publr").?;
+    const feed = try render_test(arena, program, feed_index, &ctx);
+
+    try testing.expect(contains(feed, "<item><link>https://a.test/1</link></item>"));
+}
+
 test "set:markdown: Markdown printed as HTML, sanitized, a field or a computed value" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -2208,7 +2394,7 @@ test "set:markdown: Markdown printed as HTML, sanitized, a field or a computed v
     const scripted_index = program.find("content/scripted.publr").?;
     const scripted = try render_test(arena, program, scripted_index, &ctx);
     try testing.expect(contains(scripted, "<h1>Hi</h1>"));
-    try testing.expect(contains(scripted, "<em>there</em> <a href=\"/docs\" rel="));
+    try testing.expect(contains(scripted, "<em>there</em> <a href=\"/docs\">x</a>"));
     try testing.expect(!contains(scripted, "alert"));
 
     const twice = try refuse(&.{

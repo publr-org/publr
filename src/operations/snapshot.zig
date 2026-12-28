@@ -177,9 +177,16 @@ pub const Restore = struct {
         const type_row = try types.find(ctx, row.type_id) orelse return error.NotFound;
         const opened = try sealing.opened_text(ctx, type_row.def, row.id, item.document);
         const record_operations = @import("record.zig");
+        const kept = try Json.from_text(ctx.arena, opened);
+        const whole = try record_operations.with_whole_groups(
+            ctx,
+            granted,
+            row.id,
+            try kept.tree(ctx.arena),
+        );
         const saved = try registry.SDK.dispatch(ctx, record_operations.Save, .{
             .id = row.id,
-            .document = try Json.from_text(ctx.arena, opened),
+            .document = try Json.from_tree(ctx.arena, whole),
             .expected_version = in.expected_version,
         });
 

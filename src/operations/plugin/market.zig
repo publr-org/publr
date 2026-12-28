@@ -10,6 +10,7 @@ const sdk = @import("../../sdk.zig");
 const store = @import("../../store.zig");
 const catalog = @import("../ai/catalog.zig");
 const lifecycle = @import("lifecycle.zig");
+const missing = @import("missing.zig");
 const entry_of = catalog.entry_of;
 const timed = @import("../http_timed.zig");
 const jobs = @import("../job.zig");
@@ -192,6 +193,10 @@ pub fn install_job(ctx: *Ctx, in: Installing) Error!void {
 fn installed_all(ctx: *Ctx, in: Installing) Error![]const []const u8 {
     std.debug.assert(in.names.len > 0);
 
+    if (in.version.len > 0) {
+        try same_version(ctx, in.names[0], in.version);
+    }
+
     const file = try catalog.read(ctx);
     var order: std.ArrayList([]const u8) = .empty;
 
@@ -244,8 +249,8 @@ fn installed_all(ctx: *Ctx, in: Installing) Error![]const []const u8 {
 }
 
 /// Each entry's module downloaded first, then all added in one write, so a slow server never
-/// holds the database, and enabled in order; one here already is only enabled. Answers
-/// every name.
+/// holds the database, and enabled in order; one here already is only enabled, its module
+/// fetched again when it is missing. Answers every name.
 pub fn add_and_enable(ctx: *Ctx, entries: []const catalog.Entry) Error![]const []const u8 {
     std.debug.assert(entries.len <= 1024);
 
@@ -259,9 +264,12 @@ pub fn add_and_enable(ctx: *Ctx, entries: []const catalog.Entry) Error![]const [
     const names = ctx.arena.alloc([]const u8, entries.len) catch return error.OutOfMemory;
 
     for (entries, checked, names) |entry, *one, *name| {
-        const there = try store.sandboxed_plugins.get(ctx.db, ctx.arena, entry.name) != null;
+        const there = try store.sandboxed_plugins.get(ctx.db, ctx.arena, entry.name);
 
-        one.* = if (there) null else try catalog.stage(ctx, entry);
+        one.* = if (there) |row| try brought_back(ctx, entry, row) else try catalog.stage(
+            ctx,
+            entry,
+        );
         name.* = entry.name;
     }
 
@@ -284,6 +292,63 @@ pub fn add_and_enable(ctx: *Ctx, entries: []const catalog.Entry) Error![]const [
     });
 
     return names;
+}
+
+/// The module of a plugin that is here, fetched again when it is missing: the version
+/// installed, never another; null when it is not missing. Fails, saying what to do, when the
+/// marketplace has not that very module.
+fn brought_back(
+    ctx: *Ctx,
+    entry: catalog.Entry,
+    row: store.sandboxed_plugins.Row,
+) Error!?lifecycle.Checked {
+    std.debug.assert(std.mem.eql(u8, entry.name, row.name));
+
+    if (!try missing.is(ctx, row.hash)) {
+        return null;
+    }
+
+    const installed = try catalog.chosen(ctx, entry, row.version);
+
+    if (installed.module.len > 0 or installed.needs_publr.len > 0) {
+        const checked = try catalog.stage(ctx, installed);
+
+        if (std.mem.eql(u8, checked.staged.hash, row.hash)) {
+            return checked;
+        }
+    }
+
+    return ctx.fail(.{
+        .name = "ModuleMissing",
+        .status = 409,
+        .message = try std.fmt.allocPrint(ctx.arena, "{s} {s}'s module is missing, and the " ++
+            "marketplace does not have that module: build it from its source with " ++
+            "`publr plugin build --name {s}`", .{ row.name, row.version, row.name }),
+    });
+}
+
+/// `--version` names another version than the one here: installing never changes it, so it is
+/// said rather than answered as done.
+fn same_version(ctx: *Ctx, name: []const u8, wanted: []const u8) Error!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(wanted.len > 0);
+
+    const row = try store.sandboxed_plugins.get(ctx.db, ctx.arena, name) orelse return;
+
+    if (std.mem.eql(u8, row.version, wanted)) {
+        return;
+    }
+
+    return ctx.fail(.{
+        .name = "OtherVersionInstalled",
+        .status = 409,
+        .message = try std.fmt.allocPrint(ctx.arena, "{s} {s} is installed, not {s}: " ++
+            "installing does not change the version of a plugin that is here", .{
+            name,
+            row.version,
+            wanted,
+        }),
+    });
 }
 
 const no_such_version: sdk.operation.Failure = .{

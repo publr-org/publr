@@ -117,6 +117,98 @@ const pinned = [_]Pinned{
         .query = "attach a taxonomy to a plugin's content type",
         .first = "Taxonomies",
     },
+    .{
+        .query = "move my site",
+        .first = "preset apply",
+    },
+    .{
+        .query = "copy a static site",
+        .first = "Move, copy or draw a site",
+    },
+    .{
+        .query = "one-page site",
+        .first = "Move, copy or draw a site",
+    },
+    .{
+        .query = "import or clone an existing website from a URL",
+        .first = "Move, copy or draw a site",
+    },
+    .{
+        .query = "print html from a field",
+        .first = "HTML from a field",
+    },
+    .{
+        .query = "custom 404 page",
+        .first = "A page for a missing address",
+    },
+    .{
+        .query = "custom 404 not found page",
+        .first = "A page for a missing address",
+    },
+    .{
+        .query = "show a page when an address does not exist",
+        .first = "A page for a missing address",
+    },
+    .{
+        .query = "current page path in a template",
+        .first = "Which page is open",
+    },
+    .{
+        .query = "current page path url in template canonical",
+        .first = "Which page is open",
+    },
+    .{
+        .query = "mark the active menu link",
+        .first = "Which page is open",
+    },
+    .{
+        .query = "robots.txt",
+        .first = "robots.txt",
+    },
+    .{
+        .query = "add a robots.txt file",
+        .first = "robots.txt",
+    },
+    .{
+        .query = "leave a page out of the sitemap",
+        .first = "The sitemap",
+    },
+    .{
+        .query = "exclude a page from sitemap.xml",
+        .first = "The sitemap",
+    },
+    .{
+        .query = "a record without a page of its own",
+        .first = "The sitemap",
+    },
+    .{
+        .query = "hide a page from search engines",
+        .first = "The sitemap",
+    },
+    .{
+        .query = "submit a form from JavaScript",
+        .first = "Forms",
+    },
+    .{
+        .query = "form post answers 415",
+        .first = "Forms",
+    },
+    .{
+        .query = "contact form",
+        .first = "Forms",
+    },
+    .{
+        .query = "record update",
+        .first = "record save",
+    },
+    .{
+        .query = "update a record",
+        .first = "record save",
+    },
+    .{
+        .query = "change a text on a record",
+        .first = "record save",
+    },
 };
 
 test "each pinned query answers its command first" {
@@ -125,11 +217,12 @@ test "each pinned query answers its command first" {
     const arena = arena_state.allocator();
 
     const all = try find.documents(registry.SDK, arena, null, find.guide);
+    const index = try find.Index.init(arena, all);
 
     var missed: u32 = 0;
 
     for (pinned) |case| {
-        const found = try find.rank(arena, all, case.query);
+        const found = try index.rank(arena, case.query);
 
         if (found.len == 0) {
             std.debug.print("`{s}` found nothing\n", .{case.query});
@@ -151,6 +244,21 @@ test "each pinned query answers its command first" {
     }
 
     try std.testing.expectEqual(@as(u32, 0), missed);
+}
+
+test "moving a site answers the guide's way to do it beside the preset that starts it" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const all = try find.documents(registry.SDK, arena, null, find.guide);
+    var answered = false;
+
+    for (try find.rank(arena, all, "move my site")) |match| {
+        if (std.mem.eql(u8, match.document.guide, "Move, copy or draw a site")) answered = true;
+    }
+
+    try std.testing.expect(answered);
 }
 
 test "the guide is read into entries, and a query reads none of its stop words" {

@@ -1,13 +1,14 @@
 //! A unit is one thing a merge changes as a whole: a record or a term (its row, its
 //! values, its terms; a file in the media library with its `media` row), a content type, a
 //! taxonomy, a custom field group or an installed plugin (its row), an app (its folder), a
-//! plugin's source, `publr.zon`. Its state is one canonical JSON text,
-//! `{"rows":{...},"files":{...}}`, empty when it is not there; two copies hold the same unit
-//! the same when the texts are equal.
+//! plugin's source, `publr.zon`, the project's tests (their folder). Its state is one
+//! canonical JSON text, `{"rows":{...},"files":{...}}`, empty when it is not there; two
+//! copies hold the same unit the same when the texts are equal.
 const std = @import("std");
 const publr = @import("../../publr/root.zig");
 const files = @import("files.zig");
 const rows = @import("rows.zig");
+const project_items = @import("../project_items.zig");
 
 pub const Kind = enum { record, term, content_type, taxonomy, field_group, plugin, app, file };
 
@@ -34,7 +35,7 @@ pub const Unit = struct {
             return null;
         }
 
-        if (kind == .file and !std.mem.eql(u8, key, "publr.zon")) {
+        if (kind == .file and !is_project_file(key)) {
             return null;
         }
 
@@ -72,6 +73,22 @@ pub const Unit = struct {
     }
 };
 
+/// What a `file` unit names: `publr.zon`, or the project's tests, one unit whose parts are
+/// their files.
+pub const project_files = [_][]const u8{ project_items.manifest, project_items.tests };
+
+fn is_project_file(key: []const u8) bool {
+    std.debug.assert(key.len > 0);
+
+    for (project_files) |name| {
+        if (std.mem.eql(u8, name, key)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /// A copy as units are read from and written to it.
 pub const Copy = struct {
     /// Its database, for merging's own tables.
@@ -80,8 +97,11 @@ pub const Copy = struct {
     /// operations. The call's own ctx for the copy answering, `reach.on` for
     /// another.
     ctx: *publr.Ctx,
-    /// Its folder: `apps/`, `plugins/`, `publr.zon`, `data/plugins/`.
+    /// Its folder: `apps/`, `plugins/`, `publr.zon`.
     folder: []const u8,
+    /// Its database's folder: the plugins' modules in `plugins/`, `media/`. `data/` in its
+    /// folder, or the folder itself for a project on Cloud.
+    data: []const u8,
     /// Where file contents are kept by hash: the answering copy's `data/merge/files`.
     blobs: []const u8,
 };
@@ -100,8 +120,10 @@ pub fn capture(io: std.Io, arena: std.mem.Allocator, copy: Copy, unit: Unit) ![]
     return state_of(arena, tables, found, try files_of(io, arena, copy, unit, found));
 }
 
-/// Where a copy keeps its media library's files, from its folder.
-const media_folder = "data/media";
+/// Where a copy keeps its media library's files, from its data folder.
+const media_folder = "media";
+/// How a state names a plugin's module, wherever the copy keeps it (`module_at`).
+const modules_prefix = "data/plugins/";
 
 /// A file a record's `media` row names: its key in the media folder and the hash of its
 /// bytes, which is what they are kept here by.
@@ -190,7 +212,7 @@ fn keep_media(io: std.Io, arena: std.mem.Allocator, copy: Copy, media_rows: []co
 
         if (cwd.access(io, kept, .{})) |_| continue else |_| {}
 
-        const source = try std.fs.path.join(arena, &.{ copy.folder, media_folder, file.key });
+        const source = try std.fs.path.join(arena, &.{ copy.data, media_folder, file.key });
 
         cwd.access(io, source, .{}) catch continue;
         try cwd.createDirPath(io, copy.blobs);
@@ -219,7 +241,7 @@ pub fn place_media(io: std.Io, arena: std.mem.Allocator, copy: Copy, state: []co
     const cwd = std.Io.Dir.cwd();
 
     for (try media_files(arena, media_rows)) |file| {
-        const target = try std.fs.path.join(arena, &.{ copy.folder, media_folder, file.key });
+        const target = try std.fs.path.join(arena, &.{ copy.data, media_folder, file.key });
 
         if (cwd.access(io, target, .{})) |_| continue else |_| {}
 
@@ -322,10 +344,11 @@ fn files_of(
     try all.appendSlice(arena, listed);
 
     for (try rows.module_hashes(arena, found[0])) |hash| {
-        const path = try std.fmt.allocPrint(arena, "data/plugins/{s}.wasm", .{hash});
+        const path = try std.fmt.allocPrint(arena, modules_prefix ++ "{s}.wasm", .{hash});
 
         if (files.find(all.items, path) == null) {
-            const kept = files.keep(io, arena, copy.folder, path, copy.blobs) catch |err| {
+            const at = module_at(path);
+            const kept = files.keep(io, arena, copy.data, at, copy.blobs) catch |err| {
                 if (err != error.FileNotFound) {
                     return err;
                 }
@@ -343,11 +366,21 @@ fn files_of(
                 continue;
             };
 
-            try all.append(arena, kept);
+            try all.append(arena, .{
+                .path = path,
+                .hash = kept.hash,
+            });
         }
     }
 
     return all.items;
+}
+
+/// Where a copy's data folder keeps the module a state names `path`.
+fn module_at(path: []const u8) []const u8 {
+    std.debug.assert(std.mem.startsWith(u8, path, modules_prefix));
+
+    return path["data/".len..];
 }
 
 /// Whether `hash` is a module's name as the plugins' host gives it: its bytes' sha256, in
@@ -435,8 +468,8 @@ fn write_plugin_files(
     var source: std.ArrayList(files.Entry) = .empty;
 
     for (wanted) |entry| {
-        if (std.mem.startsWith(u8, entry.path, "data/plugins/")) {
-            const path = try std.fs.path.join(arena, &.{ copy.folder, entry.path });
+        if (std.mem.startsWith(u8, entry.path, modules_prefix)) {
+            const path = try std.fs.path.join(arena, &.{ copy.data, module_at(entry.path) });
 
             try files.restore(io, arena, copy.blobs, entry.hash, path);
         } else {
@@ -474,6 +507,71 @@ pub fn entries_in(arena: std.mem.Allocator, state: ?std.json.Value) ![]const fil
     return entries.items;
 }
 
+test "a plugin merged on Cloud has its module beside the database, where it is loaded from" {
+    const io = std.testing.io;
+    var scratch = std.testing.tmpDir(.{});
+    defer scratch.cleanup();
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const root = try scratch.dir.realPathFileAlloc(io, ".", arena);
+    const module = "a module";
+    const hash = files.hash_of(module);
+    const name = try std.fmt.allocPrint(arena, "plugins/{s}.wasm", .{&hash});
+    const branch: Copy = .{
+        .database = undefined,
+        .ctx = undefined,
+        .folder = try std.fs.path.join(arena, &.{ root, "branches", "work" }),
+        .data = try std.fs.path.join(arena, &.{ root, "branches", "work", "data" }),
+        .blobs = try std.fs.path.join(arena, &.{ root, "merge", "files" }),
+    };
+    // A project on Cloud: its database, its modules and its sources in one folder.
+    const production: Copy = .{
+        .database = undefined,
+        .ctx = undefined,
+        .folder = root,
+        .data = root,
+        .blobs = branch.blobs,
+    };
+    const unit: Unit = .{
+        .kind = .plugin,
+        .key = "shop",
+    };
+    const found = [_][]const u8{
+        try std.fmt.allocPrint(arena, "[{{\"name\":\"shop\",\"hash\":\"{s}\"}}]", .{&hash}),
+    };
+
+    for ([_][2][]const u8{
+        .{ "branches/work/plugins/shop/main.zig", "source" },
+        .{ try std.fmt.allocPrint(arena, "branches/work/data/{s}", .{name}), module },
+    }) |file| {
+        try scratch.dir.createDirPath(io, std.fs.path.dirname(file[0]).?);
+        try scratch.dir.writeFile(io, .{
+            .sub_path = file[0],
+            .data = file[1],
+        });
+    }
+
+    const held = try files_of(io, arena, branch, unit, &found);
+
+    try write_plugin_files(io, arena, production, "plugins/shop", held);
+
+    var buffer: [64]u8 = undefined;
+
+    try std.testing.expectEqualStrings(module, try scratch.dir.readFile(io, name, &buffer));
+    try scratch.dir.access(io, "plugins/shop/main.zig", .{});
+
+    // Named alike from either copy: the same plugin is no change.
+    const landed = try files_of(io, arena, production, unit, &found);
+
+    try std.testing.expectEqual(held.len, landed.len);
+
+    for (held, landed) |one, other| {
+        try std.testing.expectEqualStrings(one.path, other.path);
+        try std.testing.expectEqualStrings(one.hash, other.hash);
+    }
+}
+
 test "a unit is a kind and a key, never a path out of its place" {
     const unit = Unit.parse("record:abc").?;
     try std.testing.expectEqual(Kind.record, unit.kind);
@@ -491,6 +589,8 @@ test "a unit is a kind and a key, never a path out of its place" {
     try std.testing.expect(Unit.parse("app:a/b") == null);
     try std.testing.expect(Unit.parse("file:data/publr.db") == null);
     try std.testing.expect(Unit.parse("file:publr.zon") != null);
+    try std.testing.expect(Unit.parse("file:tests").?.has_files());
+    try std.testing.expect(Unit.parse("file:tests/buy.spec.ts") == null);
 }
 
 test "a module is named by the sha256 of its bytes, as its file is kept" {
