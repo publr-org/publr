@@ -40,6 +40,9 @@ pub const Session = struct {
 const Envelope = struct {
     args: []const []const u8,
     password: ?[]const u8 = null,
+    /// Whether who sent it reads a long output from the file beside the database
+    /// (`Answer.out_file`); without it the output is in the answer (`agent/channel.zig`).
+    reads_file: bool = false,
 };
 const Answer = struct {
     code: u8,
@@ -234,6 +237,7 @@ pub fn forward(
     const envelope: Envelope = .{
         .args = try absolute_files(init, args),
         .password = init.environ_map.get("PUBLR_PASSWORD"),
+        .reads_file = true,
     };
     // JSON at the edge: the command this CLI process posts to the running server.
     const payload = try std.json.Stringify.valueAlloc(arena, envelope, .{});
@@ -430,7 +434,7 @@ pub fn handle(
     const reserved = try ctx.arena.alloc(u8, answer_reserved_bytes);
     var out: spill.Out = .init(project.io, ctx.arena);
 
-    if (project.db_path.len > 0) {
+    if (envelope.reads_file and project.db_path.len > 0) {
         try out.open(ctx.arena, project.db_path);
     }
 
