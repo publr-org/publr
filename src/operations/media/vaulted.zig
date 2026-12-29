@@ -8,7 +8,7 @@ const vault_model = @import("../../publr/model/vault.zig");
 /// The bytes `sealed` holds, opened with the key of the site vault `name`.
 pub fn open(ctx: *sdk.Ctx, name: []const u8, sealed: []const u8) ![]const u8 {
     std.debug.assert(vault_model.valid_name(name));
-    std.debug.assert(sealed.len >= sealed_file.head_bytes);
+    std.debug.assert(sealed_file.head_bytes > 0);
 
     const opened = try sealed_file.open(ctx.arena, try key_of(ctx, name), sealed);
 

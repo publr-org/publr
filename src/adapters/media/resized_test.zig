@@ -220,18 +220,22 @@ fn sealed_never_copied(system: *sdk.Ctx, flow: *admin.Flow, arena: std.mem.Alloc
     }) |case| {
         const key = try uploaded(system, case.filename, case.bytes);
 
-        try system.db.exec("UPDATE media SET vault = 'letters' WHERE storage_key LIKE '%sealed%'");
+        try system.db.exec(
+            "UPDATE media SET vault = 'clinic.letters' WHERE storage_key LIKE '%sealed%'",
+        );
 
-        // How it answers without the vault's key is the vault's to say.
-        _ = try get(flow, arena, key, .{
+        // The site holds no key of that vault: neither way hands the file out.
+        const served = try get(flow, arena, key, .{
             .query = "?w=8",
             .accept = both,
             .mime_type = "",
         });
-        _ = try registry.SDK.dispatch(system, media.Read, .{
+
+        try std.testing.expectEqual(.service_unavailable, served.status);
+        try std.testing.expectError(error.Failed, registry.SDK.dispatch(system, media.Read, .{
             .key = key,
             .width = 8,
-        });
+        }));
 
         const name = try media.read.cache_key(arena, key, "_w8.webp");
 
