@@ -790,15 +790,27 @@ pub const Ctx = struct {
     }
 
     /// Refuses the input with every problem found at once: `error.Invalid`, answered as
-    /// `{ "error": "Invalid", "problems": [ { "field", "message" } ] }`.
+    /// `{ "error": "Invalid", "problems": [ { "field", "message" } ] }`. The list and its
+    /// texts are copied for the whole call: a caller's `&.{.{ … }}` lives in its own frame,
+    /// gone before the answer and the Error log read it.
     pub fn refuse(
         ctx: *Ctx,
         problems: []const @import("operation.zig").Problem,
-    ) error{Invalid} {
+    ) error{ Invalid, OutOfMemory } {
         std.debug.assert(problems.len > 0);
         std.debug.assert(problems.len <= @import("operation.zig").problems_max);
 
-        ctx.problems = problems;
+        const memory = ctx.call_memory orelse ctx.arena;
+        const kept = try memory.alloc(@import("operation.zig").Problem, problems.len);
+
+        for (problems, kept) |problem, *each| {
+            each.* = .{
+                .field = try memory.dupe(u8, problem.field),
+                .message = try memory.dupe(u8, problem.message),
+            };
+        }
+
+        ctx.problems = kept;
 
         return error.Invalid;
     }
@@ -1083,3 +1095,36 @@ pub const queued_in_read: @import("operation.zig").Failure = .{
     .message = "A read changes nothing, so it queues no work: queue it from a write, " ++
         "or answer through a job that returns a value, which a page's island calls",
 };
+
+test "a refusal's problems are whole after the frame and the scratch that made them are gone" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var connection: db.Db = undefined;
+    var auth: AuthState = undefined;
+    var ctx = Ctx.init(&connection, std.testing.io, arena, &auth, .system, .{});
+    var scratch_buffer: [64]u8 = undefined;
+    var scratch: std.heap.FixedBufferAllocator = .init(&scratch_buffer);
+
+    ctx.call_memory = arena;
+    ctx.arena = scratch.allocator();
+
+    var problems = [_]@import("operation.zig").Problem{.{
+        .field = "price",
+        .message = try ctx.arena.dupe(u8, "PLN is not taken"),
+    }};
+
+    try std.testing.expectEqual(error.Invalid, ctx.refuse(&problems));
+
+    // What the next call leaves where the caller's frame and the scratch were.
+    problems[0] = .{
+        .field = "",
+        .message = "",
+    };
+    @memset(&scratch_buffer, 0xaa);
+
+    try std.testing.expectEqual(@as(usize, 1), ctx.problems.len);
+    try std.testing.expectEqualStrings("price", ctx.problems[0].field);
+    try std.testing.expectEqualStrings("PLN is not taken", ctx.problems[0].message);
+}

@@ -361,7 +361,7 @@ test {
     _ = @import("plugin/names.zig");
 }
 
-fn refuse_names(ctx: *Ctx, names: []const []const u8) error{Invalid}!void {
+fn refuse_names(ctx: *Ctx, names: []const []const u8) error{ Invalid, OutOfMemory }!void {
     const counted = names.len >= 1 and names.len <= dependents.together_max;
     const named = for (names) |name| {
         if (!model.sandboxed_plugin.valid_name(name)) {

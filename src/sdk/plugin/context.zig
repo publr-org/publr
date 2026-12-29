@@ -879,9 +879,7 @@ pub const HostApi = struct {
         std.debug.assert(problems.len > 0);
         std.debug.assert(self.inner.now_ms >= 0);
 
-        const kept = try self.inner.arena.dupe(sdk.operation.Problem, problems);
-
-        return self.inner.refuse(kept);
+        return self.inner.refuse(problems);
     }
 
     /// A line in the log, attributed to the plugin and the call: kept with the call's

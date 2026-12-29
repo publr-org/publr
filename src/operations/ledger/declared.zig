@@ -36,7 +36,7 @@ pub fn scale_of(ctx: *Ctx, unit_text: []const u8) Error!u8 {
     return found.scale;
 }
 
-fn refused_unit(ctx: *Ctx) error{Invalid} {
+fn refused_unit(ctx: *Ctx) error{ Invalid, OutOfMemory } {
     std.debug.assert(ctx.now_ms >= 0);
 
     return ctx.refuse(&.{.{
