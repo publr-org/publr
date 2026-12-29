@@ -213,7 +213,17 @@ pub fn print(
     var buffer: [buffer_bytes]u8 = undefined;
     var reader = file.reader(io, &buffer);
 
-    _ = try reader.interface.streamRemaining(out);
+    // Copied through the buffer, never `streamRemaining`: with a socket as the output, as Node
+    // starts a program on macOS, it has the kernel send the file and then fails an assertion.
+    while (true) {
+        const part = reader.interface.peekGreedy(1) catch |err| switch (err) {
+            error.EndOfStream => return,
+            error.ReadFailed => return reader.err orelse error.ReadFailed,
+        };
+
+        try out.writeAll(part);
+        reader.interface.toss(part.len);
+    }
 }
 
 test "answer file: a command's output is written beside the database, read once and removed" {
@@ -256,6 +266,80 @@ test "answer file: a command's output is written beside the database, read once 
     try kept.writer().writeAll("{}");
     try std.testing.expectEqualStrings("", try kept.finish());
     try std.testing.expectEqualStrings("{}", kept.memory.written());
+}
+
+test "answer file: written whole onto a socket, as Node starts a program with" {
+    const builtin = @import("builtin");
+
+    if (builtin.os.tag == .windows or builtin.os.tag == .wasi) {
+        return error.SkipZigTest;
+    }
+
+    const io = std.testing.io;
+    var temporary = std.testing.tmpDir(.{});
+    defer temporary.cleanup();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const root = try temporary.dir.realPathFileAlloc(io, ".", arena);
+    const db_path = try std.fs.path.join(arena, &.{ root, "publr.db" });
+    const written_bytes = 3 * buffer_bytes + 7;
+
+    var out: Out = .init(io, arena);
+
+    try out.open(arena, db_path);
+    try out.writer().splatByteAll('a', written_bytes);
+
+    const name = try out.finish();
+    var ends: [2]std.c.fd_t = undefined;
+
+    try std.testing.expectEqual(0, std.c.socketpair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &ends));
+
+    const Reading = struct {
+        file: std.Io.File,
+        count: usize = 0,
+
+        fn run(reading: *@This(), reading_io: std.Io) void {
+            std.debug.assert(reading.count == 0);
+
+            var buffer: [4096]u8 = undefined;
+            var reader = reading.file.readerStreaming(reading_io, &buffer);
+
+            // Dropped error: a read cut short counts less, which the test refuses.
+            reading.count = reader.interface.discardRemaining() catch 0;
+        }
+    };
+    var reading: Reading = .{
+        .file = .{
+            .handle = ends[0],
+            .flags = .{
+                .nonblocking = false,
+            },
+        },
+    };
+    defer reading.file.close(io);
+    const thread = try std.Thread.spawn(.{}, Reading.run, .{ &reading, io });
+
+    {
+        defer thread.join();
+
+        const socket: std.Io.File = .{
+            .handle = ends[1],
+            .flags = .{
+                .nonblocking = false,
+            },
+        };
+        defer socket.close(io);
+        var buffer: [1024]u8 = undefined;
+        var writer = socket.writerStreaming(io, &buffer);
+
+        try print(io, arena, db_path, name, &writer.interface);
+        try writer.interface.flush();
+    }
+
+    try std.testing.expectEqual(@as(usize, written_bytes), reading.count);
 }
 
 test "answer file: one left by a command that never read it is swept once old" {
