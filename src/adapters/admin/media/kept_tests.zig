@@ -13,6 +13,7 @@ const sealed_bodies = @import("../../../server/sealed_bodies.zig");
 const files_module = @import("../../../lib/files.zig");
 const plugin_types = @import("../../../sdk/plugin/types.zig");
 const media = @import("../../../operations/media.zig");
+const roles = @import("../../../operations/role.zig");
 const users = @import("../../../operations/user.zig");
 
 const SDK = registry.SDK;
@@ -124,6 +125,11 @@ const Ward = struct {
             .owner = "clinic",
             .def = scans,
         } });
+
+        _ = try SDK.dispatch(system, roles.Create, .{
+            .name = "nurse",
+            .label = "Nurse",
+        });
 
         const png = try encode.sample_png(ward.arena.allocator(), 8, 4);
 
