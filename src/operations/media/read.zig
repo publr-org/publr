@@ -104,6 +104,11 @@ fn sealed(ctx: *Ctx, files: files_module.Files, row: store.media.Row) Error!Byte
     std.debug.assert(row.vault.len > 0);
     std.debug.assert(row.storage_key.len > 0);
 
+    // Said before the file takes any memory.
+    if (row.size > read_bytes_max) {
+        return ctx.fail(sealed_too_large);
+    }
+
     const on_device = try serve.sealed_on_device(ctx, row);
     // Handed out as it is kept, it is the answer itself.
     const limit = if (on_device) read_bytes_max else sealed_bytes_max;
@@ -122,7 +127,7 @@ fn sealed(ctx: *Ctx, files: files_module.Files, row: store.media.Row) Error!Byte
         return if (err == error.OutOfMemory) error.OutOfMemory else ctx.fail(unopened);
     };
 
-    // What it is sealed with is a little shorter than `sealed_bytes_max` leaves room for.
+    // The file on disk may be another size than its row says.
     if (plain.len > read_bytes_max) {
         return ctx.fail(sealed_too_large);
     }
