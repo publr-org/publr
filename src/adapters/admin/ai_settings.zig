@@ -159,50 +159,37 @@ const State = struct {
     pending: bool = false,
 };
 
-/// Each provider's state, read from the plugins a page at a time.
+/// Each provider's state, read from its own plugin: never every plugin, whose manifests
+/// (a shop's orders plugin's is 650 KB) a page of the list decodes all at once.
 fn states_of(session: *admin.Session, listed: []const providers.Listed) Error![]State {
     std.debug.assert(session.signed_in());
+    std.debug.assert(listed.len <= @import("../../sdk/operation.zig").page_limit_max);
 
     const states = try session.arena.alloc(State, listed.len);
-    const page_size = @import("../../sdk/operation.zig").page_limit_max;
-    var offset: u32 = 0;
 
     @memset(states, .{});
 
-    while (true) : (offset += page_size) {
-        const scratch = try session.ctx.scratch();
-        const begun = scratch.mark();
-        defer scratch.rewind(begun);
-
-        var paged = session.ctx;
-
-        paged.arena = scratch.allocator();
-
-        const plugins = registry.SDK.dispatch(&paged, plugin_operations.List, .{
-            .offset = offset,
-            .limit = page_size,
-        }) catch |err| {
-            // Without the list, nothing is marked: no Remove, no Approve; the page draws.
-            if (err == error.OutOfMemory) {
-                return error.OutOfMemory;
-            }
-
-            return states;
+    for (listed, states) |provider, *state| {
+        const plugin = registry.SDK.dispatch(&session.ctx, plugin_operations.Get, .{
+            .name = provider.plugin,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            // Dropped error: without its plugin, nothing is marked: no Remove, no Approve.
+            else => continue,
         };
+        var pending: u32 = 0;
 
-        for (plugins.plugins) |plugin| {
-            for (listed, states) |provider, *state| {
-                if (std.mem.eql(u8, plugin.name, provider.plugin)) {
-                    state.installed = true;
-                    state.pending = plugin.pending > 0;
-                }
-            }
+        for (plugin.requests) |request| {
+            pending += @intFromBool(request.state == .pending);
         }
 
-        if (plugins.plugins.len < page_size) {
-            return states;
-        }
+        state.* = .{
+            .installed = true,
+            .pending = pending > 0,
+        };
     }
+
+    return states;
 }
 
 /// `GET /admin/settings/ai/keys/:plugin`: one provider, its key and model to edit.

@@ -16,6 +16,7 @@ not a case: a reader without access is the design working. Administrators only. 
 | `health unlink --target <id> [--app <name>]` | Take the pointer out of every record of the case, live and pending |
 | `health coverage [--after <next>]` | Each language's `coverage` per domain: how many messages it translates, of how many, by which plugins; 200 a page |
 | `health missing_translations --locale <code> --domain <name>` | The messages of a domain (`publr`, or a plugin's name) the language does not translate yet, as a `.pot` |
+| `health large_images [--after <next>]` | Every image (any `image/` type) of 10 MiB or more, not in the trash, largest first, 200 a page: `id`, `type` (its media type), `filename`, `size` in bytes, `width`, `height`; what Health › Large images shows |
 
 A case is also settled by restoring the record (`record transition --transition restore`) or by sharing
 its type with the app again (`content_type update`), which the admin's Restore and "Share

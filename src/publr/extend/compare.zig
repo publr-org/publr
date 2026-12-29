@@ -14,6 +14,7 @@ pub const Value = struct {
     card_type: []const u8 = "",
     card_status: []const u8 = "",
     card_href: []const u8 = "",
+    card_thumb: []const u8 = "",
 };
 
 /// A run of text, marked `same`, `added` or `removed`.
@@ -40,6 +41,8 @@ pub const Shown = struct {
     summary: []const u8 = "",
     name: []const u8 = "",
     details: []const []const u8 = &.{},
+    /// A file's picture, drawn beside its card.
+    thumb: []const u8 = "",
 };
 
 /// The field kinds the page's project knows, to show a field's definition by its kind:
@@ -176,6 +179,7 @@ pub fn into(comptime Item: type, arena: std.mem.Allocator, list: []const Shown) 
             .summary = value.summary,
             .name = value.name,
             .details = value.details,
+            .thumb = value.thumb,
         };
     }
 

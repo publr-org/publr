@@ -1,4 +1,5 @@
 const std = @import("std");
+const cleared = @import("cleared.zig");
 const report = @import("../../lib/report.zig");
 const jit = @import("publr_jit");
 const engine = @import("../../template.zig");
@@ -91,6 +92,9 @@ pub const Options = struct {
     undrawn: ?*Undrawn = null,
     /// Caller-owned storage for the cause, including across failed startup cleanup.
     diagnostic: ?*report.Reason = null,
+    /// What an earlier build left is moved aside and deleted beside (`cleared.zig`): `serve`,
+    /// whose loop never waits for the disk; a build on the command line clears it in place.
+    clear_beside: bool = false,
 };
 
 pub fn valid_options(options: Options) bool {
@@ -427,6 +431,16 @@ pub const App = struct {
             }
 
             try names.append(arena, try arena.dupe(u8, entry.name));
+        }
+
+        // In `serve`: moved aside at once and deleted beside, the loop never waiting for the
+        // disk. A build on the command line clears it here: nothing is left behind it.
+        const output_dir = app.options.output_dir;
+        const aside = app.options.clear_beside and
+            cleared.move_aside(app.gpa, app.io, output_dir, app.spec.name, out, names.items);
+
+        if (aside) {
+            return;
         }
 
         for (names.items) |name| {

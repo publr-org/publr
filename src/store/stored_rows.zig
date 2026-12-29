@@ -42,7 +42,10 @@ pub fn put(
 
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, rows, .{
         .allocate = .alloc_always,
-    }) catch return error.Invalid;
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Invalid,
+    };
 
     if (parsed != .object) {
         return error.Invalid;

@@ -229,7 +229,7 @@ pub const Writer = struct {
     }
 
     /// How hard libwebp looks for a smaller file, 0 to 6: a moving picture is many pictures,
-    /// and the server answers nothing else meanwhile.
+    /// and whoever asked waits for all of them.
     const method: c_int = 2;
 
     pub fn deinit(writer: *Writer) void {

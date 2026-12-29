@@ -33,6 +33,11 @@ pub const Watch = struct {
         }
 
         host.reload() catch |err| {
+            // Built beside the loop first: loaded once it is (`AppsHost.tick`).
+            if (err == error.BeingMade) {
+                return;
+            }
+
             const reason = if (host.reason.len > 0) host.reason.text() else @errorName(err);
 
             const message = "publr: the apps changed and did not load ({s}); " ++

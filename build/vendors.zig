@@ -100,6 +100,20 @@ const stb_impl_c =
     \\#define STBI_ONLY_JPEG
     \\#define STBI_ONLY_PNG
     \\#define STBI_ONLY_BMP
+    \\#ifndef __wasi__
+    \\#include <stddef.h>
+    \\void *publr_image_malloc(size_t size);
+    \\void *publr_image_realloc(void *pointer, size_t size);
+    \\void publr_image_free(void *pointer);
+    \\#define STBI_MALLOC(size) publr_image_malloc(size)
+    \\#define STBI_REALLOC(pointer, size) publr_image_realloc(pointer, size)
+    \\#define STBI_FREE(pointer) publr_image_free(pointer)
+    \\#define STBIR_MALLOC(size, context) ((void)(context), publr_image_malloc(size))
+    \\#define STBIR_FREE(pointer, context) ((void)(context), publr_image_free(pointer))
+    \\#define STBIW_MALLOC(size) publr_image_malloc(size)
+    \\#define STBIW_REALLOC(pointer, size) publr_image_realloc(pointer, size)
+    \\#define STBIW_FREE(pointer) publr_image_free(pointer)
+    \\#endif
     \\#define STB_IMAGE_IMPLEMENTATION
     \\#define STB_IMAGE_RESIZE_IMPLEMENTATION
     \\#define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -137,7 +151,9 @@ pub fn add_library(builder: *std.Build, target: std.Build.ResolvedTarget) *std.B
     module.addCSourceFiles(.{
         .root = builder.path("vendor/libwebp"),
         .files = libwebp_sources(builder),
-        .flags = &.{},
+        // Copies are made on several threads at once: its tables are set up behind a lock.
+        // It starts no thread of its own unless asked.
+        .flags = &.{"-DWEBP_USE_THREAD=1"},
     });
 
     if (reads_avif(target)) {

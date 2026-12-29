@@ -21,7 +21,8 @@ const Done = work.Done;
 const run_gap_ms: i64 = 10 * std.time.ms_per_min;
 /// A run lists this many things it changed, then says how many more.
 const lines_max: u32 = 6;
-const done_max: u32 = 500;
+/// The most writes the history shows, asked for (`?history=1`): a page of it stays small.
+pub const done_max: u32 = 100;
 
 pub const Made = struct {
     /// The device that made the branch; empty when a person did.
@@ -29,13 +30,19 @@ pub const Made = struct {
     at_ms: i64,
 };
 
-pub fn timeline(review: approve.Review, made: Made) Error![]const Item {
+/// `writes_max` writes at most, newest first; 0 for the reviews said alone, the history
+/// folded away.
+pub fn timeline(review: approve.Review, made: Made, writes_max: u32) Error![]const Item {
     std.debug.assert(review.branch.len > 0);
     std.debug.assert(made.at_ms >= 0);
+    std.debug.assert(writes_max <= done_max);
 
     const session = review.session;
     const arena = session.arena();
-    const listed = work.done_since(session.ctx(), made.at_ms, done_max) catch null;
+    const listed = if (writes_max == 0)
+        null
+    else
+        work.done_since(session.ctx(), made.at_ms, writes_max) catch null;
     const said = session.ctx().call(calls.Status, .{
         .branch = review.branch,
     }) catch null;

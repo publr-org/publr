@@ -40,7 +40,9 @@ pub const List = struct {
     pub const description = "What was refused or failed, newest first";
     pub const details =
         \\Administrators only. Filters: who, the operation, a time range in milliseconds.
-        \\Page back with `before`, the id of the oldest entry shown.
+        \\Page back with `before`: a page's `next_before`. A page of bulk calls holds fewer
+        \\entries than asked, as many as its inputs fit in. A call that ran out of memory is
+        \\here too (`OutOfMemory`), its input kept when short.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {
@@ -53,6 +55,7 @@ pub const List = struct {
     };
     pub const Out = struct {
         entries: []const Item,
+        next_before: i64 = 0,
     };
     pub const example: In = .{
         .operation = "plugin.disable",
@@ -77,10 +80,11 @@ pub const List = struct {
         .operation = "One operation, `record.save`",
         .since = "From this time, milliseconds",
         .until = "Before this time, milliseconds",
-        .before = "Only entries older than this id: the next page",
+        .before = "Only entries older than this id: a page's `next_before`",
         .limit = "Page size",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .entries = "Newest first: id, time, who, operation, masked input, error, message",
+        .next_before = "The next page's `before`; 0 after the oldest",
     };
 };

@@ -9,6 +9,8 @@ const calls = @import("../../../operations/merge.zig");
 const shapes = @import("../../../publr/operations/merge.zig");
 const merge_admin = @import("../merge.zig");
 const merge = @import("../../../server/merge/operations.zig");
+const merge_kept = @import("../../../server/merge/kept.zig");
+const pager = @import("../pager.zig");
 const remotes = @import("../../../operations/branch.zig");
 const work = @import("../../../server/merge/work.zig");
 const resolve = @import("resolve.zig");
@@ -31,7 +33,11 @@ const Change = shapes.Change;
 /// The changes one page of the review draws, beside their pages on the site. Every binding
 /// that reads the list carries all of it (measured 2026-11-29: about 15 KB a change, the page
 /// itself 80 KB), and a response holds 2 MiB: 50 leaves room for a page of the site each.
-const drawn_max: u32 = 50;
+/// Pages listed a page on the Pages tab. Kept small while the UI compiler inlines the
+/// entries into each expression that reads them (the page grows with entries × expressions).
+const drawn_max: u32 = 20;
+/// Changes listed a page on the other tabs: names in a table, each read when opened.
+const listed_max: u32 = 50;
 
 /// Signs the person in to a copy, as they are here, and opens a page of it.
 const vouch_path = @import("../../../server/branches.zig").vouch_path;
@@ -93,12 +99,32 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         const moved = session.ctx().call(remotes.Switch, .{
             .name = branch,
             .path = path,
-        }) catch |err| return session.fail(err, sessions_page);
+        }) catch |err| {
+            if (try session.waits_for_copy(ctx, err)) {
+                return;
+            }
+
+            return session.fail(err, sessions_page);
+        };
 
         return response.redirect(.see_other, moved.url);
     }
 
-    const found = merge.reviewed_on_branch(session.ctx(), branch) catch |err| {
+    // Links carried in data (the lists loading in place) are absolute: nothing rewrites them.
+    const link_path = try std.fmt.allocPrint(arena, "{s}{s}", .{ session.base_path(), path });
+
+    // Counted first, by kind and group (`COUNT()` where the diff is kept): which tab holds
+    // how many, and which types have pages for the Preview.
+    const counted = merge.reviewed_on_branch(session.ctx(), branch, .{
+        .limit = 1,
+        .skip_unchanged = true,
+    }) catch |err| {
+        return session.fail(err, sessions_page);
+    };
+    const main = try main_groups(session, counted.groups);
+    const asked = try Asked.of(session, counted.groups, main);
+    const wanted = try asked.page(main);
+    const found = merge.reviewed_on_branch(session.ctx(), branch, wanted) catch |err| {
         return session.fail(err, sessions_page);
     };
     const review: Review = .{
@@ -110,7 +136,24 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
     const pair = try merge_admin.copies_of(session, branch, found.into) orelse return;
     var props = std.mem.zeroInit(Approve.Props, .{});
 
-    try fill_changes(review, &props, found, path) orelse return;
+    try fill_site(review, &props, link_path, counted.trashed);
+    try fill_tabs(&props, arena, link_path, asked.tab, counted.groups, main);
+    try fill_types(review, &props, link_path, counted.groups, main, asked.one_type);
+    try fill_changes(review, &props, found, link_path, asked.tab, asked.number, asked.size) orelse
+        return;
+
+    if (asked.tab != .preview) {
+        const groups = counted.groups;
+
+        const search = asked.search;
+
+        try fill_table(review, &props, link_path, asked.tab, groups, asked.table_type, search);
+    }
+
+    if (session.wants_json()) {
+        return answer_list(session, &props, asked.tab);
+    }
+
     chips.fill(Approve.Props, &props, pair.from, pair.into);
     try fill_header(review, &props, found, pair.from);
     try fill_standing(review, &props, pair.from.created_at_ms);
@@ -123,57 +166,951 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         session.ctx(),
         "",
         found.into,
-        found.changes,
+        found.plugins,
     ) catch |err| return session.fail(err, sessions_page);
     try session.screen(.ok, Approve, props, .{});
 }
 
-/// The page of changes drawn, every change counted by tab, and the first one both sides
-/// changed that is still to resolve; null when the page already said why it could not.
+/// What the review page was asked for: its tab, page and filters.
+const Asked = struct {
+    tab: Tab,
+    /// Changes a page lists.
+    size: u32,
+    number: u32,
+    /// The Pages tab narrowed to one content type (`?type=`), when it is one with pages;
+    /// empty for every type.
+    one_type: []const u8,
+    /// A table's own filters: one type (`?type=`, a group of its tab) and a name (`?q=`).
+    table_type: []const u8,
+    search: []const u8,
+    arena: std.mem.Allocator,
+
+    fn of(session: *Session, groups: []const merge_kept.GroupCount, main: Main) Error!Asked {
+        const tab = tab_named(session.query_param("tab") orelse "");
+        const page_text = session.query_param("page") orelse "1";
+        // Dropped error: a page that is not a number is the first.
+        const number = @max(1, std.fmt.parseInt(u32, page_text, 10) catch 1);
+        const asked_type = session.query_param("type") orelse "";
+        const pages_type = tab == .preview and asked_type.len > 0 and
+            main_has(main, groups, asked_type);
+
+        std.debug.assert(number >= 1);
+
+        return .{
+            .tab = tab,
+            .size = if (tab == .preview) drawn_max else listed_max,
+            .number = number,
+            .one_type = if (pages_type) asked_type else "",
+            .table_type = if (tab != .preview) asked_type else "",
+            .search = if (tab != .preview) session.query_param("q") orelse "" else "",
+            .arena = session.arena(),
+        };
+    }
+
+    /// The page of the kept diff the tab lists.
+    fn page(asked: Asked, main: Main) Error!merge.Page {
+        std.debug.assert(asked.size > 0);
+
+        // No type with pages: a group no change is in, so the Pages tab lists none.
+        const pages_groups = if (asked.one_type.len > 0)
+            try one_group(asked.arena, asked.one_type)
+        else if (main.handles.len == 0) "[\"-\"]" else main.handles;
+
+        return .{
+            .search = asked.search,
+            .limit = asked.size,
+            .offset = (asked.number - 1) * asked.size,
+            .skip_unchanged = true,
+            .in_groups = if (asked.tab == .preview)
+                pages_groups
+            else if (asked.table_type.len > 0)
+                try one_group(asked.arena, asked.table_type)
+            else
+                "",
+            .prefixes = asked.tab.prefixes(),
+            // The site's own pages before its products.
+            .first_groups = if (asked.tab == .preview) main.first else "",
+            .pages_only = asked.tab == .preview,
+        };
+    }
+};
+
+/// A JSON list of one group, as the kept diff filters by.
+fn one_group(arena: std.mem.Allocator, handle: []const u8) Error![]const u8 {
+    std.debug.assert(handle.len > 0);
+
+    // JSON at the edge: the kept diff filters by a JSON list in SQL (`json_each`).
+    return std.json.Stringify.valueAlloc(arena, [_][]const u8{handle}, .{});
+}
+
+/// The branch's own site, where a page opens in a tab of its own (its address already holds
+/// the branch's part, `/branches/<name>`), and what the branch made and trashed: left out of
+/// merging, offered to remove for good.
+fn fill_site(
+    review: Review,
+    props: *Approve.Props,
+    link_path: []const u8,
+    trashed: u32,
+) Error!void {
+    std.debug.assert(std.mem.endsWith(u8, link_path, "/approve"));
+
+    const session = review.session;
+    const review_path = link_path[0 .. link_path.len - "/approve".len];
+
+    props.site_base = std.mem.trimEnd(u8, try session.site_href(), "/");
+    props.trashed = @floatFromInt(trashed);
+    props.purge_action = try std.fmt.allocPrint(session.arena(), "{s}/purge", .{review_path});
+}
+
+/// A list loading in place: the Pages list (another page or type), or the table (a page, a
+/// filter or a search), its data alone.
+fn answer_list(session: *Session, props: *const Approve.Props, tab: Tab) Error!void {
+    std.debug.assert(session.wants_json());
+
+    if (tab == .preview) {
+        return session.json(.{
+            .entries = props.entries,
+            .range = props.range,
+            .page = props.page,
+            .pages = props.pages,
+            .page_href = props.page_href,
+            .page_options = props.page_options,
+            .types = props.types,
+        });
+    }
+
+    return session.json(.{
+        .data = .{
+            .address = props.table_address,
+            .columns = props.columns,
+            .rows = props.rows,
+            .filters = props.filters,
+            .hidden = props.hidden,
+            .search = props.search,
+            .add_filters = [_]u8{},
+            .empty_text = props.empty_text,
+            .total = props.total,
+            .range_text = props.range,
+            .page = props.page,
+            .page_count = props.pages,
+            .page_href = props.page_href,
+            .page_options = props.page_options,
+            .page_sizes = [_]u8{},
+            .sort_options = [_]u8{},
+            .direction_options = [_]u8{},
+            .properties = [_]u8{},
+        },
+    });
+}
+
+/// The review's tabs: the pages to look at first, then every change by kind.
+const Tab = enum {
+    preview,
+    content,
+    structure,
+    internal,
+    code,
+
+    /// The kinds of unit it lists, by the start of their names, as the kept diff filters.
+    fn prefixes(tab: Tab) []const u8 {
+        std.debug.assert(@backingInt(tab) <= @backingInt(Tab.code));
+
+        return switch (tab) {
+            .preview => "[\"record:\"]",
+            .content => "[\"record:\",\"term:\"]",
+            .structure => "[\"content_type:\",\"taxonomy:\",\"field_group:\"]",
+            .internal => "[\"internal:\"]",
+            .code => "[\"app:\",\"plugin:\",\"file:\"]",
+        };
+    }
+
+    fn holds(tab: Tab, prefix: []const u8) bool {
+        std.debug.assert(tab != .preview);
+
+        const names = tab.prefixes();
+        var quoted: [32]u8 = undefined;
+        // Dropped error: a prefix too long for the buffer is no tab's.
+        const wanted = std.fmt.bufPrint(&quoted, "\"{s}\"", .{prefix}) catch return false;
+
+        return std.mem.indexOf(u8, names, wanted) != null;
+    }
+
+    fn label(tab: Tab) []const u8 {
+        std.debug.assert(@backingInt(tab) <= @backingInt(Tab.code));
+
+        return switch (tab) {
+            .preview => "Pages",
+            .content => "Content",
+            .structure => "Structure",
+            .internal => "Internal records",
+            .code => "Apps & plugins",
+        };
+    }
+};
+
+fn tab_named(name: []const u8) Tab {
+    return std.meta.stringToEnum(Tab, name) orelse .preview;
+}
+
+/// Every tab with its count (from the counts by kind), its address, and which is open; a
+/// tab with nothing in it is left out, the Pages tab always shown.
+fn fill_tabs(
+    props: *Approve.Props,
+    arena: std.mem.Allocator,
+    path: []const u8,
+    open: Tab,
+    groups: []const merge_kept.GroupCount,
+    main: Main,
+) Error!void {
+    std.debug.assert(path.len > 0);
+
+    var tabs: std.ArrayList(Approve.TabsItem) = .empty;
+
+    for ([_]Tab{ .preview, .content, .structure, .internal, .code }) |tab| {
+        var count: u32 = 0;
+
+        if (tab == .preview) {
+            count = main.count;
+        } else for (groups) |group| {
+            if (tab.holds(group.prefix)) count += group.count;
+        }
+
+        if (tab != .preview and count == 0) {
+            continue;
+        }
+
+        try tabs.append(arena, .{
+            .key = @tagName(tab),
+            .label = tab.label(),
+            .count = @floatFromInt(count),
+            .href = try std.fmt.allocPrint(arena, "{s}?tab={s}", .{ path, @tagName(tab) }),
+            .selected = tab == open,
+        });
+
+        if (tab == open) {
+            props.change_count = @floatFromInt(count);
+        }
+
+        // Everything but the pages, behind one tab: its first kind opens it.
+        if (tab != .preview) {
+            if (props.full_href.len == 0) props.full_href = tabs.items[tabs.items.len - 1].href;
+
+            props.full_count += @floatFromInt(count);
+        }
+    }
+
+    props.tabs = tabs.items;
+    props.tab = @tagName(open);
+}
+
+/// Whether a type's records carry a slug, the address of a page of their own: a type with
+/// none (a site's settings) has no pages, whatever route takes its handle.
+fn has_slug(session: *Session, handle: []const u8) bool {
+    std.debug.assert(handle.len > 0);
+
+    const read = session.ctx().call(publr.operations.content_type.Get, .{
+        .type = handle,
+        // Dropped error: a type that cannot be read has no slug to draw.
+    }) catch return false;
+
+    for (read.definition.fields) |field| {
+        if (std.mem.eql(u8, field.kind, "slug")) return true;
+    }
+
+    return false;
+}
+
+/// The groups shown first: content types whose records have pages here, as a JSON list,
+/// and how many changes they hold.
+const Main = struct {
+    handles: []const u8,
+    count: u32,
+    /// The types whose pages sit at the site's top level (`/about`): its own pages, shown
+    /// first, a JSON list.
+    first: []const u8 = "",
+};
+
+fn main_groups(session: *Session, groups: []const merge_kept.GroupCount) Error!Main {
+    std.debug.assert(groups.len <= merge_kept.groups_max);
+
+    const arena = session.arena();
+    var handles: std.ArrayList([]const u8) = .empty;
+    var first: std.ArrayList([]const u8) = .empty;
+    var count: u32 = 0;
+
+    for (groups) |group| {
+        // Records only: a term's page, a variant's or a file's is no page of its own here.
+        if (!std.mem.eql(u8, group.prefix, "record:") or group.group.len == 0) {
+            continue;
+        }
+
+        // A type whose records are drawn at an address of their own.
+        // Dropped error: a type with no address of its own has no pages.
+        const path = session.record_path(group.group, "-") catch null;
+
+        if (path == null or !has_slug(session, group.group)) {
+            continue;
+        }
+
+        // Records with no page on either side (added, then trashed) are no page to look at.
+        if (group.pages == 0) continue;
+
+        try handles.append(arena, group.group);
+        count += group.pages;
+
+        if (std.mem.eql(u8, path.?, "/-")) {
+            try first.append(arena, group.group);
+        }
+    }
+
+    // JSON at the edge: the list SQL reads with `json_each`.
+    const text = std.json.Stringify.valueAlloc(arena, handles.items, .{}) catch {
+        return error.OutOfMemory;
+    };
+
+    // JSON at the edge: the kept diff filters by a JSON list in SQL (`json_each`).
+    const first_text = std.json.Stringify.valueAlloc(arena, first.items, .{}) catch {
+        return error.OutOfMemory;
+    };
+
+    return .{
+        .handles = if (handles.items.len == 0) "" else text,
+        .count = count,
+        .first = if (first.items.len == 0) "" else first_text,
+    };
+}
+
+/// The page of changes drawn (a page of the branch's kept diff), every change counted by tab,
+/// and the first one both sides changed that is still to resolve; null when the page already
+/// said why it could not.
 fn fill_changes(
     review: Review,
     props: *Approve.Props,
     found: merge.Reviewed,
     path: []const u8,
+    tab: Tab,
+    number: u32,
+    size: u32,
 ) Error!?void {
     std.debug.assert(path.len > 0);
+    std.debug.assert(number >= 1);
 
     const session = review.session;
     const arena = session.arena();
     var entries: std.ArrayList(Entry) = .empty;
-    // Every change counted, a page of them drawn: the page reads each one it lists.
-    const ordered = try ordered_of(arena, found.changes);
-    const start = start_after(ordered, session.query_param("after") orelse "");
-    const end = @min(ordered.len, start + drawn_max);
-    const shown = ordered[start..end];
-    const records = records_of(review, shown) catch |err| {
-        try session.fail(err, sessions_page);
+    const shown = found.changes;
 
-        return null;
-    };
+    // The Pages tab draws each record's page; the other tabs list the changes by name in a
+    // table, each read only when it is opened.
+    if (tab == .preview) {
+        const records = records_of(review, shown) catch |err| {
+            try session.fail(err, sessions_page);
 
-    approve_pages.add(review, &entries, found.changes, records) catch |err| {
-        try session.fail(err, sessions_page);
+            return null;
+        };
 
-        return null;
-    };
-    try add_items(review, &entries, shown, found.settled, records);
+        approve_pages.add_records(review, &entries, shown, records) catch |err| {
+            try session.fail(err, sessions_page);
+
+            return null;
+        };
+        try group_names(review, entries.items);
+        try fill_thumbs(review, entries.items, shown);
+
+        // The home page, drawn by the site's code: first, when the branch changed that code
+        // and the list shows the site's own pages (every type, or theirs).
+        const listed_type = session.query_param("type") orelse "";
+
+        if (number == 1 and (listed_type.len == 0 or listed_page_level(review, listed_type))) {
+            const apps = merge.reviewed_on_branch(session.ctx(), review.branch, .{
+                .limit = 1,
+                .skip_unchanged = true,
+                .prefixes = "[\"app:\"]",
+                // Dropped error: the home page shows only when the apps' change reads.
+            }) catch null;
+
+            if (apps) |found_apps| if (found_apps.changes.len > 0) {
+                const first_group = if (entries.items.len > 0) entries.items[0].group else "Pages";
+
+                const change = found_apps.changes[0].change;
+
+                try approve_pages.add_home(review, &entries, change, first_group);
+            };
+        }
+
+        home_first(entries.items);
+    } else {
+        try add_items(review, &entries, shown, found.settled, &.{});
+        if (tab == .content) try fill_thumbs(review, entries.items, shown);
+        // Pictures for content only: structure, apps and plugins have none.
+        props.rows = try rows_of(arena, entries.items, tab == .content, session.base_path());
+        props.columns = try columns_of(arena, tab == .content);
+    }
+
     mark_groups(entries.items);
-    try fill_counts(review, props, entries.items, ordered, found.settled);
+    try fill_counts(review, props, entries.items, found);
 
-    props.change_count = @floatFromInt(ordered.len);
-    props.shown_from = @floatFromInt(if (shown.len == 0) start else start + 1);
-    props.shown_to = @floatFromInt(end);
-    props.first_href = if (start == 0) "" else path;
-    props.next_href = if (end < ordered.len)
-        try std.fmt.allocPrint(
-            arena,
-            "{s}?after={s}",
-            .{ path, try admin.query_value(arena, shown[shown.len - 1].unit) },
-        )
+    // Counted as filtered: the tab's type and name, every page together.
+    const count: u32 = found.matched;
+    // Dropped error: a page count that cannot be divided is one page.
+    const pages = @max(1, std.math.divCeil(u32, count, size) catch 1);
+    const first = (number - 1) * size + 1;
+    const asked_type = session.query_param("type") orelse "";
+    const asked_search = if (tab == .preview) "" else session.query_param("q") orelse "";
+    var href: std.ArrayList(u8) = .empty;
+
+    try href.print(arena, "{s}?tab={s}", .{ path, @tagName(tab) });
+
+    if (asked_type.len > 0) {
+        try href.print(arena, "&type={s}", .{try admin.query_value(arena, asked_type)});
+    }
+
+    if (asked_search.len > 0) {
+        try href.print(arena, "&q={s}", .{try admin.query_value(arena, asked_search)});
+    }
+
+    try href.appendSlice(arena, "&page=");
+
+    const page_href = href.items;
+
+    props.comparing = @floatFromInt(found.pending);
+    props.total = @floatFromInt(count);
+    props.page = @floatFromInt(number);
+    props.pages = @floatFromInt(pages);
+    props.page_href = page_href;
+    const Option = Approve.Page_optionsItem;
+
+    props.page_options = try pager.options_of(Option, arena, page_href, number, pages);
+    props.range = if (pages <= 1)
+        ""
+    else
+        try std.fmt.allocPrint(arena, "{d}–{d} / {d}", .{
+            first,
+            first + @as(u32, @intCast(shown.len)) -| 1,
+            count,
+        });
+    props.entries = entries.items;
+}
+
+/// Whether `handle` is a type whose records have pages here, with changes.
+fn main_has(main: Main, groups: []const merge_kept.GroupCount, handle: []const u8) bool {
+    std.debug.assert(handle.len > 0);
+
+    _ = main;
+
+    for (groups) |group| {
+        if (std.mem.eql(u8, group.prefix, "record:") and std.mem.eql(u8, group.group, handle)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// The Pages tab's filter: every type with pages first, then each one, named as its type is
+/// and counted; `open` the one chosen, empty for all. The list's count is the chosen one's.
+fn fill_types(
+    review: Review,
+    props: *Approve.Props,
+    path: []const u8,
+    groups: []const merge_kept.GroupCount,
+    main: Main,
+    open: []const u8,
+) Error!void {
+    std.debug.assert(path.len > 0);
+
+    const arena = review.session.arena();
+    var types: std.ArrayList(Approve.TypesItem) = .empty;
+    const all = try std.fmt.allocPrint(arena, "{s} ({d})", .{
+        try review.session.translated("All pages"),
+        main.count,
+    });
+
+    try types.append(arena, .{
+        .label = all,
+        .href = try std.fmt.allocPrint(arena, "{s}?tab=preview", .{path}),
+        .selected = open.len == 0,
+    });
+
+    for (groups) |group| {
+        if (!std.mem.eql(u8, group.prefix, "record:")) continue;
+        const quoted = try std.fmt.allocPrint(arena, "\"{s}\"", .{group.group});
+
+        if (std.mem.indexOf(u8, main.handles, quoted) == null) continue;
+
+        const name = try type_name(review, group.group);
+
+        try types.append(arena, .{
+            .label = try std.fmt.allocPrint(arena, "{s} ({d})", .{ name, group.pages }),
+            .href = try std.fmt.allocPrint(arena, "{s}?tab=preview&type={s}", .{
+                path,
+                try admin.query_value(arena, group.group),
+            }),
+            .selected = std.mem.eql(u8, open, group.group),
+        });
+
+        if (std.mem.eql(u8, open, group.group)) {
+            props.change_count = @floatFromInt(group.pages);
+        }
+    }
+
+    props.types = types.items;
+}
+
+/// A taxonomy's name as people see it: its plural, else its name, else its handle.
+fn taxonomy_name(review: Review, handle: []const u8) Error![]const u8 {
+    std.debug.assert(handle.len > 0);
+
+    const read = review.session.ctx().call(publr.operations.taxonomy.Get, .{
+        .taxonomy = handle,
+        // Dropped error: a taxonomy no longer there is named by its handle.
+    }) catch return handle;
+
+    if (read.definition.plural_name.len > 0) {
+        return read.definition.plural_name;
+    }
+
+    if (read.definition.name.len > 0) {
+        return read.definition.name;
+    }
+
+    return handle;
+}
+
+/// Whether another record type in the tab goes by the same name.
+fn named_twice(
+    review: Review,
+    groups: []const merge_kept.GroupCount,
+    tab: Tab,
+    group: merge_kept.GroupCount,
+    name: []const u8,
+) bool {
+    if (!std.mem.eql(u8, group.prefix, "record:")) {
+        return false;
+    }
+
+    for (groups) |other| {
+        if (!tab.holds(other.prefix) or !std.mem.eql(u8, other.prefix, "record:")) continue;
+        if (std.mem.eql(u8, other.group, group.group)) continue;
+
+        // Dropped error: a type that cannot be read is not counted as named twice.
+        const other_name = type_name(review, other.group) catch continue;
+
+        if (std.mem.eql(u8, other_name, name)) return true;
+    }
+
+    return false;
+}
+
+/// A content type's name as people see it: its plural, else its name, else its handle.
+fn type_name(review: Review, handle: []const u8) Error![]const u8 {
+    std.debug.assert(handle.len > 0);
+
+    const read = review.session.ctx().call(publr.operations.content_type.Get, .{
+        .type = handle,
+        // Dropped error: a type no longer there is named by its handle.
+    }) catch return handle;
+
+    if (read.definition.plural_name.len > 0) {
+        return read.definition.plural_name;
+    }
+
+    if (read.definition.name.len > 0) {
+        return read.definition.name;
+    }
+
+    return handle;
+}
+
+/// Each page's group named as its type is (its plural, else its name), each type read once.
+fn group_names(review: Review, entries: []Entry) Error!void {
+    std.debug.assert(entries.len <= 1 << 24);
+
+    const arena = review.session.arena();
+    var named: std.StringHashMapUnmanaged([]const u8) = .empty;
+
+    for (entries) |*entry| {
+        const handle = entry.group;
+        const found = try named.getOrPut(arena, handle);
+
+        if (!found.found_existing) {
+            const read = review.session.ctx().call(publr.operations.content_type.Get, .{
+                .type = handle,
+            }) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                // A type no longer there: named by its handle.
+                else => null,
+            };
+            const read_definition = if (read) |got| got.definition else null;
+
+            found.value_ptr.* = if (read_definition) |definition|
+                if (definition.plural_name.len > 0) definition.plural_name else definition.name
+            else
+                handle;
+        }
+
+        entry.group = found.value_ptr.*;
+    }
+}
+
+/// A table's filters: its type, one of the groups in its tab (a content type, a taxonomy,
+/// apps or plugins), always shown as the CMS's list shows it; the name typed in its search,
+/// and what its search form carries along (`tab`, `type`).
+fn fill_table(
+    review: Review,
+    props: *Approve.Props,
+    path: []const u8,
+    tab: Tab,
+    groups: []const merge_kept.GroupCount,
+    chosen: []const u8,
+    search: []const u8,
+) Error!void {
+    std.debug.assert(tab != .preview);
+
+    const arena = review.session.arena();
+    const base = try std.fmt.allocPrint(arena, "{s}?tab={s}", .{ path, @tagName(tab) });
+    const searched = if (search.len > 0)
+        try std.fmt.allocPrint(arena, "&q={s}", .{try admin.query_value(arena, search)})
     else
         "";
-    props.entries = entries.items;
+    var options: std.ArrayList(Approve.OptionsItem) = .empty;
+    var chosen_label: []const u8 = try review.session.translated("Any");
+
+    for (groups) |group| {
+        if (!tab.holds(group.prefix)) continue;
+
+        const named = if (std.mem.eql(u8, group.prefix, "record:"))
+            try type_name(review, group.group)
+        else if (std.mem.eql(u8, group.prefix, "term:"))
+            try taxonomy_name(review, group.group)
+        else if (group.group.len > 0) group.group else group.prefix;
+        // Two types of one name told apart by their handles.
+        const name = if (named_twice(review, groups, tab, group, named))
+            try std.fmt.allocPrint(arena, "{s} · {s}", .{ named, group.group })
+        else
+            named;
+        const selected = std.mem.eql(u8, chosen, group.group);
+
+        if (selected) chosen_label = name;
+
+        try options.append(arena, .{
+            .label = try std.fmt.allocPrint(arena, "{s} ({d})", .{ name, group.count }),
+            .href = try std.fmt.allocPrint(arena, "{s}&type={s}{s}", .{
+                base,
+                try admin.query_value(arena, group.group),
+                searched,
+            }),
+            .selected = selected,
+        });
+    }
+
+    const filters = try arena.alloc(Approve.FiltersItem, 1);
+    const only = try arena.alloc(Approve.OperatorsItem, 1);
+
+    only[0] = .{
+        .label = "is",
+        .href = "",
+        .selected = true,
+    };
+    filters[0] = .{
+        .id = "filter-type",
+        .name = "type",
+        .label = try review.session.translated("Content type"),
+        .operator = "is",
+        .operator_id = "is",
+        .operator_name = "type_operator",
+        .operators = only,
+        .value = chosen_label,
+        .value_kind = "choice",
+        .day = "",
+        .low = "",
+        .high = "",
+        .low_name = "",
+        .high_name = "",
+        .count = "",
+        .unit = "",
+        .count_name = "",
+        .unit_name = "",
+        .options = options.items,
+        .carried = &.{},
+        .remove_href = "",
+        .reset_href = try std.fmt.allocPrint(arena, "{s}{s}", .{ base, searched }),
+        .searchable = options.items.len > 8,
+    };
+
+    var hidden: std.ArrayList(Approve.HiddenItem) = .empty;
+
+    try hidden.append(arena, .{
+        .id = "tab",
+        .name = "tab",
+        .value = @tagName(tab),
+    });
+
+    if (chosen.len > 0) {
+        try hidden.append(arena, .{
+            .id = "type",
+            .name = "type",
+            .value = chosen,
+        });
+    }
+
+    props.filters = filters;
+    props.table_address = base;
+    props.hidden = hidden.items;
+    props.search = search;
+    props.empty_text = try review.session.translated("Nothing here matches.");
+}
+
+/// Whether the type's pages sit at the site's top level (`/about`): the site's own pages.
+fn listed_page_level(review: Review, handle: []const u8) bool {
+    // Dropped error: a type with no address has no top-level pages.
+    const path = review.session.record_path(handle, "-") catch null;
+
+    return if (path) |found| std.mem.eql(u8, found, "/-") else false;
+}
+
+/// Each entry's thumbnail, by the change it stands for (its `source` is the change's label).
+fn fill_thumbs(review: Review, entries: []Entry, changes: []const Change) Error!void {
+    std.debug.assert(entries.len <= changes.len + 1);
+
+    var fields: MediaFields = .empty;
+
+    for (entries) |*entry| {
+        for (changes) |change| {
+            if (std.mem.eql(u8, change.label, entry.source)) {
+                entry.thumb = try thumb_of(review, &fields, change);
+                break;
+            }
+        }
+    }
+}
+
+/// A blank square, the muted tone, for a row with no picture.
+const blank_thumb = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' " ++
+    "width='1' height='1'><rect width='1' height='1' fill='%23eceef1'/></svg>";
+
+/// Each record type's first media field, read once a page: where its thumbnail is.
+const MediaFields = std.StringHashMapUnmanaged([]const u8);
+
+/// A small picture for a change: a media file's own, or the first file in a record's first
+/// media field; empty for anything else. Read in a step of its own: a record can be large,
+/// and only the address is kept.
+fn thumb_of(review: Review, fields: *MediaFields, change: Change) Error![]const u8 {
+    std.debug.assert(change.unit.len > 0);
+
+    if (!std.mem.startsWith(u8, change.unit, "record:")) {
+        return "";
+    }
+
+    const arena = review.session.arena();
+    const id = change.unit["record:".len..];
+    const handle = type_of(change.label);
+    const ctx = review.session.ctx();
+    var step = ctx.scope();
+    defer step.end();
+
+    if (std.mem.eql(u8, handle, "media")) {
+        return try step.keep(media_thumb(ctx, id));
+    }
+
+    const found = try fields.getOrPut(arena, handle);
+
+    if (!found.found_existing) {
+        found.value_ptr.* = "";
+
+        const read = ctx.call(publr.operations.content_type.Get, .{
+            .type = handle,
+            // Dropped error: a type no longer there is named by its handle.
+        }) catch null;
+
+        if (read) |got| for (got.definition.fields) |field| {
+            if (std.mem.eql(u8, field.kind, "media")) {
+                found.value_ptr.* = try arena.dupe(u8, field.name);
+                break;
+            }
+        };
+    }
+
+    const field = found.value_ptr.*;
+
+    if (field.len == 0) {
+        return "";
+    }
+
+    const got = ctx.call(publr.operations.record.Get, .{
+        .id = id,
+        // Dropped error: a record that cannot be read has no thumbnail; the list stands without it.
+    }) catch return "";
+    const tree = got.document.tree(ctx.arena()) catch return "";
+    const value = switch (tree) {
+        .object => |object| object.get(field) orelse return "",
+        else => return "",
+    };
+    const first = switch (value) {
+        .string => |text| text,
+        .array => |list| if (list.items.len > 0 and list.items[0] == .string)
+            list.items[0].string
+        else
+            return "",
+        else => return "",
+    };
+
+    return try step.keep(media_thumb(ctx, first));
+}
+
+/// A media file's thumbnail address; empty when it is no image, or gone.
+fn media_thumb(ctx: *publr.Ctx, id: []const u8) []const u8 {
+    std.debug.assert(id.len > 0);
+
+    const got = ctx.call(publr.operations.media.Get, .{
+        .id = id,
+        // Dropped error: a file that cannot be read has no thumbnail; the list stands without it.
+    }) catch return "";
+    const file = got.media;
+
+    if (!std.mem.eql(u8, file.family, "image") or file.missing or file.url.len == 0) {
+        return "";
+    }
+
+    // Dropped error: no room for the address: the row shows the blank square.
+    return std.fmt.allocPrint(ctx.arena(), "{s}?w=96&h=96&fit=cover", .{file.url}) catch "";
+}
+
+/// The home page first, wherever its group put it.
+fn home_first(entries: []Entry) void {
+    std.debug.assert(entries.len <= 1 << 24);
+
+    for (entries, 0..) |entry, index| {
+        if (index > 0 and std.mem.eql(u8, entry.address, "/")) {
+            std.mem.rotate(Entry, entries[0 .. index + 1], index);
+            return;
+        }
+    }
+}
+
+/// The table's columns: what changed, what it is, and how.
+fn columns_of(arena: std.mem.Allocator, pictures: bool) Error![]const Approve.ColumnsItem {
+    const columns = try arena.alloc(Approve.ColumnsItem, 4);
+
+    std.debug.assert(columns.len == 4);
+
+    const ids = [_][]const u8{ "thumb", "name", "type", "change" };
+    const labels = [_][]const u8{ "", "Name", "Type", "Change" };
+
+    for (columns, ids, labels) |*column, id, label| {
+        column.* = .{
+            .id = id,
+            .label = label,
+            .href = "",
+            .active = false,
+            .sort = "",
+            .@"align" = "",
+            .menu = &.{},
+        };
+    }
+
+    return if (pictures) columns else columns[1..];
+}
+
+/// A table row for each change listed: its name opens it in the drawer (`#change-<n>`).
+fn rows_of(
+    arena: std.mem.Allocator,
+    entries: []const Entry,
+    pictures: bool,
+    base: []const u8,
+) Error![]const Approve.RowsItem {
+    const rows = try arena.alloc(Approve.RowsItem, entries.len);
+
+    for (entries, rows, 0..) |entry, *row, index| {
+        const cells = try arena.alloc(Approve.CellsItem, 4);
+        const thumb = try arena.alloc(Approve.ItemsItem, 1);
+
+        // Without a picture, a blank square of the same size: every row one height.
+        thumb[0] = .{
+            .id = "thumb",
+            .label = entry.label,
+            .href = "",
+            .thumb = if (entry.thumb.len > 0) entry.thumb else blank_thumb,
+        };
+
+        cells[3] = cell_of("thumb", "", "", "thumbs", "");
+        cells[3].items = thumb;
+        // The change itself, opened in the drawer (`#open`): the row says which, whatever page
+        // or filter the table has loaded since.
+        const in_admin = std.mem.startsWith(u8, entry.detail_href, "/admin");
+        const opened = try std.fmt.allocPrint(arena, "{s}{s}#open", .{
+            if (in_admin) base else "",
+            entry.detail_href,
+        });
+
+        cells[0] = cell_of("name", entry.label, opened, "", "");
+        cells[1] = cell_of("type", entry.kind, "", "", "");
+        const tone = tone_text(entry.change);
+
+        cells[2] = cell_of("change", change_text(entry.change), "", "status", tone);
+        std.mem.rotate(Approve.CellsItem, cells, 3);
+        row.* = .{
+            .id = try std.fmt.allocPrint(arena, "{d}", .{index}),
+            .cells = if (pictures) cells else cells[1..],
+        };
+    }
+
+    return rows;
+}
+
+fn cell_of(
+    id: []const u8,
+    text: []const u8,
+    href: []const u8,
+    kind: []const u8,
+    tone: []const u8,
+) Approve.CellsItem {
+    return .{
+        .id = id,
+        .text = text,
+        .href = href,
+        .kind = kind,
+        .tone = tone,
+        .extra = "",
+        .extra_tone = "",
+        .items = &.{},
+    };
+}
+
+fn change_text(change: []const u8) []const u8 {
+    std.debug.assert(change.len > 0);
+
+    if (std.mem.eql(u8, change, "added")) {
+        return "New";
+    }
+
+    if (std.mem.eql(u8, change, "removed")) {
+        return "Removed";
+    }
+
+    if (std.mem.eql(u8, change, "conflict")) {
+        return "Needs your choice";
+    }
+
+    return "Changed";
+}
+
+fn tone_text(change: []const u8) []const u8 {
+    std.debug.assert(change.len > 0);
+
+    if (std.mem.eql(u8, change, "added")) {
+        return "success";
+    }
+
+    if (std.mem.eql(u8, change, "removed")) {
+        return "error";
+    }
+
+    if (std.mem.eql(u8, change, "conflict")) {
+        return "warning";
+    }
+
+    return "accent";
 }
 
 /// Each entry marked where its group starts.
@@ -195,29 +1132,17 @@ fn fill_counts(
     review: Review,
     props: *Approve.Props,
     entries: []const Entry,
-    ordered: []const Change,
-    settled: []const []const u8,
+    found: merge.Reviewed,
 ) Error!void {
-    std.debug.assert(ordered.len <= 1 << 24);
+    std.debug.assert(found.kinds.len <= shapes.kinds_max);
+
+    _ = entries;
 
     var unresolved: u32 = 0;
-    var tab_counts = std.mem.zeroInit(Approve.Tab_counts, .{});
     var first_unresolved: ?Change = null;
 
-    for (entries) |entry| {
-        tab_counts.site += @intFromBool(entry.page);
-    }
-
-    for (ordered) |change| {
-        const tab = tab_of(kind_of(change.unit));
-
-        inline for (comptime std.meta.fieldNames(Approve.Tab_counts)) |field_name| {
-            if (std.mem.eql(u8, field_name, tab)) {
-                @field(tab_counts, field_name) += 1;
-            }
-        }
-
-        if (change.conflicts.len > 0 and !listed(settled, change.unit)) {
+    for (found.conflicted) |change| {
+        if (!listed(found.settled, change.unit)) {
             unresolved += 1;
 
             if (first_unresolved == null) {
@@ -229,7 +1154,6 @@ fn fill_counts(
     const arena = review.session.arena();
 
     props.unresolved = unresolved;
-    props.tab_counts = tab_counts;
     props.first_resolve_href = if (first_unresolved) |change|
         try review.there(try std.fmt.allocPrint(arena, "{s}&from=approve", .{
             try resolve.href_of(arena, review.branch, change.unit),
@@ -266,10 +1190,11 @@ fn fill_header(
     props.mark_action = try std.fmt.allocPrint(arena, merge_admin.prefix ++ "/{s}/mark", .{
         branch,
     });
+    // The reviews said, for the verdict standing; the history of writes is not the review.
     props.timeline = try conversation.timeline(review, .{
         .by = from.made_by,
         .at_ms = from.created_at_ms,
-    });
+    }, 0);
 }
 
 /// What was said about it last, while the branch is still as it was then, as the band under
@@ -281,6 +1206,7 @@ fn fill_standing(review: Review, props: *Approve.Props, made_ms: i64) Error!void
     const session = review.session;
     const said = session.ctx().call(calls.Status, .{
         .branch = review.branch,
+        // Dropped error: the verdict and newest write show only when they read.
     }) catch null;
     const done = work.newest(session.ctx(), made_ms) catch null;
     const standing = if (said) |found_status| found_status.current else false;
@@ -412,8 +1338,10 @@ pub const Record = struct {
     slug: ?[]const u8,
 };
 
-/// The records among `changes`, each read part by part once; the rest let go before the next.
-/// One that cannot be read fails them all: the caller says why.
+/// The records among `changes`: each one's status and slug read here in the branch, by SQL,
+/// so a page of them costs the same at any size. A record whose page is only in the base (the
+/// branch removed it, or took its page down) is read there part by part, in a scope of its
+/// own. One that cannot be read fails them all: the caller says why.
 fn records_of(review: Review, changes: []const Change) ![]const Record {
     std.debug.assert(review.branch.len > 0);
 
@@ -425,11 +1353,22 @@ fn records_of(review: Review, changes: []const Change) ![]const Record {
             continue;
         }
 
+        const here = try row_here(review, arena, change.unit["record:".len..]);
+        const changed = std.mem.eql(u8, change.change, "changed");
+
+        if (here) |row| if (row.slug.len > 0) {
+            try found.append(arena, .{
+                .unit = change.unit,
+                .trashed = changed and std.mem.eql(u8, row.status, "trashed"),
+                .slug = row.slug,
+            });
+            continue;
+        };
+
         var step = review.session.ctx().scope();
         defer step.end();
 
         const parts = (try review.inspect(change.unit)).parts;
-        const changed = std.mem.eql(u8, change.change, "changed");
         const slug = slug_of(parts);
 
         try found.append(arena, .{
@@ -440,6 +1379,15 @@ fn records_of(review: Review, changes: []const Change) ![]const Record {
     }
 
     return found.items;
+}
+
+/// A record's status and live slug in the branch (`merge_kept.page_record`); null when the
+/// branch has no such record, an empty slug when it has no live one.
+fn row_here(review: Review, arena: std.mem.Allocator, id: []const u8) !?merge_kept.PageRecord {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(review.branch.len > 0);
+
+    return merge_kept.page_record(publr.Host.database(review.session.ctx()), arena, id);
 }
 
 fn trashed_there(parts: []const shapes.Part) bool {
@@ -626,6 +1574,7 @@ fn add_items(
             .resolve_href = if (unresolved) try review.there(resolver) else "",
             .group_start = false,
             .source = change.label,
+            .thumb = "",
         });
     }
 }
@@ -657,6 +1606,10 @@ const Described = struct {
 };
 
 /// What a change is, in words: its group in the list, its name, its kind.
+pub fn described_of(arena: std.mem.Allocator, change: Change) Error!Described {
+    return describe(arena, change);
+}
+
 fn describe(arena: std.mem.Allocator, change: Change) Error!Described {
     std.debug.assert(change.unit.len > 0);
 

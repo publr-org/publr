@@ -57,7 +57,9 @@ pub const OperatorCommand = struct {
 /// Paths another server on this machine answers (`host.forward`): every request under
 /// `prefix` (`/branches/`), on the site's host and the admin's, goes to the server `port`
 /// names, as it came, and its answer back as it is. `port` is given the request's path, the
-/// prefix included, and answers the port that server listens on (it may start it first);
+/// prefix included, and answers the port that server listens on. It never waits for one to
+/// start: it starts it and returns `error.Starting`, and the request asks again in a moment
+/// (the loop answering everyone else) until it answers a port or another error (503);
 /// null when no server answers that path (404). The prefix starts and ends with `/`, and is
 /// none of the core's own (`/admin/`, `/api/`, `/auth/`, `/media/`, `/_publr/`).
 pub const Forward = struct {

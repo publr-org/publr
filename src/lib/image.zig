@@ -15,11 +15,19 @@ const encode = @import("image/encode.zig");
 
 pub const kind_of = header.kind_of;
 pub const mime_type_of = header.mime_type;
+pub const kind_bytes = header.kind_bytes;
 pub const size_of = header.size_of;
 pub const drawn_size = header.drawn_size;
 pub const negotiate = names.negotiate;
 pub const own_format = names.own_format;
 pub const cache_suffix = names.cache_suffix;
+
+// stb takes its memory from here natively, so a large picture gives it back (`memory.zig`).
+comptime {
+    if (builtin.os.tag != .wasi) {
+        _ = @import("image/memory.zig");
+    }
+}
 
 /// What one image may hold once decoded, so a small file cannot claim gigabytes of pixels.
 pub const pixels_max: u64 = 40_000_000;
@@ -256,6 +264,7 @@ fn decoded(allocator: std.mem.Allocator, kind: header.Kind, source: []const u8) 
 
 test {
     _ = names;
+    _ = @import("image/memory.zig");
     _ = @import("image/tests.zig");
 
     if (avif_read) {

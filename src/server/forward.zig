@@ -5,20 +5,28 @@
 //! path goes on as it came. What goes on: the method, the path and query, every header but
 //! the hop-by-hop ones (the client's `Host` kept), `X-Forwarded-For` naming the visitor as
 //! this server sees them, and the body, read whole first even where a streamed route
-//! (`_actions`, uploads) would take it in pieces. What comes back: the status, every header but the
-//! framing ones (`Set-Cookie` as many times as it came), and the body.
+//! (`_actions`, uploads) would take it in pieces. What comes back: the status as it came,
+//! every header but the hop-by-hop ones (`Set-Cookie` as many times as it came), and the
+//! body.
 //!
-//! This server answers one request at a time, so it waits for the other one's whole answer:
-//! the other server must never wait on this one while it answers. A request body is at most
-//! what this server takes (`request_bytes_max`), an answer at most what it sends
-//! (`response_bytes_max`); a larger answer, or one cut off, is 502. A status the server's
-//! enum lacks goes back as the nearest of its class (307 as 302, 410 as 400, 504 as 502).
+//! The answer is relayed (`ctx.relay`): the other server's socket joins the loop, and its
+//! answer goes on as it arrives, a head buffer at a time as the visitor takes it, so an
+//! answer of any size (a branch's 100 MB image) costs one buffer, and the loop answers
+//! everyone else while the other server is slow. A request body is at most what this server
+//! takes (`request_bytes_max`). An answer the other server cuts off before its head, or that
+//! does not say its length, is 502; one cut off later closes the visitor's connection short.
 //! WebSockets are not passed on: a request asking to upgrade is 501.
+//!
+//! Where there is no connection to relay on (an app made by `offline`, as in the tests
+//! here), the answer is read whole instead, waiting for it: at most what this server sends
+//! (`response_bytes_max`), larger is 502, and a status the server's enum lacks goes back as
+//! the nearest of its class (307 as 302, 410 as 400, 504 as 502).
 const std = @import("std");
 const http = @import("../lib/http.zig");
 const route = @import("../sdk/plugin/route.zig");
 const limits = @import("../sdk/limits.zig");
 const Project = @import("project.zig").Project;
+const asked_again = @import("asked_again.zig");
 
 const Request = http.Request;
 const Response = http.Response;
@@ -98,14 +106,37 @@ fn answer(
     }
 
     const found = port_of(@ptrCast(ctx), request.path()) catch |err| {
+        // Its server is starting: asked again in a moment, the loop answering everyone else.
+        if (err == error.Starting and try asked_again.again(ctx)) {
+            return;
+        }
+
         std.log.warn("forward {s}: no server: {t}", .{ request.path(), err });
+        try response.set_header("Retry-After", "1");
         return response.text(.service_unavailable, "Service Unavailable");
     };
     const port = found orelse return response.text(.not_found, "Not Found");
-    // The answer's head is written beside its body in the same buffer.
-    const room = ctx.options.response_bytes_max -| head_room_bytes;
+    const head = try head_of(ctx.arena, request);
+    const relayed = ctx.relay(request, .{
+        .port = port,
+        .head = head,
+    }) catch |err| {
+        std.log.warn("forward {s} to :{d}: {t}", .{ request.path(), port, err });
 
-    pass(Project.of(ctx).io, ctx.arena, request, response, port, room) catch |err| {
+        if (err == error.Busy) {
+            try response.set_header("Retry-After", "1");
+            return response.text(.service_unavailable, "Service Unavailable");
+        }
+
+        return response.text(.bad_gateway, "Bad Gateway");
+    };
+
+    if (relayed) {
+        return;
+    }
+
+    // No connection to relay on: the answer is read whole.
+    pass(ctx, head, request, response, port) catch |err| {
         std.log.warn("forward {s} to :{d}: {t}", .{ request.path(), port, err });
         response.headers_len = 0;
         response.body = "";
@@ -113,17 +144,20 @@ fn answer(
     };
 }
 
-/// The request sent to the server on `port`, and its answer written into `response`; a
-/// body over `body_max` is refused.
+/// The request, `head` and its body, sent to the server on `port`, and its whole answer
+/// written into `response`, at most the response buffer beside its head.
 fn pass(
-    io: std.Io,
-    arena: std.mem.Allocator,
+    ctx: *Context,
+    head: []const u8,
     request: *const Request,
     response: *Response,
     port: u16,
-    body_max: u32,
 ) !void {
     std.debug.assert(port > 0);
+
+    const io = Project.of(ctx).io;
+    // The answer's head is written beside its body in the same buffer.
+    const body_max = ctx.options.response_bytes_max -| head_room_bytes;
 
     const address = try std.Io.net.IpAddress.parse("127.0.0.1", port);
     const stream = try address.connect(io, .{
@@ -134,14 +168,14 @@ fn pass(
     var out_buffer: [16 << 10]u8 = undefined;
     var writer = stream.writer(io, &out_buffer);
 
-    try writer.interface.writeAll(try head_of(arena, request));
+    try writer.interface.writeAll(head);
     try writer.interface.writeAll(request.body);
     try writer.interface.flush();
 
     var in_buffer: [16 << 10]u8 = undefined;
     var reader = stream.reader(io, &in_buffer);
     const limit: std.Io.Limit = .limited(@as(usize, body_max) + head_bytes_max);
-    const raw = try reader.interface.allocRemaining(arena, limit);
+    const raw = try reader.interface.allocRemaining(ctx.arena, limit);
     const bodiless = request.method() == .head;
 
     try parse_into(response, raw, bodiless, body_max);
@@ -163,10 +197,13 @@ fn head_of(arena: std.mem.Allocator, request: *const Request) ![]const u8 {
         query,
     });
 
+    // `Expect` is left out: the body is here already, and asking the other server to say it
+    // may come would only put an informational answer in front of the real one.
     for (request.inner.headers[0..request.inner.headers_len]) |header| {
         const skipped = listed(&hop_by_hop, header.name) or
             std.ascii.eqlIgnoreCase(header.name, "content-length") or
-            std.ascii.eqlIgnoreCase(header.name, "x-forwarded-for");
+            std.ascii.eqlIgnoreCase(header.name, "x-forwarded-for") or
+            std.ascii.eqlIgnoreCase(header.name, "expect");
 
         if (!skipped) {
             try head.print(arena, "{s}: {s}\r\n", .{ header.name, header.value });
@@ -536,4 +573,14 @@ test "an answer's status the server lacks goes back as the nearest of its class"
     try std.testing.expectEqual(http.Status.bad_request, status_of(410));
     try std.testing.expectEqual(http.Status.not_found, status_of(404));
     try std.testing.expectEqual(http.Status.bad_gateway, status_of(504));
+}
+
+test {
+    _ = @import("forward_live_tests.zig");
+    _ = @import("copy_poll.zig");
+    _ = @import("apps_lowering.zig");
+    _ = @import("apps_prepare.zig");
+    _ = @import("apps_host_tests.zig");
+    _ = @import("../lib/copied.zig");
+    _ = @import("../adapters/apps/cleared.zig");
 }

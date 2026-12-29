@@ -186,6 +186,33 @@ pub const RunAgain = struct {
     }
 };
 
+pub const Forget = struct {
+    pub const shape = public.Forget;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, granted: *const Grant) Error!Out {
+        std.debug.assert(granted.allows());
+        std.debug.assert(ctx.db.transaction_depth >= 1);
+
+        if (in.job < 0 or (in.job == 0 and in.name.len == 0)) {
+            return error.Invalid;
+        }
+
+        return .{
+            .forgotten = try store.job_queue.forget_failed(ctx.db, in.job, in.name),
+        };
+    }
+};
+
 pub const Schedule = struct {
     pub const shape = public.Schedule;
     pub const name = shape.name;
@@ -303,6 +330,7 @@ pub const operations = [_]type{
     List,
     Answer,
     RunAgain,
+    Forget,
     @import("job_run.zig").Run,
     Schedule,
     SetTimeZone,
@@ -479,6 +507,18 @@ pub fn enqueue(ctx: *Ctx, name: []const u8, input: anytype) Error!void {
     return enqueue_at(ctx, name, input, ctx.now_ms);
 }
 
+/// `enqueue`, unless a run of core's `name` already waits: one run does what any number
+/// would.
+pub fn enqueue_once(ctx: *Ctx, name: []const u8, input: anytype) Error!void {
+    std.debug.assert(name.len > 0);
+
+    if (try store.job_queue.waiting_for(ctx.db, core, name)) {
+        return;
+    }
+
+    return enqueue(ctx, name, input);
+}
+
 /// `enqueue`, never run before `due_at_ms`.
 pub fn enqueue_at(ctx: *Ctx, name: []const u8, input: anytype, due_at_ms: i64) Error!void {
     std.debug.assert(name.len > 0);
@@ -618,9 +658,11 @@ const runs = .{
     .{ "find", @import("plugin/market.zig").find_job },
     .{ "find_wait", @import("plugin/market.zig").wait_job },
     .{ "media_import", @import("media/import.zig").import_job },
+    .{ "media_sync", @import("media/sync.zig").sync_job },
     .{ "transcribe", @import("ai/speech.zig").transcribe_job },
     .{ "ledger_expire", @import("ledger.zig").expire_job },
     .{ "connect", @import("connection.zig").swap_job },
+    .{ "merge_diff", @import("merge.zig").diff_job },
 };
 
 /// Runs core's job `name` (the worker, `registry.core_job`); answers why it failed, empty

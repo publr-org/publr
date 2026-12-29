@@ -1,6 +1,9 @@
+import { Publr } from "publr-jsx";
 import { AroundPage } from "../layouts/AroundPage.ptsx";
 import type { IconName } from "@publr/ui/Icon.ptsx";
 import { MergeApproveReview } from "../components/MergeApproveReview.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
 
 export type MergeApproveProps = {
   branch: string;
@@ -17,6 +20,8 @@ export type MergeApproveProps = {
   from_live: boolean;
   from_href: string;
   into_label: string;
+  /** Where the branch's site is: a page's address after it opens the page there. */
+  site_base: string;
   into_tone: "success" | "info" | "review" | "warning";
   into_icon: "rocket" | "environment" | "branch";
   into_live: boolean;
@@ -43,14 +48,44 @@ export type MergeApproveProps = {
   newest: number;
   /** How many things the branch changes, pages left out. */
   change_count: number;
-  /** The changes drawn on this page, from 1, of `change_count`: a page at a time. */
-  shown_from: number;
-  shown_to: number;
-  /** The first page of changes, and the next one; empty when this is it, or the last. */
-  first_href: string;
-  next_href: string;
+  /** Units the branch touched still being compared: the counts and list are whole at 0. */
+  comparing: number;
+  /** Records the branch added and moved to its trash: merging leaves them out; where pressing
+   * removes them for good (`purge_max` a press). */
+  trashed: number;
+  purge_action: string;
+  /** Which changes this page lists, of how many ("21–40 / 300"); empty when one page holds
+   * them all. */
+  range: string;
+  /** This page, from 1, of how many; the address ending in `page=`; every page (none past
+   * 100), each its address. */
+  page: number;
+  pages: number;
+  page_href: string;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  /** The content types with changed pages, for the Pages tab's filter; the first is all. */
+  types: Array<{ label: string; href: string; selected: boolean }>;
+  /** The changes as the table lists them (every tab but Pages): name, type, change. */
+  columns: Array<{ id: string; label: string; href: string; active: boolean; sort: string; align: string; menu: Array<{ id: string; label: string; icon: string; href: string }> }>;
+  /** The table's filters (its type, always shown), what its search form carries, the name
+   * searched, how many match every page together, and what an empty table says. */
+  filters: Array<{ id: string; name: string; label: string; operator: string; operator_id: string; operator_name: string; operators: Array<{ label: string; href: string; selected: boolean }>; value: string; value_kind: string; day: string; low: string; high: string; low_name: string; high_name: string; count: string; unit: string; count_name: string; unit_name: string; options: Array<{ label: string; href: string; selected: boolean }>; carried: Array<{ id: string; name: string; value: string }>; remove_href: string; reset_href: string; searchable: boolean }>;
+  hidden: Array<{ id: string; name: string; value: string }>;
+  search: string;
+  /** The table's own address: its tab, no page or filter. */
+  table_address: string;
+  total: number;
+  empty_text: string;
+  rows: Array<{ id: string; cells: Array<{ id: string; text: string; href: string; kind: string; tone: string; extra: string; extra_tone: string; items: Array<{ id: string; label: string; href: string; thumb: string }> }> }>;
   /** How many changes each tab holds, every page's together. */
-  tab_counts: { site: number; content: number; structure: number; code: number };
+  /** The open tab's key: `preview`, `content`, `structure`, `internal` or `code`. */
+  tab: string;
+  /** The tabs with changes, each counted, a link to it, the open one selected. */
+  tabs: Array<{ key: string; label: string; count: number; href: string; selected: boolean }>;
+  /** Everything but the pages, behind one tab: the first kind's address, and how many in all;
+   * empty and 0 when the branch changed nothing else. */
+  full_href: string;
+  full_count: number;
   /** The branch's last `publr test`, carried up by `publr push` from the folder's
    * `test-results/last.json`: run on the agent's computer, never again here. */
   tests_ran: boolean;
@@ -126,6 +161,8 @@ export type MergeApproveProps = {
     /** The changed thing's name (`post · Hello`), as the conversation's lines name it; empty
      * for a page no one change stands for. */
     source: string;
+    /** A small picture of what changed: a file's own, or a record's first image. */
+    thumb: string;
   }>;
 };
 
@@ -133,6 +170,25 @@ export type MergeApproveProps = {
 export function MergeApprove(props: MergeApproveProps) {
   return (
     <AroundPage title={props.title}>
+      <div class="flex h-screen flex-col">
+      {props.comparing > 0 && (
+        <div class="border-b border-border bg-muted/40 px-5 py-2" data-part="merge-comparing">
+          <Text as="p" variant="body-sm" tone="muted">
+            {Publr.t("Still comparing {count} of the branch's changes: the list and its counts fill in as they are done.", { count: String(props.comparing) })}
+          </Text>
+        </div>
+      )}
+      {props.trashed > 0 && (
+        <div class="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-5 py-2" data-part="merge-trashed">
+          <Text as="p" variant="body-sm">
+            {Publr.t("{count} records made in this branch are in its trash: they are not deployed.", { count: String(props.trashed) })}
+          </Text>
+          <form method="post" action={props.purge_action} class="contents">
+            <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+            <Button type="submit" size="sm" hierarchy="secondary">{Publr.t("Remove them for good")}</Button>
+          </form>
+        </div>
+      )}
       <MergeApproveReview
         branch={props.branch}
         title={props.title}
@@ -143,6 +199,7 @@ export function MergeApprove(props: MergeApproveProps) {
         from_icon={props.from_icon}
         from_live={props.from_live}
         into_label={props.into_label}
+        site_base={props.site_base}
         into_tone={props.into_tone}
         into_icon={props.into_icon}
         into_live={props.into_live}
@@ -159,11 +216,24 @@ export function MergeApprove(props: MergeApproveProps) {
         standing_body={props.standing_body}
         newest={props.newest}
         change_count={props.change_count}
-        shown_from={props.shown_from}
-        shown_to={props.shown_to}
-        first_href={props.first_href}
-        next_href={props.next_href}
-        tab_counts={props.tab_counts}
+        range={props.range}
+        page={props.page}
+        pages={props.pages}
+        page_href={props.page_href}
+        page_options={props.page_options}
+        types={props.types}
+        columns={props.columns}
+        rows={props.rows}
+        filters={props.filters}
+        hidden={props.hidden}
+        search={props.search}
+        table_address={props.table_address}
+        total={props.total}
+        empty_text={props.empty_text}
+        tab={props.tab}
+        tabs={props.tabs}
+        full_href={props.full_href}
+        full_count={props.full_count}
         tests_ran={props.tests_ran}
         tests_when={props.tests_when}
         tests_passed={props.tests_passed}
@@ -177,6 +247,7 @@ export function MergeApprove(props: MergeApproveProps) {
         timeline={props.timeline}
         entries={props.entries}
       />
+      </div>
     </AroundPage>
   );
 }

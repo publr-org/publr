@@ -10,6 +10,9 @@ const registry = @import("registry.zig");
 const sdk = @import("../sdk.zig");
 const Project = @import("project.zig").Project;
 const branch = @import("../operations/branch.zig");
+const asked_again = @import("asked_again.zig");
+const answer_file = @import("answer_file.zig");
+const copy_run = @import("copy_run.zig");
 
 pub const route = "/api/cli";
 const body_bytes_max: u32 = 1 << 20;
@@ -76,7 +79,62 @@ pub fn handle(
         });
     }
 
-    const answer = try run_in(project, ctx.arena, identity.caller, envelope.args);
+    return answer_command(project, response, ctx, identity.caller, envelope.args);
+}
+
+/// The command run and answered: its output written into the answer's file as it comes
+/// (`answer_file.zig`), so an answer of any size leaves the request's memory alone. One in
+/// another copy runs as a process of its own the server never waits for (`copy_run.zig`):
+/// the request comes back here with it once it has ended.
+fn answer_command(
+    project: *const Project,
+    response: *http.Response,
+    ctx: *http.Context,
+    device: sdk.Caller,
+    args: []const []const u8,
+) http.Error!void {
+    std.debug.assert(device == .token);
+    std.debug.assert(args.len > 0);
+
+    if (ctx.worked()) |work| {
+        if (copy_run.of(work)) |ran| {
+            return send_ran(ran, response, ctx.arena);
+        }
+    }
+
+    const target = try target_of(project, ctx.arena, device, args);
+
+    if (target == .copy) {
+        switch (try copy_run.start(ctx, project, target.copy, "{\"out\":\"")) {
+            .started => return,
+            .busy => return busy(response),
+            .failed => return send_plain(response, try refused("The copy could not be reached")),
+            .unwatched => {},
+        }
+    }
+
+    var file: answer_file.AnswerFile = undefined;
+    const filed = project.db_path.len > 0 and
+        try file.open(project.io, ctx.arena, project.db_path, "{\"out\":\"");
+    const to = if (filed) file.text() else null;
+    const answer = try run_target_to(project, ctx.arena, device, target, to);
+
+    // Not ready yet (a copy being made): run again in a moment, the answer the real one.
+    if (try asked_again.waits(ctx, answer.failure)) {
+        if (filed) file.discard();
+        return;
+    }
+
+    if (filed) {
+        return send_filed(&file, response, ctx.arena, answer);
+    }
+
+    return send_plain(response, answer);
+}
+
+fn send_plain(response: *http.Response, answer: Answer) http.Error!void {
+    std.debug.assert(answer.code <= 255);
+    std.debug.assert(response.file == null);
 
     // Named only when there is one: a CLI from before `failure` reads the plain answer.
     if (answer.failure.len == 0) {
@@ -90,6 +148,102 @@ pub fn handle(
     try response.json(.ok, answer);
 }
 
+/// A command in a copy ended: its exit code and errors after the output its file holds.
+fn send_ran(
+    ran: *copy_run.Run,
+    response: *http.Response,
+    arena: std.mem.Allocator,
+) http.Error!void {
+    std.debug.assert(ran.code <= 255);
+    std.debug.assert(response.file == null);
+
+    const answer: Answer = .{
+        .code = ran.code,
+        .out = ran.out(),
+        .err = try ran.errors(),
+    };
+
+    if (!ran.filed) {
+        return send_plain(response, answer);
+    }
+
+    if (try ran.send(response, try tail_of(arena, answer))) {
+        return;
+    }
+
+    return unwritten(response);
+}
+
+/// Every place for a command in a copy is taken: the caller asks again in a moment.
+fn busy(response: *http.Response) http.Error!void {
+    std.debug.assert(response.file == null);
+
+    try response.set_header("Retry-After", "1");
+
+    return response.json(.service_unavailable, .{
+        .@"error" = "busy",
+        .message = "Too many commands are running in copies at once; ask again",
+    });
+}
+
+fn unwritten(response: *http.Response) http.Error!void {
+    std.debug.assert(response.file == null);
+
+    return response.json(.service_unavailable, .{
+        .@"error" = "unwritten",
+        .message = "The answer could not be written out beside the site; ask again",
+    });
+}
+
+/// The rest of the answer after the output the file holds: a copy's output (which came in
+/// memory), then the code, the errors and the failure's name when there is one.
+fn send_filed(
+    file: *answer_file.AnswerFile,
+    response: *http.Response,
+    arena: std.mem.Allocator,
+    answer: Answer,
+) http.Error!void {
+    std.debug.assert(answer.code <= 255);
+    std.debug.assert(response.file == null);
+
+    const tail = tail_of(arena, answer) catch |err| {
+        file.discard();
+        return err;
+    };
+
+    // Dropped error: the disk refusing is said as the answer not going out, below.
+    const written = if (file.text().writeAll(answer.out)) |_| true else |_| false;
+
+    if (!written) {
+        file.discard();
+    } else if (try file.send(response, tail)) {
+        return;
+    }
+
+    return unwritten(response);
+}
+
+fn tail_of(arena: std.mem.Allocator, answer: Answer) error{OutOfMemory}![]const u8 {
+    std.debug.assert(answer.code <= 255);
+    std.debug.assert(answer.failure.len <= 256);
+
+    // JSON at the edge: the answer to another machine's `publr`, after its output.
+    const err = try std.json.Stringify.valueAlloc(arena, answer.err, .{});
+
+    if (answer.failure.len == 0) {
+        return std.fmt.allocPrint(arena, ",\"code\":{d},\"err\":{s}}}", .{ answer.code, err });
+    }
+
+    // JSON at the edge: as above.
+    const failure = try std.json.Stringify.valueAlloc(arena, answer.failure, .{});
+
+    return std.fmt.allocPrint(arena, ",\"code\":{d},\"err\":{s},\"failure\":{s}}}", .{
+        answer.code,
+        err,
+        failure,
+    });
+}
+
 /// A command's words run here as `device`, through the same CLI as on this machine: its
 /// exit code, output and errors. What `/api/cli` and MCP's `run` answer.
 pub fn run_words(
@@ -97,6 +251,17 @@ pub fn run_words(
     arena: std.mem.Allocator,
     device: sdk.Caller,
     args: []const []const u8,
+) error{OutOfMemory}!Answer {
+    return run_words_to(project, arena, device, args, null);
+}
+
+/// As `run_words`, the output written to `to` when given (the answer's `out` then empty).
+fn run_words_to(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+    args: []const []const u8,
+    to: ?*std.Io.Writer,
 ) error{OutOfMemory}!Answer {
     std.debug.assert(device == .token);
     std.debug.assert(args.len > 0);
@@ -115,7 +280,7 @@ pub fn run_words(
         arena,
         project.auth,
         args,
-        &out.writer,
+        to orelse &out.writer,
         options,
     ) catch |failure| blk: {
         err.writer.print("publr: {s}\n", .{@errorName(failure)}) catch {
@@ -144,6 +309,7 @@ fn options_of(project: *const Project, device: sdk.Caller) cli.Options {
         .call_scratch = project.call_scratch,
         .plugin_memory = project.plugin_memory,
         .plugin_states = project.plugin_states,
+        .definitions = project.definitions,
         .files = project.files,
         .apps = project.apps_folder(),
         .agents = project.agents,
@@ -155,32 +321,96 @@ fn options_of(project: *const Project, device: sdk.Caller) cli.Options {
     };
 }
 
-/// A command's words as `run_words`, in the copy of this site they name first (`--env <name>`),
-/// if they do. That copy is another process with its own database: run through this binary,
-/// in this folder, as the device.
+/// A command's words as `run_words`, in the copy of this site they name first (`--env <name>`,
+/// or `--branch <name>`, the same), if they do. That copy is another process with its own
+/// database: run through this binary, in this folder, as the device.
 pub fn run_in(
     project: *const Project,
     arena: std.mem.Allocator,
     device: sdk.Caller,
     args: []const []const u8,
 ) error{OutOfMemory}!Answer {
+    return run_in_to(project, arena, device, args, null);
+}
+
+/// As `run_in`, the output written to `to` when given; a copy's comes in the answer's `out`.
+pub fn run_in_to(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+    args: []const []const u8,
+    to: ?*std.Io.Writer,
+) error{OutOfMemory}!Answer {
     std.debug.assert(device == .token);
     std.debug.assert(args.len > 0);
 
-    if (args.len < 3 or !std.mem.eql(u8, args[0], "--env")) {
-        return run_words(project, arena, device, args);
+    const target = try target_of(project, arena, device, args);
+
+    return run_target_to(project, arena, device, target, to);
+}
+
+/// Where a command's words run: here (the words left once the copy named is this one), in
+/// another copy (the process's words), or nowhere, and why.
+pub const Target = union(enum) {
+    here: []const []const u8,
+    copy: []const []const u8,
+    refused: Answer,
+};
+
+/// Where `args` run, from the copy they name first (`--env <name>` or `--branch <name>`).
+pub fn target_of(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+    args: []const []const u8,
+) error{OutOfMemory}!Target {
+    std.debug.assert(device == .token);
+    std.debug.assert(args.len > 0);
+
+    const named = std.mem.eql(u8, args[0], "--env") or std.mem.eql(u8, args[0], "--branch");
+
+    if (args.len < 3 or !named) {
+        return .{
+            .here = args,
+        };
     }
 
     const copy = switch (try copy_of(project, arena, device, args[1])) {
         .copy => |found| found,
-        .refused => |answer| return answer,
+        .refused => |answer| return .{
+            .refused = answer,
+        },
     };
 
+    const rest = args[2..];
+
     if (copy.current) {
-        return run_words(project, arena, device, args[2..]);
+        return .{
+            .here = rest,
+        };
     }
 
-    return run_copy(project, arena, &.{ "--device", device.token.id }, copy.name, args[2..]);
+    return .{
+        .copy = try copy_argv(project, arena, &.{ "--device", device.token.id }, copy.name, rest),
+    };
+}
+
+/// The command run where `target` says, waited for.
+pub fn run_target_to(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    device: sdk.Caller,
+    target: Target,
+    to: ?*std.Io.Writer,
+) error{OutOfMemory}!Answer {
+    std.debug.assert(device == .token);
+    std.debug.assert(target != .copy or project.folder.len > 0);
+
+    return switch (target) {
+        .here => |words| run_words_to(project, arena, device, words, to),
+        .copy => |argv| run_argv(project, arena, argv),
+        .refused => |answer| answer,
+    };
 }
 
 /// A command's words run in the copy called `env` as the person whose account `email` is,
@@ -297,8 +527,36 @@ fn run_copy(
     std.debug.assert(acting[1].len > 0);
     std.debug.assert(copy.len > 0);
 
+    return run_argv(project, arena, try copy_argv(project, arena, acting, copy, args));
+}
+
+/// The words of the process running `args` in `copy` as `acting`: this binary, in this
+/// folder, on this site's database with `--env`.
+fn copy_argv(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    acting: *const [2][]const u8,
+    copy: []const u8,
+    args: []const []const u8,
+) error{OutOfMemory}![]const []const u8 {
+    std.debug.assert(acting[1].len > 0);
+    std.debug.assert(copy.len > 0);
+
     const head = [_][]const u8{ project.binary, "--db", project.db_path, "--env", copy };
-    const argv = try std.mem.concat(arena, []const u8, &.{ &head, acting, args });
+
+    return std.mem.concat(arena, []const u8, &.{ &head, acting, args });
+}
+
+/// The process run and waited for, where nothing can watch it (`copy_run.zig`): an app made
+/// by `offline`, or the person's own decision applied in a copy.
+fn run_argv(
+    project: *const Project,
+    arena: std.mem.Allocator,
+    argv: []const []const u8,
+) error{OutOfMemory}!Answer {
+    std.debug.assert(argv.len > 5);
+    std.debug.assert(project.folder.len > 0);
+
     const ran = std.process.run(arena, project.io, .{
         .argv = argv,
         .cwd = .{

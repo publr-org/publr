@@ -650,6 +650,7 @@ CREATE TABLE IF NOT EXISTS media (
 CREATE INDEX IF NOT EXISTS media_created ON media(created_at, record);
 CREATE INDEX IF NOT EXISTS media_hash ON media(hash);
 CREATE INDEX IF NOT EXISTS media_holder ON media(holder) WHERE holder != '';
+CREATE INDEX IF NOT EXISTS media_large ON media(size, record) WHERE size >= 10485760;
 
 -- What the media library counts each file under: all files, the month it was made in, no
 -- folder, not looked at yet, each folder and tag. A file's rows are worked out again by
@@ -1860,6 +1861,35 @@ CREATE TABLE IF NOT EXISTS merge_reviews (
 
 CREATE INDEX IF NOT EXISTS merge_reviews_branch ON merge_reviews (branch, id);
 
+-- A branch's diff kept as it is built, in the branch's own database: each unit the branch
+-- touched, merged three ways, a row each, read a page at a time and counted with COUNT().
+CREATE TABLE IF NOT EXISTS merge_diff (
+    unit      TEXT PRIMARY KEY,
+    rank      INTEGER NOT NULL,
+    kind      TEXT NOT NULL,
+    grp       TEXT NOT NULL,
+    label     TEXT NOT NULL,
+    change    TEXT NOT NULL,
+    detail    TEXT NOT NULL,
+    base      TEXT NOT NULL,
+    theirs    TEXT NOT NULL,
+    ours      TEXT NOT NULL,
+    merged    TEXT NOT NULL,
+    conflicts TEXT NOT NULL,
+    unchanged INTEGER NOT NULL,
+    activity  INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS merge_diff_order ON merge_diff (rank, unit);
+CREATE INDEX IF NOT EXISTS merge_diff_counts ON merge_diff (kind, change);
+
+-- How far a branch's kept diff has followed what the copy it merges into wrote since the
+-- branch was made: that copy's newest activity whose units are merged again, and its last unit.
+CREATE TABLE IF NOT EXISTS merge_seen (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    activity INTEGER NOT NULL,
+    unit     TEXT NOT NULL
+) STRICT;
+
 -- Raised by every write to a definition: a process keeping decoded definitions reads them
 -- again only when it changed.
 CREATE TABLE IF NOT EXISTS schema_generation (
@@ -1935,6 +1965,7 @@ CREATE TABLE IF NOT EXISTS activity_units (
     activity INTEGER NOT NULL REFERENCES activity(id),
     PRIMARY KEY (unit, activity)
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS activity_units_written ON activity_units (activity, unit);
 CREATE TRIGGER IF NOT EXISTS activity_units_kept AFTER INSERT ON activity BEGIN
     INSERT OR IGNORE INTO activity_units (unit, activity)
         SELECT value, NEW.id FROM json_each(NEW.units) WHERE json_valid(NEW.units);

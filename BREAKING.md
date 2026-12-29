@@ -162,6 +162,15 @@ export function Counter() {
   return <button onClick={() => { runs.value = runs.value + 1; }}>{runs.value}</button>;
 }
 ```
+### `call:media.sync`
+
+Takes any number of files in one call: it takes in the first hundred (fewer when they are
+large) and answers, and queued work takes in the rest, two hundred at a time a second apart. `more` no longer means "run it again":
+it means files are still on their way, and the new `queued` says how many; a call meanwhile
+takes none itself. Before: `{"added":50,"more":false}` per call, out of memory past ~90
+files. After: `{"new":2900,"added":100,"queued":2800,"more":true}` once, the rest in the
+library a few seconds later (`media sync --check` shows `queued` going down). A loop that
+called it until `more` was false should call it once and wait for `queued` to reach 0.
 
 ## 0.11.2 (2026-12-17)
 

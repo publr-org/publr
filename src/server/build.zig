@@ -69,6 +69,11 @@ pub fn run(init: std.process.Init, db_path: [:0]const u8, args: []const []const 
 
     try project.name_cookies(init.arena.allocator());
 
+    // The build reads its definitions as one call: a schema change while it builds frees
+    // nothing a page may still hold.
+    const began = sdk.definition_cache.begun(&application.definitions, init.arena.allocator());
+    defer if (began) |cache| cache.end();
+
     const apps = try init.gpa.alloc(apps_adapter.App, source.specs.len);
     defer init.gpa.free(apps);
     const now_ms = sdk.context.wall_clock_ms(init.io);

@@ -30,6 +30,91 @@ fn bridged(ctx: *Ctx) Error!HostApi {
     };
 }
 
+/// Whether `actor` made every one of `made` (`record:<id>`) in this branch, and they are still
+/// only theirs: what a device may remove for good itself (`removal.own_work`).
+pub fn made_here_by(ctx: *Ctx, made: []const []const u8, actor: []const u8) Error!bool {
+    std.debug.assert(actor.len > 0);
+
+    var api = try bridged(ctx);
+
+    return reviews.made_here_by(api.ctx(), made, actor);
+}
+
+/// The `merge_diff` job's input: the copy it runs in is the branch.
+pub const Diffing = struct {};
+
+/// The `merge_diff` job: a batch of the units this branch touched merged and kept, run again
+/// while any wait. Nothing in a copy that is no branch.
+pub fn diff_job(ctx: *Ctx, in: Diffing) Error!void {
+    std.debug.assert(ctx.job.len > 0);
+
+    var api = try bridged(ctx);
+    const left = try reviews.refresh_kept(api.ctx());
+
+    if (left > 0) {
+        try @import("job.zig").enqueue(ctx, "merge_diff", in);
+    }
+}
+
+pub const Diff = struct {
+    pub const shape = public.Diff;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, _: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.now_ms >= 0);
+
+        var api = try bridged(ctx);
+
+        return .{
+            .waiting = try reviews.refresh_kept(api.ctx()),
+        };
+    }
+};
+
+pub const Reset = struct {
+    pub const shape = public.Reset;
+    pub const name = shape.name;
+    pub const description = shape.description;
+    pub const details = shape.details;
+    pub const kind = shape.kind;
+    pub const failures = shape.failures;
+    pub const In = shape.In;
+    pub const Out = shape.Out;
+    pub const example = shape.example;
+    pub const example_out = shape.example_out;
+    pub const field_docs = shape.field_docs;
+    pub const output_docs = shape.output_docs;
+
+    pub fn run(ctx: *Ctx, in: In, _: *const Grant) Error!Out {
+        std.debug.assert(ctx.now_ms >= 0);
+
+        if (in.units.len == 0 or in.units.len > public.reset_max) {
+            return error.Invalid;
+        }
+
+        // A device's own work only: every write to each unit since the branch was made.
+        const actor: []const u8 = switch (ctx.caller) {
+            .token => |token| std.fmt.allocPrint(ctx.arena, "token:{s}", .{token.id}) catch {
+                return error.OutOfMemory;
+            },
+            else => "",
+        };
+        var api = try bridged(ctx);
+
+        return reviews.reset(api.ctx(), in.units, actor);
+    }
+};
+
 pub const Review = struct {
     pub const shape = public.Review;
     pub const name = shape.name;
@@ -354,6 +439,8 @@ pub const Affected = struct {
 };
 
 pub const operations = [_]type{
+    Diff,
+    Reset,
     Review,
     Accept,
     Pull,

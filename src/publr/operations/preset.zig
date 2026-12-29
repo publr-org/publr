@@ -67,7 +67,7 @@ pub const List = struct {
     pub const name = "preset.list";
     pub const description = "Every kind of app a project can start with or add";
     pub const find_words = "starter, template, blueprint, recipe, kind of site, new app, " ++
-        "website, shop, store, blog, move a site, migrate from WordPress";
+        "website, shop, store, blog, move a site, move from WordPress";
     pub const details =
         \\Administrators only. In the order people are offered them, the first the one
         \\picked when nobody chooses. Changes nothing.

@@ -234,7 +234,7 @@ form posting `multipart/form-data`, or an island posting `FormData`. Its rule in
 names the plugin's own media type the file is kept as (`.type`, a type declared with
 `publr.media.define`), what it accepts (`.accept`, content types such as `application/pdf` or
 `image/*`; left out, whatever the media type takes) and how large it may be (`.max_size`,
-in bytes, at most 32 MiB). An operation taking a file is a write.
+in bytes, at most 128 MiB). An operation taking a file is a write.
 
 Publr reads the file as it arrives, never holding it whole, and refuses a body larger than
 the operation's files and fields together before reading it. It checks the file by its
@@ -1781,7 +1781,7 @@ OAuth app or through the plugin's author's relay (`.relay`; see "Connecting an a
 [plugins.md](plugins.md)).
  Default limits per call: 100 ms CPU
 (`cpu_ms`), 16 MiB memory (`memory_mib`), 1,000 calls (`calls`), 1 MiB output
-(`output_kib`); a file it makes, 4 MiB (`file_mib`, never past the 32 MiB a site keeps).
+(`output_kib`); a file it makes, 4 MiB (`file_mib`, never past the 128 MiB a site keeps).
 The CPU limit covers everything the call runs in the plugin, calls it makes of its own
 operations and hooks included.
 

@@ -17,6 +17,7 @@ const identity = @import("rest/identity.zig");
 const registry = @import("../server/registry.zig");
 const media = @import("../operations/media.zig");
 const ranges = @import("apps/media.zig");
+const sealed_bodies = @import("../server/sealed_bodies.zig");
 
 pub const prefix = "/media/";
 pub const routes_count: u32 = 1;
@@ -35,6 +36,7 @@ pub fn register(router: *http.Router) void {
 }
 
 pub const upload = @import("media/upload.zig");
+const copying = @import("media/copying.zig");
 
 const site_door = @import("apps/site_door.zig");
 
@@ -42,6 +44,7 @@ const site_door = @import("apps/site_door.zig");
 fn kept_private(response: *http.Response) void {
     std.debug.assert(response.headers_len <= 64);
 
+    // Dropped error: said in the log; the file goes out without the header rather than not.
     site_door.keep_private(response) catch |err| {
         std.log.warn("site access: file not kept private: {t}", .{err});
     };
@@ -61,6 +64,18 @@ fn refused_kept_nowhere(response: *http.Response) void {
     };
 }
 
+/// What an answer carries once made: a refusal is kept nowhere, a private file by no shared
+/// cache.
+fn kept_as(response: *http.Response, private: bool) void {
+    std.debug.assert(response.headers_len <= 64);
+
+    refused_kept_nowhere(response);
+
+    if (private) {
+        kept_private(response);
+    }
+}
+
 fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) anyerror!void {
     std.debug.assert(std.mem.startsWith(u8, request.path(), prefix));
     std.debug.assert(ctx.user_data != null);
@@ -78,8 +93,7 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
         return;
     }
 
-    defer if (door == .private) kept_private(response);
-    defer refused_kept_nowhere(response);
+    defer kept_as(response, door == .private);
 
     const files = project.files orelse return response.text(.service_unavailable, "No files");
     const who = try identity.identify(request, ctx.arena, project);
@@ -98,8 +112,8 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
         return sealed(request, response, ctx, &sdk_ctx, files, key, facts);
     }
 
-    const asked = params_of(ctx.arena, request.query(), facts) catch {
-        return response.text(.bad_request, "Bad size");
+    const asked = params_of(ctx.arena, request.query(), facts) catch |err| {
+        return bad_size(response, err);
     };
     const sized = asked != null and image.processable(facts.mime_type);
     const format = image.negotiate(request.header("accept"), facts.mime_type);
@@ -140,7 +154,8 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     try smaller(response, ctx, files, key, facts.mime_type, params, suffix);
 }
 
-/// The resized copy, or the file as it is where that answers.
+/// The resized copy, or the file as it is where that answers; nothing yet while the request
+/// waits for a copy being made.
 fn smaller(
     response: *http.Response,
     ctx: *http.Context,
@@ -153,12 +168,10 @@ fn smaller(
     std.debug.assert(suffix.len > 0);
     std.debug.assert(image.processable(mime_type));
 
-    const made = media.read.copy(ctx.arena, files, key, params, .{
-        .suffix = suffix,
-        .bytes_max = @min(ctx.options.response_bytes_max - 4096, files_module.bytes_max),
-    }) catch |err| {
+    const made = copying.copy(ctx, files, key, params, suffix) catch |err| {
         return switch (err) {
             error.OutOfMemory => err,
+            error.Busy => busy(response),
             error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
             error.NotFound => response.text(.not_found, "Not Found"),
             error.TooLarge => response.text(.payload_too_large, "Too large to resize"),
@@ -166,9 +179,50 @@ fn smaller(
         };
     };
 
-    const copy = made orelse return original(response, ctx, files, key, mime_type);
+    const copy = made orelse return;
 
-    try response.set_body(.ok, copy.mime_type, copy.bytes);
+    if (copy == .original) {
+        return original(response, ctx, files, key, mime_type);
+    }
+
+    try send_copy(response, copy);
+}
+
+/// A query asking for a size or a quality there is none of; out of memory is said as it is.
+fn bad_size(response: *http.Response, err: anyerror) !void {
+    std.debug.assert(@intFromError(err) != 0);
+    std.debug.assert(response.file == null);
+
+    if (err == error.OutOfMemory) {
+        return error.OutOfMemory;
+    }
+
+    return response.text(.bad_request, "Bad size");
+}
+
+/// As many copies are being made as can wait: asked again in a moment.
+fn busy(response: *http.Response) !void {
+    std.debug.assert(response.headers_len <= 64);
+    std.debug.assert(response.file == null);
+
+    try response.set_header("Retry-After", "1");
+    try response.set_header("Cache-Control", "no-store");
+    try response.text(.service_unavailable, "Busy making other copies");
+}
+
+/// A resized copy: from disk when it is kept there, else from the arena.
+fn send_copy(response: *http.Response, made: media.read.Copy) !void {
+    std.debug.assert(made != .original);
+    std.debug.assert(response.file == null);
+
+    switch (made) {
+        .file => |file| try response.send_file(.ok, file.mime_type, .{
+            .handle = file.opened.handle,
+            .len = file.opened.size,
+        }),
+        .bytes => |copy| try response.set_body(.ok, copy.mime_type, copy.bytes),
+        .original => unreachable,
+    }
 }
 
 fn headers(response: *http.Response, private: bool, etag: []const u8, resized: bool) !void {
@@ -272,33 +326,112 @@ fn sealed(
     try response.set_header("Cache-Control", "private, no-store");
     try response.set_header("X-Content-Type-Options", "nosniff");
 
+    // Sealed as it is kept, for the holder's device to open: from disk in pieces.
+    if (facts.on_device) {
+        return original(response, ctx, files, key, "application/octet-stream");
+    }
+
+    // Opened here, from disk: each piece read and opened as it goes out, however large.
+    if (files.open_file(.files, key) catch |err| return unread(response, err)) |file| {
+        return opened_in_pieces(request, response, ctx, sdk_ctx, file, key, facts);
+    }
+
+    // Where the browser's worker keeps the file: opened whole in the arena, so at most a
+    // response's worth.
     const room = ctx.options.response_bytes_max - 4096;
     const limit: u32 = @min(room, files_module.bytes_max);
     const bytes = files.read(ctx.arena, .files, key, limit) catch |err| {
-        return switch (err) {
-            error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
-            error.TooLarge => response.text(.payload_too_large, "Too large to serve whole"),
-            else => response.text(.not_found, "Not Found"),
-        };
+        return unread(response, err);
     };
 
-    if (facts.on_device) {
-        return response.set_body(.ok, "application/octet-stream", bytes);
-    }
-
-    const opened = media.vaulted.open(sdk_ctx, facts.vault, bytes) catch {
-        return response.text(.service_unavailable, "This file does not open");
+    const opened = media.vaulted.open(sdk_ctx, facts.vault, bytes) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => return response.text(.service_unavailable, "This file does not open"),
     };
 
-    if (try disposition_of(ctx.arena, request.query(), key)) |value| {
+    try opened_headers(request, response, key, facts);
+    try response.set_body(.ok, facts.mime_type, opened);
+}
+
+/// A file opened from a vault opens as itself, never as a page that runs it.
+fn opened_headers(
+    request: *http.Request,
+    response: *http.Response,
+    key: []const u8,
+    facts: media.File.Out,
+) !void {
+    std.debug.assert(facts.vault.len > 0);
+    std.debug.assert(files_module.valid_key(key));
+
+    if (try disposition_of(response.arena, request.query(), key)) |value| {
         try response.set_header("Content-Disposition", value);
     }
 
     try sandboxed(response, facts.mime_type);
-    try response.set_body(.ok, facts.mime_type, opened);
 }
 
-/// The file as uploaded, when it fits one response.
+/// The sealed file `file`, opened a piece at a time as it is sent, by one of the readers
+/// made at start; while every one is sending a file, 503 (the browser tries again).
+fn opened_in_pieces(
+    request: *http.Request,
+    response: *http.Response,
+    ctx: *http.Context,
+    sdk_ctx: *@import("../sdk.zig").Ctx,
+    file: files_module.Opened,
+    key: []const u8,
+    facts: media.File.Out,
+) !void {
+    std.debug.assert(facts.vault.len > 0);
+    std.debug.assert(files_module.valid_key(key));
+
+    const project = Project.of(ctx);
+    var sent = false;
+    defer if (!sent) close_opened(project.io, file);
+
+    const pool = project.sealed_bodies orelse {
+        return response.text(.service_unavailable, "This file does not open here");
+    };
+    const vault_key = media.vaulted.key_of(sdk_ctx, facts.vault) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => return response.text(.service_unavailable, "This file does not open"),
+    };
+    const opening = sealed_bodies.opening_of(project.io, file.handle, file.size, vault_key);
+    const opened = opening catch return response.text(
+        .service_unavailable,
+        "This file does not open",
+    );
+
+    if (opened.head.size == 0) {
+        try opened_headers(request, response, key, facts);
+        return response.set_body(.ok, facts.mime_type, "");
+    }
+
+    const body = pool.take(opened) orelse {
+        try response.set_header("Retry-After", "1");
+        return response.text(.service_unavailable, "Busy opening other sealed files");
+    };
+
+    // The response owns the file from here on, whether this succeeds or not.
+    sent = true;
+    try response.send_pieces(.ok, facts.mime_type, body);
+    try opened_headers(request, response, key, facts);
+}
+
+fn close_opened(io: std.Io, file: files_module.Opened) void {
+    std.debug.assert(file.size <= std.math.maxInt(i64));
+
+    const handle: std.Io.File = .{
+        .handle = file.handle,
+        .flags = .{
+            .nonblocking = false,
+        },
+    };
+
+    handle.close(io);
+}
+
+/// The file as uploaded: sent from disk a piece at a time, however large; where the
+/// browser's worker keeps it, whole when it fits one response.
 pub fn original(
     response: *http.Response,
     ctx: *http.Context,
@@ -309,21 +442,40 @@ pub fn original(
     std.debug.assert(files_module.valid_key(key));
     std.debug.assert(mime_type.len > 0);
 
+    const opened = files.open_file(.files, key) catch |err| return unread(response, err);
+
+    if (opened) |file| {
+        return response.send_file(.ok, mime_type, .{
+            .handle = file.handle,
+            .len = file.size,
+        });
+    }
+
     const room = ctx.options.response_bytes_max - 4096;
     const limit: u32 = @min(room, files_module.bytes_max);
     const bytes = files.read(ctx.arena, .files, key, limit) catch |err| {
-        return switch (err) {
-            error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
-            error.TooLarge => response.text(.payload_too_large, "Too large to serve whole"),
-            else => response.text(.not_found, "Not Found"),
-        };
+        return unread(response, err);
     };
 
     try response.set_body(.ok, mime_type, bytes);
 }
 
-/// The part of the file a `Range` asks for, at most a response's worth: how a browser plays
-/// a video, and how any file larger than one response is read.
+/// What a file that cannot be read answers. Out of memory is never one of them.
+fn unread(response: *http.Response, err: files_module.Error) !void {
+    std.debug.assert(response.headers_len <= 64);
+    std.debug.assert(response.file == null);
+
+    return switch (err) {
+        error.OutOfMemory => err,
+        error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
+        error.TooLarge => response.text(.payload_too_large, "Too large to serve whole"),
+        else => response.text(.not_found, "Not Found"),
+    };
+}
+
+/// The part of the file a `Range` asks for: how a browser plays a video. From disk a range
+/// of any length is sent a piece at a time; where the browser's worker keeps the file, at
+/// most a response's worth.
 fn ranged(
     response: *http.Response,
     ctx: *http.Context,
@@ -335,19 +487,33 @@ fn ranged(
     std.debug.assert(files_module.valid_key(key));
     std.debug.assert(header.len <= 8 << 10);
 
-    const room = ctx.options.response_bytes_max - 4096;
+    const on_disk = files == .disk;
+    const room = if (on_disk) files_module.bytes_max else ctx.options.response_bytes_max - 4096;
     const selected = ranges.parse_range(header, facts.size, room) orelse {
         const value = try std.fmt.allocPrint(ctx.arena, "bytes */{d}", .{facts.size});
 
         try response.set_header("Content-Range", value);
         return response.text(.range_not_satisfiable, "Range Not Satisfiable");
     };
+
+    if (on_disk) {
+        const value = try std.fmt.allocPrint(ctx.arena, "bytes {d}-{d}/{d}", .{
+            selected.start, selected.end, facts.size,
+        });
+        const opened = files.open_file(.files, key) catch |err| return unread(response, err);
+        const file = opened.?;
+
+        try response.send_file(.partial_content, facts.mime_type, .{
+            .handle = file.handle,
+            .offset = selected.start,
+            .len = selected.end - selected.start + 1,
+        });
+        return response.set_header("Content-Range", value);
+    }
+
     const buffer = try ctx.arena.alloc(u8, @intCast(selected.end - selected.start + 1));
     const bytes = files.read_range(.files, key, selected.start, buffer) catch |err| {
-        return switch (err) {
-            error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
-            else => response.text(.not_found, "Not Found"),
-        };
+        return unread(response, err);
     };
     const value = try std.fmt.allocPrint(ctx.arena, "bytes {d}-{d}/{d}", .{
         selected.start, selected.start + bytes.len -| 1, facts.size,

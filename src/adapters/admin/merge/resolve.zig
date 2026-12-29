@@ -203,9 +203,11 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     const session = try admin.require(request, response, ctx) orelse return;
     const branch = request.param("branch") orelse "";
-    const found = try merge_admin.reviewed(session, response, branch) orelse return;
+    const found = try merge_admin.reviewed(session, response, ctx, branch, .{
+        .limit = 1,
+    }) orelse return;
     const arena = session.arena();
-    const units = try conflicting(arena, found.changes);
+    const units = try conflicting(arena, found.conflicted);
     const back_to = if (std.mem.eql(u8, session.query_param("from") orelse "", "approve"))
         "approve"
     else
@@ -316,8 +318,10 @@ pub fn settle(request: *Request, response: *Response, ctx: *Context) Error!void 
         .choices = try choices_of(arena, pairs),
     }) catch |err| return session.fail(err, back);
 
-    const found = try merge_admin.reviewed(session, response, branch) orelse return;
-    const units = try conflicting(arena, found.changes);
+    const found = try merge_admin.reviewed(session, response, ctx, branch, .{
+        .limit = 1,
+    }) orelse return;
+    const units = try conflicting(arena, found.conflicted);
     const at = position_of(units, unit) orelse 0;
     const review_href = try done_href(arena, branch, back_to);
     const after = if (units.len == 0) null else next_unsettled(units, found.settled, at);

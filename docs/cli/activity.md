@@ -14,6 +14,9 @@ An entry names its top-level operation, who called it (a user id, `system`, `ano
 `plugin:<name>`), the app, the input, and for activity what it changed (`record:<id>`,
 `plugin:<name>`, `content_type:<handle>`) and the operations it set off inside. An error
 entry has the error's name, its message, and the inner operation it came from.
+A call that ran out of memory is there too, error `OutOfMemory`: its entry is written in
+room of its own, its input kept when short and named by its size when not (a record call's
+never, as it may hold what a vault seals), and the command says `out of memory`.
 
 ```
 $ publr --as-admin plugin disable --names cart,inventory
@@ -24,4 +27,6 @@ $ publr --as-admin activity list --operation plugin.disable --limit 1
 $ publr --as-admin plugin enable --names cart,inventory
 ```
 
-Page back with `--before`, the id of the oldest entry shown.
+Page back with `--before` set to the page's `next_before` (0 after the oldest). A page holds at
+most 2 MiB of inputs, so a page of bulk calls (`create_many`, `seed`) has fewer entries than
+asked; the next page goes on from it.

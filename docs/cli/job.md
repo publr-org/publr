@@ -6,7 +6,10 @@ it when it is done. A job that fails runs again later, up to eight times; after 
 stays, failed, with why. An `on` hook that fails runs the same way, listed as its plugin's
 `on:<event>`. Core's own outside work (a download, a model's answer, the marketplace) is
 queued the same way, as `publr`'s: what someone waits on answers at once with an id, read
-with `job answer`. Back to the [CLI reference](../cli.md).
+with `job answer`. With no server running for the site or the branch, nothing runs them: a
+command run then, which queued work or asks about jobs while some wait, says so on stderr
+and names what starts the server (`publr start`, or `publr branch open --name <name>` for a
+branch). Back to the [CLI reference](../cli.md).
 
 | Command | What |
 |---|---|

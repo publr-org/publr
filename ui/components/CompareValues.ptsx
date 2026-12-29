@@ -25,6 +25,8 @@ export type CompareValue = {
   summary: string;
   name: string;
   details: string[];
+  /** A file's picture, drawn beside its card: a media field's file, or the file itself. */
+  thumb: string;
 };
 
 export type CompareValuesProps = {
@@ -44,7 +46,9 @@ export function CompareValues({ values, draggable = false, plain = false }: Comp
       {values.length === 0 && <Text as="p" variant="body-sm" tone="muted">{Publr.t("Empty")}</Text>}
       {values.map((value) => (
         <div data-json={value.json} draggable={draggable ? "true" : "false"} class={draggable ? "cursor-grab" : ""}>
-          {value.card ? (
+          {value.thumb !== "" ? (
+            <img src={value.thumb} alt={value.title} title={value.title} loading="lazy" class="max-h-72 max-w-full rounded-[2px] border border-border object-contain" />
+          ) : value.card ? (
             <ReferenceCard type_label={value.type_label} title={value.title} status={value.status} tone={value.tone} href="" mark={value.mark} />
           ) : value.definition ? (
             <DefinitionCard

@@ -24,6 +24,8 @@ each concern lives in `build/<topic>.zig`.
 | `zig build two-mode` | Run every test plugin installed and compiled in, and compare the answers. |
 | `zig build sandboxed-plugins` | Build the plugins under `-Dsandboxed-plugins` as installed plugins into `zig-out/sandboxed-plugins/<name>.wasm`, with the `publr` just built; see [The plugins](#the-plugins). |
 | `zig build scale` | With a shop's plugins under `-Dplugins` (or the preset's): build them as modules, install them in a fresh site and take one big order through every step at 20, 200 and 2,000 lines (other sizes after `--`), each step's cost held to its budget; see [The scale check](#the-scale-check). Not part of `verify-full`: it builds thirteen modules with LLVM and takes minutes. |
+| `zig build shop-size -- make --out <folder>` | Make a shop the size and shape of a real one (lapkop.pl, measured in `scripts/shop_size/shape.zig`), the same on every run of a seed: `categories.ndjson`, `products.ndjson` (each with its variants), `pages.ndjson`, `outsized.ndjson` (one 668 KB description) and the image files under `media/`, as `publr seed` and `media sync` take them. `--scale` widens lapkop (1.6: ~7,800 products, ~490 categories), `--media` the files they share (3,000), `--pages` (50), `--big` camera-sized files among them (6, several MiB each), `--seed`. About 40 s and 340 MB at the defaults. `zig build shop-size-test` runs its tests. |
+| `zig build shop-size -- check --work <folder> --command <publr command> --publr <publr>` | The catalog made (or `--catalog`), loaded onto a branch of a new site through the `publr` command an agent has, then every admin page, list command, preview and the branch's merge review walked, then the branch merged; each step timed and measured, `<work>/results.json` set beside `--previous`. The Release workflow runs it on its Linux build; see [The shop-size check](#the-shop-size-check). `load`, `walk`, `export`, `serve` and `score` are its parts. |
 | `zig build browser` | Build the browser target into `zig-out/browser/` (`publr.wasm`, `index.html`, `publr-worker.js`); see [Publr in the browser](browser.md). |
 | `zig build vendor-import` | Re-import `vendor/` from local upstream archives (`-Darchives=<dir>`, default `.vendor-archives/`). |
 | `zig build vendor-cache-check` | Prove a no-op build recompiles no vendor C. |
@@ -241,3 +243,45 @@ call scratch and request arena. To set them again after a deliberate change:
 
 It is its own step, not part of `verify` or `verify-full`: the modules are compiled with
 LLVM (minutes from an empty cache) and the run itself takes about a minute.
+
+## The shop-size check
+
+`zig build shop-size -- check --work <folder> --command <publr command> --publr <publr>
+[--previous <results.json>]` is a shop the size of lapkop.pl run the way an agent runs one, so
+a release that breaks at that size fails before it goes out. The Release workflow runs it on
+its Linux x86_64 build with the `publr` command built from `cli`, and attaches the results as
+`shop-size.json`, which the next release's run is set beside. Run it before a release by hand
+with a build of your own (`zig build -Doptimize=ReleaseFast`); the budgets are for a release
+build.
+
+1. The catalog (`make` at its defaults, or `--catalog <folder>`): 491 categories, 7,827
+   products with 7,846 variants, 50 pages, 3,000 images.
+2. The load, every step timed (`scripts/shop_size/load.zig`): a new Polish site (`publr new`)
+   in `<work>/sites`, with its own config in `<work>/config` (`PUBLR_CONFIG`, no browser
+   opened), a branch `catalog-load`, the products and pages plugins, the `category` taxonomy
+   and the old store's fields, the terms one by one, the images copied into the branch's media
+   folder and one `media sync`, a sample of 20 products and their variants seeded, the shop's
+   own pages (`scripts/shop_size/app/`: a product, a category, the newest) written and shown,
+   then the rest seeded, the variants, the pages, and the one product too large for any limit
+   (its refusal expected).
+3. The walk (`scripts/shop_size/walk.zig`): signed in to the branch's admin, every admin page
+   reachable by a link from `/admin` (two addresses a route, six a path), every `list` and
+   `query` command `publr --commands` names, the preview of a product, a listing and the
+   newest products, and `merge review` page by page with the review page in the live admin.
+4. The merge (`scripts/shop_size/merging.zig`): the branch compared whole (`merge diff` until none
+   waits), `merge accept` in the site, then the site counted for the branch's products.
+
+A step fails on out of memory (said by the command, shown on the admin's problems page, or
+logged by the server as `request arena full` meanwhile), a 500, a refusal, or over its
+budget (`walk.zig`: an admin page or a preview 2 s, a list command 5 s, a review page 10 s;
+`merging.zig`: comparing 300 s, accepting 60 s).
+The load stops at its first failure; the walk goes on and counts them. Each step reports its
+time, the server's CPU time, instructions (macOS) and peak memory, and the command's own peak
+memory. The exit status is 1 when a step failed. The work folder is emptied by the next run
+(it carries `.shop-size-work`); one holding anything else is refused.
+
+`shop-size export --catalog <folder> --out <folder> --address <http://host:port>` writes the
+catalog as an old shop's export (`produkty.csv` with variants, `kategorie.csv`,
+`strony.csv`), and `shop-size serve --folder <catalog>/media --port <n>` answers its image
+addresses: the input of the shop-move agent eval (`cli/evals/shop-move`), whose run
+`shop-size score` judges.

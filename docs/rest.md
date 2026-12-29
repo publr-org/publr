@@ -102,11 +102,10 @@ cached beside the originals. A public file answers `Cache-Control: public,
 max-age=31536000, immutable` with an `ETag` of its hash (and the copy's suffix) and
 `304` to a match; a private one is `404` to anyone not signed in and `private, no-store`
 to the rest. Every answer carries a Content-Security-Policy with `sandbox`, so an SVG or
-a text file opened on its own runs nothing. A file larger than one response (2 MiB)
-answers `413` to a request for the whole file; ranges of it, and its resized copies, are
-served. When a plugin serves the site's media from another address (the mod `media.base`,
-[Content](content.md)), the addresses Publr writes point there instead; this route still
-answers for the files it has.
+a text file opened on its own runs nothing. Files and copies of any size are sent from disk
+a piece at a time, so a slow download keeps no one else waiting. When a plugin serves the
+site's media from another address (the mod `media.base`, [Content](content.md)), the
+addresses Publr writes point there instead; this route still answers for the files it has.
 
 What a resized image comes as:
 
@@ -131,9 +130,8 @@ kept in the library's uploads area until the whole file is in; then `media uploa
 checks and adds it, and the answer is `201` with the file as `media list` gives it.
 Signed-in only: from the admin, same origin with `X-Csrf-Token`; from a device, with its
 token (`Authorization: Bearer <token>`), as `publr --site <address> media add --file <path>`
-sends it. Up to 32 MiB. A file is read in part
-with `Range` (`206`), which is how a browser plays a video, so a file larger than one
-response is served that way.
+sends it. Up to 128 MiB. A file is read in part with `Range` (`206`), which is how a
+browser plays a video.
 
 `GET /admin/avatar/<md5>` is the signed-in user's Gravatar from the admin's own address:
 fetched once on a thread of its own and kept beside the media cache, served after that
@@ -161,7 +159,7 @@ A deprecated operation ([Changing Publr safely for updates](contributing/updates
 |---|---|
 | `POST /_publr/apps/load` | from `publr apps load`, with the same key: the apps read from their folder again and swapped in; answers `{ "loaded" }` or `{ "error" }` |
 | `POST /_publr/restart` | from the update process next to the server, once it swapped the binary, with the same key: the server stops at its next tick and becomes the new binary with the same arguments ([Updates](updates.md)); answers `{ "restarting": true }` |
-| `POST /_publr/cli` | body `{ "args", "password" }`: a command the CLI sends the server running for its database, run as the CLI would run it; answers `{ "code", "out", "err" }`. Only with the key this run of `serve` wrote beside the database (`X-Publr-Operator`), else `403`; see [CLI](cli.md#while-a-server-runs) |
+| `POST /_publr/cli` | body `{ "args", "password" }`: a command the CLI sends the server running for its database, run as the CLI would run it; answers `{ "code", "out", "err", "out_file" }`: the output is in a file beside the database named by `out_file`, which the CLI writes out and removes (in `out` only when no file could be made); one left over 10 minutes, from a command stopped before reading it, is removed when the next is made or `serve` starts. Only with the key this run of `serve` wrote beside the database (`X-Publr-Operator`), else `403`; see [CLI](cli.md#while-a-server-runs) |
 
 ## A device elsewhere
 

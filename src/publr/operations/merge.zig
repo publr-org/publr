@@ -62,6 +62,12 @@ pub const unsettled: operation.Failure = .{
         "the change out",
 };
 
+pub const comparing: operation.Failure = .{
+    .name = "Comparing",
+    .status = 409,
+    .message = "Still comparing {count} of the branch's units: try again in a moment",
+};
+
 pub const nothing_to_merge: operation.Failure = .{
     .name = "NothingToMerge",
     .status = 422,
@@ -157,6 +163,34 @@ pub const Change = struct {
 /// for a list that moves a site's data, past what any copy here holds.
 pub const changes_max: u32 = operation.bulk_max;
 
+/// The order a list of changes walks its units in: by the unit's name, or the review's
+/// (records, terms, types, taxonomies, field groups, then apps, files, plugins).
+pub const Order = enum { unit, kinds };
+
+/// The kinds of unit in the review's order, each named by its prefix.
+pub const kinds_order = [_][]const u8{
+    "record:",
+    "term:",
+    "content_type:",
+    "taxonomy:",
+    "field_group:",
+    "app:",
+    "file:",
+    "plugin:",
+};
+
+/// The most kinds of unit a review counts.
+pub const kinds_max: u32 = 16;
+
+/// The most changed units a counted list of changes names: the first ones.
+pub const units_max: u32 = 1000;
+
+/// How many changes of one kind of unit (`record:`) a review lists.
+pub const KindCount = struct {
+    kind: []const u8,
+    count: u32,
+};
+
 /// One value of a part as people see it: as written (JSON), as text, or, for a document
 /// pointed at, as its card.
 pub const Value = struct {
@@ -169,6 +203,8 @@ pub const Value = struct {
     card_type: []const u8 = "",
     card_status: []const u8 = "",
     card_href: []const u8 = "",
+    /// A file's picture, small: a media field's file, or a media record's own.
+    card_thumb: []const u8 = "",
 };
 
 /// One part of a unit (a field in a slot, a column) on every side, and who changed it:
@@ -261,20 +297,20 @@ pub const Captured = struct {
 /// A review's changes counted, every page's together.
 pub const Totals = struct {
     /// Every change listed, those here already among them
-    changes: u32,
+    changes: u32 = 0,
     /// Records and terms
-    content: u32,
+    content: u32 = 0,
     /// Everything else: types, taxonomies, field groups, apps, plugins
-    structure: u32,
-    added: u32,
-    changed: u32,
-    removed: u32,
+    structure: u32 = 0,
+    added: u32 = 0,
+    changed: u32 = 0,
+    removed: u32 = 0,
     /// Changed here too, differently
-    conflicts: u32,
+    conflicts: u32 = 0,
     /// Of those, settled already
-    settled: u32,
+    settled: u32 = 0,
     /// Here already: nothing to merge
-    unchanged: u32,
+    unchanged: u32 = 0,
 };
 
 /// One review said about a branch.
@@ -337,6 +373,7 @@ pub const Review = struct {
         settled: []const []const u8,
         next: []const u8 = "",
         warnings: []const []const u8 = &.{},
+        comparing: u32 = 0,
     };
     pub const example: In = .{
         .branch = "add-courses",
@@ -375,6 +412,8 @@ pub const Review = struct {
         .next = "The next page's `after`; empty after the last",
         .warnings = "Each plugin whose module is missing, and the command that brings it " ++
             "back: merged as it is, the plugin does not run",
+        .comparing = "Units the branch touched still being compared: the review is whole, and " ++
+            "`merge accept` takes it, at 0",
     };
 };
 
@@ -397,6 +436,7 @@ pub const Accept = struct {
         not_a_branch,
         unsettled,
         nothing_to_merge,
+        comparing,
         conflict,
         module_missing,
         unavailable_here,
@@ -489,6 +529,94 @@ pub const Pull = struct {
         .conflicts = "How many changes wait to be settled",
         .review = "Where they are settled; empty when none wait",
     };
+};
+
+pub const Diff = struct {
+    pub const name = "merge.diff";
+    pub const description = "Compare a batch of the branch's changes now";
+    pub const details =
+        \\Administrators only, in the branch itself. A branch keeps what merging it would
+        \\change as it is written: each unit a write touches is compared with the branch's base
+        \\and the copy it merges into by queued work, a batch at a time. This compares the
+        \\next batch now, without waiting for the queue, and answers how many units still
+        \\wait; `merge review` is whole once none do.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const failures = [_]operation.Failure{
+        in_the_branch,
+        unavailable_here,
+    };
+    pub const In = struct {};
+    pub const Out = struct {
+        waiting: u32,
+    };
+    pub const example: In = .{};
+    pub const example_out: Out = .{
+        .waiting = 0,
+    };
+    pub const field_docs: operation.Docs(In) = .{};
+    pub const output_docs: operation.Docs(Out) = .{
+        .waiting = "Units still to compare once this batch is done",
+    };
+};
+
+pub const Reset = struct {
+    pub const name = "merge.reset";
+    pub const description = "Make units in this branch what they were when it was made";
+    pub const details =
+        \\In the branch itself. Each unit (`record:<id>`) becomes what the branch's base holds:
+        \\what was changed since is undone, and a unit the branch made is gone. Written as one
+        \\change (`merge.write`, source `reset`). A device resets only its own work: units every
+        \\write to since the branch was made is its own; any other is refused, and nothing is
+        \\written.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const failures = [_]operation.Failure{
+        in_the_branch,
+        unavailable_here,
+        not_own_work,
+    };
+    pub const In = struct {
+        units: []const []const u8,
+
+        pub const limits = .{
+            .units = reset_max,
+        };
+    };
+    pub const Out = struct {
+        items: []const Item,
+
+        pub const limits = .{
+            .items = reset_max,
+        };
+    };
+    pub const example: In = .{
+        .units = &.{example_unit},
+    };
+    pub const example_out: Out = .{
+        .items = &.{.{
+            .unit = example_unit,
+            .label = "Pricing",
+            .before = "4a1b9f2c77de0c3e",
+            .after = example_hash,
+        }},
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .units = "The units to reset (`record:<id>`), at most 200",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .items = "Each unit written: unit, label, before, after (state hashes; empty when gone)",
+    };
+};
+
+/// Units one reset takes.
+pub const reset_max: u32 = 200;
+
+/// A device resetting what someone else wrote too.
+pub const not_own_work: operation.Failure = .{
+    .name = "NotOwnWork",
+    .status = 403,
+    .message = "A device resets only what it alone wrote in this branch: a person resets the rest",
 };
 
 pub const Status = struct {
@@ -743,13 +871,42 @@ pub const Changes = struct {
         from: []const u8,
         to: []const u8,
         into: []const u8 = "",
+        /// The order the units are walked in, and a page follows.
+        order: Order = .unit,
+        /// The page starts past this unit; empty for the first.
+        after: []const u8 = "",
+        /// The most changes answered; 0 for every one, as one piece.
+        limit: u32 = 0,
+        /// Leave out changes here already (nothing to merge) from the page.
+        skip_unchanged: bool = false,
+        /// Walk every unit to count them all (`totals`, `kinds`, `conflicted`, `units`), not
+        /// only to the page's end.
+        count: bool = false,
+        /// Only this unit (`record:<id>`); empty for every unit.
+        only: []const u8 = "",
     };
     pub const Out = struct {
         changes: []const Change,
+        /// The page past this one starts after this unit; empty on the last page.
+        next: []const u8 = "",
+        /// Every change counted, with `count`.
+        totals: Totals = .{},
+        /// The changes listed on any page, by kind of unit (`record:`), with `count`.
+        kinds: []const KindCount = &.{},
+        /// Every change with a conflict, on any page, with `count`.
+        conflicted: []const Change = &.{},
+        /// The first changes' units, on any page, with `count`: up to `units_max`.
+        units: []const []const u8 = &.{},
+
+        pub const limits = .{
+            .kinds = kinds_max,
+        };
 
         /// Every change at once: a merge reads and applies them as one piece.
         pub const bulk_limits = .{
             .changes = changes_max,
+            .conflicted = changes_max,
+            .units = units_max,
         };
     };
     pub const example: In = .{
@@ -763,10 +920,22 @@ pub const Changes = struct {
         .from = "The base: " ++ side_doc,
         .to = "What changed: " ++ side_doc,
         .into = "The copy each change is merged with: a copy, or empty for this one",
+        .order = "`unit` (by the unit's name) or `kinds` (records, terms, types, taxonomies, " ++
+            "field groups, then the site's code), the order the review lists them in",
+        .after = "The page starts past this unit; empty for the first",
+        .limit = "The most changes answered; 0 for every one, as one piece",
+        .skip_unchanged = "Leave out changes here already from the page",
+        .count = "Walk every unit to count them all, not only to the page's end",
+        .only = "Only this unit; empty for every unit",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .changes = "Each unit: unit, label, kind, group, change, detail, the four states' " ++
             "hashes, conflicts, unchanged",
+        .next = "The next page starts after this unit; empty on the last page",
+        .totals = "Every change counted (with `count`)",
+        .kinds = "The changes listed, counted by kind of unit (with `count`)",
+        .conflicted = "Every change with a conflict, on any page (with `count`)",
+        .units = "The first changes' units, up to 1000, on any page (with `count`)",
     };
 };
 

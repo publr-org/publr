@@ -30,8 +30,22 @@ pub fn open(
         loaded += 1;
     }
 
+    install(project, specs, apps, gpa, options.base_url);
+}
+
+/// Apps compiled already (`App.init`, elsewhere if need be) made the project's, in one step.
+pub fn install(
+    project: *Project,
+    specs: []const spec.Spec,
+    apps: []App,
+    gpa: std.mem.Allocator,
+    base_url: []const u8,
+) void {
+    std.debug.assert(apps.len == specs.len);
+    std.debug.assert(project.apps.len == 0);
+
     project.apps = apps;
-    project.domain = model_app.domain_of(options.base_url);
+    project.domain = model_app.domain_of(base_url);
 
     // Their own words' translations join the catalogues; a file that does not build is
     // logged and left out, the apps load all the same.

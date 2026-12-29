@@ -7,6 +7,7 @@ pub const MissingTranslations = translations.MissingTranslations;
 pub const Coverage = coverage.Coverage;
 pub const Covered = coverage.Covered;
 pub const DynamicPages = dynamic_pages.DynamicPages;
+pub const LargeImages = large_images.LargeImages;
 
 pub const namespace: operation.Namespace = .{
     .name = "health",
@@ -21,13 +22,15 @@ pub const namespace: operation.Namespace = .{
     \\the pointers out of the records that hold them. Restoring the record (`record
     \\transition --to draft`) or sharing its type again also settle a case. Then pages
     \\drawn for each visitor (`health dynamic_pages`): pages that would be built files but
-    \\read gated content. Administrators only.
+    \\read gated content. Then images of 10 MiB or more (`health large_images`), largest
+    \\first. Administrators only.
     ,
 };
 
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
 pub const dynamic_pages = @import("health/dynamic_pages.zig");
+pub const large_images = @import("health/large_images.zig");
 
 pub const Reason = enum { deleted, gone, not_shared };
 

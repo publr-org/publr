@@ -53,12 +53,24 @@ pub fn changes(ctx: *publr.Ctx, in: interface.Changes.In) publr.Error!interface.
     std.debug.assert(publr.Host.database(ctx).in_transaction());
 
     const here = try here_of(ctx);
-    const found = compare.changes(here, in.from, in.to, in.into) catch |err| {
+    const found = compare.changes(here, in.from, in.to, in.into, .{
+        .order = in.order,
+        .after = in.after,
+        .limit = in.limit,
+        .skip_unchanged = in.skip_unchanged,
+        .count = in.count,
+        .only = in.only,
+    }) catch |err| {
         return failed("changes", err);
     };
 
     return .{
-        .changes = found,
+        .changes = found.changes,
+        .next = found.next,
+        .totals = found.totals,
+        .kinds = found.kinds,
+        .conflicted = found.conflicted,
+        .units = found.units,
     };
 }
 
@@ -91,6 +103,10 @@ fn written(
 
     const arena = here.ctx.arena();
     var plan: engine.Plan = .{};
+
+    // One entry a unit, made room for once: grown in the arena it would leave each smaller
+    // table behind.
+    try plan.units.ensureTotalCapacity(arena, moves.len);
 
     for (moves) |move| {
         try plan.play(here, .{

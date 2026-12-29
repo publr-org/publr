@@ -40,18 +40,19 @@ pub const List = struct {
             }});
         }
 
-        const rows = try store.errors.list(ctx.db, ctx.arena, .{
+        const page = try store.errors.list(ctx.db, ctx.arena, .{
             .actor = in.actor,
             .operation = in.operation,
             .since = in.since,
             .until = in.until,
             .before = in.before,
         }, in.limit);
+        const rows = page.rows;
         const items = ctx.arena.alloc(Item, rows.len) catch return error.OutOfMemory;
         const logged = try activity.lines_of(ctx, .@"error", rows);
 
         for (rows, items) |row, *item| {
-            const calls = try activity.names_shown(ctx, row.calls);
+            const kept = try activity.kept_of(ctx, row.input, "[]", row.calls);
 
             item.* = .{
                 .id = row.id,
@@ -59,9 +60,9 @@ pub const List = struct {
                 .actor = row.actor,
                 .app = row.app,
                 .operation = row.operation,
-                .input = try activity.input_of(ctx, row.input),
-                .calls = calls.shown,
-                .calls_total = calls.total,
+                .input = kept.input,
+                .calls = kept.calls.shown,
+                .calls_total = kept.calls.total,
                 .@"error" = row.@"error",
                 .message = row.message,
                 .failed_in = row.failed_in,
@@ -71,6 +72,7 @@ pub const List = struct {
 
         return .{
             .entries = items,
+            .next_before = if (page.more and rows.len > 0) rows[rows.len - 1].id else 0,
         };
     }
 };

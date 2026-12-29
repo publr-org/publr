@@ -147,8 +147,11 @@ const nodes_from = "FROM terms r " ++
 /// A taxonomy's terms shown (`?2`: the statuses shown, bound as a list; `?5`: 1 when that
 /// list applies, 0 for every status) placed in tree order: a parent before its children,
 /// siblings by title, a term whose parent is not shown at the root, at most `depth_max` deep.
-/// Each with its depth, and its path, which sorts in that order.
-const placed_terms = "WITH RECURSIVE shown AS (SELECT r.id AS id, r.parent_id AS parent_id, " ++
+/// Each with its depth, and its path, which sorts in that order. `shown` is read once into a
+/// table (MATERIALIZED): left a view, every step of `placed` read every term again, with its
+/// title and slug lookups, which took 0.9 s for 491 terms.
+const placed_terms = "WITH RECURSIVE shown AS MATERIALIZED (SELECT r.id AS id, " ++
+    "r.parent_id AS parent_id, " ++
     "r.status AS status, coalesce(title.value, '') AS title, slug.value AS slug " ++ nodes_from ++
     "WHERE r.type_id = ?1 AND (?5 = 0 OR r.status IN carray(?2))), " ++
     "placed(id, parent_id, status, title, slug, depth, path) AS (" ++
@@ -177,18 +180,26 @@ pub const Window = struct {
     limit: u32,
 };
 
+/// A page of a taxonomy's tree, and how many terms the whole tree places.
+pub const Page = struct {
+    placed: []Placed,
+    total: u32,
+};
+
+/// One read: the page's rows each carry the tree's count. Only a page past the end, which
+/// has no rows to carry it, counts again.
 pub fn tree_page(
     connection: *db.Db,
     arena: std.mem.Allocator,
     taxonomy_id: []const u8,
     window: Window,
-) Error![]Placed {
+) Error!Page {
     std.debug.assert(taxonomy_id.len > 0);
     std.debug.assert(window.limit > 0 and window.limit <= tree_max);
 
     var select = try connection.prepare(placed_terms ++
-        "SELECT id, parent_id, status, title, slug, depth FROM placed ORDER BY path " ++
-        "LIMIT ?3 OFFSET ?4");
+        "SELECT id, parent_id, status, title, slug, depth, count(*) OVER () FROM placed " ++
+        "ORDER BY path LIMIT ?3 OFFSET ?4");
     defer select.finalize();
 
     try select.bind_text(1, taxonomy_id);
@@ -199,19 +210,46 @@ pub fn tree_page(
     try select.bind_int(3, window.limit);
     try select.bind_int(4, window.offset);
 
+    const Row = struct {
+        id: []const u8,
+        parent_id: ?[]const u8,
+        status: []const u8,
+        title: []const u8,
+        slug: ?[]const u8,
+        depth: i64,
+        total: i64,
+    };
     var found: std.ArrayList(Placed) = .empty;
+    var total: u32 = 0;
 
     while (try select.step()) {
         std.debug.assert(found.items.len < window.limit);
-        const row = try select.read(Placed, arena);
-        found.append(arena, row) catch return error.OutOfMemory;
+        const row = try select.read(Row, arena);
+        total = @intCast(row.total);
+        found.append(arena, .{
+            .id = row.id,
+            .parent_id = row.parent_id,
+            .status = row.status,
+            .title = row.title,
+            .slug = row.slug,
+            .depth = row.depth,
+        }) catch return error.OutOfMemory;
     }
 
-    return found.items;
+    if (found.items.len == 0 and window.offset > 0) {
+        total = try tree_count(connection, taxonomy_id, window.statuses);
+    }
+
+    std.debug.assert(total >= found.items.len);
+
+    return .{
+        .placed = found.items,
+        .total = total,
+    };
 }
 
 /// How many terms the tree places, as `tree_page` reads them.
-pub fn tree_count(
+fn tree_count(
     connection: *db.Db,
     taxonomy_id: []const u8,
     statuses: []const []const u8,
@@ -474,9 +512,10 @@ test "terms: a page of the tree in order, a hidden parent's child at the root, l
     const order = [_][]const u8{ "a", "a1", "a2", "b", "z" };
     const depths = [_]i64{ 0, 1, 1, 0, 1 };
 
-    try std.testing.expectEqual(order.len, all.len);
+    try std.testing.expectEqual(order.len, all.placed.len);
+    try std.testing.expectEqual(5, all.total);
 
-    for (all, order, depths) |placed, title, depth| {
+    for (all.placed, order, depths) |placed, title, depth| {
         try std.testing.expectEqualStrings(title, placed.title);
         try std.testing.expectEqual(depth, placed.depth);
     }
@@ -485,9 +524,9 @@ test "terms: a page of the tree in order, a hidden parent's child at the root, l
         .offset = 1,
         .limit = 2,
     });
-    try std.testing.expectEqualStrings("a1", middle[0].title);
-    try std.testing.expectEqualStrings("a2", middle[1].title);
-    try std.testing.expectEqual(5, try tree_count(connection, taxonomy_id, &.{}));
+    try std.testing.expectEqualStrings("a1", middle.placed[0].title);
+    try std.testing.expectEqualStrings("a2", middle.placed[1].title);
+    try std.testing.expectEqual(5, middle.total);
 
     var hide = try connection.prepare("UPDATE terms SET status = 'draft' WHERE id = ?1");
     defer hide.finalize();
@@ -498,9 +537,10 @@ test "terms: a page of the tree in order, a hidden parent's child at the root, l
         .statuses = &.{"published"},
         .limit = 10,
     });
-    try std.testing.expectEqual(4, live.len);
-    try std.testing.expectEqualStrings(zeta, live[3].id);
-    try std.testing.expectEqual(0, live[3].depth);
+    try std.testing.expectEqual(4, live.placed.len);
+    try std.testing.expectEqualStrings(zeta, live.placed[3].id);
+    try std.testing.expectEqual(0, live.placed[3].depth);
+    try std.testing.expectEqual(4, live.total);
     try std.testing.expectEqual(4, try tree_count(connection, taxonomy_id, &.{"published"}));
 
     const named = try find_named(connection, arena, taxonomy_id, .anywhere, "A");

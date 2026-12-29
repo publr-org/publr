@@ -15,6 +15,9 @@ const json_module = @import("../lib/json.zig");
 const oauth = @import("oauth.zig");
 const agents = @import("agents.zig");
 const mcp_approve = @import("mcp_approve.zig");
+const asked_again = @import("asked_again.zig");
+const answer_file = @import("answer_file.zig");
+const copy_run = @import("copy_run.zig");
 const store = @import("../store.zig");
 const Project = @import("project.zig").Project;
 
@@ -123,7 +126,9 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
     if (eql(method, "tools/call") and tool_of(message, "approve")) {
         const env = argument_of(message, "env");
 
-        if (try mcp_approve.ask(project, request, ctx, id, identity.caller.token, env)) {
+        const asked = try mcp_approve.ask(project, request, ctx, id, identity.caller.token, env);
+
+        if (asked != .none) {
             return;
         }
 
@@ -133,7 +138,7 @@ pub fn handle(request: *Request, response: *Response, ctx: *Context) http.Error!
     }
 
     if (eql(method, "tools/call")) {
-        return call(project, request, response, ctx.arena, .{
+        return call(project, request, response, ctx, .{
             .id = id,
             .message = message,
             .device = identity.caller,
@@ -281,10 +286,12 @@ fn call(
     project: *const Project,
     request: *const Request,
     response: *Response,
-    arena: std.mem.Allocator,
+    ctx: *Context,
     asked: Call,
 ) http.Error!void {
     std.debug.assert(asked.device == .token);
+
+    const arena = ctx.arena;
 
     const params = asked.message.object.get("params") orelse {
         return rpc_error(response, asked.id, -32602, "No params");
@@ -311,10 +318,122 @@ fn call(
     const args = try args_of(arena, params) orelse {
         return text_result(response, asked.id, "`args` must be a list of words, at most 64", true);
     };
-    const answer = try remote.run_in(project, arena, asked.device, args);
+    return run(project, response, ctx, asked, args);
+}
+
+/// `run`: the command's words run as the device, its output written into the answer's file
+/// as it comes (`answer_file.zig`), the JSON-RPC answer around it, so an answer of any size
+/// leaves the request's memory alone; in memory where no file can be made. One in another
+/// copy runs as a process the server never waits for (`copy_run.zig`): the request comes
+/// back here with it once it has ended.
+fn run(
+    project: *const Project,
+    response: *Response,
+    ctx: *Context,
+    asked: Call,
+    args: []const []const u8,
+) http.Error!void {
+    std.debug.assert(asked.device == .token);
+    std.debug.assert(args.len > 0);
+
+    if (ctx.worked()) |work| {
+        if (copy_run.of(work)) |ran| {
+            return send_ran(ran, response, asked.id);
+        }
+    }
+
+    const arena = ctx.arena;
+    var file: answer_file.AnswerFile = undefined;
+    // JSON at the edge: the JSON-RPC answer up to its text.
+    const id = try std.json.Stringify.valueAlloc(arena, asked.id, .{});
+    const head = try std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":{s}," ++
+        "\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"", .{id});
+    const target = try remote.target_of(project, arena, asked.device, args);
+
+    if (target == .copy) {
+        switch (try copy_run.start(ctx, project, target.copy, head)) {
+            .started => return,
+            .busy => return rpc_error(response, asked.id, -32603, "Too many commands are " ++
+                "running in copies at once; ask again"),
+            .failed => return text_result(response, asked.id, "The copy could not be " ++
+                "reached", true),
+            .unwatched => {},
+        }
+    }
+
+    const filed = project.db_path.len > 0 and
+        try file.open(project.io, arena, project.db_path, head);
+    const to = if (filed) file.text() else null;
+    const answer = try remote.run_target_to(project, arena, asked.device, target, to);
+
+    // Not ready yet (a copy being made): run again in a moment, the answer the real one.
+    if (try asked_again.waits(ctx, answer.failure)) {
+        if (filed) file.discard();
+        return;
+    }
+
+    if (filed) {
+        return send_filed(&file, response, asked.id, answer);
+    }
+
     const text = try std.fmt.allocPrint(arena, "{s}{s}", .{ answer.out, answer.err });
 
     try text_result(response, asked.id, text, answer.code != 0);
+}
+
+/// A command in a copy ended: its errors after the output its file holds, then the end of
+/// the answer.
+fn send_ran(ran: *copy_run.Run, response: *Response, id: Value) http.Error!void {
+    std.debug.assert(ran.code <= 255);
+    std.debug.assert(response.file == null);
+
+    const err = try ran.errors();
+    const failed = ran.code != 0;
+
+    if (!ran.filed) {
+        const text = try std.fmt.allocPrint(response.arena, "{s}{s}", .{ ran.out(), err });
+
+        return text_result(response, id, text, failed);
+    }
+
+    // Dropped error: the disk refusing is said as the answer not going out, below.
+    ran.text().writeAll(err) catch {
+        ran.written = false;
+    };
+
+    const tail = if (failed) "}],\"isError\":true}}" else "}],\"isError\":false}}";
+
+    if (try ran.send(response, tail)) {
+        return;
+    }
+
+    return rpc_error(response, id, -32603, "The answer could not be written out; ask again");
+}
+
+/// The text's rest (a copy's output, which came in memory, then the errors) and the end of
+/// the answer after it.
+fn send_filed(
+    file: *answer_file.AnswerFile,
+    response: *Response,
+    id: Value,
+    answer: remote.Answer,
+) http.Error!void {
+    std.debug.assert(response.file == null);
+    std.debug.assert(answer.code <= 255);
+
+    const text = file.text();
+    const tail = if (answer.code != 0) "}],\"isError\":true}}" else "}],\"isError\":false}}";
+    // Dropped error: the disk refusing is said as the answer not going out, below.
+    const written = if (text.writeAll(answer.out)) |_| true else |_| false;
+    const all = written and if (text.writeAll(answer.err)) |_| true else |_| false;
+
+    if (!all) {
+        file.discard();
+    } else if (try file.send(response, tail)) {
+        return;
+    }
+
+    return rpc_error(response, id, -32603, "The answer could not be written out; ask again");
 }
 
 /// What this device may do here and how to work: on this computer, with the folder `serve`

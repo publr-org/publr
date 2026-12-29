@@ -81,7 +81,8 @@ pub fn build_stamp(
 
 /// The embedded assets under the fingerprint: every `"./x.js"` import in a JS file becomes
 /// `"./x.js?v=<token>"`, so a module reached through another is as immutable as the one
-/// the page linked. Everything else is embedded as it is.
+/// the page linked. Everything else is embedded as it is. Each file is read once, whatever
+/// the number of its siblings: an app of many modules loads in time with their size.
 pub fn rewrite(
     gpa: std.mem.Allocator,
     files: []const File,
@@ -89,6 +90,15 @@ pub fn rewrite(
 ) ![]const Asset {
     std.debug.assert(files.len <= assets_max);
     std.debug.assert(version.len == version_len);
+
+    var modules: std.StringHashMapUnmanaged(void) = .empty;
+    defer modules.deinit(gpa);
+
+    for (files) |file| {
+        if (std.mem.endsWith(u8, file.path, ".js")) {
+            try modules.put(gpa, file.path, {});
+        }
+    }
 
     const rewritten = try gpa.alloc(Asset, files.len);
     var done: u32 = 0;
@@ -103,7 +113,7 @@ pub fn rewrite(
     for (files, rewritten) |embedded, *out| {
         out.* = .{
             .path = embedded.path,
-            .data = try fingerprint_imports(gpa, files, embedded, version),
+            .data = try fingerprint_imports(gpa, &modules, embedded, version),
         };
         done += 1;
     }
@@ -111,10 +121,12 @@ pub fn rewrite(
     return rewritten;
 }
 
-/// One pass over the text: at every `"./` and `'./`, the sibling it names, if it names one.
+/// `embedded` with `?v=<version>` after each quoted `./<module>` naming one of `modules`, in
+/// one pass over the text: at every `"./` and `'./`, the sibling it names up to the closing
+/// quote, if it names one.
 fn fingerprint_imports(
     gpa: std.mem.Allocator,
-    files: []const File,
+    modules: *const std.StringHashMapUnmanaged(void),
     embedded: File,
     version: *const [version_len]u8,
 ) ![]const u8 {
@@ -130,53 +142,49 @@ fn fingerprint_imports(
     errdefer out.deinit(gpa);
 
     var copied: usize = 0;
-    var from: usize = 0;
+    var at: usize = 0;
     var last: []const u8 = "";
+    // A quote with none after it closes no later name either: never looked for again.
+    var unclosed: [2]bool = .{ false, false };
 
-    while (std.mem.indexOfPos(u8, data, from, "./")) |dot| {
-        from = dot + 2;
+    // Bounded by the data: every pass moves past at least one byte.
+    while (std.mem.indexOfPos(u8, data, at, "./")) |found| {
+        at = found + 2;
 
-        if (dot == 0 or (data[dot - 1] != '"' and data[dot - 1] != '\'')) {
+        const quote = if (found > 0) data[found - 1] else 0;
+
+        if (quote != '"' and quote != '\'') {
             continue;
         }
 
-        const path = sibling_at(files, data[from..], data[dot - 1]) orelse continue;
+        const side: u1 = @intFromBool(quote == '\'');
+
+        if (unclosed[side]) {
+            continue;
+        }
+
+        const close = std.mem.indexOfScalarPos(u8, data, at, quote) orelse {
+            unclosed[side] = true;
+            continue;
+        };
+        const named = data[at..close];
 
         // The quote that ended this name before does not open it again.
-        if (dot - 1 == copied and std.mem.eql(u8, path, last)) {
+        if (!modules.contains(named) or (found - 1 == copied and std.mem.eql(u8, named, last))) {
             continue;
         }
 
-        from += path.len;
-        try out.appendSlice(gpa, data[copied..from]);
+        try out.appendSlice(gpa, data[copied..close]);
         try out.appendSlice(gpa, "?v=");
         try out.appendSlice(gpa, version);
-        copied = from;
-        last = path;
+        copied = close;
+        at = close;
+        last = named;
     }
 
     try out.appendSlice(gpa, data[copied..]);
 
     return out.toOwnedSlice(gpa);
-}
-
-/// The JS file whose whole path `text` starts with, up to the closing quote.
-fn sibling_at(files: []const File, text: []const u8, quote: u8) ?[]const u8 {
-    std.debug.assert(quote == '"' or quote == '\'');
-
-    for (files) |sibling| {
-        if (!std.mem.endsWith(u8, sibling.path, ".js")) {
-            continue;
-        }
-
-        const len = sibling.path.len;
-
-        if (text.len > len and text[len] == quote and std.mem.startsWith(u8, text, sibling.path)) {
-            return sibling.path;
-        }
-    }
-
-    return null;
 }
 
 pub fn free(gpa: std.mem.Allocator, assets: []const Asset) void {
@@ -415,4 +423,30 @@ test "rewriting frees the full allocation after every allocation failure" {
         check_allocation_failure,
         .{},
     );
+}
+
+test "every quoted import of a sibling module is stamped once, in one pass over the file" {
+    const version: [version_len]u8 = "0123456789abcdef".*;
+    const files = [_]File{
+        .{
+            .path = "main.js",
+            .data = "import \"./a.js\";import './lib/b.js';x(\"./a.js?v=1\");y('./gone.js');" ++
+                "z(\"./a.js\") + ./a.js + \"./a.js",
+        },
+        .{
+            .path = "a.js",
+            .data = "",
+        },
+        .{
+            .path = "lib/b.js",
+            .data = "export {};",
+        },
+    };
+    const rewritten = try rewrite(std.testing.allocator, &files, &version);
+    defer free(std.testing.allocator, rewritten);
+
+    try std.testing.expectEqualStrings("import \"./a.js?v=0123456789abcdef\";" ++
+        "import './lib/b.js?v=0123456789abcdef';x(\"./a.js?v=1\");y('./gone.js');" ++
+        "z(\"./a.js?v=0123456789abcdef\") + ./a.js + \"./a.js", rewritten[0].data);
+    try std.testing.expectEqualStrings("export {};", rewritten[2].data);
 }

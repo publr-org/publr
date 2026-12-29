@@ -9,8 +9,8 @@ const webp = @import("webp.zig");
 
 const Error = image.Error;
 
-/// The server answers nothing else while it works, so what one may cost is held: pictures,
-/// the pixels read over all of them, and the pixels written.
+/// A copy keeps one of the few threads that make them, so what one may cost is held:
+/// pictures, the pixels read over all of them, and the pixels written.
 pub const frames_max: u32 = 600;
 pub const pixels_read_max: u64 = 100_000_000;
 pub const pixels_written_max: u64 = 20_000_000;

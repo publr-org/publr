@@ -51,12 +51,16 @@ pub const Put = struct {
         \\a file its row no longer names go.
         \\Rows only: files (media files, plugins' modules, apps, `publr.zon`) are not put, so a
         \\file's bytes are in the media folder under its key before its row is put.
+        \\A write larger than one call is put in several within one operation, every call but
+        \\the last with `more`: their rows are put at once and they land with the last call's, so
+        \\references between the calls are found and the write is still one change.
     ;
     pub const kind: operation.Kind = .write;
     pub const untrusted_callers = false;
     pub const answer: ?operation_define.Answer = .plugin_calls;
     pub const In = struct {
         units: []const Unit = &.{},
+        more: bool = false,
 
         pub const bulk_limits = .{
             .units = units_max,
@@ -86,6 +90,8 @@ pub const Put = struct {
     };
     pub const field_docs: operation.Docs(In) = .{
         .units = "Each `kind`, `id` and `rows` (its rows by table; `{}` removes it)",
+        .more = "More units of this write follow in the next call: these land with the " ++
+            "last call's (the one without `more`)",
     };
     pub const output_docs: operation.Docs(Out) = .{
         .put = "Each unit's `kind`, `id`, `outcome` (added, replaced, removed or " ++

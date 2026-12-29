@@ -3,6 +3,7 @@ const sdk = @import("../sdk.zig");
 const auth = @import("../lib/auth.zig");
 const identity_module = @import("rest/identity.zig");
 const http = @import("../lib/http.zig");
+const asked_again = @import("../server/asked_again.zig");
 const Project = @import("../server/project.zig").Project;
 const language_module = @import("admin/language.zig");
 /// A `{name}` and its value, for `Session.tf`.
@@ -803,6 +804,21 @@ pub fn require(request: *Request, response: *Response, ctx: *Context) Error!?Ses
     return session;
 }
 
+/// A switch to a copy whose server is still starting (`BeingMade`): the request is routed
+/// again in a moment, never holding the server, and the page opens by itself once the copy
+/// answers; true when it waits, the handler then returning at once.
+pub fn waits_for_copy(session: *const Session, ctx: *Context, err: anyerror) Error!bool {
+    std.debug.assert(@errorName(err).len > 0);
+
+    const failure = session.ctx.failure orelse return false;
+
+    if (err != error.Failed or !std.mem.eql(u8, failure.name, "BeingMade")) {
+        return false;
+    }
+
+    return asked_again.again(ctx);
+}
+
 /// A one-line failure page with a way back.
 pub fn fail(session: *const Session, err: anyerror, back: []const u8) Error!void {
     std.debug.assert(back.len > 0);
@@ -870,10 +886,15 @@ pub fn fail(session: *const Session, err: anyerror, back: []const u8) Error!void
         ), try session.translated("It could not be done as asked:", .{}), said, back, .{});
     }
 
+    // Out of memory is the server's failure, never a page that answered: said with a 500.
+    const status: Status = if (err == error.OutOfMemory) .internal_server_error else .ok;
+
     try message(session, try session.translated(
         "Something went wrong",
         .{},
-    ), text, &.{}, back, .{});
+    ), text, &.{}, back, .{
+        .status = status,
+    });
 }
 
 pub const MessageOptions = struct {

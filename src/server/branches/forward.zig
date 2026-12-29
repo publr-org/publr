@@ -5,9 +5,8 @@
 //! never reach the site's server.
 const std = @import("std");
 const route = @import("../../sdk/plugin/route.zig");
-const actions = @import("actions.zig");
 const place = @import("place.zig");
-const process = @import("process.zig");
+const reach = @import("reach.zig");
 const state = @import("state.zig");
 const branch = @import("../../operations/branch.zig");
 const context_of = @import("../../sdk/plugin/context.zig").host_of;
@@ -59,8 +58,9 @@ pub fn asked_of(path: []const u8) ?Asked {
     };
 }
 
-/// The port of the server answering the copy `path` names, started when it rests; null when
-/// the path names no copy here, or the copy this server is.
+/// The port of the server answering the copy `path` names; null when the path names no copy
+/// here, or the copy this server is. Never waited for (`reach.zig`): `error.Starting` until
+/// it listens, and the request asks again in a moment (`server/forward.zig`).
 fn port_of(context: *route.Context, path: []const u8) anyerror!?u16 {
     std.debug.assert(path.len > 0);
 
@@ -73,18 +73,9 @@ fn port_of(context: *route.Context, path: []const u8) anyerror!?u16 {
         return null;
     }
 
-    if (try process.current(host.io, arena, asked.name, found.db_path)) |port| {
-        if (try process.serves_under(host.io, arena, found.db_path, asked.kind, asked.name)) {
-            return port;
-        }
-
-        // Started by a command on its own, at no path: started again under its own.
-        _ = try process.stop(host.io, arena, found.db_path);
-    }
-
     const live = try branch.live_of(context_of(try context.system()).inner);
 
-    return try actions.start_copy(host, arena, asked.name, live);
+    return try reach.reach(host, arena, asked.name, live, true);
 }
 
 test "a path names a copy by its kind's folder and its name" {

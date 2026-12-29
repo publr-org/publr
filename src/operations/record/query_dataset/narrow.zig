@@ -91,6 +91,18 @@ pub fn filter(
             continue;
         }
 
+        if (hint.operator == .holds) {
+            const room = filters.items.len < store.documents.filters_max;
+            const said = if (room) try held_term(ctx, handle, hint) else null;
+
+            if (said) |held| {
+                try filters.append(arena, held.filter);
+            }
+
+            exact = exact and said != null and said.?.exact;
+            continue;
+        }
+
         if (column_of(hint.attribute)) |column| {
             exact = false;
             bound(query, column, hint);
@@ -142,6 +154,38 @@ pub fn filter(
     return exact;
 }
 
+const Held = struct {
+    filter: Filter,
+    /// The field holds a list, so the record's own terms are what the query reads.
+    exact: bool,
+};
+
+/// `$id in category` on a terms field: the records filed under the term themselves, found in
+/// the index of terms, never by reading every record. Null for any other field.
+fn held_term(ctx: *Ctx, handle: []const u8, hint: groq.Hint) groq.DatasetError!?Held {
+    std.debug.assert(hint.operator == .holds);
+    std.debug.assert(hint.values.len == 1);
+
+    if (hint.values[0] != .string) {
+        return null;
+    }
+
+    const filed = records.files_terms(ctx, handle, hint.attribute) catch |err| {
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.DatasetFailed;
+    } orelse return null;
+
+    return .{
+        .filter = .{
+            .field = hint.attribute,
+            .ref = hint.values[0].string,
+            .membership = true,
+            .chosen_only = true,
+        },
+        // A field holding one term holds no list: `in` keeps none, the filter says so.
+        .exact = filed == .many,
+    };
+}
+
 /// One hint on a field of `kind` as the store's filter; null when it compares otherwise.
 fn filter_of(
     arena: std.mem.Allocator,
@@ -158,7 +202,7 @@ fn filter_of(
             .less_equal => .at_most,
             .greater => .more,
             .greater_equal => .at_least,
-            .match, .either => return null,
+            .match, .either, .holds => return null,
         },
     };
 

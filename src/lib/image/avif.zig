@@ -15,8 +15,8 @@ comptime {
     });
 }
 
-/// AV1 takes far longer to read than the other formats, and the server answers nothing else
-/// meanwhile.
+/// AV1 takes far longer to read than the other formats, and a copy keeps one of the few
+/// threads that make them.
 pub const pixels_max: u32 = 24_000_000;
 
 /// Null for a file that does not read.

@@ -8,86 +8,88 @@ const Disk = @import("disk.zig").Disk;
 
 const Error = files.Error;
 
-/// How many files one walk reports; a folder holding more is walked again after the first
-/// are taken in.
-pub const found_max: u32 = 10_000;
 /// How deep a walk goes below the folder.
 pub const depth_max: u32 = 8;
 pub const path_len_max: u32 = 512;
 
 pub const Found = struct {
-    /// Relative to the folder, `/`-separated.
+    /// Relative to the folder, `/`-separated; good until the walk's next file.
     path: []const u8,
     size: u64,
 };
 
-pub const Walked = struct {
-    found: []const Found,
-    /// More files lie in the folder than one walk reports.
-    more: bool,
-};
+/// Every file under the folder outside its hidden areas, one at a time: the walk holds only
+/// the directories it is in and the file it is at, however many the folder keeps. Nothing
+/// in the folder changes while it walks.
+pub const Walk = struct {
+    walker: std.Io.Dir.SelectiveWalker,
+    disk: *Disk,
+    path: [path_len_max]u8 = undefined,
 
-/// Every file under the folder outside its hidden areas, with its size.
-pub fn walk(disk: *Disk, arena: std.mem.Allocator) Error!Walked {
-    std.debug.assert(found_max > 0);
-    std.debug.assert(depth_max > 0);
+    pub fn open(disk: *Disk, arena: std.mem.Allocator) Error!Walk {
+        std.debug.assert(depth_max > 0);
+        std.debug.assert(path_len_max > 0);
 
-    var walker = disk.root.walkSelectively(arena) catch return error.OutOfMemory;
-    defer walker.deinit();
+        return .{
+            .walker = disk.root.walkSelectively(arena) catch return error.OutOfMemory,
+            .disk = disk,
+        };
+    }
 
-    var found: std.ArrayList(Found) = .empty;
+    pub fn close(walk: *Walk) void {
+        std.debug.assert(walk.walker.stack.items.len <= depth_max + 1);
 
-    while (walker.next(disk.io) catch return error.Storage) |entry| {
-        if (entry.basename[0] == '.' or entry.path.len > path_len_max) {
-            continue;
-        }
+        walk.walker.deinit();
+    }
 
-        if (entry.kind == .directory) {
-            if (entry.depth() < depth_max) {
-                walker.enter(disk.io, entry) catch return error.Storage;
+    /// The next file, its path good until the call after; null once the folder is walked.
+    pub fn next(walk: *Walk) Error!?Found {
+        std.debug.assert(walk.walker.stack.items.len <= depth_max + 1);
+
+        const io = walk.disk.io;
+
+        while (walk.walker.next(io) catch |err| return stopped(err)) |entry| {
+            if (entry.basename[0] == '.' or entry.path.len > path_len_max) {
+                continue;
             }
 
-            continue;
-        }
+            if (entry.kind == .directory) {
+                if (entry.depth() < depth_max) {
+                    walk.walker.enter(io, entry) catch |err| return stopped(err);
+                }
 
-        if (entry.kind != .file or std.mem.endsWith(u8, entry.basename, ".writing")) {
-            continue;
-        }
+                continue;
+            }
 
-        if (found.items.len == found_max) {
+            if (entry.kind != .file or std.mem.endsWith(u8, entry.basename, ".writing")) {
+                continue;
+            }
+
+            // Dropped error: a file gone or unreadable since it was listed is not there.
+            const stat = entry.dir.statFile(io, entry.basename, .{}) catch continue;
+            const path = walk.path[0..entry.path.len];
+
+            @memcpy(path, entry.path);
+
+            if (std.fs.path.sep != '/') {
+                std.mem.replaceScalar(u8, path, std.fs.path.sep, '/');
+            }
+
             return .{
-                .found = found.items,
-                .more = true,
+                .path = path,
+                .size = stat.size,
             };
         }
 
-        const stat = entry.dir.statFile(disk.io, entry.basename, .{}) catch continue;
-
-        try found.append(arena, .{
-            .path = try slashed(arena, entry.path),
-            .size = stat.size,
-        });
+        return null;
     }
 
-    std.debug.assert(found.items.len <= found_max);
+    fn stopped(err: anyerror) Error {
+        std.debug.assert(@intFromError(err) != 0);
 
-    return .{
-        .found = found.items,
-        .more = false,
-    };
-}
-
-fn slashed(arena: std.mem.Allocator, path: []const u8) Error![]const u8 {
-    std.debug.assert(path.len > 0);
-
-    const copy = try arena.dupe(u8, path);
-
-    if (std.fs.path.sep != '/') {
-        std.mem.replaceScalar(u8, copy, std.fs.path.sep, '/');
+        return if (err == error.OutOfMemory) error.OutOfMemory else error.Storage;
     }
-
-    return copy;
-}
+};
 
 pub fn read(
     disk: *Disk,
@@ -198,18 +200,20 @@ test "dropped: walked without hidden areas, read, moved under a key, found gone"
         .data = "x",
     });
 
-    const walked = try walk(&disk, arena);
+    var walk = try Walk.open(&disk, arena);
+    const found = (try walk.next()).?;
+    const path = try arena.dupe(u8, found.path);
 
-    try std.testing.expectEqual(@as(usize, 1), walked.found.len);
-    try std.testing.expectEqualStrings("Photos/Trips/Beach Day.JPG", walked.found[0].path);
-    try std.testing.expectEqual(@as(u64, 4), walked.found[0].size);
-    try std.testing.expect(!walked.more);
+    try std.testing.expectEqualStrings("Photos/Trips/Beach Day.JPG", path);
+    try std.testing.expectEqual(@as(u64, 4), found.size);
+    try std.testing.expect(try walk.next() == null);
+    walk.close();
 
-    const bytes = try read(&disk, arena, walked.found[0].path, 64);
+    const bytes = try read(&disk, arena, path, 64);
 
     try std.testing.expectEqualStrings("sand", bytes);
-    try std.testing.expectError(error.TooLarge, read(&disk, arena, walked.found[0].path, 2));
-    try adopt(&disk, walked.found[0].path, "2026/10/beach-day-a1b2c3.jpg");
+    try std.testing.expectError(error.TooLarge, read(&disk, arena, path, 2));
+    try adopt(&disk, path, "2026/10/beach-day-a1b2c3.jpg");
     try std.testing.expect(exists(&disk, "2026/10/beach-day-a1b2c3.jpg"));
     try std.testing.expect(!exists(&disk, "2026/10/gone.jpg"));
     try std.testing.expectError(error.FileNotFound, disk.root.statFile(io, "Photos", .{}));

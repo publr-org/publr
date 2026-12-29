@@ -313,19 +313,44 @@ pub fn keys(ctx: *Ctx, arena: std.mem.Allocator, kind: Kind) ![]const []const u8
         return &.{};
     }
 
-    const listed = try every(ctx, arena, kind);
-    const found = try arena.alloc([]const u8, listed.len);
     const by_handle = kind == .content_type or kind == .taxonomy;
+    var found: std.ArrayList([]const u8) = .empty;
+    var after: []const u8 = "";
 
-    for (listed, found) |one, *key| {
-        key.* = if (by_handle) one.handle else one.id;
+    // A page read at a time in its own memory, only the keys kept: a copy's rows are many,
+    // and their whole listing is far more than their keys.
+    while (true) {
+        var step = ctx.scope();
+        defer step.end();
+
+        const page = try (try reader(ctx)).call(Get, .{
+            .kind = @tagName(kind),
+            .every = true,
+            .after = after,
+        });
+
+        if (found.items.len + page.every.len > keys_max) {
+            return error.TooManyUnits;
+        }
+
+        try found.ensureUnusedCapacity(arena, page.every.len);
+
+        for (page.every) |one| {
+            found.appendAssumeCapacity(try arena.dupe(u8, if (by_handle) one.handle else one.id));
+        }
+
+        if (page.next.len == 0) {
+            break;
+        }
+
+        after = try arena.dupe(u8, page.next);
     }
 
     if (by_handle) {
-        std.mem.sortUnstable([]const u8, found, {}, less_than);
+        std.mem.sortUnstable([]const u8, found.items, {}, less_than);
     }
 
-    return found;
+    return found.items;
 }
 
 fn less_than(_: void, left: []const u8, right: []const u8) bool {

@@ -1,0 +1,22 @@
+---
+// One product: its pictures, variants with prices, parameters and description.
+import Base from '../../layouts/base.publr';
+const product = Publr.request.getEntry({ type: 'products.product' });
+const variants = Publr.request.query(
+  '*[_type == "products.variant" && product == $product] | order(price.PLN) { _id, title, price }',
+  { product: product._id },
+);
+const categories = Publr.request.query('*[_type == "products.product" && _id == $id][0].category[]->{ name, slug }', { id: product._id }) ?? [];
+---
+<Base title={product.title}>
+  <p data-categories>{categories.map((category) => (<a href={`/sklep/kategorie/${category.slug ?? ""}`}>{category.name}</a>))}</p>
+  <h1>{product.title}</h1>
+  {(product.images ?? []).map((image) => (<img src={Publr.request.mediaUrl(image, { w: 800 })} alt="" width="800" />))}
+  <ul data-variants>
+    {variants.map((variant) => (<li>{variant.title}: {Publr.request.money(variant.price)}</li>))}
+  </ul>
+  <table data-parameters>
+    {(product.parameters ?? []).map((row) => (<tr><th>{row.name}</th><td>{row.value}</td></tr>))}
+  </table>
+  <div>{product.details ?? ""}</div>
+</Base>

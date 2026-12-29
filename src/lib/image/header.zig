@@ -11,6 +11,8 @@ const Size = image.Size;
 
 pub const Kind = enum { jpeg, png, webp, gif, bmp, ico, avif };
 
+/// So many first bytes tell a type that is written here (`kind_of`).
+pub const kind_bytes: u32 = 12;
 /// How many brands an AVIF's first box is searched through.
 const brands_max: u32 = 64;
 const bmp_header_len: u32 = 14;

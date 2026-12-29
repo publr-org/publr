@@ -46,11 +46,7 @@ pub fn decode(source: []const u8, channels: ?u32) image.Error!Pixels {
         break :widened if (@mod(found, 2) == 0) 4 else 3;
     };
     const decoded = api.stbi_load_from_memory(source.ptr, length, &width, &height, &found, wanted);
-    const pixels = decoded orelse {
-        const reason = std.mem.span(api.stbi_failure_reason() orelse return error.Decode);
-
-        return if (std.mem.eql(u8, reason, "outofmem")) error.OutOfMemory else error.Decode;
-    };
+    const pixels = decoded orelse return failed();
 
     std.debug.assert(width > 0 and height > 0);
 
@@ -60,6 +56,23 @@ pub fn decode(source: []const u8, channels: ?u32) image.Error!Pixels {
         .height = @intCast(height),
         .channels = @intCast(wanted),
     };
+}
+
+/// Why stb could not decode: out of memory is said as it is, never as a picture it cannot
+/// read.
+fn failed() image.Error {
+    const reason = api.stbi_failure_reason() orelse return error.Decode;
+    const text = std.mem.span(reason);
+
+    std.debug.assert(text.len < 64);
+
+    if (std.mem.eql(u8, text, "outofmem")) {
+        return error.OutOfMemory;
+    }
+
+    std.debug.assert(text.len > 0);
+
+    return error.Decode;
 }
 
 pub fn deinit(pixels: *Pixels, allocator: std.mem.Allocator) void {

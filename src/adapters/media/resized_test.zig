@@ -2,6 +2,7 @@ const std = @import("std");
 const files_module = @import("../../lib/files.zig");
 const samples = @import("../../lib/image/samples.zig");
 const encode = @import("../../lib/image/encode.zig");
+const image = @import("../../lib/image.zig");
 const media = @import("../../operations/media.zig");
 const registry = @import("../../server/registry.zig");
 const routes = @import("../../server/routes.zig");
@@ -159,6 +160,9 @@ test "media over http: every type comes smaller as a type the browser takes, or 
         }
     }
 
+    try whole_when_it_cannot_be_smaller(&system);
+    try sealed_never_copied(&system, &flow, arena);
+
     // What is asked is what the file is: no copy, and none named for nothing.
     const png = try encode.sample_png(arena, 8, 4);
     const key = try uploaded(&system, "same.png", png);
@@ -169,6 +173,73 @@ test "media over http: every type comes smaller as a type the browser takes, or 
 
     try std.testing.expectEqual(.ok, same.status);
     try std.testing.expectEqualSlices(u8, png, same.body);
+}
+
+/// Told from the cache the second time: on a running server a caller asks until it is there.
+fn whole_when_it_cannot_be_smaller(system: *sdk.Ctx) !void {
+    const key = try uploaded(system, "still.gif", samples.moving_gif);
+    const params: image.Params = .{
+        .width = 2,
+        .format = .png,
+    };
+    const files = system.files.?;
+
+    std.debug.assert(key.len > 0);
+
+    for (0..2) |round| {
+        const before = try media.read.cached(system.arena, files, key, params, "_w2.png");
+
+        try std.testing.expectEqual(round == 1, before != null);
+
+        const whole = try registry.SDK.dispatch(system, media.Read, .{
+            .key = key,
+            .width = 2,
+            .format = "png",
+        });
+
+        try std.testing.expectEqualStrings("image/gif", whole.mime_type);
+        try std.testing.expectEqual(@as(u64, samples.moving_gif.len), whole.size);
+    }
+}
+
+/// A copy of a sealed file would lie in the cache in clear.
+fn sealed_never_copied(system: *sdk.Ctx, flow: *admin.Flow, arena: std.mem.Allocator) !void {
+    std.debug.assert(system.files != null);
+
+    for ([_]Case{
+        .{
+            .filename = "sealed.webp",
+            .bytes = samples.webp_transparent,
+            .asked = &.{},
+        },
+        .{
+            .filename = "sealed.avif",
+            .bytes = samples.avif,
+            .asked = &.{},
+        },
+    }) |case| {
+        const key = try uploaded(system, case.filename, case.bytes);
+
+        try system.db.exec("UPDATE media SET vault = 'letters' WHERE storage_key LIKE '%sealed%'");
+
+        // How it answers without the vault's key is the vault's to say.
+        _ = try get(flow, arena, key, .{
+            .query = "?w=8",
+            .accept = both,
+            .mime_type = "",
+        });
+        _ = try registry.SDK.dispatch(system, media.Read, .{
+            .key = key,
+            .width = 8,
+        });
+
+        const name = try media.read.cache_key(arena, key, "_w8.webp");
+
+        try std.testing.expectError(
+            error.NotFound,
+            system.files.?.read(arena, .cache, name, 1 << 20),
+        );
+    }
 }
 
 fn uploaded(system: *sdk.Ctx, filename: []const u8, bytes: []const u8) ![]const u8 {

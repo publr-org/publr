@@ -242,7 +242,7 @@ fn reason_of(err: anyerror) []const u8 {
 
     return switch (err) {
         error.Invalid => "Not accepted: the address is not a file the library keeps",
-        error.TooBig => "Too large: files are kept up to 32 MiB",
+        error.TooBig => "Too large: files are kept up to " ++ files_module.bytes_max_text,
         error.NotFound => "Not found",
         else => @errorName(err),
     };

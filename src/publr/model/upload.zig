@@ -56,8 +56,10 @@ pub const sealed_bytes_max: u64 = 1 << 20;
 /// What a sealed record may be when its field does not say.
 pub const sealed_bytes_default: u64 = 64 << 10;
 
-/// The most a visitor's file may be, whatever a field asks: what the site keeps of a file.
-pub const bytes_max: u64 = 32 << 20;
+/// The most a visitor's file may be, whatever a field asks: what the site keeps of a file
+/// (Publr's browser build keeps 32 MiB at most). The file goes to disk as it arrives and is
+/// sent from there; a plugin gets only its reference, never its bytes.
+pub const bytes_max: u64 = 128 << 20;
 /// Most kinds one field may accept.
 pub const accept_max: u32 = 32;
 

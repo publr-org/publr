@@ -13,7 +13,7 @@ pub const Import = struct {
         \\Adds the file at once, Pending: its id and address can be used straight away, and
         \\its bytes follow in the background, downloaded from `url` (https or http, on a
         \\public address: never this machine or its network) and checked as an upload is:
-        \\what its extension says, up to 32 MiB. Named after the address's last part unless
+        \\what its extension says, up to 128 MiB. Named after the address's last part unless
         \\`filename` says. One that cannot be downloaded is marked missing. How a site's own
         \\images come over when building something like it.
     ;

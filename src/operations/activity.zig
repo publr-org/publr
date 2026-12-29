@@ -52,7 +52,7 @@ pub const List = struct {
             }});
         }
 
-        const rows = try store.activity.list(ctx.db, ctx.arena, .{
+        const page = try store.activity.list(ctx.db, ctx.arena, .{
             .actor = in.actor,
             .operation = in.operation,
             .unit = in.unit,
@@ -60,33 +60,101 @@ pub const List = struct {
             .until = in.until,
             .before = in.before,
         }, in.limit);
+        const rows = page.rows;
         const items = ctx.arena.alloc(Item, rows.len) catch return error.OutOfMemory;
         const logged = try lines_of(ctx, .activity, rows);
 
         for (rows, items) |row, *item| {
-            const units = try names_shown(ctx, row.units);
-            const calls = try names_shown(ctx, row.calls);
-
-            item.* = .{
-                .id = row.id,
-                .at = row.at,
-                .actor = row.actor,
-                .app = row.app,
-                .operation = row.operation,
-                .input = try input_of(ctx, row.input),
-                .units = units.shown,
-                .units_total = units.total,
-                .calls = calls.shown,
-                .calls_total = calls.total,
-                .lines = try lines_for(ctx, logged, .activity, row.id),
-            };
+            item.* = try item_of(ctx, row);
+            item.lines = try lines_for(ctx, logged, .activity, row.id);
         }
 
         return .{
             .entries = items,
+            .next_before = if (page.more and rows.len > 0) rows[rows.len - 1].id else 0,
         };
     }
 };
+
+/// One entry as a list answers it. Its input and names are read in the call's scratch, so
+/// only what is answered stays: reading a bulk call's input takes many times its size.
+fn item_of(ctx: *Ctx, row: store.activity.Row) Error!Item {
+    std.debug.assert(row.id > 0);
+    std.debug.assert(row.operation.len > 0);
+
+    const kept = try kept_of(ctx, row.input, row.units, row.calls);
+
+    return .{
+        .id = row.id,
+        .at = row.at,
+        .actor = row.actor,
+        .app = row.app,
+        .operation = row.operation,
+        .input = kept.input,
+        .units = kept.units.shown,
+        .units_total = kept.units.total,
+        .calls = kept.calls.shown,
+        .calls_total = kept.calls.total,
+    };
+}
+
+/// What a log entry keeps as JSON text, read for an answer.
+pub const Kept = struct {
+    input: ?sdk.operation.Json,
+    units: Shown,
+    calls: Shown,
+};
+
+/// An entry's input and names read in the call's scratch, so that only what is answered
+/// stays in its memory: reading a bulk call's input takes many times its size.
+pub fn kept_of(ctx: *Ctx, input: []const u8, units: []const u8, calls: []const u8) Error!Kept {
+    std.debug.assert(units.len > 0);
+    std.debug.assert(calls.len > 0);
+
+    const scratch = try ctx.scratch();
+    const begun = scratch.mark();
+    defer scratch.rewind(begun);
+
+    var reading = ctx.*;
+
+    reading.arena = scratch.allocator();
+
+    const read = try input_of(&reading, input);
+    const units_read = try names_shown(&reading, units);
+    const calls_read = try names_shown(&reading, calls);
+
+    return .{
+        .input = if (read) |value| .{
+            .bytes = try dupe(ctx.arena, value.bytes),
+        } else null,
+        .units = .{
+            .shown = try names_copied(ctx.arena, units_read.shown),
+            .total = units_read.total,
+        },
+        .calls = .{
+            .shown = try names_copied(ctx.arena, calls_read.shown),
+            .total = calls_read.total,
+        },
+    };
+}
+
+fn names_copied(arena: std.mem.Allocator, names: []const []const u8) Error![]const []const u8 {
+    std.debug.assert(names.len <= names_shown_max);
+
+    const copied = arena.alloc([]const u8, names.len) catch return error.OutOfMemory;
+
+    for (names, copied) |name, *copy| {
+        copy.* = try dupe(arena, name);
+    }
+
+    return copied;
+}
+
+fn dupe(arena: std.mem.Allocator, bytes: []const u8) Error![]const u8 {
+    std.debug.assert(bytes.len <= std.math.maxInt(u32));
+
+    return arena.dupe(u8, bytes) catch error.OutOfMemory;
+}
 
 pub const operations = [_]type{List};
 
@@ -231,6 +299,12 @@ fn write_activity(ctx: *Ctx, entry: *const Entry) Error!?sdk.trail.Logged {
     });
 
     const id = ctx.db.last_insert_rowid();
+
+    // A copy's write changes what merging it would bring: its diff is merged again, kept as
+    // it is built (`server/merge/kept.zig`).
+    if (ctx.on_copy and !ctx.reading and !std.mem.eql(u8, ctx.job, "merge_diff")) {
+        try @import("job.zig").enqueue_once(ctx, "merge_diff", @import("merge.zig").Diffing{});
+    }
 
     const logged = try logged_error(ctx, entry.operation, entry.lines);
     const error_id = if (logged) |found| found.entry else 0;
@@ -389,7 +463,8 @@ pub fn lines_for(
 }
 
 /// After the rollback, outside any transaction: a failure to write is reported, never
-/// raised, since the call has already failed.
+/// raised, since the call has already failed. A call that ran its memory out is logged
+/// all the same, in memory of the entry's own (`write_reserved`).
 fn write_failure(ctx: *Ctx, entry: *const Entry) ?sdk.trail.Logged {
     std.debug.assert(entry.operation.len > 0);
     std.debug.assert(entry.error_name.len > 0);
@@ -398,14 +473,67 @@ fn write_failure(ctx: *Ctx, entry: *const Entry) ?sdk.trail.Logged {
         return null;
     }
 
-    return append_failure(ctx, entry) catch |err| {
-        std.log.warn("error log: {s} not written: {s}", .{ entry.operation, @errorName(err) });
-        return null;
-    };
+    const failed = if (append_failure(ctx, entry)) |logged| return logged else |err| err;
+
+    if (failed == error.OutOfMemory) {
+        if (write_reserved(ctx, entry)) |logged| {
+            return logged;
+        } else |err| {
+            std.log.warn("error log: {s} not written: {t}", .{ entry.operation, err });
+            return null;
+        }
+    }
+
+    std.log.warn("error log: {s} not written: {t}", .{ entry.operation, failed });
+
+    return null;
+}
+
+/// The room an entry is written in when the call's memory is gone: on the stack, never
+/// the call's arena. Its input is kept when short, else named by its size.
+const reserved_bytes: u32 = 32 * 1024;
+const reserved_input_max: u32 = 2 * 1024;
+
+fn write_reserved(ctx: *Ctx, entry: *const Entry) Error!sdk.trail.Logged {
+    std.debug.assert(entry.operation.len > 0);
+    std.debug.assert(reserved_input_max < reserved_bytes / 4);
+
+    var buffer: [reserved_bytes]u8 = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+    const arena = ctx.arena;
+
+    ctx.arena = fixed.allocator();
+    defer ctx.arena = arena;
+
+    // A record call's input may carry what a vault seals: telling would read its type,
+    // more than this room holds, so it is not kept.
+    const record_call = std.mem.startsWith(u8, entry.operation, "record.");
+    const short = entry.input.len <= reserved_input_max and !record_call;
+    const input = if (short)
+        try kept_input(ctx.arena, try model.secret.masked(ctx.arena, entry.input, entry.secret))
+    else
+        try std.fmt.allocPrint(ctx.arena, "Input of {d} bytes, not kept: the call ran out " ++
+            "of memory", .{entry.input.len});
+    // Dropped error: a call list longer than this room holds is left out, the entry kept.
+    const calls = json_of(ctx, entry.calls) catch "[]";
+
+    return append_row(ctx, entry, input, calls);
 }
 
 fn append_failure(ctx: *Ctx, entry: *const Entry) Error!sdk.trail.Logged {
     std.debug.assert(entry.operation.len > 0);
+
+    return append_row(ctx, entry, try masked_input(ctx, entry), try json_of(ctx, entry.calls));
+}
+
+fn append_row(
+    ctx: *Ctx,
+    entry: *const Entry,
+    input: []const u8,
+    calls: []const u8,
+) Error!sdk.trail.Logged {
+    std.debug.assert(entry.operation.len > 0);
+    std.debug.assert(entry.error_name.len > 0);
 
     try store.errors.append(ctx.db, .{
         .id = 0,
@@ -413,8 +541,8 @@ fn append_failure(ctx: *Ctx, entry: *const Entry) Error!sdk.trail.Logged {
         .actor = try actor_of(ctx),
         .app = ctx.app,
         .operation = entry.operation,
-        .input = try masked_input(ctx, entry),
-        .calls = try json_of(ctx, entry.calls),
+        .input = input,
+        .calls = calls,
         .@"error" = entry.error_name,
         .message = entry.message,
         .failed_in = entry.failed_in,
@@ -729,7 +857,14 @@ pub fn names_of(ctx: *Ctx, text: []const u8) Error![]const []const u8 {
     std.debug.assert(text.len > 0);
 
     // JSON at the edge: the names as a log entry stored them.
-    return std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, text, .{}) catch &.{};
+    return std.json.parseFromSliceLeaky([]const []const u8, ctx.arena, text, .{}) catch |err| {
+        if (err == error.OutOfMemory) {
+            return error.OutOfMemory;
+        }
+
+        // Dropped error: names an older release stored otherwise are shown as none.
+        return &.{};
+    };
 }
 
 /// The most names an entry answers in one list: a log entry is read a page of entries at
@@ -936,4 +1071,5 @@ fn registry_sdk() type {
 test {
     _ = @import("activity/tracker_tests.zig");
     _ = @import("activity/units_tests.zig");
+    _ = @import("activity/memory_tests.zig");
 }

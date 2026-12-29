@@ -9,6 +9,7 @@ const store = @import("../store.zig");
 const registry = @import("../server/registry.zig");
 const described = @import("removal/described.zig");
 const ai_operations = @import("ai.zig");
+const merge_operations = @import("merge.zig");
 const public = @import("../publr/operations/removal.zig");
 
 const Ctx = sdk.Ctx;
@@ -65,6 +66,75 @@ pub fn prepare(ctx: *Ctx, operation: []const u8, input: []const u8) Error {
         .status = 409,
         .message = message,
     });
+}
+
+/// Whether a device's removal is of its own work, run outright: records and files it made in
+/// this branch, that were never anywhere else and nobody else wrote since. Anything else, and
+/// anything not in a branch, goes on its list (`prepare`).
+pub fn own_work(ctx: *Ctx, operation: []const u8, input: []const u8) Error!bool {
+    std.debug.assert(operation.len > 0);
+    std.debug.assert(ctx.caller == .token);
+
+    if (!ctx.on_copy) {
+        return false;
+    }
+
+    const ids = try ids_removed(ctx, operation, input);
+
+    if (ids.len == 0) {
+        return false;
+    }
+
+    const made = ctx.arena.alloc([]const u8, ids.len) catch return error.OutOfMemory;
+
+    for (ids, made) |id, *unit| {
+        unit.* = std.fmt.allocPrint(ctx.arena, "record:{s}", .{id}) catch return error.OutOfMemory;
+    }
+
+    const actor = std.fmt.allocPrint(ctx.arena, "token:{s}", .{ctx.caller.token.id}) catch {
+        return error.OutOfMemory;
+    };
+
+    return merge_operations.made_here_by(ctx, made, actor);
+}
+
+/// The records a removal names: `record.purge`'s one, `media.destroy`'s files; none for any
+/// other operation, or an input that names none.
+fn ids_removed(ctx: *Ctx, operation: []const u8, input: []const u8) Error![]const []const u8 {
+    std.debug.assert(operation.len > 0);
+
+    const purge = std.mem.eql(u8, operation, "record.purge");
+
+    if (!purge and !std.mem.eql(u8, operation, "media.destroy")) {
+        return &.{};
+    }
+
+    const Removed = struct {
+        id: []const u8 = "",
+        ids: []const []const u8 = &.{},
+    };
+    // JSON at the edge: the removal's input as the list holds it, waiting for a person.
+    const parsed = std.json.parseFromSliceLeaky(Removed, ctx.arena, input, .{
+        .ignore_unknown_fields = true,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // An input that names no ids is listed for removal, as any other.
+        else => return &.{},
+    };
+
+    if (!purge) {
+        return parsed.ids;
+    }
+
+    if (parsed.id.len == 0) {
+        return &.{};
+    }
+
+    const one = ctx.arena.alloc([]const u8, 1) catch return error.OutOfMemory;
+
+    one[0] = parsed.id;
+
+    return one;
 }
 
 const full: sdk.operation.Failure = .{

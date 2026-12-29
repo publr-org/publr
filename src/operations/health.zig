@@ -22,6 +22,7 @@ pub const namespace = public.namespace;
 pub const translations = @import("health/translations.zig");
 pub const coverage = @import("health/coverage.zig");
 pub const dynamic_pages = @import("health/dynamic_pages.zig");
+pub const large_images = @import("health/large_images.zig");
 pub const operations = [_]type{
     List,
     Count,
@@ -29,6 +30,7 @@ pub const operations = [_]type{
     Unlink,
     coverage.Coverage,
     dynamic_pages.DynamicPages,
+    large_images.LargeImages,
     translations.MissingTranslations,
 };
 

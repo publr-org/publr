@@ -467,21 +467,45 @@ const Here = struct {
     }
 };
 
-/// Where `seed` is in the words: first, or after who runs it (`--as-admin`, `--as <who>`),
-/// which every batch it sends then carries.
+/// Where `seed` is in the words: first, or after who runs it (`--as-admin`, `--as <who>`,
+/// `--device <id>`, `--session <id>`, `--api <day>`, as the `publr` command puts them in front
+/// for an agent), which every batch it sends then carries.
 fn seed_at(words: []const []const u8) ?u32 {
     std.debug.assert(words.len <= args_max);
 
-    const at: u32 = if (words.len > 1 and std.mem.eql(u8, words[0], "--as-admin"))
-        1
-    else if (words.len > 2 and std.mem.eql(u8, words[0], "--as"))
-        2
-    else
-        0;
+    var at: u32 = 0;
+
+    while (at < words.len) {
+        const word = words[at];
+        const valued = std.mem.eql(u8, word, "--as") or std.mem.eql(u8, word, "--device") or
+            std.mem.eql(u8, word, "--session") or std.mem.eql(u8, word, "--api");
+
+        if (std.mem.eql(u8, word, "--as-admin")) {
+            at += 1;
+        } else if (valued and at + 2 < words.len) {
+            at += 2;
+        } else {
+            break;
+        }
+    }
+
+    std.debug.assert(at <= words.len);
 
     if (words.len > at and std.mem.eql(u8, words[at], "seed")) {
         return at;
     }
 
     return null;
+}
+
+test "seed is found after who runs it, as an agent's command sends it" {
+    const agent = [_][]const u8{ "--device", "d1", "--session", "s1", "seed", "--type", "x" };
+    const admin = [_][]const u8{ "--as-admin", "seed", "--file", "f" };
+    const other = [_][]const u8{ "--device", "d1", "record", "list" };
+    const flag_only = [_][]const u8{ "--device", "seed" };
+
+    try std.testing.expectEqual(@as(?u32, 4), seed_at(&agent));
+    try std.testing.expectEqual(@as(?u32, 1), seed_at(&admin));
+    try std.testing.expectEqual(@as(?u32, null), seed_at(&other));
+    try std.testing.expectEqual(@as(?u32, null), seed_at(&flag_only));
 }

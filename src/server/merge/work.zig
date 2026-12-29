@@ -100,9 +100,18 @@ fn done_of(arena: std.mem.Allocator, ctx: *Ctx, entry: anytype) Error!?Done {
     }
 
     const unit = first orelse return null;
-    const named = labels.of(arena, ctx, unit) catch |err| switch (err) {
+    // The name alone is kept: the document read for it is let go (a record can be large,
+    // and a timeline names hundreds).
+    var step = ctx.scope();
+    defer step.end();
+
+    const named_there = labels.of(ctx.arena(), ctx, unit) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.Unavailable,
+    };
+    const named: labels.Named = .{
+        .label = try step.keep(named_there.label),
+        .group = "",
     };
     const more = @max(count, @as(u32, @intCast(entry.units_total))) - 1;
     const title = if (more == 0)

@@ -66,6 +66,11 @@ pub fn pass(project: *const Project, gpa: std.mem.Allocator, stop: Stop) !Pass {
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
+    // The pass reads its definitions as one call: a schema change while it builds frees
+    // nothing a page may still hold.
+    const began = sdk.definition_cache.begun(project.definitions, arena);
+    defer if (began) |cache| cache.end();
+
     const connection = project.connection;
     const started = waiting.generation(connection);
     const pages = try missing(project, arena);

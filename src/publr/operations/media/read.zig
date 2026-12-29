@@ -21,6 +21,8 @@ pub const Read = struct {
         \\`quality` sets the quality. A moving GIF or WebP is resized as a moving WebP. An SVG, a
         \\file that is no image and an image that cannot be resized come as they are, so read
         \\`mime_type`. Up to 8 MiB, base64 in `data`; a larger image is read smaller.
+        \\On a running site a copy not made yet is made beside its requests: the call answers
+        \\`BeingMade` (503) until it is, and the `publr` command asks again by itself.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {

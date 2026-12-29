@@ -16,6 +16,13 @@ const Grant = sdk.Grant;
 const Error = sdk.Error;
 const media = model.media;
 
+comptime {
+    // A visitor's file may be as large as the site keeps one (the browser build keeps less).
+    const native = !@import("builtin").cpu.arch.isWasm();
+
+    std.debug.assert(!native or model.upload.bytes_max == files_module.bytes_max);
+}
+
 pub const operations = [_]type{Take};
 
 pub const Take = struct {
@@ -66,13 +73,16 @@ pub const Take = struct {
             return refuse(ctx, in.field, "This kind of file is not taken here.");
         }
 
-        const limit: u32 = @intCast(rule.max_size + 1);
+        // The field's size, and never past what the site keeps of a file (the browser build's
+        // is smaller).
+        const most = @min(rule.max_size, files_module.bytes_max);
+        const limit: u32 = @intCast(most + 1);
         const bytes = files.read(library.file_allocator, .incoming, in.upload, limit) catch |err| {
             return if (err == error.TooLarge) too_large(ctx, rule) else library.fail(err);
         };
         defer library.file_allocator.free(bytes);
 
-        if (bytes.len > rule.max_size) {
+        if (bytes.len > most) {
             return too_large(ctx, rule);
         }
 
@@ -105,7 +115,8 @@ fn sealed(
     std.debug.assert(def.vault != null);
     std.debug.assert(rule.max_size > 0);
 
-    const most = sealed_file.sealed_size(rule.max_size, sealed_file.meta_max);
+    const kept_max = @min(rule.max_size, files_module.bytes_max);
+    const most = sealed_file.sealed_size(kept_max, sealed_file.meta_max);
     const limit: u32 = @intCast(most + 1);
     const bytes = files.read(library.file_allocator, .incoming, token, limit) catch |err| {
         return if (err == error.TooLarge) too_large(ctx, rule) else library.fail(err);

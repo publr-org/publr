@@ -635,8 +635,12 @@ fn Installed(comptime SDK: type) type {
             if (found.destructive and ctx.caller == .token and !ctx.kept) {
                 const put_on_list = SDK.removal orelse return ctx.fail(operation.needs_person);
                 const written = try self.sandboxed.json_of(ctx.arena, self.input, .request);
+                const own = if (SDK.own_removal) |check|
+                    try check(ctx, found.name, written)
+                else
+                    false;
 
-                return put_on_list(ctx, found.name, written);
+                if (!own) return put_on_list(ctx, found.name, written);
             }
 
             const answered = try SDK.admit_answer(ctx, found.name, .{

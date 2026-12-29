@@ -973,6 +973,81 @@ test "query: a record's terms are followed by reference, and records filter by t
     , (try nested.result.to_text(std.heap.page_allocator)));
 }
 
+test "query: a term's records are its own ones, in order, never those of the terms below" {
+    var library: Library = .{};
+    try library.init();
+    defer library.deinit();
+
+    var admin = library.as_admin();
+    const taxonomies = @import("../taxonomy.zig");
+    const terms = @import("../term.zig");
+
+    _ = try SDK.dispatch(&admin, taxonomies.Create, .{
+        .definition = try model.content_type.read(admin.arena,
+            \\{"handle":"aisle","name":"Aisle","public":true,"hierarchical":true,
+            \\ "title_field":"name","fields":[{"name":"name","label":"Name","kind":"string",
+            \\ "validation":{"required":true}}]}
+        ),
+    });
+    _ = try SDK.dispatch(&admin, types.Create, .{
+        .definition = try model.content_type.read(admin.arena,
+            \\{"handle":"item","name":"Item","public":true,"title_field":"title",
+            \\ "taxonomies":[{"taxonomy":"aisle"}],
+            \\ "fields":[{"name":"title","label":"Title","kind":"string",
+            \\ "validation":{"required":true}}]}
+        ),
+    });
+
+    const drinks = try terms.published(&admin, .{
+        .taxonomy = "aisle",
+        .document = .example_of("{\"name\":\"Drinks\"}"),
+    });
+    const tea = try terms.published(&admin, .{
+        .taxonomy = "aisle",
+        .document = .example_of("{\"name\":\"Tea\"}"),
+        .parent = drinks.id,
+    });
+
+    for ([_][2][]const u8{
+        .{ "Water", drinks.id },
+        .{ "Green", tea.id },
+        .{ "Cola", drinks.id },
+    }) |item| {
+        _ = try create(&admin, "item", try std.fmt.allocPrint(
+            admin.arena,
+            "{{\"title\":\"{s}\",\"aisle\":[\"{s}\"]}}",
+            .{ item[0], item[1] },
+        ), "published");
+    }
+
+    _ = try create(&admin, "item", "{\"title\":\"Chips\"}", "published");
+
+    var visitor = library.harness.ctx(.anonymous);
+    const listing = "*[_type == \"item\" && $id in aisle] | order(title) [0...10].title";
+    const above = try ask_with(&visitor, listing, drinks.id);
+
+    try std.testing.expectEqualStrings(
+        "[\"Cola\",\"Water\"]",
+        (try above.result.to_text(std.heap.page_allocator)),
+    );
+
+    const below = try ask_with(&visitor, listing, tea.id);
+
+    try std.testing.expectEqualStrings(
+        "[\"Green\"]",
+        (try below.result.to_text(std.heap.page_allocator)),
+    );
+
+    const counting = "count(*[_type == \"item\" && $id in aisle])";
+    const counted = try ask_with(&visitor, counting, drinks.id);
+
+    try std.testing.expectEqualStrings("2", (try counted.result.to_text(std.heap.page_allocator)));
+
+    const none = try ask_with(&visitor, listing, "nothing");
+
+    try std.testing.expectEqualStrings("[]", (try none.result.to_text(std.heap.page_allocator)));
+}
+
 test "query: a term's parent is a reference to the term above it, null at the root" {
     var library: Library = .{};
     try library.init();

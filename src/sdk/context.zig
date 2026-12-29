@@ -185,7 +185,8 @@ pub const Language = struct {
 pub const AppsFolder = struct {
     context: *anyopaque,
     dir: []const u8,
-    /// The apps read again and swapped in: null when they load, else why they do not.
+    /// The apps read again and swapped in: null when they load, else why they do not;
+    /// `being_made` while their components are built beside the server (asked again).
     reload: *const fn (context: *anyopaque) ?[]const u8,
     /// What the apps last loaded or checked do that loads but is likely not meant, each a line
     /// naming the app and the template, in `arena`.
@@ -196,6 +197,9 @@ pub const AppsFolder = struct {
         context: *anyopaque,
         arena: std.mem.Allocator,
     ) anyerror![]const SitePage = null,
+
+    /// What `reload` answers while the components are built beside the server.
+    pub const being_made: []const u8 = "BeingMade";
 };
 
 /// One page of the site: the facts its providers decide on, and its address in its app.
@@ -408,6 +412,10 @@ pub const Ctx = struct {
     /// The parsed query `publr.query.prepare` keeps, handed to the `record.query` call it
     /// makes with the same text, which then runs it without parsing again.
     prepared: ?*const @import("../lib/groq.zig").Prepared = null,
+    /// The `record.query` call is one page of an answer its caller writes out piece by piece
+    /// (`record/query/pages.zig`): the caller weighs the page, and a page too large is read
+    /// again smaller, so the call answers it rather than refusing it.
+    answer_paged: bool = false,
     /// The language the admin speaks to the caller, for a page a plugin draws: its
     /// catalogue for the render and its script for the browser. In queued work, its locale
     /// alone: the one the work was queued with, else the site's. Empty elsewhere.
@@ -513,6 +521,9 @@ pub const Ctx = struct {
     /// A write so far changed what visitors see (a document put live or taken off, set by
     /// the move itself): what a `drafts` device may not do.
     publishes: bool = false,
+    /// A `project.put` with `more` put units that wait for the write's last call to land
+    /// (`store/put_waiting.zig`): a write that would commit with any still waiting fails.
+    puts_waiting: bool = false,
     /// The request's scratch (`scratch.zig`), set aside the first time a loop asks for it
     /// and shared by every call nested in the request, and by copies of this context.
     scratch_set_aside: ?*Scratch = null,

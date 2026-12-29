@@ -13,6 +13,8 @@ const identity = @import("../adapters/rest/identity.zig");
 const registry = @import("registry.zig");
 const apps_watch = @import("apps_watch.zig");
 const apps_interactive = @import("apps_interactive.zig");
+const apps_lowering = @import("apps_lowering.zig");
+const apps_prepare = @import("apps_prepare.zig");
 const model_app = @import("../model/app.zig");
 const addresses = model_app.addresses;
 const outside = @import("../model/outside.zig");
@@ -36,6 +38,12 @@ pub const AppsHost = struct {
     reason: report.Reason = .{},
     /// What a load answers when an app did not build: which one, then `reason`.
     failure: report.Reason = .{},
+    /// Whether `serve`'s loop looks at this host (`tick`): components are then built beside it.
+    beside: bool = false,
+    /// The components being built beside the loop (`apps_lowering.zig`).
+    lowering: apps_lowering.Lowering = .{},
+    /// The folder'"'"'s apps compiled beside the loop (`apps_prepare.zig`), while they are.
+    preparing: ?*apps_prepare.Preparing = null,
     /// The folder the apps were last read from.
     dir: []const u8 = "",
     /// That folder as it was when they were read (`apps_watch`): 0 for none.
@@ -51,6 +59,9 @@ pub const AppsHost = struct {
 
     /// At startup: a failure is a warning, the admin stays up.
     pub fn start(host: *AppsHost) void {
+        // From here on what a reload builds is built beside `serve`'s loop, which ticks it.
+        host.beside = apps_lowering.supported and host.mode.serves;
+
         std.debug.assert(host.project.apps.len == 0);
 
         host.open() catch |err| {
@@ -65,21 +76,199 @@ pub const AppsHost = struct {
 
     /// The apps read from the folder again and swapped in. A folder whose apps do not
     /// compile is refused first, the apps loaded before still serving: why, in `reason`.
-    /// Any other failure leaves the apps unavailable until a load succeeds.
+    /// Any other failure leaves the apps unavailable until a load succeeds. Where the loop
+    /// looks (`beside`), components that changed are built by processes it never waits for:
+    /// `error.BeingMade` meanwhile, the apps before serving, and `tick` goes on with the load.
     pub fn reload(host: *AppsHost) !void {
         std.debug.assert(host.project.connection.transaction_depth == 0);
 
         // Before anything is let go: the apps could not be built again now.
         try db.writable(host.project.connection);
-        try host.build_interactive();
-        try host.check_folder();
-        host.close();
-        host.project.apps_failed = false;
 
-        host.open() catch |err| {
-            host.project.apps_failed = true;
+        // Being compiled beside the loop already: swapped in once done (`tick`).
+        if (host.preparing != null) {
+            return error.BeingMade;
+        }
+
+        if (!host.beside) {
+            try host.build_interactive();
+            return host.swap();
+        }
+
+        const db_path = host.project.db_path;
+
+        if (db_path.len > 0) {
+            const io = host.project.io;
+            const dir = apps_adapter.folder.resolve_dir(io, host.mode.options.apps_dir);
+
+            const stamp = apps_watch.stamp_of(io, dir) orelse 0;
+
+            // Not built, and nothing changed since: the same answer, until something does.
+            if (host.lowering.failed_len > 0 and host.lowering.failed_stamp == stamp) {
+                host.reason.set("[{s}] its interactive components did not build", .{
+                    host.lowering.failed(),
+                });
+                return error.AppsRefused;
+            }
+
+            switch (try host.lowering.begin(host.gpa, io, db_path, dir)) {
+                .lowering => return error.BeingMade,
+                .ready, .idle => {},
+                .failed => unreachable,
+            }
+        }
+
+        return host.swap();
+    }
+
+    /// The load's rest, once the components are built: the folder's apps compiled, beside
+    /// the loop on a thread of their own (`apps_prepare.zig`, `error.BeingMade` until `tick`
+    /// finds them done), else here; then their dynamic pages tried and the apps swapped in.
+    fn swap(host: *AppsHost) !void {
+        std.debug.assert(!host.lowering.busy());
+        std.debug.assert(host.preparing == null);
+
+        var arena_state = std.heap.ArenaAllocator.init(host.gpa);
+        defer arena_state.deinit();
+
+        var kept: [addresses.entries_max]addresses.Entry = undefined;
+        const inputs = host.inputs_of(arena_state.allocator(), &kept) catch |err| {
+            host.refused_now();
             return err;
         };
+
+        if (host.beside) {
+            host.preparing = try apps_prepare.Preparing.start(inputs);
+            return error.BeingMade;
+        }
+
+        var prepared = apps_prepare.prepare(inputs, &host.reason) catch |err| {
+            host.refused_now();
+            return err;
+        };
+
+        try host.go_live(&prepared, inputs.options.addresses);
+    }
+
+    /// What a load compiles with: the folder, the slots, the options with the addresses
+    /// `addresses.zon` gives (in `arena`, `kept`) and the site's address they make.
+    fn inputs_of(
+        host: *AppsHost,
+        arena: std.mem.Allocator,
+        kept: *[addresses.entries_max]addresses.Entry,
+    ) !apps_prepare.Inputs {
+        std.debug.assert(host.mode.options.apps_dir.len > 0);
+
+        const io = host.project.io;
+        var options = host.mode.options;
+
+        options.apps_dir = apps_adapter.folder.resolve_dir(io, options.apps_dir);
+        options.addresses = try host.addresses_of(arena, kept, options);
+        options.base_url = addresses.base_of(options.addresses) orelse options.base_url;
+
+        return .{
+            .gpa = host.gpa,
+            .io = io,
+            .index = host.index,
+            .dir = options.apps_dir,
+            .slots = try host.slot_sources(arena),
+            .options = options,
+            .now_ms = sdk.context.wall_clock_ms(io),
+        };
+    }
+
+    /// A load refused: its folder's stamp kept, so the watch waits for the next change.
+    fn refused_now(host: *AppsHost) void {
+        std.debug.assert(host.mode.options.apps_dir.len > 0);
+
+        const io = host.project.io;
+        const dir = apps_adapter.folder.resolve_dir(io, host.mode.options.apps_dir);
+
+        host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
+    }
+
+    /// Compiled apps tried against the database, then swapped in; let go when refused, the
+    /// apps before still serving.
+    fn go_live(
+        host: *AppsHost,
+        prepared: *apps_prepare.Prepared,
+        given: []const addresses.Entry,
+    ) !void {
+        std.debug.assert(prepared.apps.len == prepared.source.specs.len);
+
+        host.try_dynamic(prepared.apps) catch |err| {
+            prepared.deinit(host.gpa);
+            host.refused_now();
+            return err;
+        };
+
+        try host.install(prepared, given);
+    }
+
+    /// On the loop's turns: the components' build and the compile beside the loop looked at,
+    /// and the load gone on with once each is done. What did not build or load is said, the
+    /// apps before still serving.
+    pub fn tick(host: *AppsHost) void {
+        std.debug.assert(host.beside);
+
+        if (host.preparing) |preparing| {
+            if (preparing.done.load(.acquire)) {
+                host.preparing = null;
+                host.compiled_beside(preparing);
+            }
+
+            return;
+        }
+
+        const io = host.project.io;
+        const state = host.lowering.look(io) catch |err| {
+            report.err("publr: the apps' components did not build: {s}", .{@errorName(err)});
+            host.lowering.end();
+            return;
+        };
+
+        switch (state) {
+            .idle, .lowering => return,
+            .failed => {
+                host.refused_now();
+                host.lowering.failed_stamp = host.stamp;
+                host.reason.set("[{s}] its interactive components did not build", .{
+                    host.lowering.failed(),
+                });
+                not_loaded(host, error.AppsRefused);
+            },
+            .ready => host.swap() catch |err| {
+                if (err != error.BeingMade) {
+                    not_loaded(host, err);
+                }
+            },
+        }
+    }
+
+    /// The apps compiled beside the loop: tried and swapped in, or why not said.
+    fn compiled_beside(host: *AppsHost, preparing: *apps_prepare.Preparing) void {
+        std.debug.assert(host.preparing == null);
+
+        defer preparing.destroy();
+
+        var apps = preparing.finish() catch |err| {
+            host.reason.set("{s}", .{preparing.reason.text()});
+            host.refused_now();
+            return not_loaded(host, err);
+        };
+
+        host.go_live(&apps, preparing.inputs.options.addresses) catch |err| {
+            not_loaded(host, err);
+        };
+    }
+
+    fn not_loaded(host: *const AppsHost, err: anyerror) void {
+        std.debug.assert(host.beside);
+
+        const reason = if (host.reason.len > 0) host.reason.text() else @errorName(err);
+
+        report.warn_reason(reason, "publr: the apps did not load ({s}); " ++
+            "what loaded before still serves", .{@errorName(err)});
     }
 
     /// The apps' interactive components built where they changed since (a merge or a push
@@ -120,80 +309,23 @@ pub const AppsHost = struct {
         return apps_adapter.provider_slots.sources(arena, host.project.sandboxed_plugins);
     }
 
-    /// The folder's apps read and compiled aside, nothing swapped: an edit caught half
-    /// done never takes the running apps down. Its stamp is kept, so the watch waits for
-    /// the next change.
-    fn check_folder(host: *AppsHost) !void {
-        std.debug.assert(host.mode.options.apps_dir.len > 0);
-
-        const io = host.project.io;
-        const dir = apps_adapter.folder.resolve_dir(io, host.mode.options.apps_dir);
-        var arena_state = std.heap.ArenaAllocator.init(host.gpa);
-        defer arena_state.deinit();
-
-        const arena = arena_state.allocator();
-        const slots = try host.slot_sources(arena);
-        const apps_folder = apps_adapter.folder;
-        var source = apps_folder.project_apps(host.gpa, io, dir, &host.reason, slots) catch |err| {
-            host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
-            return err;
-        };
-        defer source.deinit();
-
-        if (try apps_adapter.check_specs(host.gpa, arena, source.specs, null)) |problem| {
-            host.reason.set("{s}", .{problem});
-            host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
-            return error.AppsRefused;
-        }
-
-        var options = host.mode.options;
-        var kept: [addresses.entries_max]addresses.Entry = undefined;
-
-        options.apps_dir = dir;
-        options.addresses = host.addresses_of(arena, &kept, options) catch |err| {
-            host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
-            return err;
-        };
-
-        host.try_dynamic(source.specs, options) catch |err| {
-            host.stamp = apps_watch.stamp_of(io, dir) orelse 0;
-            return err;
-        };
-    }
-
     /// Each app's dynamic pages and islands rendered once aside, for a visitor nobody knows, and
     /// one page of each template that changed since the app was served
     /// (`apps/tried.zig`): one that throws refuses the folder, the apps before still serving.
-    fn try_dynamic(
-        host: *AppsHost,
-        specs: []const apps_adapter.spec.Spec,
-        options: apps_adapter.Options,
-    ) !void {
-        std.debug.assert(options.apps_dir.len > 0);
+    fn try_dynamic(host: *AppsHost, apps: []apps_adapter.App) !void {
+        std.debug.assert(apps.len <= apps_adapter.spec.apps_max);
         std.debug.assert(host.project.connection.transaction_depth == 0);
 
-        var said: report.Reason = .{};
-        var aside = options;
+        const tried = apps_adapter.tried;
 
-        aside.diagnostic = &said;
-        aside.base_url = host.address();
-
-        const now_ms = sdk.context.wall_clock_ms(host.project.io);
-
-        for (specs) |*app_spec| {
-            var app: apps_adapter.App = undefined;
-
-            try app.init(app_spec, host.gpa, host.project.io, host.index, now_ms, aside);
-            defer app.deinit();
-
-            if (!try apps_adapter.tried.dynamic_templates(host.project, &app, &host.reason)) {
+        for (apps) |*app| {
+            if (!try tried.dynamic_templates(host.project, app, &host.reason)) {
                 return error.AppsRefused;
             }
 
-            const before = host.served(app_spec.name);
-            const tried = apps_adapter.tried;
+            const before = host.served(app.spec.name);
 
-            if (!try tried.changed_static_templates(host.project, &app, before, &host.reason)) {
+            if (!try tried.changed_static_templates(host.project, app, before, &host.reason)) {
                 return error.AppsRefused;
             }
         }
@@ -307,50 +439,60 @@ pub const AppsHost = struct {
         return host.base_buffer[0..host.base_len];
     }
 
-    /// Every app loaded and validated, then each app's folder under `--out` brought up to
-    /// date: its pages built ahead of time (`.isr` pages on their first visit), or under
-    /// `--dev` only made ready for pages built on their first visit; under `--dynamic` none
-    /// is opened, and nothing is built or served from a build.
+    /// At startup, with no apps before them: the folder's apps compiled here and swapped in.
     fn open(host: *AppsHost) !void {
         std.debug.assert(host.apps.len == 0);
-
-        var options = host.mode.options;
-
-        options.apps_dir = apps_adapter.folder.resolve_dir(host.project.io, options.apps_dir);
-        host.dir = options.apps_dir;
-        host.stamp = apps_watch.stamp_of(host.project.io, host.dir) orelse 0;
-        options.diagnostic = &host.reason;
 
         var arena_state = std.heap.ArenaAllocator.init(host.gpa);
         defer arena_state.deinit();
 
         var kept: [addresses.entries_max]addresses.Entry = undefined;
+        const inputs = try host.inputs_of(arena_state.allocator(), &kept);
+        var compiled = try apps_prepare.prepare(inputs, &host.reason);
 
-        options.addresses = try host.addresses_of(arena_state.allocator(), &kept, options);
-        options.base_url = host.site_address(options.addresses);
+        try host.install(&compiled, inputs.options.addresses);
+    }
 
-        host.source = try apps_adapter.folder.project_apps(
-            host.gpa,
-            host.project.io,
-            options.apps_dir,
-            &host.reason,
-            try host.slot_sources(arena_state.allocator()),
-        );
+    /// Compiled apps made the ones served, in one step: those before let go, the site's
+    /// address followed (`given`), each app's options pointed at what lasts. Then each app's
+    /// folder under `--out` is brought up to date: its pages built ahead of time (`.isr` pages
+    /// on their first visit), or under `--dev` only made ready for pages built on their first
+    /// visit; under `--dynamic` none is opened, and nothing is built or served from a build.
+    fn install(
+        host: *AppsHost,
+        compiled: *apps_prepare.Prepared,
+        given: []const addresses.Entry,
+    ) !void {
+        std.debug.assert(compiled.apps.len == compiled.source.specs.len);
 
-        const specs = host.source.?.specs;
+        const io = host.project.io;
+
+        host.close();
+        host.dir = apps_adapter.folder.resolve_dir(io, host.mode.options.apps_dir);
+        host.stamp = compiled.stamp;
+
+        const base = host.site_address(given);
+        const specs = compiled.source.specs;
+
+        host.source = compiled.source;
+        host.apps = compiled.apps;
+        compiled.* = undefined;
+
+        for (host.apps) |*app| {
+            app.options.output_dir = host.mode.options.output_dir;
+            app.options.apps_dir = host.dir;
+            app.options.base_url = base;
+            app.options.diagnostic = &host.reason;
+            app.options.clear_beside = host.beside;
+        }
 
         if (specs.len == 0) {
             return;
         }
 
-        host.apps = try host.gpa.alloc(apps_adapter.App, specs.len);
-
-        const now_ms = sdk.context.wall_clock_ms(host.project.io);
-
         const project = host.project;
-        const apps = host.apps;
 
-        try apps_adapter.load.open(project, specs, apps, host.gpa, host.index, now_ms, options);
+        apps_adapter.load.install(project, specs, host.apps, host.gpa, base);
 
         if (!host.mode.serves) {
             return;
@@ -460,6 +602,10 @@ pub const AppsHost = struct {
         std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
 
         host.reload() catch |err| {
+            if (err == error.BeingMade) {
+                return sdk.context.AppsFolder.being_made;
+            }
+
             return if (host.reason.len > 0) host.reason.text() else @errorName(err);
         };
 
@@ -488,9 +634,26 @@ pub const AppsHost = struct {
         return null;
     }
 
+    /// A compile still running beside the loop waited for and let go: the server stops.
+    fn let_go_preparing(host: *AppsHost) void {
+        std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
+
+        const preparing = host.preparing orelse return;
+
+        host.preparing = null;
+        defer preparing.destroy();
+
+        // Dropped error: what did not compile is let go with the rest.
+        var compiled = preparing.finish() catch return;
+
+        compiled.deinit(host.gpa);
+    }
+
     pub fn close(host: *AppsHost) void {
         std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
 
+        host.lowering.end();
+        host.let_go_preparing();
         apps_adapter.load.close(host.project);
 
         if (host.apps.len > 0) {

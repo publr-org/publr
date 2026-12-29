@@ -853,6 +853,37 @@ pub fn finds_by_reference(ctx: *Ctx, handle: []const u8, name: []const u8) Error
     return try kind_among(ctx, handle, name, &.{"reference"}) != null;
 }
 
+/// How a terms field holds its terms, for a query to find records by one: a list or one.
+pub const Filed = enum { one, many };
+
+/// Whether `handle`'s field `name` files its records under terms a query may find them by
+/// (`$id in category`), kept in clear and readable; null for any other field.
+pub fn files_terms(ctx: *Ctx, handle: []const u8, name: []const u8) Error!?Filed {
+    std.debug.assert(handle.len > 0);
+    std.debug.assert(name.len > 0);
+
+    const found = try domain.definition.find(ctx, handle) orelse return null;
+
+    if (found.def.vault != null) {
+        return null;
+    }
+
+    var assigning = model.taxonomy.terms_fields(found.def.fields);
+
+    while (assigning.next()) |field| {
+        const readable = !model.field.hidden(field.visibility) or
+            @import("document/visibility.zig").sees(ctx, field.visibility);
+
+        if (!std.mem.eql(u8, field.name, name) or field.encrypted or !readable) {
+            continue;
+        }
+
+        return if (field.many) .many else .one;
+    }
+
+    return null;
+}
+
 fn kind_among(
     ctx: *Ctx,
     handle: []const u8,

@@ -31,8 +31,8 @@ pub const vouch_path = "/auth/branch/vouch";
 const wait_step_ms: i64 = 100;
 /// A first start writes the compiler out before listening (1.5 s), and a large site's apps
 /// load before the port is announced.
-const start_wait_ms: i64 = 30_000;
-const stop_wait_ms: i64 = 10_000;
+pub const start_wait_ms: i64 = 30_000;
+pub const stop_wait_ms: i64 = 10_000;
 /// `serve`'s flags a copy's server takes from the server that started it: how it serves
 /// (built or live), never where or for which CDN. A copy is where work happens, so nothing
 /// in front keeps its pages (`--edge-max-age` stays with the live server).
@@ -424,6 +424,29 @@ pub fn start(io: std.Io, arena: std.mem.Allocator, copy: Copy, addresses: Addres
     return error.ServerDidNotStart;
 }
 
+/// As `start`, never waiting for it: the port when the copy's server answers already, null
+/// once one is started and does not answer yet. Whoever asked looks again in a moment.
+pub fn begin(io: std.Io, arena: std.mem.Allocator, copy: Copy, addresses: Addresses) !?u16 {
+    std.debug.assert(copy.folder.len > 0);
+    std.debug.assert(copy.db_path.len > 0);
+
+    if (comptime !supported) {
+        return error.Unsupported;
+    }
+
+    if (try running(io, arena, copy.db_path)) |port| {
+        return port;
+    }
+
+    if (try processes.is_held(io, copy.db_path)) {
+        return error.Held;
+    }
+
+    try launch(io, arena, copy, addresses);
+
+    return null;
+}
+
 /// A server for `copy`: this binary, run in its folder as `serve` on a free port with this
 /// server's own way of serving, not waited for. Under the site's address (`addresses`, or the
 /// routing in front) it serves at the copy's path and stops when nobody asks for it for a
@@ -625,7 +648,7 @@ pub fn sign_out(
         .email = email,
     }, .{});
 
-    _ = try operator.post(io, arena, session, sign_out_route, payload);
+    try operator.send(io, arena, session, sign_out_route, payload);
 }
 
 /// A single-use token the server of the database at `db_path` made for `email`, to sign
@@ -660,6 +683,55 @@ pub fn handoff_token(
     }
 
     return answer.token;
+}
+
+/// A copy's server as it runs: its port, whether it runs this build of the binary or a
+/// newer one, and whether it serves under the copy's own path.
+pub const Running = struct {
+    port: u16,
+    current: bool,
+    under: bool,
+};
+
+/// The server of the copy at `db_path` as it runs; null when none does. Never waits.
+pub fn running_copy(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    kind: place.Kind,
+    name: []const u8,
+    db_path: []const u8,
+) !?Running {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(db_path.len > 0);
+
+    if (comptime !supported) {
+        return null;
+    }
+
+    const session = try operator.find_running(io, arena, db_path) orelse return null;
+    const path = try std.fmt.allocPrint(arena, "/{s}/{s}", .{ place.dir_of(kind), name });
+
+    return .{
+        .port = session.port,
+        .current = session.build >= operator.build_stamp(io, arena),
+        .under = std.mem.endsWith(u8, std.mem.trimEnd(u8, session.url, "/"), path),
+    };
+}
+
+/// As `stop`, never waiting for it to have stopped: the server of the database at `db_path`
+/// asked to stop, its answer never waited for (`operator.send`); false when none ran.
+pub fn ask_stop(io: std.Io, arena: std.mem.Allocator, db_path: []const u8) !bool {
+    std.debug.assert(db_path.len > 0);
+
+    if (comptime !supported) {
+        return false;
+    }
+
+    const session = try operator.find_running(io, arena, db_path) orelse return false;
+
+    try operator.send(io, arena, session, stop_route, "{}");
+
+    return true;
 }
 
 /// Whether the server of the database at `db_path` serves under the copy's path

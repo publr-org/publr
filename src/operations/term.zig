@@ -409,14 +409,14 @@ pub const Tree = struct {
 
         const live_only = granted.live_only_on(taxonomy.def.handle, taxonomy.def.public);
         const statuses = try shown_statuses(ctx, live_only);
-        const placed = try terms.tree_page(ctx.db, ctx.arena, taxonomy.id, .{
+        const page = try terms.tree_page(ctx.db, ctx.arena, taxonomy.id, .{
             .statuses = statuses,
             .offset = in.offset,
             .limit = in.limit,
         });
-        const out = try ctx.arena.alloc(Node, placed.len);
+        const out = try ctx.arena.alloc(Node, page.placed.len);
 
-        for (placed, out) |node, *item| {
+        for (page.placed, out) |node, *item| {
             item.* = .{
                 .id = node.id,
                 .parent = node.parent_id,
@@ -429,7 +429,7 @@ pub const Tree = struct {
 
         return .{
             .terms = out,
-            .total = try terms.tree_count(ctx.db, taxonomy.id, statuses),
+            .total = page.total,
         };
     }
 
@@ -598,6 +598,55 @@ test "terms: create with a parent, tree order, save moves, get shows the parent"
     });
     try std.testing.expectEqualStrings(art.id, live.id);
     try std.testing.expectEqualStrings("published", live.status);
+}
+
+test "terms: a page of the tree counts the whole tree, a page past the end too" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    try seed_topics(&harness);
+
+    var editor = harness.ctx(.{
+        .user = .{
+            .id = "u_ed",
+            .roles = &.{"editor"},
+        },
+    });
+    const tech = try published(&editor, .{
+        .taxonomy = "topics",
+        .document = .example_of("{\"name\":\"Technology\"}"),
+    });
+    _ = try SDK.dispatch(&editor, Create, .{
+        .taxonomy = "topics",
+        .document = .example_of("{\"name\":\"Engineering\"}"),
+        .parent = tech.id,
+    });
+    _ = try SDK.dispatch(&editor, Create, .{
+        .taxonomy = "topics",
+        .document = .example_of("{\"name\":\"Art\"}"),
+    });
+
+    const second = try SDK.dispatch(&editor, Tree, .{
+        .taxonomy = "topics",
+        .offset = 1,
+        .limit = 1,
+    });
+    try std.testing.expectEqual(@as(usize, 1), second.terms.len);
+    try std.testing.expectEqualStrings("Technology", second.terms[0].title);
+    try std.testing.expectEqual(@as(u32, 3), second.total);
+
+    const past = try SDK.dispatch(&editor, Tree, .{
+        .taxonomy = "topics",
+        .offset = 5,
+    });
+    try std.testing.expectEqual(@as(usize, 0), past.terms.len);
+    try std.testing.expectEqual(@as(u32, 3), past.total);
+
+    var anon = harness.ctx(.anonymous);
+    const public_tree = try SDK.dispatch(&anon, Tree, .{
+        .taxonomy = "topics",
+    });
+    try std.testing.expectEqual(@as(u32, 1), public_tree.total);
 }
 
 test "a flat taxonomy refuses parents; the hierarchy is bounded" {

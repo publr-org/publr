@@ -82,6 +82,9 @@ pub const Project = struct {
     plugin_states: ?*anyopaque = null,
     /// The media library's files, which every context made for a request carries.
     files: ?@import("../lib/files.zig").Files = null,
+    /// The readers that open a vault's files as they are sent; null where none are made, and
+    /// such a file opens whole, up to a response's size.
+    sealed_bodies: ?*@import("sealed_bodies.zig").Pool = null,
     /// Running a conversation's turn beside the server, where `serve` can.
     agents: ?sdk.context.AgentStarter = null,
     /// The workspaces watching conversations, told of each change.
