@@ -110,6 +110,21 @@ pub const steps = [_][]const []const u8{
     &.{ "--as", admin, "sampler", "echo", "--maybe", "null" },
     &.{ "--as", admin, "sampler", "echo", "text" },
     &.{ "--as", admin, "sampler", "echo", "--nope", "x" },
+    // A list given again adds to it, as a comma or a JSON array does.
+    &.{ "--as", admin, "sampler", "echo", "--tags", "a", "--tags", "b" },
+    &.{ "--as", admin, "sampler", "echo", "--tags", "[\"a,b\",\"c\"]", "--tags", "d,e" },
+    &.{ "--as", admin, "sampler", "echo", "--tags", "", "--tags", "a" },
+    &.{ "--as", admin, "sampler", "echo", "--tags", "" },
+    // A yes-or-no flag alone says yes, last or before another; any other needs its value.
+    &.{ "--as", admin, "sampler", "echo", "--flag" },
+    &.{ "--as", admin, "sampler", "echo", "--flag", "--text", "words" },
+    &.{ "--as", admin, "sampler", "echo", "--flag", "false", "--text", "words" },
+    &.{ "--as", admin, "sampler", "echo", "--flag", "maybe" },
+    &.{ "--as", admin, "sampler", "echo", "--maybe" },
+    // A name's `_` written `-`, and as it is.
+    &.{ "--as", admin, "sampler", "echo", "--last-words", "bye" },
+    &.{ "--as", admin, "sampler", "echo", "--last_words", "bye" },
+    &.{ "--as", admin, "sampler", "echo", "--last-word", "bye" },
     &.{ "--as", admin, "sampler", "note" },
     &.{ "sampler", "echo", "--help" },
     // Zig's base64 encoder inside the plugin: an installed build must carry it whole.
@@ -160,12 +175,18 @@ pub const steps = [_][]const []const u8{
     &.{ "--as", admin, "sampler", "greeting" },
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "Welcome" },
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "" },
-    // The least and the most its whole number may be, and its decimal, in the quotes an
-    // installed plugin's `--help` shows. Past them both refuse, not compared: installed, it
-    // says "invalid input" alone; compiled in, it names the field.
+    // The least and the most its whole number may be, and its decimal, plain and in the
+    // quotes `--help` shows; then each past what it holds, refused by the field's name.
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--times", "0" },
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--times", "255" },
     &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--pace", "\"0.5\"" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--pace", "1.5" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--times", "256" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--times", "-1" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--pace", "0.55" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--pace", "\"0.55\"" },
+    &.{ "--as", admin, "sampler", "save_greeting", "--words", "Hi", "--pace", "slow" },
+    &.{ "sampler", "save_greeting", "--help" },
     &.{ "--as", admin, "sampler", "greeting" },
     // A plugin's command list: greeter's; the sampler's also lists `settings`, compiled in
     // only.

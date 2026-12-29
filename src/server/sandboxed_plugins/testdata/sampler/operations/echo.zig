@@ -35,6 +35,8 @@ pub const In = struct {
     maybe: ?i64 = null,
     /// A list of points
     points: []const Point = &.{},
+    /// What it ends with
+    last_words: []const u8 = "",
 };
 
 pub const Out = In;

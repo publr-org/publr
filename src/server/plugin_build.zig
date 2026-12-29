@@ -94,8 +94,8 @@ const Asker = struct {
 };
 
 /// Each enabled installed plugin's module, by its hash in `<data>/plugins/`. Asked as every
-/// other command is, so it works whether `serve` runs or not: the plugins page by page,
-/// then each one's hash.
+/// other command is, so it works whether `serve` runs or not: the plugins page by page, the
+/// translation plugins (`plugin list` leaves them out), then each one's hash.
 fn installed_modules(
     arena: std.mem.Allocator,
     asker: Asker,
@@ -103,11 +103,6 @@ fn installed_modules(
 ) ![]const examples.Module {
     std.debug.assert(dir.len > 0);
 
-    const Listed = struct {
-        name: []const u8,
-        mode: []const u8,
-        enabled: bool,
-    };
     const Page = struct {
         plugins: []const Listed = &.{},
         total: u32 = 0,
@@ -128,26 +123,61 @@ fn installed_modules(
             .ignore_unknown_fields = true,
         });
 
-        for (page.plugins) |plugin| {
-            if (!plugin.enabled or !std.mem.eql(u8, plugin.mode, "sandboxed")) {
-                continue;
-            }
-
-            const hash = try hash_of(arena, asker, plugin.name);
-            const file = try std.fmt.allocPrint(arena, "{s}.wasm", .{hash});
-
-            try modules.append(arena, .{
-                .name = plugin.name,
-                .path = try std.fs.path.join(arena, &.{ dir, "plugins", file }),
-            });
-        }
+        try append_modules(arena, asker, dir, page.plugins, &modules);
 
         if (offset + list_page >= page.total) {
             break;
         }
     }
 
+    const Translations = struct {
+        packs: []const Listed = &.{},
+    };
+    var answer: std.Io.Writer.Allocating = .init(arena);
+
+    try asker.ask(&.{ "plugin", "translations" }, &answer.writer);
+
+    // JSON at the edge: what `plugin translations` prints, run as the CLI runs it.
+    const translations = try std.json.parseFromSliceLeaky(Translations, arena, answer.written(), .{
+        .ignore_unknown_fields = true,
+    });
+
+    try append_modules(arena, asker, dir, translations.packs, &modules);
+
     return modules.items;
+}
+
+/// A plugin as `plugin list` and `plugin translations` answer it: the part read here.
+const Listed = struct {
+    name: []const u8,
+    mode: []const u8,
+    enabled: bool,
+};
+
+/// The module of each of `plugins` that is installed and enabled.
+fn append_modules(
+    arena: std.mem.Allocator,
+    asker: Asker,
+    dir: []const u8,
+    plugins: []const Listed,
+    modules: *std.ArrayList(examples.Module),
+) !void {
+    std.debug.assert(dir.len > 0);
+    std.debug.assert(plugins.len <= plugins_listed_max);
+
+    for (plugins) |plugin| {
+        if (!plugin.enabled or !std.mem.eql(u8, plugin.mode, "sandboxed")) {
+            continue;
+        }
+
+        const hash = try hash_of(arena, asker, plugin.name);
+        const file = try std.fmt.allocPrint(arena, "{s}.wasm", .{hash});
+
+        try modules.append(arena, .{
+            .name = plugin.name,
+            .path = try std.fs.path.join(arena, &.{ dir, "plugins", file }),
+        });
+    }
 }
 
 /// The hash of the module the installed plugin `name` runs, as `plugin get` answers it.

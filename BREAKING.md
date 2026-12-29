@@ -30,6 +30,14 @@ JPEG and PNG. Before, a WebP, GIF, AVIF, BMP or ICO came whole; now it comes sma
 `format` answers WebP for them: read `mime_type`, or ask for a `format`. An SVG comes as it is,
 as before.
 
+### `call:plugin.add`, `call:plugin.upload`: over a plugin never enabled
+
+Another module for a plugin that was added and never enabled takes its place as new, and answers
+`update` false: start it with `plugin enable`. Before, it waited as the plugin's next version
+(`update` true) for `plugin update`, which left the plugin disabled. A plugin enabled once is as
+before, disabled or not. A script that reads `update` needs nothing; one that always runs `plugin
+update` after adding reads `update` first.
+
 ### `cli:site export`
 
 The project's `tests/` folder goes with the site: `site export`, a pack, a push, a pull, a clone

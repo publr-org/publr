@@ -22,6 +22,8 @@ given.
 The database is `data/publr.db` by default. Only a command that changes something makes it
 where there is none (`serve`, `project init`, a write); `--help`, `find` or a read makes
 nothing there and says there is no site here, and an unknown command says it is unknown.
+`--help` and `find` change nothing in a site either: it is not backed up or moved to this
+release for them.
 
 ## Sites
 

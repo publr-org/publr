@@ -371,6 +371,14 @@ msgid "A list of points"
 msgstr ""
 
 #: operations/echo.zig
+msgid "What it ends with"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Last words"
+msgstr ""
+
+#: operations/echo.zig
 msgid "How far across"
 msgstr ""
 

@@ -174,7 +174,9 @@ fn runtime_input(
     const args = query_args(arena, request.query(), &args_storage) orelse return null;
     var problem: @import("cli.zig").Problem = .{};
 
-    return @import("cli/sandboxed_plugins.zig").parse(arena, found, args, &problem) catch null;
+    const flags = @import("cli/sandboxed_plugins.zig");
+
+    return flags.parse(arena, found, args, .pairs, &problem) catch null;
 }
 
 fn invoke(

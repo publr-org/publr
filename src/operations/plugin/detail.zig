@@ -135,6 +135,7 @@ pub fn detail_among(
         .previous = decoded.row.previous_version,
         .problem = try problem_of(ctx, decoded),
         .module_missing = try module_missing(ctx, decoded),
+        .new = decoded.mode == .sandboxed and state.never_enabled(&decoded.row),
         .left_out = manifest.left_out,
         .warnings = try warnings_of(ctx, manifest),
         .blocked = remotes.blocked,

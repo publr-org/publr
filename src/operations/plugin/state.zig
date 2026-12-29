@@ -382,8 +382,37 @@ pub fn without(
     return kept.items;
 }
 
-/// Writes the decoded state back to its row.
+/// Whether the plugin was added and nothing happened to it since: never enabled, no choice
+/// made about it, no version before or after it. Adding writes both times alike (`insert`),
+/// and every later write moves the second (`save`).
+pub fn never_enabled(row: *const store.sandboxed_plugins.Row) bool {
+    std.debug.assert(row.name.len > 0);
+    std.debug.assert(row.hash.len > 0);
+
+    return !row.enabled and row.updated_at == row.installed_at;
+}
+
+/// Writes a plugin's first row.
+pub fn insert(ctx: *Ctx, decoded: Decoded) Error!void {
+    std.debug.assert(never_enabled(&decoded.row));
+    std.debug.assert(decoded.row.installed_at == ctx.now_ms);
+
+    try write(ctx, decoded);
+}
+
+/// Writes the decoded state back to its row, always later than the write before it: what tells
+/// a plugin changed since it was added (`never_enabled`), and a running server to load it again.
 pub fn save(ctx: *Ctx, decoded: Decoded) Error!void {
+    std.debug.assert(ctx.now_ms >= 0);
+    std.debug.assert(decoded.row.hash.len > 0);
+
+    var changed = decoded;
+
+    changed.row.updated_at = @max(ctx.now_ms, decoded.row.updated_at + 1);
+    try write(ctx, changed);
+}
+
+fn write(ctx: *Ctx, decoded: Decoded) Error!void {
     std.debug.assert(decoded.row.name.len > 0);
     std.debug.assert(decoded.granted.len <= sandboxed_plugin.requests_max);
 
@@ -392,7 +421,6 @@ pub fn save(ctx: *Ctx, decoded: Decoded) Error!void {
     row.granted = try encode(ctx.arena, decoded.granted);
     row.denied = try encode(ctx.arena, decoded.denied);
     row.grants = try encode(ctx.arena, decoded.grants);
-    row.updated_at = ctx.now_ms;
 
     try store.sandboxed_plugins.put(ctx.db, row);
 }

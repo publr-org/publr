@@ -16,6 +16,7 @@ const apps_load = @import("apps_load.zig");
 const clock = @import("../operations/clock.zig");
 const waiting_note = @import("waiting_note.zig");
 const spill = @import("operator/spill.zig");
+const manifests = @import("operator/manifests.zig");
 
 pub const route = "/_publr/cli";
 pub const key_len: u32 = 64;
@@ -594,23 +595,8 @@ pub const Commands = struct {
             return code;
         }
 
-        // Help never opens the site: opening may back it up and move it to this release.
         if (commands.local == null) {
-            if (try cli.CLI(registry.SDK).own_help(args, out)) |code| {
-                return code;
-            }
-        }
-
-        // Only a command that changes something makes a site where there is none.
-        if (commands.local == null and !server.exists(commands.init.io, commands.db_path)) {
-            const arena = commands.init.arena.allocator();
-            const SiteCLI = cli.CLI(registry.SDK);
-
-            const options: cli.NoSiteOptions = .{
-                .db_path = commands.db_path,
-            };
-
-            if (try SiteCLI.without_site(arena, args, out, options)) |code| {
+            if (try commands.answered_unopened(args, out)) |code| {
                 return code;
             }
         }
@@ -667,6 +653,43 @@ pub const Commands = struct {
                 .translations = application.languages.view(),
             },
         );
+    }
+
+    /// What is answered without opening the site, which may back it up and move it to this
+    /// release: help, `find`, and, where there is no site, all but what makes one. Null for
+    /// anything else.
+    fn answered_unopened(
+        commands: *Commands,
+        args: []const []const u8,
+        out: *std.Io.Writer,
+    ) !?u8 {
+        std.debug.assert(commands.local == null);
+        std.debug.assert(commands.db_path.len > 0);
+
+        const SiteCLI = cli.CLI(registry.SDK);
+        const arena = commands.init.arena.allocator();
+
+        if (try SiteCLI.own_help(args, out)) |code| {
+            return code;
+        }
+
+        const is_site = server.exists(commands.init.io, commands.db_path);
+
+        // It names commands, never data: of the site it needs only what its plugins add.
+        if (SiteCLI.asked_to_find(args)) |words| {
+            const installed = if (is_site) try manifests.of(arena, commands.db_path) else &.{};
+
+            return try SiteCLI.find_command(arena, installed, words, out);
+        }
+
+        if (is_site) {
+            return null;
+        }
+
+        // Only a command that changes something makes a site where there is none.
+        return SiteCLI.without_site(arena, args, out, .{
+            .db_path = commands.db_path,
+        });
     }
 
     fn open_local(commands: *Commands) !*server.Server {
@@ -757,4 +780,5 @@ test "a session written again for a moved site keeps its key and port" {
 test {
     _ = waiting_note;
     _ = spill;
+    _ = manifests;
 }

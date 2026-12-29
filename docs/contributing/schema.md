@@ -1064,7 +1064,7 @@ project reads this table again. See [Plugins](../plugins.md#installed-plugins-dl
 | `grants` | text | JSON list, one per permission key: `{"key","records","taxonomies","domains","drafts","private","internal","publish"}`, the flags as an administrator left them (never more than asked) and `http.fetch`'s domains as they listed them; a key with none stored holds its flags and domains as asked |
 | `next_version`, `next_hash`, `next_manifest` | text, nullable | A newer module uploaded for it, waiting to be applied |
 | `previous_version`, `previous_hash`, `previous_manifest` | text, nullable | The version the last update replaced |
-| `installed_at`, `updated_at` | integer | Timestamps |
+| `installed_at`, `updated_at` | integer | Timestamps; the same while the plugin was added and never enabled, as every later write sets a later `updated_at` |
 
 ## `content_types`
 

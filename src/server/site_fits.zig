@@ -203,7 +203,7 @@ pub fn look(init: std.process.Init, db_path: [:0]const u8, apps: []const u8) !Re
     };
 }
 
-const PluginRow = struct {
+pub const PluginRow = struct {
     name: []const u8,
     hash: []const u8,
     manifest: []const u8,
@@ -230,7 +230,7 @@ fn read_plugins(io: std.Io, db_path: [:0]const u8, found: *Found) !u32 {
 }
 
 /// A database from before plugins were installed has none; what it holds is never changed.
-fn plugin_rows(arena: std.mem.Allocator, db_path: [:0]const u8) ![]const PluginRow {
+pub fn plugin_rows(arena: std.mem.Allocator, db_path: [:0]const u8) ![]const PluginRow {
     var runtime = try db.Runtime.init(.{});
     defer runtime.deinit();
     var connection = try db.Db.open(&runtime, db_path, .{

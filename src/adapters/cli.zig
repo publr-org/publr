@@ -243,9 +243,12 @@ pub fn CLI(comptime SDK: type) type {
             }
 
             if (std.mem.eql(u8, args[0], "find")) {
-                const sandboxed = invocation.options.sandboxed_plugins;
+                const installed = if (invocation.options.sandboxed_plugins) |sandboxed|
+                    sandboxed.manifests()
+                else
+                    &.{};
 
-                return find_command(invocation.arena, sandboxed, args[1..], out);
+                return find_command(invocation.arena, installed, args[1..], out);
             }
 
             const index: u32 = 0;
@@ -341,11 +344,12 @@ pub fn CLI(comptime SDK: type) type {
             );
         }
 
-        /// `publr find <words>`: the commands and guide entries that fit a task best. Like
-        /// `--help`, it needs no sign-in: it names commands, never data.
-        fn find_command(
+        /// `publr find <words>`: the commands and guide entries that fit a task best, those of
+        /// the plugins `installed` included. Like `--help`, it needs no sign-in: it names
+        /// commands, never data.
+        pub fn find_command(
             arena: std.mem.Allocator,
-            sandboxed: ?*const sdk.sandboxed_plugins.SandboxedPlugins,
+            installed: []const sdk.sandboxed_plugins.Manifest,
             words: []const []const u8,
             out: *std.Io.Writer,
         ) Error!u8 {
@@ -358,7 +362,7 @@ pub fn CLI(comptime SDK: type) type {
             }
 
             const query = try std.mem.join(arena, " ", words);
-            const all = try find.documents(SDK, arena, sandboxed, find.guide);
+            const all = try find.documents(SDK, arena, installed, find.guide);
             const found = try find.rank(arena, all, query);
 
             try find.print(found, out);
@@ -369,6 +373,25 @@ pub fn CLI(comptime SDK: type) type {
             }
 
             return 0;
+        }
+
+        /// The words after `find` when that is the command, whoever it is asked as; null for
+        /// any other. It is answered without opening the site (`find_command`): opening may back
+        /// the site up and move it to this release.
+        pub fn asked_to_find(args: []const []const u8) ?[]const []const u8 {
+            std.debug.assert(args.len > 0);
+
+            const command = switch (command_words.front(args)) {
+                .command => |found| found,
+                else => return null,
+            };
+            const asked = args[command.at..];
+
+            if (asked.len == 0 or !std.mem.eql(u8, asked[0], "find")) {
+                return null;
+            }
+
+            return asked[1..];
         }
 
         /// The binary's own help, answered without the site: `--help`, `--commands`, a
@@ -427,7 +450,7 @@ pub fn CLI(comptime SDK: type) type {
         }
 
         /// A command where there is no database: the binary's own docs answer as they do on
-        /// a site (`--help`, `--commands`, `find`, a namespace's or a command's `--help`, its
+        /// a site (`--help`, `--commands`, a namespace's or a command's `--help`, its
         /// plugins' aside), and null for a write, which makes the site. Anything else makes no
         /// database and is refused: there is no site here to run it on.
         pub fn without_site(
@@ -459,10 +482,6 @@ pub fn CLI(comptime SDK: type) type {
             if (asked.len == 0) {
                 try print_help(out);
                 return 2;
-            }
-
-            if (std.mem.eql(u8, asked[0], "find")) {
-                return try find_command(arena, null, asked[1..], out);
             }
 
             const dotless = std.mem.indexOfScalar(u8, asked[0], '.') == null;
@@ -748,7 +767,7 @@ pub fn CLI(comptime SDK: type) type {
             }
 
             var problem: Problem = .{};
-            const input = runtime_cli.parse(ctx.arena, found, args, &problem) catch {
+            const input = runtime_cli.parse(ctx.arena, found, args, .command, &problem) catch {
                 return failf(invocation, "{s} {s}: {s}; run \"publr {s} {s} --help\"", .{
                     namespace, verb, problem.text(), namespace, verb,
                 });
@@ -933,6 +952,20 @@ pub const Problem = struct {
         }
 
         problem.set("unknown flag \"{s}\"; this command takes {s}", .{ flag, list.buffered() });
+    }
+
+    /// A value a field does not take, with what it takes (`label`): the same words for a
+    /// compiled-in operation and an installed plugin's.
+    pub fn invalid_value(
+        problem: *Problem,
+        value: []const u8,
+        field: []const u8,
+        label: []const u8,
+    ) void {
+        std.debug.assert(field.len > 0);
+        std.debug.assert(label.len > 0);
+
+        problem.set("invalid value \"{s}\" for --{s} (expected {s})", .{ value, field, label });
     }
 
     pub fn text(problem: *const Problem) []const u8 {
@@ -1234,11 +1267,7 @@ pub fn parse_in(
                         return error.Invalid;
                     }
 
-                    problem.set("invalid value \"{s}\" for --{s} (expected {s})", .{
-                        value,
-                        field_name,
-                        help.type_label(FieldType),
-                    });
+                    problem.invalid_value(value, field_name, help.type_label(FieldType));
                     return error.Invalid;
                 };
                 const list = comptime FieldType == []const []const u8;
@@ -1319,7 +1348,7 @@ fn taken_by(comptime In: type) []const Taken {
 
 /// Whether `--flag` names the field: as written, or with `-` for each `_`
 /// (`--user-has-role` for `user_has_role`).
-fn flag_names(flag: []const u8, field: []const u8) bool {
+pub fn flag_names(flag: []const u8, field: []const u8) bool {
     std.debug.assert(field.len > 0);
 
     if (flag.len != field.len) {
@@ -1967,6 +1996,20 @@ test "the binary's own help answers without the site; anything else needs it" {
     try std.testing.expectEqual(null, try Command.own_help(&.{ "heartbeat", "check" }, &output));
     // An installed plugin's command: only its site knows it.
     try std.testing.expectEqual(null, try Command.own_help(&.{ "shelf", "stock", "-h" }, &output));
+}
+
+test "find is known in any words in front, and no other command is it" {
+    const heartbeat = @import("../operations/heartbeat.zig");
+    const Command = CLI(sdk.SDK(.{
+        .operations = &heartbeat.operations,
+    }));
+    const asked = Command.asked_to_find(&.{ "--device", "d1", "find", "keep a key" }).?;
+
+    try std.testing.expectEqual(@as(usize, 1), asked.len);
+    try std.testing.expectEqualStrings("keep a key", asked[0]);
+    try std.testing.expectEqual(@as(usize, 0), Command.asked_to_find(&.{"find"}).?.len);
+    try std.testing.expect(Command.asked_to_find(&.{ "record", "find" }) == null);
+    try std.testing.expect(Command.asked_to_find(&.{"--as-admin"}) == null);
 }
 
 test "without a site: docs answer, a write makes one, anything else is refused" {

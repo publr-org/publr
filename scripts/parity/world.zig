@@ -145,9 +145,6 @@ fn fill_plugins(ctx: *Ctx, dir: []const u8) Error!void {
         .file = greeter,
     });
     _ = try SDK.dispatch(ctx, plugin_operations.Add, .{
-        .file = next,
-    });
-    _ = try SDK.dispatch(ctx, plugin_operations.Add, .{
         .file = try path_in(ctx, dir, "world-farewell.wasm"),
     });
     _ = try SDK.dispatch(ctx, plugin_operations.Add, .{
@@ -168,6 +165,11 @@ fn fill_plugins(ctx: *Ctx, dir: []const u8) Error!void {
     _ = try SDK.dispatch(ctx, plugin_operations.Enable, .{
         .names = &.{"greeter"},
     });
+    ctx.caller = .system;
+    _ = try SDK.dispatch(ctx, plugin_operations.Add, .{
+        .file = next,
+    });
+    ctx.caller = admin;
     _ = try SDK.dispatch(ctx, plugin_operations.Update, .{
         .name = "greeter",
     });

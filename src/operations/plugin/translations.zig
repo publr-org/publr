@@ -326,9 +326,36 @@ pub const Translations = struct {
         return .{
             .plugins = rows,
             .languages = shown,
+            .packs = try packs_of(ctx),
         };
     }
 };
+
+fn packs_of(ctx: *Ctx) Error![]const public.Pack {
+    std.debug.assert(ctx.now_ms >= 0);
+
+    var out: std.ArrayList(public.Pack) = .empty;
+
+    inline for (registry.native_translations) |Plugin| {
+        out.append(ctx.arena, .{
+            .name = Plugin.manifest.name,
+            .version = Plugin.manifest.version,
+            .mode = .native,
+            .enabled = true,
+        }) catch return error.OutOfMemory;
+    }
+
+    for (try store.sandboxed_plugins.translations(ctx.db, ctx.arena)) |row| {
+        out.append(ctx.arena, .{
+            .name = row.name,
+            .version = row.version,
+            .mode = .sandboxed,
+            .enabled = row.enabled,
+        }) catch return error.OutOfMemory;
+    }
+
+    return out.items;
+}
 
 fn locales_of(ctx: *Ctx, held: []const Held, plugin: []const u8) Error![]const []const u8 {
     std.debug.assert(plugin.len > 0);

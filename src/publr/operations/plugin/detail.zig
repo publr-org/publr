@@ -78,6 +78,8 @@ pub const Detail = struct {
     problem: []const u8 = "",
     /// Its module is not here, enabled or not (`Summary`).
     module_missing: bool = false,
+    /// Added and never enabled: nothing of it ran yet, so a newer module replaces it.
+    new: bool = false,
     /// What the plugin checks warned of, each `file:line: why`: never a stop.
     warnings: []const []const u8 = &.{},
     /// Why it can't be enabled: each remote it needs (`depends_on`) that does not fit what

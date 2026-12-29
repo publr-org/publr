@@ -649,7 +649,7 @@ fn installed_call(
 
     var problem: cli.Problem = .{};
 
-    sandboxed_cli.fill(arena, found, args, &problem, &object) catch |err| {
+    sandboxed_cli.fill(arena, found, args, .pairs, &problem, &object) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
     };
 

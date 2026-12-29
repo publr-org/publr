@@ -155,8 +155,9 @@ pub const Add = struct {
     pub const details =
         \\For the local operator only (`--as-admin`): `file` is any path this machine reads. A
         \\new plugin is added, disabled; a module for a plugin already there becomes its
-        \\next version, applied with `plugin update`; the installed module itself puts one
-        \\that is missing back (`restored`), and is a conflict when it is not. Refused when
+        \\next version, applied with `plugin update`, or takes its place as new when that one
+        \\was never enabled; the installed module itself puts one that is missing back
+        \\(`restored`), and is a conflict when it is not. Refused when
         \\the module does not load in the sandbox, when its name is core's or a built-in
         \\plugin's, or when its operations or roles reach outside its own namespace.
     ;

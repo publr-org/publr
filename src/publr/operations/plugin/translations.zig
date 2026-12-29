@@ -2,6 +2,7 @@
 //! (`plugin.translations`), and installing a language's for every plugin at once
 //! (`plugin.install_language`) from the marketplace's index for that language.
 const operation = @import("../../operation.zig");
+const Mode = @import("../../model/plugin.zig").Mode;
 
 /// A plugin (or `publr`, core's words) and the languages it has a translation plugin for.
 pub const Translated = struct {
@@ -10,6 +11,15 @@ pub const Translated = struct {
     label: []const u8,
     /// The locales its translation plugins are in, as they name them: `pl`, `pt-br`.
     locales: []const []const u8 = &.{},
+};
+
+/// A translation plugin on the site.
+pub const Pack = struct {
+    name: []const u8,
+    version: []const u8,
+    mode: Mode,
+    /// Always, for a built-in one.
+    enabled: bool,
 };
 
 /// A language the site has, an admin language or a content language, and how many of its
@@ -29,7 +39,8 @@ pub const Translations = struct {
         \\installed, each with the languages its translation plugins (`language_<plugin>_
         \\<locale>`) are in; translation plugins themselves are not listed as plugins. Then
         \\the site's languages (each admin language and each content language other than
-        \\English), each with the plugins it has no translation for. Reads only this site:
+        \\English), each with the plugins it has no translation for. Then the translation
+        \\plugins themselves (`packs`), which `plugin list` leaves out. Reads only this site:
         \\what the marketplace has is learned by installing (`plugin install_language`).
     ;
     pub const kind: operation.Kind = .read;
@@ -37,6 +48,7 @@ pub const Translations = struct {
     pub const Out = struct {
         plugins: []const Translated,
         languages: []const Language,
+        packs: []const Pack = &.{},
     };
     pub const example: In = .{};
     pub const example_out: Out = .{
@@ -49,11 +61,18 @@ pub const Translations = struct {
             .locale = "pl",
             .label = "Polski",
         }},
+        .packs = &.{.{
+            .name = "language_publr_pl",
+            .version = "0.1.0",
+            .mode = .sandboxed,
+            .enabled = true,
+        }},
     };
     pub const field_docs: operation.Docs(In) = .{};
     pub const output_docs: operation.Docs(Out) = .{
         .plugins = "Core's words (`publr`), then each plugin, with the locales it is in",
         .languages = "The site's languages, each with the plugins it has no translation for",
+        .packs = "The translation plugins: built-in ones, then installed ones by name",
     };
 };
 

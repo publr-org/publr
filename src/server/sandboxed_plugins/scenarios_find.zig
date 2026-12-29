@@ -23,7 +23,7 @@ test "an installed operation's Find: words reach find, and its Hint: a new field
 
     var ctx = scenario.ctx(admin);
     const arena = ctx.arena;
-    const all = try find.documents(registry.SDK, arena, ctx.sandboxed_plugins, "");
+    const all = try find.documents(registry.SDK, arena, ctx.sandboxed_plugins.?.manifests(), "");
     const found = try find.rank(arena, all, "a catchphrase");
 
     try std.testing.expect(found.len > 0);

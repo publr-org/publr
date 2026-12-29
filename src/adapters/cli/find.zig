@@ -66,7 +66,7 @@ pub const Match = struct {
 pub fn documents(
     comptime SDK: type,
     arena: std.mem.Allocator,
-    sandboxed: ?*const sdk.sandboxed_plugins.SandboxedPlugins,
+    installed: []const sdk.sandboxed_plugins.Manifest,
     text: []const u8,
 ) Error![]const Document {
     @setEvalBranchQuota(SDK.operations.len * 4096);
@@ -88,21 +88,19 @@ pub fn documents(
         }
     }
 
-    if (sandboxed) |installed| {
-        for (installed.manifests()) |manifest| {
-            for (manifest.operations) |operation| {
-                const dot = std.mem.lastIndexOfScalar(u8, operation.name, '.') orelse continue;
+    for (installed) |manifest| {
+        for (manifest.operations) |operation| {
+            const dot = std.mem.lastIndexOfScalar(u8, operation.name, '.') orelse continue;
 
-                try list.append(arena, .{
-                    .command = try std.fmt.allocPrint(arena, "{s} {s}", .{
-                        operation.name[0..dot],
-                        operation.name[dot + 1 ..],
-                    }),
-                    .summary = operation.description,
-                    .details = operation.details,
-                    .words = operation.find_words,
-                });
-            }
+            try list.append(arena, .{
+                .command = try std.fmt.allocPrint(arena, "{s} {s}", .{
+                    operation.name[0..dot],
+                    operation.name[dot + 1 ..],
+                }),
+                .summary = operation.description,
+                .details = operation.details,
+                .words = operation.find_words,
+            });
         }
     }
 

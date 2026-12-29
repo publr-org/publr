@@ -228,7 +228,7 @@ test "each pinned query answers its command first" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const all = try find.documents(registry.SDK, arena, null, find.guide);
+    const all = try find.documents(registry.SDK, arena, &.{}, find.guide);
     const index = try find.Index.init(arena, all);
 
     var missed: u32 = 0;
@@ -263,7 +263,7 @@ test "moving a site answers the guide's way to do it beside the preset that star
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const all = try find.documents(registry.SDK, arena, null, find.guide);
+    const all = try find.documents(registry.SDK, arena, &.{}, find.guide);
     var answered = false;
 
     for (try find.rank(arena, all, "move my site")) |match| {
@@ -278,7 +278,7 @@ test "the guide is read into entries, and a query reads none of its stop words" 
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const all = try find.documents(registry.SDK, arena, null, find.guide);
+    const all = try find.documents(registry.SDK, arena, &.{}, find.guide);
     var taxonomies = false;
 
     for (all) |document| {

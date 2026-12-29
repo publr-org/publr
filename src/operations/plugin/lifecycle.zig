@@ -643,9 +643,10 @@ fn fields_name(
 pub const Added = @import("../../publr/operations/plugin.zig").Added;
 
 /// Adds a checked module to the list: a new plugin, disabled; or, for a plugin there
-/// already, its next version, waiting to be applied. Nothing runs yet. The very module a
-/// plugin there names is refused, unless it was missing or did not load: then it is back,
-/// and loads again.
+/// already, its next version, waiting to be applied. Nothing runs yet. One never enabled
+/// has no version to keep: another module takes its place, as new. The very module a plugin
+/// there names is refused, unless it was missing or did not load: then it is back, and loads
+/// again.
 pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
     std.debug.assert(checked.staged.hash.len > 0);
 
@@ -657,9 +658,18 @@ pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
     };
 
     if (try store.sandboxed_plugins.get(ctx.db, ctx.arena, manifest.name)) |row| {
+        const same = std.mem.eql(u8, row.hash, checked.staged.hash);
+
+        if (state.never_enabled(&row) and (!same or checked.staged.fresh)) {
+            try store.sandboxed_plugins.delete(ctx.db, row.name);
+            try insert_new(ctx, checked);
+
+            return added;
+        }
+
         var decoded = try state.decode(ctx.arena, row);
 
-        if (std.mem.eql(u8, row.hash, checked.staged.hash)) {
+        if (same) {
             const stopped = row.enabled and (try sandboxed(ctx)).problem(row.name).len > 0;
 
             if (!checked.staged.fresh and !stopped) {
@@ -695,7 +705,19 @@ pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
         return error.Invalid;
     }
 
-    try state.save(ctx, .{
+    try insert_new(ctx, checked);
+
+    return added;
+}
+
+/// The row of a plugin new to the list: disabled, nothing granted or refused.
+fn insert_new(ctx: *Ctx, checked: Checked) Error!void {
+    std.debug.assert(checked.staged.hash.len > 0);
+    std.debug.assert(checked.manifest.name.len > 0);
+
+    const manifest = checked.manifest;
+
+    try state.insert(ctx, .{
         .row = .{
             .name = manifest.name,
             .version = manifest.version,
@@ -719,8 +741,6 @@ pub fn add(ctx: *Ctx, checked: Checked) Error!Added {
         .denied = &.{},
         .grants = &.{},
     });
-
-    return added;
 }
 
 /// Starts it: the plugins it depends on must be there, its content types are created, and
