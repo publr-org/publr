@@ -20,6 +20,8 @@ pub const Pack = struct {
     mode: Mode,
     /// Always, for a built-in one.
     enabled: bool,
+    /// Its module is not here, so it does not run.
+    module_missing: bool = false,
 };
 
 /// A language the site has, an admin language or a content language, and how many of its

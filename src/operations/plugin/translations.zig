@@ -9,6 +9,7 @@ const registry = @import("../../server/registry.zig");
 const catalog = @import("../ai/catalog.zig");
 const jobs = @import("../job.zig");
 const dimensions = @import("../dimensions.zig");
+const missing = @import("missing.zig");
 const translation_plugin = @import("../../sdk/plugin/translation_plugin.zig");
 const plugin_label = @import("../../model/plugin_label.zig");
 
@@ -351,6 +352,7 @@ fn packs_of(ctx: *Ctx) Error![]const public.Pack {
             .version = row.version,
             .mode = .sandboxed,
             .enabled = row.enabled,
+            .module_missing = try missing.is(ctx, row.hash),
         }) catch return error.OutOfMemory;
     }
 

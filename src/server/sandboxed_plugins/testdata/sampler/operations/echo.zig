@@ -37,6 +37,8 @@ pub const In = struct {
     points: []const Point = &.{},
     /// What it ends with
     last_words: []const u8 = "",
+    /// Any of a few
+    moods: []const Mood = &.{},
 };
 
 pub const Out = In;

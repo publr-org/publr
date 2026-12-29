@@ -1270,14 +1270,16 @@ pub fn parse_in(
                     problem.invalid_value(value, field_name, help.type_label(FieldType));
                     return error.Invalid;
                 };
-                const list = comptime FieldType == []const []const u8;
 
                 // A list flag given again adds to the list (`--tags a --tags b`, and a
                 // query's `tags=a&tags=b`), as a comma inside one value does.
-                @field(in, field_name) = if (list and seen[field_index])
-                    std.mem.concat(arena, []const u8, &.{ @field(in, field_name), parsed }) catch {
-                        return error.OutOfMemory;
-                    }
+                @field(in, field_name) = if (comptime !is_word_list(FieldType))
+                    parsed
+                else if (seen[field_index])
+                    std.mem.concat(arena, std.meta.Child(FieldType), &.{
+                        @field(in, field_name),
+                        parsed,
+                    }) catch return error.OutOfMemory
                 else
                     parsed;
                 seen[field_index] = true;
@@ -1364,6 +1366,19 @@ pub fn flag_names(flag: []const u8, field: []const u8) bool {
     }
 
     return true;
+}
+
+/// A list of texts or of a set's names, which one flag may give with commas between.
+fn is_word_list(comptime Value: type) bool {
+    comptime {
+        std.debug.assert(@typeInfo(Value) != .@"fn");
+
+        return switch (@typeInfo(Value)) {
+            .pointer => |pointer| pointer.size == .slice and pointer.child != u8 and
+                help.listable(pointer.child),
+            else => false,
+        };
+    }
 }
 
 fn flag_is_bool(comptime In: type, flag: []const u8) bool {
@@ -1633,6 +1648,29 @@ test "parse_in takes a record by its bare id, or as JSON" {
     const empty = parse_in(In, arena, &.{ "--variant", "" }, &problem, .{});
 
     try std.testing.expectError(error.Invalid, empty);
+}
+
+test "parse_in keeps every value of a list flag given again" {
+    const In = struct {
+        tags: []const []const u8 = &.{},
+        moods: []const enum { calm, loud } = &.{},
+        note: []const u8 = "",
+    };
+    var problem: Problem = .{};
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const args = [_][]const u8{
+        "--moods", "calm", "--tags", "a",  "--moods", "loud,calm",
+        "--tags",  "b",    "--note", "no", "--note",  "yes",
+    };
+
+    const in = try parse_in(In, arena_state.allocator(), &args, &problem, .{});
+
+    try std.testing.expectEqual(@as(usize, 2), in.tags.len);
+    try std.testing.expectEqual(@as(usize, 3), in.moods.len);
+    try std.testing.expectEqual(.calm, in.moods[0]);
+    try std.testing.expectEqual(.loud, in.moods[1]);
+    try std.testing.expectEqualStrings("yes", in.note);
 }
 
 test "parse_in fills fields from flags and applies defaults" {

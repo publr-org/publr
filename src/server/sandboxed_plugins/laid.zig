@@ -53,6 +53,12 @@ pub const Laid = struct {
     }
 };
 
+/// Where in a value JSON could not be laid out, and why: `points[0].across`.
+pub const Misfit = struct {
+    path: []const u8 = "",
+    why: []const u8,
+};
+
 pub const Layout = struct {
     /// The block, its addresses and its side table grow here.
     gpa: std.mem.Allocator,
@@ -60,6 +66,8 @@ pub const Layout = struct {
     scratch: std.mem.Allocator,
     described: *const Described,
     laid: *Laid,
+    /// Set when JSON does not fit the description; its path is in `scratch`.
+    misfit: ?Misfit = null,
 
     /// The root's room: an empty value still takes a byte, the plugin makes room for it like
     /// any other.
@@ -278,3 +286,4 @@ pub const Layout = struct {
 };
 
 pub const from_json = laid_json.from_json;
+pub const parse = laid_json.parse;

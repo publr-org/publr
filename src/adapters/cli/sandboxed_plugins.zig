@@ -95,8 +95,8 @@ pub fn fill(
 
         const before = object.getPtr(field.name);
 
-        // A list of text given again adds to the list, as a comma inside one value does.
-        if (before != null and before.?.* == .array and is_text_list(field)) {
+        // A list given again adds to the list, as a comma inside one value does.
+        if (before != null and before.?.* == .array and is_word_list(field)) {
             try before.?.array.appendSlice(value.array.items);
         } else {
             try object.put(arena, field.name, value);
@@ -135,11 +135,12 @@ fn is_bool(field: Field) bool {
     return field.shape == .boolean and !std.mem.endsWith(u8, field.label, "|null");
 }
 
-/// A list of any text: not one of a set's names or of records, nor one that may be null.
-fn is_text_list(field: Field) bool {
+/// A list of texts or of a set's names: not one of records, nor one that may be null.
+fn is_word_list(field: Field) bool {
     std.debug.assert(field.name.len > 0);
 
-    return field.shape == .strings and std.mem.eql(u8, field.label, "list of text");
+    return field.shape == .strings and std.mem.startsWith(u8, field.label, "list of ") and
+        !std.mem.endsWith(u8, field.label, "|null");
 }
 
 fn value_of(arena: std.mem.Allocator, field: Field, text: []const u8) !std.json.Value {
@@ -190,7 +191,10 @@ fn value_of(arena: std.mem.Allocator, field: Field, text: []const u8) !std.json.
                 .array = list,
             };
         },
-        .json => try json_module.parse(std.json.Value, arena, text, .{}),
+        // Numbers go on as they were written: a decimal inside is read from its exact text.
+        .json => try json_module.parse(std.json.Value, arena, text, .{
+            .parse_numbers = false,
+        }),
     };
 }
 
@@ -629,7 +633,7 @@ fn expect_cases(from: From, cases: []const Case) !void {
     }
 }
 
-test "a list of text given again keeps every value; a list of a set's names, the last" {
+test "a list given again keeps every value" {
     try expect_cases(.command, &.{
         .{
             .args = &.{ "--user_has_role", "a", "--user_has_role", "b" },
@@ -653,7 +657,11 @@ test "a list of text given again keeps every value; a list of a set's names, the
         },
         .{
             .args = &.{ "--moods", "calm", "--moods", "loud" },
-            .json = "{\"moods\":[\"loud\"]}",
+            .json = "{\"moods\":[\"calm\",\"loud\"]}",
+        },
+        .{
+            .args = &.{ "--moods", "calm", "--moods", "sad" },
+            .json = null,
         },
     });
 }

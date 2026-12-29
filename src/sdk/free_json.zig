@@ -121,10 +121,13 @@ pub fn put_tree(builder: *Builder, tree: std.json.Value) Error!void {
         .bool => |held| try builder.boolean(held),
         .integer => |held| try builder.int(held),
         .float => |held| try builder.float(held),
-        // A whole number too large for 64 bits keeps its size, not its last digits.
-        .number_string => |held| try builder.float(std.fmt.parseFloat(f64, held) catch {
-            return error.Invalid;
-        }),
+        .number_string => |held| switch (std.json.Value.parseFromNumberSlice(held)) {
+            .integer => |whole| try builder.int(whole),
+            // A whole number too large for 64 bits keeps its size, not its last digits.
+            else => try builder.float(std.fmt.parseFloat(f64, held) catch {
+                return error.Invalid;
+            }),
+        },
         .string => |held| try builder.text(held),
         .array => |held| {
             try builder.begin_list();

@@ -115,6 +115,7 @@ pub const steps = [_][]const []const u8{
     &.{ "--as", admin, "sampler", "echo", "--tags", "[\"a,b\",\"c\"]", "--tags", "d,e" },
     &.{ "--as", admin, "sampler", "echo", "--tags", "", "--tags", "a" },
     &.{ "--as", admin, "sampler", "echo", "--tags", "" },
+    &.{ "--as", admin, "sampler", "echo", "--moods", "calm", "--moods", "loud,calm" },
     // A yes-or-no flag alone says yes, last or before another; any other needs its value.
     &.{ "--as", admin, "sampler", "echo", "--flag" },
     &.{ "--as", admin, "sampler", "echo", "--flag", "--text", "words" },

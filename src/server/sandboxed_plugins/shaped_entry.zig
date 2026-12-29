@@ -143,7 +143,21 @@ pub fn lay(
     std.debug.assert(parts.in.bytes().len > 0);
     std.debug.assert(laid.block.items.len == 0);
 
-    try build(&layout, head, parts);
+    build(&layout, head, parts) catch |err| {
+        // What an operation was sent is its caller's to put right: said where it is wrong.
+        // A hook's or a job's input is not the caller's.
+        const sent = entry < invocation.loaded.manifest.operations.len and parts.in == .json;
+        const misfit = layout.misfit orelse return err;
+
+        if (err != error.Invalid or !sent or misfit.path.len == 0) {
+            return err;
+        }
+
+        return invocation.ctx.refuse(&.{.{
+            .field = misfit.path,
+            .message = misfit.why,
+        }});
+    };
 }
 
 /// The envelope built in the plugin's layout: each field it describes, in its order, from
@@ -199,11 +213,7 @@ fn place(
     switch (passed) {
         .json => |text| {
             // JSON at the edge: an input that came as JSON text: an outside caller's, a job's.
-            const tree = std.json.parseFromSliceLeaky(std.json.Value, scratch, text, .{}) catch {
-                return error.Invalid;
-            };
-
-            try layout.write(node, tree, at);
+            try layout.write(node, try laid_module.parse(scratch, text), at);
         },
         .laid => |piece| {
             const held = try held_module.open(scratch, piece);

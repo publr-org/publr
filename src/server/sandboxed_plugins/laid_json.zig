@@ -30,7 +30,74 @@ pub fn left_out(layout: *Layout, field: described_module.Field, at: u32) Error!v
     return write(layout, field.node, default, at);
 }
 
+/// JSON text as a tree for `write`, its numbers kept as they were written: a decimal is
+/// read from its exact text, every other number by `write` as JSON reads it.
+pub fn parse(scratch: std.mem.Allocator, json: []const u8) Error!Value {
+    std.debug.assert(json.len > 0);
+
+    // JSON at the edge: what came as JSON text: an outside caller's input, a queued job's.
+    return std.json.parseFromSliceLeaky(Value, scratch, json, .{
+        .parse_numbers = false,
+    }) catch error.Invalid;
+}
+
 pub fn write(layout: *Layout, node: u32, given: ?Value, at: u32) Error!void {
+    std.debug.assert(node < layout.described.nodes.len);
+
+    return write_kind(layout, node, given, at) catch |err| {
+        if (err == error.Invalid and layout.misfit == null) {
+            layout.misfit = .{
+                .why = why_not(layout.described.nodes[node], given),
+            };
+        }
+
+        return err;
+    };
+}
+
+/// Why `given` does not fit, for a person to put it right.
+fn why_not(said: described_module.Node, given: ?Value) []const u8 {
+    const value = given orelse return "Missing";
+
+    std.debug.assert(said.kind != .optional);
+
+    return switch (said.kind) {
+        .int, .float => switch (value) {
+            .integer, .float, .number_string, .string => "Not a number it takes",
+            else => "Not the kind of value it takes",
+        },
+        .enumeration, .choice => switch (value) {
+            .string, .object => "Not one of the values it takes",
+            else => "Not the kind of value it takes",
+        },
+        else => "Not the kind of value it takes",
+    };
+}
+
+/// `step` (`.across`, `[0]`) put before the place a misfit was found, as it is passed on.
+fn inside(
+    layout: *Layout,
+    err: Error,
+    comptime format: []const u8,
+    step: anytype,
+) Error {
+    if (err != error.Invalid) {
+        return err;
+    }
+
+    const found = if (layout.misfit) |*misfit| misfit else return err;
+    const dot = if (found.path.len == 0 or found.path[0] == '[') "" else ".";
+
+    found.path = std.fmt.allocPrint(layout.scratch, format ++ "{s}{s}", .{
+        step,
+        dot,
+        found.path,
+    }) catch return error.OutOfMemory;
+
+    return err;
+}
+
+fn write_kind(layout: *Layout, node: u32, given: ?Value, at: u32) Error!void {
     const said = layout.described.nodes[node];
 
     std.debug.assert(node < layout.described.nodes.len);
@@ -51,14 +118,14 @@ pub fn write(layout: *Layout, node: u32, given: ?Value, at: u32) Error!void {
         .int => try layout.int(node, at, if (said.decimal)
             try units_of(value, said.places)
         else
-            try integer_of(value)),
-        .float => layout.float(node, at, try float_of(value)),
+            try integer_of(read_number(value))),
+        .float => layout.float(node, at, try float_of(read_number(value))),
         .bool => layout.boolean(at, if (value == .bool) value.bool else return error.Invalid),
         .text => try layout.text(at, if (value == .string) value.string else {
             return error.Invalid;
         }),
         .free => try layout.free(at, (try free_json.from_tree(layout.scratch, value)).bytes),
-        .enumeration => switch (value) {
+        .enumeration => switch (read_number(value)) {
             .string => |name| try layout.tag(node, at, name),
             .integer => |whole| try layout.tag_numbered(node, at, whole),
             else => return error.Invalid,
@@ -93,14 +160,16 @@ fn write_choice(layout: *Layout, node: u32, value: Value) Error!void {
     const index = described.field_named(node, name, 0) orelse return error.Invalid;
     const alternative = described.alternatives_of(node)[index];
     const where = try layout.chosen(node, index);
-    const inside = described.nodes[alternative.node];
+    const held = described.nodes[alternative.node];
 
     // An alternative that holds nothing is an object of no fields: nothing to write.
-    if (inside.kind == .object and inside.count == 0 and !inside.tuple) {
+    if (held.kind == .object and held.count == 0 and !held.tuple) {
         return;
     }
 
-    return write(layout, alternative.node, payload, where);
+    return write(layout, alternative.node, payload, where) catch |err| {
+        return inside(layout, err, "{s}", name);
+    };
 }
 
 fn write_list(layout: *Layout, node: u32, at: u32, value: Value) Error!void {
@@ -120,7 +189,9 @@ fn write_list(layout: *Layout, node: u32, at: u32, value: Value) Error!void {
             const item_at = where + said.size * @as(u32, @intCast(index));
 
             try layout.text(item_at + pair[0].offset, key);
-            try write(layout, pair[1].node, item, item_at + pair[1].offset);
+            write(layout, pair[1].node, item, item_at + pair[1].offset) catch |err| {
+                return inside(layout, err, "{s}", key);
+            };
         }
 
         return;
@@ -134,7 +205,9 @@ fn write_list(layout: *Layout, node: u32, at: u32, value: Value) Error!void {
     const where = try layout.items(node, at, given.len);
 
     for (given, 0..) |item, index| {
-        try write(layout, said.child, item, where + said.size * @as(u32, @intCast(index)));
+        write(layout, said.child, item, where + said.size * @as(u32, @intCast(index))) catch |err| {
+            return inside(layout, err, "[{d}]", index);
+        };
     }
 }
 
@@ -149,8 +222,10 @@ fn write_object(layout: *Layout, node: u32, at: u32, value: Value) Error!void {
             return error.Invalid;
         }
 
-        for (fields, value.array.items) |field, item| {
-            try write(layout, field.node, item, at + field.offset);
+        for (fields, value.array.items, 0..) |field, item, index| {
+            write(layout, field.node, item, at + field.offset) catch |err| {
+                return inside(layout, err, "[{d}]", index);
+            };
         }
 
         return;
@@ -173,11 +248,25 @@ fn write_object(layout: *Layout, node: u32, at: u32, value: Value) Error!void {
 
     for (fields) |field| {
         if (value.object.get(field.name)) |given| {
-            try write(layout, field.node, given, at + field.offset);
+            write(layout, field.node, given, at + field.offset) catch |err| {
+                return inside(layout, err, "{s}", field.name);
+            };
         } else {
-            try left_out(layout, field, at + field.offset);
+            left_out(layout, field, at + field.offset) catch |err| {
+                return inside(layout, err, "{s}", field.name);
+            };
         }
     }
+}
+
+/// A number kept as it was written (`parse`), as JSON reads it; anything else as it is.
+fn read_number(value: Value) Value {
+    std.debug.assert(value != .number_string or value.number_string.len > 0);
+
+    return if (value == .number_string)
+        Value.parseFromNumberSlice(value.number_string)
+    else
+        value;
 }
 
 fn integer_of(value: Value) Error!i64 {
@@ -238,10 +327,7 @@ pub fn from_json(
 ) Error!Laid {
     std.debug.assert(json.len > 0);
 
-    // JSON at the edge: an input that came as JSON text: an outside caller's, a queued job's.
-    const value = std.json.parseFromSliceLeaky(Value, scratch, json, .{}) catch {
-        return error.Invalid;
-    };
+    const value = try parse(scratch, json);
     var laid: Laid = .{};
     errdefer laid.deinit(gpa);
 
@@ -313,6 +399,100 @@ test "JSON lays out as a description says; what it leaves out takes the field's 
     try std.testing.expectError(error.Invalid, from_json(arena, arena, &described, unknown));
     try std.testing.expectError(error.Invalid, from_json(arena, arena, &described, "{}"));
     try std.testing.expectError(error.Invalid, from_json(arena, arena, &described, "[1]"));
+}
+
+test "a value that does not fit is named by its place, with why" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const Point = struct {
+        across: i64,
+        kind: enum { near, far } = .near,
+    };
+    const Shape = struct {
+        points: []const Point = &.{},
+        times: u8 = 1,
+    };
+    const described = try described_module.parse(arena, comptime shape_wire.describe(Shape));
+    const cases = [_][3][]const u8{
+        .{ "{\"points\":[{\"across\":\"x\"}]}", "points[0].across", "Not a number it takes" },
+        .{ "{\"points\":[{\"across\":1},{}]}", "points[1].across", "Missing" },
+        .{
+            "{\"points\":[{\"across\":1,\"kind\":\"off\"}]}",
+            "points[0].kind",
+            "Not one of the values it takes",
+        },
+        .{ "{\"points\":{}}", "points", "Not the kind of value it takes" },
+        .{ "{\"times\":256}", "times", "Not a number it takes" },
+        .{ "[1]", "", "Not the kind of value it takes" },
+    };
+
+    for (cases) |case| {
+        var laid: Laid = .{};
+        var layout: Layout = .{
+            .gpa = arena,
+            .scratch = arena,
+            .described = &described,
+            .laid = &laid,
+        };
+
+        try layout.begin();
+
+        const written = write(&layout, Described.root, try parse(arena, case[0]), 0);
+
+        try std.testing.expectError(error.Invalid, written);
+        try std.testing.expectEqualStrings(case[1], layout.misfit.?.path);
+        try std.testing.expectEqualStrings(case[2], layout.misfit.?.why);
+    }
+}
+
+test "a decimal sent as a JSON number is read from its exact text" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const given_module = @import("given.zig");
+    const Shape = struct {
+        pace: @import("../../publr/plugin/decimal.zig").Decimal(1),
+        ratio: f64,
+        whole: i64,
+        facts: @import("../../publr/operation/json.zig").Laid,
+    };
+    const described = try described_module.parse(arena, comptime shape_wire.describe(Shape));
+    const rest = ",\"ratio\":0.5,\"whole\":3,\"facts\":{\"a\":[1,2.5]}}";
+    const cases = [_][2][]const u8{
+        .{ "0.5", "\"0.5\"" },
+        .{ "-2", "\"-2.0\"" },
+        .{ "900719925474099.3", "\"900719925474099.3\"" },
+    };
+
+    for (cases) |case| {
+        const sent = try std.mem.concat(arena, u8, &.{ "{\"pace\":", case[0], rest });
+        const want = try std.mem.concat(arena, u8, &.{ "{\"pace\":", case[1], rest });
+        var laid = try from_json(arena, arena, &described, sent);
+
+        laid.place(64);
+
+        var given: given_module.Given = .{
+            .described = &described,
+            .memory = .{
+                .block = .{
+                    .base = 64,
+                    .bytes = laid.block.items,
+                },
+            },
+            .arena = arena,
+        };
+        const window = try given.window(Described.root, 64);
+
+        try std.testing.expectEqualStrings(
+            want,
+            try given.json_of(Described.root, window, .null),
+        );
+    }
+
+    const places = "{\"pace\":0.55" ++ rest;
+
+    try std.testing.expectError(error.Invalid, from_json(arena, arena, &described, places));
 }
 
 test "every form a description says lays out from JSON and is written back the same" {

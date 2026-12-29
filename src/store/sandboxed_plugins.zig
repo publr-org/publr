@@ -347,6 +347,8 @@ pub const Translation = struct {
     translates: []const u8,
     locale: []const u8,
     enabled: bool,
+    /// Its module's, by which its file is named.
+    hash: []const u8,
 };
 
 /// Every installed translation plugin, by name.
@@ -356,7 +358,7 @@ pub fn translations(connection: *db.Db, arena: std.mem.Allocator) Error![]Transl
 
     var select = try connection.prepare("SELECT name, version, " ++
         "json_extract(manifest, '$.translates'), " ++
-        "COALESCE(json_extract(manifest, '$.locale'), ''), enabled FROM sandboxed_plugins " ++
+        "COALESCE(json_extract(manifest, '$.locale'), ''), enabled, hash FROM sandboxed_plugins " ++
         "WHERE COALESCE(json_extract(manifest, '$.translates'), '') <> '' " ++
         "ORDER BY name LIMIT ?1");
     defer select.finalize();

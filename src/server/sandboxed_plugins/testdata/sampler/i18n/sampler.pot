@@ -379,6 +379,14 @@ msgid "Last words"
 msgstr ""
 
 #: operations/echo.zig
+msgid "Any of a few"
+msgstr ""
+
+#: operations/echo.zig
+msgid "Moods"
+msgstr ""
+
+#: operations/echo.zig
 msgid "How far across"
 msgstr ""
 
