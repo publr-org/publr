@@ -225,7 +225,10 @@ test "a field sealed on its own, found only by its exact value" {
 
     const print = try stored(&system, made.id, "pesel" ++ sealed_value.lookup_suffix);
 
-    try std.testing.expect(std.mem.indexOf(u8, print, "9001") == null);
+    // Hex and nothing else, so any few digits of the value turn up in it by chance.
+    try std.testing.expectEqual(@as(usize, 2 * sealed_value.fingerprint_bytes), print.len);
+    try std.testing.expect(std.mem.indexOfNone(u8, print, "0123456789abcdef") == null);
+    try std.testing.expect(std.mem.indexOf(u8, print, "90010112345") == null);
 
     // The whole value finds it; part of it finds nothing.
     const whole = try SDK.dispatch(&system, record.List, .{
