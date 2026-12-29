@@ -10,6 +10,7 @@ const registry = @import("../../../server/registry.zig");
 const http = @import("../../../lib/http.zig");
 const encode = @import("../../../lib/image/encode.zig");
 const samples = @import("../../../lib/image/samples.zig");
+const sealed_file = @import("../../../model/sealed_file.zig");
 const sealed_bodies = @import("../../../server/sealed_bodies.zig");
 const files_module = @import("../../../lib/files.zig");
 const plugin_types = @import("../../../sdk/plugin/types.zig");
@@ -38,6 +39,17 @@ const scans: model.content_type.Def = .{
     .roles = &.{"nurse"},
     .vault = .{
         .name = "system",
+    },
+    .fields = &.{title},
+};
+/// Sealed on its sender's device: nobody here opens it.
+const notes: model.content_type.Def = .{
+    .handle = "note",
+    .name = "Note",
+    .kind = .media,
+    .vault = .{
+        .name = "clinic.notes",
+        .encrypted = .end_to_end,
     },
     .fields = &.{title},
 };
@@ -127,6 +139,9 @@ const Ward = struct {
         }, .{
             .owner = "clinic",
             .def = scans,
+        }, .{
+            .owner = "clinic",
+            .def = notes,
         } });
 
         _ = try SDK.dispatch(system, roles.Create, .{
@@ -217,6 +232,21 @@ const Ward = struct {
         );
 
         return ward.flow.inner.call(head, "");
+    }
+
+    /// Publr itself, its answers in the test's own memory: a file of 8 MiB is more than the
+    /// harness gives a call.
+    fn system_ctx(ward: *Ward) sdk.Ctx {
+        std.debug.assert(ward.letter.id.len > 0);
+
+        var system = ward.harness.ctx(.system);
+
+        system.arena = ward.arena.allocator();
+        system.files = .{
+            .disk = &ward.disk,
+        };
+
+        return system;
     }
 
     /// Whether a copy of the file is kept beside it.
@@ -427,4 +457,114 @@ test "a kept file's address in the admin answers as one of no file, its type uns
         try std.testing.expectEqualStrings(none.location, kept.location);
         try std.testing.expect(!has(kept.body, "kept.png"));
     }
+}
+
+fn expect_refused(system: *sdk.Ctx, key: []const u8, status: u16) !void {
+    std.debug.assert(key.len > 0);
+    std.debug.assert(status >= 400);
+
+    system.failure = null;
+
+    try std.testing.expectError(error.Failed, SDK.dispatch(system, media.Read, .{
+        .key = key,
+    }));
+    try std.testing.expectEqual(status, system.failure.?.status);
+
+    system.failure = null;
+}
+
+test "media.read: a sealed file of 8 MiB answers, a larger one says where to fetch it" {
+    var ward: Ward = undefined;
+    try ward.init();
+    defer ward.deinit();
+
+    var system = ward.system_ctx();
+    const most = media.read.read_bytes_max;
+    const bytes = try system.arena.alloc(u8, 2 * most);
+
+    @memset(bytes, 'a');
+    @memcpy(bytes[0..5], "%PDF-");
+
+    // 1,000 more still fits what is read of a sealed file; twice as large does not.
+    for ([_]usize{ most + 1, most + 500, most + 1000, 2 * most }) |size| {
+        const item = try Ward.upload(&system, "upload0006", "scan", "large.pdf", bytes[0..size]);
+
+        try expect_refused(&system, item.key, 413);
+    }
+
+    const whole = try Ward.upload(&system, "upload0006", "scan", "large.pdf", bytes[0..most]);
+    const read = try SDK.dispatch(&system, media.Read, .{
+        .key = whole.key,
+    });
+
+    try std.testing.expectEqual(@as(u64, most), read.size);
+}
+
+test "media.read: a file sealed on a device answers as it is kept, up to 8 MiB" {
+    var ward: Ward = undefined;
+    try ward.init();
+    defer ward.deinit();
+
+    var system = ward.system_ctx();
+    const files = system.files.?;
+    const most = media.read.read_bytes_max;
+    const bytes = try system.arena.alloc(u8, most);
+
+    @memset(bytes, 'a');
+
+    // As many bytes as sealed are the most one answer carries.
+    const fits = most - (sealed_file.sealed_size(most, 0) - most);
+
+    for ([_]u64{ fits, fits + 1 }) |size| {
+        const plain = bytes[0..@intCast(size)];
+        const sealed = try sealed_file.seal(system.arena, system.io, @splat(5), "", plain);
+        const item = try media.upload.keep_sealed(&system, files, notes, sealed);
+
+        if (size > fits) {
+            try expect_refused(&system, item.key, 413);
+            continue;
+        }
+
+        const read = try SDK.dispatch(&system, media.Read, .{
+            .key = item.key,
+        });
+
+        try std.testing.expectEqual(@as(u64, most), read.size);
+        try std.testing.expectEqualStrings("application/octet-stream", read.mime_type);
+    }
+}
+
+test "a sealed file emptied, cut or changed on disk is refused, never a crash" {
+    var ward: Ward = undefined;
+    try ward.init();
+    defer ward.deinit();
+
+    try ward.change_person("nurse");
+
+    var system = ward.system_ctx();
+    const files = system.files.?;
+    const key = ward.scan.key;
+    const sealed = try files.read(system.arena, .files, key, 1 << 20);
+
+    for (0..sealed.len) |cut| {
+        try files.write(.files, key, sealed[0..cut]);
+        try expect_refused(&system, key, 503);
+
+        const served = try ward.served(ward.scan, "", "");
+
+        // Cut past its head it starts to open, then stops: never as a whole file.
+        try std.testing.expect(served.status != .ok);
+        try std.testing.expect(!has(served.body, ward.scanned[0..8]));
+    }
+
+    sealed[sealed.len - 1] ^= 1;
+    try files.write(.files, key, sealed);
+    try expect_refused(&system, key, 503);
+
+    sealed[sealed.len - 1] ^= 1;
+    try files.write(.files, key, sealed);
+
+    const again = try ward.served(ward.scan, "", "");
+
+    try std.testing.expectEqualSlices(u8, ward.scanned, again.body);
 }

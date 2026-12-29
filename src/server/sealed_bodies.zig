@@ -201,11 +201,25 @@ pub fn opening_of(
     }
 
     const head = sealed_file.head_from(&first, total) orelse return error.Sealed;
+    const file_key = try sealed_file.file_key_of(vault_key, &first);
+
+    // No piece of an empty file is ever sent, so its tag is checked here: a file cut right
+    // after its head is not one.
+    if (head.size == 0) {
+        var tag: [sealed_file.tag_bytes]u8 = undefined;
+        const tag_read = try file_of(handle).readPositionalAll(io, &tag, head.body_at);
+
+        if (tag_read != tag.len) {
+            return error.Sealed;
+        }
+
+        try sealed_file.open_piece(&.{}, &tag, file_key, 1, true);
+    }
 
     return .{
         .handle = handle,
         .head = head,
-        .file_key = try sealed_file.file_key_of(vault_key, &first),
+        .file_key = file_key,
     };
 }
 

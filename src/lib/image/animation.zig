@@ -68,9 +68,13 @@ pub fn resized(
     std.debug.assert(image.webp_written);
 
     const facts = try facts_of(kind, source);
-    const pixels_read = @as(u64, facts.size.width) * facts.size.height * facts.frames;
+    const canvas = @as(u64, facts.size.width) * facts.size.height;
 
-    if (facts.frames > frames_max or pixels_read > pixels_read_max) {
+    if (canvas > image.pixels_max) {
+        return null;
+    }
+
+    if (facts.frames > frames_max or canvas * facts.frames > pixels_read_max) {
         return null;
     }
 

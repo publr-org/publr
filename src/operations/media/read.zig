@@ -108,7 +108,7 @@ fn sealed(ctx: *Ctx, files: files_module.Files, row: store.media.Row) Error!Byte
     // Handed out as it is kept, it is the answer itself.
     const limit = if (on_device) read_bytes_max else sealed_bytes_max;
     const kept = files.read(ctx.arena, .files, row.storage_key, limit) catch |err| {
-        return library.fail(err);
+        return if (err == error.TooLarge) ctx.fail(sealed_too_large) else library.fail(err);
     };
 
     if (on_device) {
@@ -122,6 +122,11 @@ fn sealed(ctx: *Ctx, files: files_module.Files, row: store.media.Row) Error!Byte
         return if (err == error.OutOfMemory) error.OutOfMemory else ctx.fail(unopened);
     };
 
+    // What it is sealed with is a little shorter than `sealed_bytes_max` leaves room for.
+    if (plain.len > read_bytes_max) {
+        return ctx.fail(sealed_too_large);
+    }
+
     return .{
         .bytes = plain,
         .mime_type = row.mime_type,
@@ -131,7 +136,14 @@ fn sealed(ctx: *Ctx, files: files_module.Files, row: store.media.Row) Error!Byte
 const unopened: sdk.operation.Failure = .{
     .name = "Sealed",
     .status = 503,
-    .message = "The file does not open: its vault's key is not here",
+    .message = "The file does not open: its vault's key is not here, or the file was changed",
+};
+
+const sealed_too_large: sdk.operation.Failure = .{
+    .name = "TooLarge",
+    .status = 413,
+    .message = "Larger than one answer carries (8 MiB), and a sealed file is never resized: " ++
+        "fetch it whole from `/media/<key>`",
 };
 
 const too_large: sdk.operation.Failure = .{

@@ -279,6 +279,22 @@ test "copy_of: past the limits, told from the header, the file as it is" {
     }
 }
 
+test "copy_of: a moving picture over the pixels one may hold is kept as it is, however few move" {
+    const allocator = std.testing.allocator;
+    // Two pictures on 7000 x 7000: under what an animation may read in all, over one canvas.
+    const third = std.mem.lastIndexOf(u8, samples.moving_gif, "\x21\xf9").?;
+    const source = try std.mem.concat(allocator, u8, &.{ samples.moving_gif[0..third], ";" });
+    defer allocator.free(source);
+
+    std.mem.writeInt(u16, source[6..8], 7000, .little);
+    std.mem.writeInt(u16, source[8..10], 7000, .little);
+
+    try std.testing.expect(try image.copy_of(allocator, source, .{
+        .width = 4,
+        .format = .webp,
+    }) == null);
+}
+
 test "copy_of: a file cut off anywhere is made, kept or refused, never a crash" {
     const allocator = std.testing.allocator;
 
