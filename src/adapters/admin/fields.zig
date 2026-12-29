@@ -1944,18 +1944,18 @@ fn card_file_of(context: *const Context, instance: anytype) Error!void {
     const size = try size_of(context.arena, row.size);
     const end_to_end = media_serve.sealed_on_device(ctx, row) catch false;
 
-    if (instance.card_type.len == 0) {
-        const def = media_library.type_of_record(ctx, row.record) catch null;
-
-        instance.card_type = if (def) |known| try context.session.declared(known.name) else "";
-    }
-
-    // A file of a type kept to other roles is neither named nor opened from here.
+    // A file of a type kept to others is neither named, its type neither, nor opened from here.
     // Dropped error: when it cannot be told, the file is treated as kept to others.
     const opens = media_serve.open_to(ctx, row, "", end_to_end) catch false;
 
     if (!opens) {
         return;
+    }
+
+    if (instance.card_type.len == 0) {
+        const def = media_library.type_of_record(ctx, row.record) catch null;
+
+        instance.card_type = if (def) |known| try context.session.declared(known.name) else "";
     }
 
     if (end_to_end) {

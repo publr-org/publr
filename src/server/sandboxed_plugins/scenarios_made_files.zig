@@ -6,6 +6,7 @@ const sdk = @import("../../sdk.zig");
 const registry = @import("../registry.zig");
 const scenarios = @import("scenarios.zig");
 const scenarios_remotes = @import("scenarios_remotes.zig");
+const sealed_bodies = @import("../sealed_bodies.zig");
 const files_module = @import("../../lib/files.zig");
 const admin_adapter = @import("../../adapters/admin.zig");
 const media_read = @import("../../operations/media/read.zig");
@@ -191,15 +192,22 @@ test "a sealed file a plugin made opens whole: by the link it signed, and for st
         .inner = undefined,
     };
 
+    const buffer = try std.testing.allocator.alloc(u8, sealed_bodies.bytes);
+    defer std.testing.allocator.free(buffer);
+    const pool = try std.testing.allocator.create(sealed_bodies.Pool);
+    defer std.testing.allocator.destroy(pool);
+    pool.init(std.testing.io, buffer);
+
+    // A response holds less than the file: it goes out in pieces.
     flow.inner.init(.{
+        .sealed_bodies = pool,
         .connection = &scenario.harness.fixture.connection,
         .auth = &scenario.harness.auth,
         .io = std.testing.io,
         .files = files,
         .sandboxed_plugins = scenario.host.sandboxed_plugins(),
     }, arena);
-    // Room for the whole file, as `serve` has.
-    flow.inner.app.engine.options.response_bytes_max = 2 << 20;
+    flow.inner.app.engine.options.response_bytes_max = 64 << 10;
 
     const linked = try flow.call("GET", issued.link, "");
 

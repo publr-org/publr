@@ -5,6 +5,9 @@ const std = @import("std");
 const public = @import("../../publr/operations/health/large_images.zig");
 const sdk = @import("../../sdk.zig");
 const store = @import("../../store.zig");
+const library = @import("../media/library.zig");
+const content_types = @import("../content_type.zig");
+const media = @import("../../model.zig").media;
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -38,9 +41,35 @@ fn after_of(text: []const u8) Error!?store.media.large.After {
     };
 }
 
+/// The media types whose files the caller reaches, by handle, as a JSON array; empty for an
+/// administrator, who reaches every one.
+fn reached_types(ctx: *Ctx, granted: *const Grant) Error![]const u8 {
+    std.debug.assert(granted.allows());
+    std.debug.assert(media.type_handle.len > 0);
+
+    if (granted.roles == null) {
+        return "";
+    }
+
+    var reached: std.ArrayList([]const u8) = .empty;
+
+    try reached.append(ctx.arena, media.type_handle);
+
+    for (try store.media.own_types(ctx.db, ctx.arena, media.type_handle)) |own| {
+        const row = try content_types.find_raw(ctx, own.id) orelse continue;
+
+        if (library.reaches(granted, row.def)) {
+            try reached.append(ctx.arena, own.handle);
+        }
+    }
+
+    // JSON at the edge: SQLite reads the list from one bound value (`json_each`).
+    return std.json.Stringify.valueAlloc(ctx.arena, reached.items, .{});
+}
+
 /// At most `limit` large images past `after` (a page's `next`), and the next page's start
-/// when the page is full.
-pub fn images(ctx: *Ctx, after: []const u8, limit: u32) Error!struct {
+/// when the page is full. Those of a type kept to roles the caller does not hold are left out.
+pub fn images(ctx: *Ctx, granted: *const Grant, after: []const u8, limit: u32) Error!struct {
     images: []const Image,
     next: []const u8,
 } {
@@ -48,7 +77,8 @@ pub fn images(ctx: *Ctx, after: []const u8, limit: u32) Error!struct {
     std.debug.assert(limit <= sdk.operation.page_limit_max);
 
     const from = try after_of(after);
-    const rows = store.media.large.page(ctx.db, ctx.arena, from, limit) catch |err| {
+    const types = try reached_types(ctx, granted);
+    const rows = store.media.large.page(ctx.db, ctx.arena, from, limit, types) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else error.Sqlite;
     };
     const out = try ctx.arena.alloc(Image, rows.len);
@@ -95,7 +125,7 @@ pub const LargeImages = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.now_ms >= 0);
 
-        const found = try images(ctx, in.after, sdk.operation.page_limit_max);
+        const found = try images(ctx, granted, in.after, sdk.operation.page_limit_max);
 
         return .{
             .images = found.images,
@@ -195,7 +225,7 @@ test "large images: images of 10 MiB or more, largest first, a page at a time" {
     var pages: u32 = 0;
 
     while (pages < 4) : (pages += 1) {
-        const page = try images(&admin, after, 2);
+        const page = try images(&admin, &Grant.allow_all, after, 2);
 
         for (page.images) |image| {
             try std.testing.expectEqualStrings(order[seen], image.id);

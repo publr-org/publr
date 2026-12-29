@@ -26,7 +26,7 @@ export function MediaLibraryGrid() {
       {items.value.length === 0 && uploads.value.length === 0 ? (
         <Empty mark="files">
           <EmptyTitle>{Publr.t("No files here")}</EmptyTitle>
-          <EmptyDescription>{Publr.t("Drop files anywhere on this page, or use Upload.")}</EmptyDescription>
+          <EmptyDescription>{can_upload.value ? Publr.t("Drop files anywhere on this page, or use Upload.") : Publr.t("Files you may see show here once there are some.")}</EmptyDescription>
         </Empty>
       ) : (
         <AssetCardGrid size={current_size.value}>

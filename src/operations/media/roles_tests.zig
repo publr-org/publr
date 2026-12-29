@@ -11,6 +11,9 @@ const media = @import("../media.zig");
 const record = @import("../record.zig");
 const access = @import("../access.zig");
 const snapshot = @import("../snapshot.zig");
+const role = @import("../role.zig");
+const trash = @import("../trash.zig");
+const large_images = @import("../health/large_images.zig");
 
 const SDK = registry.SDK;
 const Ctx = sdk.Ctx;
@@ -295,4 +298,92 @@ test "nobody adds a file to a type kept to a role they do not hold" {
         .filename = "Ben.txt",
         .type = "letter",
     }));
+}
+
+/// Somebody with a role of the site's own that grants `grants`, among others.
+fn keeper_of(
+    clinic: *Clinic,
+    grants: []const []const u8,
+    id: []const u8,
+    roles: []const []const u8,
+) !Ctx {
+    std.debug.assert(roles.len > 0);
+    std.debug.assert(grants.len > 0);
+
+    var administrator = clinic.administrator();
+
+    _ = try SDK.dispatch(&administrator, role.Create, .{
+        .name = "keeper",
+        .label = "Keeper",
+        .grants = grants,
+    });
+
+    return clinic.person(id, roles);
+}
+
+test "a deleted file kept to a role is not in the trash of others, nor restored by them" {
+    var clinic: Clinic = undefined;
+    try clinic.init();
+    defer clinic.deinit();
+
+    var keeper = try keeper_of(&clinic, &.{"trash.*"}, "u_kay", &.{ "editor", "keeper" });
+    var nurse = clinic.person("u_nina", &.{ "editor", "nurse", "keeper" });
+    var administrator = clinic.administrator();
+
+    _ = try SDK.dispatch(&administrator, media.Delete, .{
+        .ids = &.{ clinic.letter.id, clinic.library.id },
+    });
+
+    const whole = try SDK.dispatch(&administrator, trash.List, .{});
+    const seen = try SDK.dispatch(&keeper, trash.List, .{});
+
+    try std.testing.expectEqual(2, whole.total);
+    try std.testing.expectEqual(2, (try SDK.dispatch(&nurse, trash.List, .{})).total);
+    try std.testing.expectEqual(1, seen.total);
+    try std.testing.expectEqual(1, seen.entries.len);
+    try std.testing.expectEqualStrings(clinic.library.id, seen.entries[0].key);
+
+    const letter = for (whole.entries) |entry| {
+        if (std.mem.eql(u8, entry.key, clinic.letter.id)) {
+            break entry.id;
+        }
+    } else unreachable;
+
+    try std.testing.expectError(not_found, SDK.dispatch(&keeper, trash.Restore, .{
+        .id = letter,
+    }));
+    try std.testing.expectError(not_found, SDK.dispatch(&keeper, trash.Remove, .{
+        .id = letter,
+    }));
+    try std.testing.expectEqual(1, (try SDK.dispatch(&keeper, trash.Empty, .{})).removed);
+    _ = try SDK.dispatch(&nurse, trash.Restore, .{
+        .id = letter,
+    });
+    _ = try SDK.dispatch(&nurse, media.Get, .{
+        .id = clinic.letter.id,
+    });
+}
+
+test "a large image kept to a role is in the list of Health for whoever holds it alone" {
+    var clinic: Clinic = undefined;
+    try clinic.init();
+    defer clinic.deinit();
+
+    var keeper = try keeper_of(&clinic, &.{"health.*"}, "u_kay", &.{ "editor", "keeper" });
+    var nurse = clinic.person("u_nina", &.{ "nurse", "keeper" });
+    var administrator = clinic.administrator();
+
+    try large_images.fixture.add(keeper.db, .{
+        .record = "m_letter",
+        .filename = "ada.png",
+        .mime_type = "image/png",
+        .size = 20 << 20,
+        .type = letters.handle,
+    });
+
+    const Large = large_images.LargeImages;
+
+    try std.testing.expectEqual(1, (try SDK.dispatch(&administrator, Large, .{})).images.len);
+    try std.testing.expectEqual(1, (try SDK.dispatch(&nurse, Large, .{})).images.len);
+    try std.testing.expectEqual(0, (try SDK.dispatch(&keeper, Large, .{})).images.len);
 }

@@ -33,16 +33,19 @@ const select_sql = std.fmt.comptimePrint(
         "CROSS JOIN content_types t ON t.id = r.type_id " ++
         "WHERE m.size >= {d} AND m.mime_type LIKE 'image/%' AND r.status <> 'trashed' " ++
         "AND (m.size, m.record) < (?1, ?2) " ++
+        "AND (?4 = '' OR t.handle IN (SELECT value FROM json_each(?4))) " ++
         "ORDER BY m.size DESC, m.record DESC LIMIT ?3",
     .{threshold_bytes},
 );
 
-/// At most `limit` images of the threshold or more, largest first, past `after`.
+/// At most `limit` images of the threshold or more, largest first, past `after`; of the media
+/// types the JSON array `types` names by handle, of every one when it is empty.
 pub fn page(
     connection: *db.Db,
     arena: std.mem.Allocator,
     after: ?After,
     limit: u32,
+    types: []const u8,
 ) db.Error![]const Image {
     std.debug.assert(limit > 0 and limit <= 1000);
     std.debug.assert(after == null or after.?.size >= 0);
@@ -59,6 +62,7 @@ pub fn page(
     try select.bind_int(1, from.size);
     try select.bind_text(2, from.record);
     try select.bind_int(3, limit);
+    try select.bind_text(4, types);
 
     var found: std.ArrayList(Image) = .empty;
 
@@ -71,7 +75,8 @@ pub fn page(
     return found.items;
 }
 
-/// For the tests: a file of the library's own type, its record published or in the trash.
+/// For the tests: a file, of the library's own type unless told, its record published or in
+/// the trash.
 pub const fixture = struct {
     pub const File = struct {
         record: []const u8,
@@ -79,6 +84,7 @@ pub const fixture = struct {
         mime_type: []const u8,
         size: i64,
         trashed: bool = false,
+        type: []const u8 = "media",
     };
 
     pub fn add(connection: *db.Db, file: File) !void {
@@ -88,12 +94,13 @@ pub const fixture = struct {
         var insert = try connection.prepare(
             "INSERT INTO records (id, type_id, status, changed, version, created_at, " ++
                 "updated_at) SELECT ?1, id, ?2, 0, 1, 0, 0 FROM content_types " ++
-                "WHERE handle = 'media'",
+                "WHERE handle = ?3",
         );
         defer insert.finalize();
 
         try insert.bind_text(1, file.record);
         try insert.bind_text(2, if (file.trashed) "trashed" else "published");
+        try insert.bind_text(3, file.type);
         try insert.exec();
 
         try @import("../media.zig").insert(connection, .{
@@ -126,6 +133,7 @@ test "large images: a page reads its own index in order, nothing sorted after" {
     try plan.bind_int(1, std.math.maxInt(i64));
     try plan.bind_text(2, "");
     try plan.bind_int(3, 200);
+    try plan.bind_text(4, "[\"media\"]");
 
     var indexed = false;
 

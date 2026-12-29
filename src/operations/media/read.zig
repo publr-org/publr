@@ -10,6 +10,7 @@ const files_module = @import("../../lib/files.zig");
 const image = @import("../../lib/image.zig");
 const library = @import("library.zig");
 const beside = @import("read_beside.zig");
+const sealed_file = @import("../../model/sealed_file.zig");
 const serve = @import("serve.zig");
 const vaulted = @import("vaulted.zig");
 
@@ -102,6 +103,12 @@ pub const Read = struct {
     }
 };
 
+/// A file of the most one answer carries takes a little more once sealed.
+const sealed_bytes_max: u32 = @intCast(sealed_file.sealed_size(
+    read_bytes_max,
+    sealed_file.meta_max,
+));
+
 /// A sealed file's bytes: opened with its vault's key, or as they are when only its sender's
 /// device opens them.
 fn opened(
@@ -113,7 +120,7 @@ fn opened(
     std.debug.assert(row.vault.len > 0);
     std.debug.assert(row.storage_key.len > 0);
 
-    const kept = files.read(ctx.arena, .files, row.storage_key, read_bytes_max) catch |err| {
+    const kept = files.read(ctx.arena, .files, row.storage_key, sealed_bytes_max) catch |err| {
         return library.fail(err);
     };
 
@@ -275,9 +282,9 @@ pub fn copy(
     const made = try make(library.file_allocator, files, key, params, name);
     defer library.file_allocator.free(made.bytes);
 
-    const opened = if (made.kept) try open_cached(files, name) else null;
+    const kept = if (made.kept) try open_cached(files, name) else null;
 
-    if (opened) |file| {
+    if (kept) |file| {
         return .{
             .file = file,
         };

@@ -25,16 +25,18 @@ pub fn show(
     var session = try admin.require(request, response, ctx) orelse return;
     const id = try admin.param(&session, "id", back) orelse return;
 
-    // A plugin's own file opens on its type's page, not in the library.
-    if (try @import("../media_types.zig").file_href(&session, id)) |location| {
-        return session.response.redirect(.see_other, location);
-    }
-
+    // Read first: a file kept from them answers as one that is not there, its type unsaid.
     const detail = registry.SDK.dispatch(&session.ctx, media.Get, .{
         .id = id,
     }) catch |err| {
         return admin.fail(&session, err, back);
     };
+
+    // A plugin's own file opens on its type's page, not in the library.
+    if (try @import("../media_types.zig").file_href(&session, id)) |location| {
+        return session.response.redirect(.see_other, location);
+    }
+
     const listed = registry.SDK.dispatch(&session.ctx, media.List, .{
         .limit = 1,
     }) catch |err| {

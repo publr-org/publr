@@ -189,12 +189,11 @@ pub fn type_id_of(
     return (try select.read(Row_, arena)).type_id;
 }
 
-/// A plugin's own media type, with how many files it holds.
+/// A plugin's own media type.
 pub const OwnType = struct {
     id: []const u8,
     handle: []const u8,
     name: []const u8,
-    count: i64,
 };
 
 /// The media types besides the library's (plugins' own: a job board's CVs), by name.
@@ -207,8 +206,7 @@ pub fn own_types(
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT c.id, c.handle, c.name, " ++
-            "(SELECT coalesce(sum(n), 0) FROM record_statuses WHERE type_id = c.id) AS count " ++
+        "SELECT c.id, c.handle, c.name " ++
             "FROM content_types c " ++
             "WHERE json_extract(c.definition, '$.kind') = 'media' AND c.handle != ?1 " ++
             "ORDER BY c.name LIMIT 64",

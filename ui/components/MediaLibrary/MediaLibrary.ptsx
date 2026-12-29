@@ -495,6 +495,7 @@ export function MediaLibrary({
     items.value = listed.items.map((item) => item_of(item, added_of(listed, item.id)));
     total.value = listed.total;
     all.value = listed.all;
+    file_types.value = file_types.value.map((entry) => (entry.current ? { ...entry, count: listed.all } : entry));
     unsorted.value = listed.unsorted;
     unreviewed.value = listed.unreviewed;
     unreviewed_shown.value = listed.unreviewed > 0 || current_folder.value === "unreviewed";

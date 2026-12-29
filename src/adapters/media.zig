@@ -297,7 +297,7 @@ fn sealed(
     try response.set_header("Cache-Control", "private, no-store");
     try response.set_header("X-Content-Type-Options", "nosniff");
 
-    const sent = try opened(response, ctx, sdk_ctx, files, .{
+    const sent = try send_sealed(response, ctx, sdk_ctx, files, .{
         .key = key,
         .mime_type = facts.mime_type,
         .vault = facts.vault,
@@ -324,7 +324,7 @@ pub const Sealed = struct {
 /// Sends a file sealed in a vault to a reader already let in: opened with the vault's key, or
 /// as it is kept when only its sender's device opens it. False when it does not go out: the
 /// response then says why.
-pub fn opened(
+pub fn send_sealed(
     response: *http.Response,
     ctx: *http.Context,
     sdk_ctx: *@import("../sdk.zig").Ctx,
@@ -369,7 +369,7 @@ pub fn opened(
     return true;
 }
 
-/// What a sealed file that does not go out answers; false, as `opened` does.
+/// What a sealed file that does not go out answers; false, as `send_sealed` does.
 fn unopened(response: *http.Response, why: []const u8) !bool {
     std.debug.assert(why.len > 0);
     std.debug.assert(response.file == null);

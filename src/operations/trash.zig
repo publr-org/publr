@@ -17,6 +17,8 @@ const copies = store.trash_copy;
 const store_files = @import("../lib/files.zig");
 const registry = @import("../server/registry.zig");
 const records = @import("record.zig");
+const content_types = @import("content_type.zig");
+const library = @import("media/library.zig");
 const entries = store.trash;
 const public = @import("../publr/operations/trash.zig");
 
@@ -154,10 +156,11 @@ pub fn drop(ctx: *Ctx, id: []const u8) Error!bool {
 /// Entries emptied a batch at a time.
 const batch: u32 = 50;
 
-/// Everything the trash holds, or what it held past its time, gone for good a batch at a
-/// time, however much there is; how many went.
-fn empty_all(ctx: *Ctx, expired_only: bool) Error!u32 {
+/// Everything the trash holds but the files of the types `closed` names, or what it held past
+/// its time, gone for good a batch at a time, however much there is; how many went.
+fn empty_all(ctx: *Ctx, expired_only: bool, closed: []const u8) Error!u32 {
     std.debug.assert(ctx.db.transaction_depth >= 1);
+    std.debug.assert(closed.len >= 2);
 
     const scratch = try ctx.scratch();
     var removed: u32 = 0;
@@ -171,6 +174,7 @@ fn empty_all(ctx: *Ctx, expired_only: bool) Error!u32 {
         else
             try entries.page(ctx.db, scratch.allocator(), .{
                 .limit = batch,
+                .closed_types = closed,
             });
         var dropped: u32 = 0;
 
@@ -187,6 +191,52 @@ fn empty_all(ctx: *Ctx, expired_only: bool) Error!u32 {
     }
 }
 
+const none_closed = "[]";
+
+/// The types of the deleted files the trash keeps from the caller, by id, as a JSON array: those
+/// whose files they could not see before they were deleted.
+fn closed_types(ctx: *Ctx, granted: *const Grant) Error![]const u8 {
+    std.debug.assert(granted.allows());
+
+    var closed: std.ArrayList([]const u8) = .empty;
+
+    for (try entries.file_types(ctx.db, ctx.arena)) |type_id| {
+        if (try closed_type(ctx, granted, type_id)) {
+            closed.append(ctx.arena, type_id) catch return error.OutOfMemory;
+        }
+    }
+
+    if (closed.items.len == 0) {
+        return none_closed;
+    }
+
+    // JSON at the edge: SQLite reads the list from one bound value (`json_each`).
+    return std.json.Stringify.valueAlloc(ctx.arena, closed.items, .{}) catch {
+        return error.OutOfMemory;
+    };
+}
+
+fn closed_type(ctx: *Ctx, granted: *const Grant, type_id: []const u8) Error!bool {
+    std.debug.assert(granted.allows());
+    std.debug.assert(type_id.len > 0);
+
+    // A type that is gone no longer says whom it was kept to: administrators alone.
+    const row = try content_types.find_raw(ctx, type_id) orelse return granted.roles != null;
+
+    return !library.reaches(granted, row.def);
+}
+
+/// The entry, unless it is of a file kept from the caller: to them it is not there.
+fn entry_for(ctx: *Ctx, granted: *const Grant, id: []const u8) Error!?entries.Entry {
+    std.debug.assert(granted.allows());
+    std.debug.assert(id.len > 0);
+
+    const entry = try entries.get(ctx.db, ctx.arena, id) orelse return null;
+    const type_id = try entries.file_type_of(ctx.db, ctx.arena, id) orelse return entry;
+
+    return if (try closed_type(ctx, granted, type_id)) null else entry;
+}
+
 const files_gone: sdk.operation.Failure = .{
     .name = "FilesGone",
     .status = 409,
@@ -197,7 +247,7 @@ const files_gone: sdk.operation.Failure = .{
 fn empty_expired(ctx: *Ctx) Error!void {
     std.debug.assert(ctx.db.transaction_depth >= 1);
 
-    _ = try empty_all(ctx, true);
+    _ = try empty_all(ctx, true, none_closed);
 }
 
 /// Records in the trash destroyed by their `destroy` transition, a page at a time: all, or
@@ -249,7 +299,7 @@ pub fn sweep(ctx: *Ctx) Error!u32 {
     var transaction = try ctx.db.transaction();
     errdefer transaction.rollback();
 
-    const removed = try empty_all(ctx, true) + try destroy_trashed(ctx, true);
+    const removed = try empty_all(ctx, true, none_closed) + try destroy_trashed(ctx, true);
 
     try transaction.commit();
 
@@ -306,10 +356,12 @@ pub const List = struct {
             return error.Invalid;
         }
 
+        const closed = try closed_types(ctx, granted);
         const rows = try entries.page(ctx.db, ctx.arena, .{
             .conversation_id = in.conversation,
             .offset = in.offset,
             .limit = in.limit,
+            .closed_types = closed,
         });
         const out = ctx.arena.alloc(Shown, rows.len) catch return error.OutOfMemory;
 
@@ -352,7 +404,7 @@ pub const List = struct {
         return .{
             .entries = out,
             .keep_days = days,
-            .total = try entries.count(ctx.db, in.conversation),
+            .total = try entries.count(ctx.db, in.conversation, closed),
             .records = shown,
             .records_total = trashed.total.?,
         };
@@ -385,7 +437,7 @@ pub const Restore = struct {
             return error.Invalid;
         }
 
-        const entry = try entries.get(ctx.db, ctx.arena, in.id) orelse {
+        const entry = try entry_for(ctx, granted, in.id) orelse {
             return restore_record(ctx, in.id);
         };
         const copy = try entries.copy_of(ctx.db, ctx.arena, in.id) orelse return error.NotFound;
@@ -457,7 +509,7 @@ pub const Remove = struct {
             return error.Invalid;
         }
 
-        if (try entries.get(ctx.db, ctx.arena, in.id) == null) {
+        if (try entry_for(ctx, granted, in.id) == null) {
             const moved = try registry.SDK.dispatch(ctx, records.Transition, .{
                 .id = in.id,
                 .transition = "destroy",
@@ -491,7 +543,7 @@ pub const Empty = struct {
         std.debug.assert(granted.allows());
         std.debug.assert(ctx.db.transaction_depth >= 1);
 
-        const removed = try empty_all(ctx, in.expired);
+        const removed = try empty_all(ctx, in.expired, try closed_types(ctx, granted));
 
         return .{
             .removed = removed + try destroy_trashed(ctx, in.expired),

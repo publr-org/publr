@@ -103,7 +103,7 @@ fn made_file(
     if (row.vault.len == 0) {
         try media_adapter.original(response, ctx, files, made.key, made.mime_type);
     } else {
-        _ = try media_adapter.opened(response, ctx, running, files, .{
+        _ = try media_adapter.send_sealed(response, ctx, running, files, .{
             .key = made.key,
             .mime_type = made.mime_type,
             .vault = row.vault,

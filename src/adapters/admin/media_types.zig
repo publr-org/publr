@@ -135,7 +135,8 @@ fn file_page(request: *admin.Request, response: *admin.Response, ctx: *admin.Con
     }, .{});
 }
 
-/// Each plugin media type for the Media page's sidebar.
+/// Each plugin media type for the Media page's sidebar, with how many of its files the person
+/// may see: a type kept to roles they do not hold is left out, as a menu of records leaves it.
 pub fn sidebar_of(
     comptime Item: type,
     session: *admin.Session,
@@ -148,18 +149,27 @@ pub fn sidebar_of(
     const rows = store.media.own_types(db, session.arena, model.media.type_handle) catch {
         return &.{};
     };
-    const items = try session.arena.alloc(Item, rows.len);
+    var items: std.ArrayList(Item) = .empty;
 
-    for (rows, items) |row, *item| {
-        item.* = .{
+    for (rows) |row| {
+        // Dropped error: a type whose files cannot be listed for this person is left out.
+        const listed = registry.SDK.dispatch(&session.ctx, media_operations.List, .{
+            .type = row.handle,
+            .limit = 1,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => continue,
+        };
+
+        items.append(session.arena, .{
             .label = try session.declared(row.name),
             .href = try print(session.arena, "/admin/media/types/{s}", .{row.handle}),
-            .count = @floatFromInt(row.count),
+            .count = @floatFromInt(listed.all),
             .current = std.mem.eql(u8, row.handle, shown),
-        };
+        }) catch return error.OutOfMemory;
     }
 
-    return items;
+    return items.items;
 }
 
 fn show(request: *admin.Request, response: *admin.Response, ctx: *admin.Context) Error!void {

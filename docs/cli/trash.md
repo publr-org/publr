@@ -6,8 +6,9 @@ and media rows; their search text and snapshots); a plugin with its grants and v
 media file with its record and the file itself (set aside in the library's `.trash/`
 folder); a user with their roles, fields and conversations (never their sessions or
 devices: a restored account signs in afresh); a secret's sealed value; an app file's text.
-`trash restore` writes it all back as it was. Records and terms keep their own trash, their
-`deleted` status, and are purged from there.
+`trash restore` writes it all back as it was. A deleted file of a type kept to some staff is in the
+trash of those its type names by role, and of administrators, alone. Records and terms keep their
+own trash, their `deleted` status, and are purged from there.
 
 The trash keeps a copy for `trash.keep_days` days (a setting; 30 unless set). What it has
 held longer goes for good whenever something new is removed. Removing one entry for good

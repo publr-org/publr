@@ -72,12 +72,21 @@ pub fn insert(
     return id;
 }
 
+/// The type of a deleted file, in the copy its entry keeps: its record's row comes first.
+const file_type = "json_extract(copy, '$[0].rows[0].type_id')";
+
+/// Leaves out the files of the types the JSON array `?4` names.
+const not_closed = " AND (?4 = '[]' OR kind <> 'media' OR " ++ file_type ++
+    " NOT IN (SELECT value FROM json_each(?4)))";
+
 /// Which entries a page reads: a conversation's only when named, newest first, `limit` of
 /// them from `offset`.
 pub const Window = struct {
     conversation_id: []const u8 = "",
     offset: u32 = 0,
     limit: u32,
+    /// The types whose files are left out, by id: a JSON array.
+    closed_types: []const u8 = "[]",
 };
 
 pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Error![]Entry {
@@ -85,13 +94,14 @@ pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Err
     std.debug.assert(window.conversation_id.len <= 64);
 
     var select = try connection.prepare(select_entry ++
-        " WHERE (?1 = '' OR conversation_id = ?1) ORDER BY removed_at DESC, id DESC " ++
-        "LIMIT ?2 OFFSET ?3");
+        " WHERE (?1 = '' OR conversation_id = ?1)" ++ not_closed ++
+        " ORDER BY removed_at DESC, id DESC LIMIT ?2 OFFSET ?3");
     defer select.finalize();
 
     try select.bind_text(1, window.conversation_id);
     try select.bind_int(2, window.limit);
     try select.bind_int(3, window.offset);
+    try select.bind_text(4, window.closed_types);
 
     var rows: std.ArrayList(Entry) = .empty;
 
@@ -103,21 +113,76 @@ pub fn page(connection: *db.Db, arena: std.mem.Allocator, window: Window) db.Err
     return rows.items;
 }
 
-/// How many entries the trash holds; a conversation's only, when named.
-pub fn count(connection: *db.Db, conversation_id: []const u8) db.Error!u32 {
+/// How many entries the trash holds, the files of `closed_types` left out; a conversation's
+/// only, when named.
+pub fn count(
+    connection: *db.Db,
+    conversation_id: []const u8,
+    closed_types: []const u8,
+) db.Error!u32 {
     std.debug.assert(conversation_id.len <= 64);
     std.debug.assert(connection.transaction_depth <= 8);
 
     var select = try connection.prepare(
-        "SELECT count(*) FROM trash WHERE ?1 = '' OR conversation_id = ?1",
+        "SELECT count(*) FROM trash WHERE (?1 = '' OR conversation_id = ?1)" ++ not_closed,
     );
     defer select.finalize();
 
     try select.bind_text(1, conversation_id);
+    try select.bind_text(4, closed_types);
 
     std.debug.assert(try select.step());
 
     return @intCast(select.read_int());
+}
+
+/// The types of the deleted files the trash holds, by id, each once.
+pub fn file_types(connection: *db.Db, arena: std.mem.Allocator) db.Error![]const []const u8 {
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT DISTINCT " ++ file_type ++
+        " AS type_id FROM trash WHERE kind = 'media' AND " ++ file_type ++ " IS NOT NULL");
+    defer select.finalize();
+
+    const Row = struct {
+        type_id: []const u8,
+    };
+    var types: std.ArrayList([]const u8) = .empty;
+
+    while (try select.step()) {
+        const row = try select.read(Row, arena);
+
+        std.debug.assert(row.type_id.len > 0);
+        types.append(arena, row.type_id) catch return error.OutOfMemory;
+    }
+
+    return types.items;
+}
+
+/// The type of the deleted file this entry keeps, by id; null for an entry of anything else.
+pub fn file_type_of(
+    connection: *db.Db,
+    arena: std.mem.Allocator,
+    id: []const u8,
+) db.Error!?[]const u8 {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(connection.transaction_depth <= 8);
+
+    var select = try connection.prepare("SELECT " ++ file_type ++
+        " AS type_id FROM trash WHERE id = ?1 AND kind = 'media'");
+    defer select.finalize();
+
+    try select.bind_text(1, id);
+
+    if (!try select.step()) {
+        return null;
+    }
+
+    const Row = struct {
+        type_id: ?[]const u8,
+    };
+
+    return (try select.read(Row, arena)).type_id;
 }
 
 pub fn get(connection: *db.Db, arena: std.mem.Allocator, id: []const u8) db.Error!?Entry {
