@@ -76,6 +76,11 @@ const routes = [_]publr.Host.Route{
     },
     .{
         .method = .post,
+        .path = prefix ++ "/:branch/purge",
+        .handler = &@import("merge/approve_trashed.zig").purge,
+    },
+    .{
+        .method = .post,
         .path = prefix ++ "/:branch",
         .handler = &accept,
     },
@@ -103,7 +108,9 @@ fn publish_page(request: *Request, response: *Response, ctx: *Context) Error!voi
 
     const session = try admin.require(request, response, ctx) orelse return;
     const branch = request.param("branch") orelse "";
-    const found = try reviewed(session, response, branch) orelse return;
+    const found = try reviewed(session, response, ctx, branch, .{
+        .limit = 1,
+    }) orelse return;
     const arena = session.arena();
     const pair = try copies_of(session, branch, found.into) orelse return;
     const discarding = std.mem.eql(u8, session.query_param("discard") orelse "", "1");
@@ -120,25 +127,28 @@ fn publish_page(request: *Request, response: *Response, ctx: *Context) Error!voi
         .warnings = if (discarding)
             &.{}
         else
-            warned(publr.views.all.MergePublish.Props, session, branch, found.changes) catch |err| {
-                return session.fail(err, sessions_page);
-            },
+            try warned(publr.views.all.MergePublish.Props, session, branch, found.plugins) orelse
+                return,
     }, .{});
 }
 
 /// The plugins merging `branch` here leaves without their module, as `Props.warnings` lists
-/// them.
+/// them (`plugins`: every plugin the branch changes); null once a failure is shown.
 fn warned(
     comptime Props: type,
     session: *Session,
     branch: []const u8,
-    changes: []const Change,
-) publr.Error!@FieldType(Props, "warnings") {
+    plugins: []const Change,
+) Error!?@FieldType(Props, "warnings") {
     std.debug.assert(branch.len > 0);
 
     const Item = std.meta.Elem(@FieldType(Props, "warnings"));
 
-    return merge.notices_of(Item, session.ctx(), branch, "", changes);
+    return merge.notices_of(Item, session.ctx(), branch, "", plugins) catch |err| {
+        try session.fail(err, sessions_page);
+
+        return null;
+    };
 }
 
 fn discard(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -162,11 +172,16 @@ fn review(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     const session = try admin.require(request, response, ctx) orelse return;
     const branch = request.param("branch") orelse "";
-    const found = try reviewed(session, response, branch) orelse return;
+    const after = session.query_param("after") orelse "";
+    const found = try reviewed(session, response, ctx, branch, .{
+        .after = after,
+        .limit = merge.page_max,
+    }) orelse return;
     const arena = session.arena();
     const rows = try rows_of(arena, branch, found.changes);
+    const totals = merge.totals_of(found);
 
-    if (rows.conflicts > found.settled.len) {
+    if (totals.conflicts > found.settled.len) {
         const resolver = try std.fmt.allocPrint(arena, prefix ++ "/{s}/resolve", .{branch});
 
         return response.redirect(.see_other, resolver);
@@ -174,23 +189,23 @@ fn review(request: *Request, response: *Response, ctx: *Context) Error!void {
 
     const pair = try copies_of(session, branch, found.into) orelse return;
     var props = std.mem.zeroInit(Page.Props, .{});
-    // Every change counted, a page of them drawn: past the unit `after`, as listed.
-    const start = start_after(rows.items, session.query_param("after") orelse "");
-    const end = @min(rows.items.len, start + merge.page_max);
-    const shown = rows.items[start..end];
+    // Every change counted where the diff is kept, a page of them drawn: past the unit
+    // `after`, where `at` (carried by the links) says it starts.
+    // Dropped error: a start that is not a number is the first.
+    const start = std.fmt.parseInt(u32, session.query_param("at") orelse "0", 10) catch 0;
+    const shown = rows.items;
+    const end: u32 = start + @as(u32, @intCast(shown.len));
+    const count: u32 = totals.changes;
     const path = try std.fmt.allocPrint(arena, prefix ++ "/{s}", .{branch});
 
     chips.fill(Page.Props, &props, pair.from, pair.into);
-    props.warnings = warned(Page.Props, session, branch, found.changes) catch |err| {
-        return session.fail(err, sessions_page);
-    };
+    props.warnings = try warned(Page.Props, session, branch, found.plugins) orelse return;
     props.close_label = try close_label_of(arena, pair.from);
     props.branch = found.branch.name;
-    props.title = try std.fmt.allocPrint(
-        arena,
-        "Merge {s} into {s}",
-        .{ pair.from.title, pair.into.title },
-    );
+    props.title = try std.fmt.allocPrint(arena, "Merge {s} into {s}", .{
+        pair.from.title,
+        pair.into.title,
+    });
     props.rows = shown;
     props.groups = try nav.into(
         @FieldType(Page.Props, "groups"),
@@ -198,31 +213,31 @@ fn review(request: *Request, response: *Response, ctx: *Context) Error!void {
         try nav.groups_of(
             arena,
             branch,
-            try changes_of(arena, found.changes, shown),
+            found.changes,
             found.settled,
             "",
             .everything,
         ),
     );
-    props.change_count = @floatFromInt(rows.items.len);
+    props.change_count = @floatFromInt(count);
     props.shown_from = @floatFromInt(if (shown.len == 0) start else start + 1);
     props.shown_to = @floatFromInt(end);
-    props.first_href = if (start == 0) "" else path;
-    props.next_href = if (end < rows.items.len)
+    props.first_href = if (after.len == 0) "" else path;
+    props.next_href = if (found.next.len > 0)
         try std.fmt.allocPrint(
             arena,
-            "{s}?after={s}",
-            .{ path, try admin.query_value(arena, shown[shown.len - 1].unit) },
+            "{s}?after={s}&at={d}",
+            .{ path, try admin.query_value(arena, found.next), end },
         )
     else
         "";
-    props.summary = if (rows.conflicts == 0)
-        try std.fmt.allocPrint(arena, "{d} {s}", .{ rows.items.len, noun_of(rows.items.len) })
+    props.summary = if (totals.conflicts == 0)
+        try std.fmt.allocPrint(arena, "{d} {s}", .{ count, noun_of(count) })
     else
         try std.fmt.allocPrint(arena, "{d} {s}, {d} resolved", .{
-            rows.items.len,
-            noun_of(rows.items.len),
-            rows.conflicts,
+            count,
+            noun_of(count),
+            totals.conflicts,
         });
 
     try session.screen(
@@ -327,17 +342,19 @@ pub fn copies_of(session: *Session, branch: []const u8, into: []const u8) Error!
     };
 }
 
-/// The review, every change of it, or null when the answer is already sent: switched to the
-/// branch's base when this copy is not it, or failed. Read whole, as `merge.review` reads it
-/// before it answers a page.
+/// A page of the review (`page`: one unit, or past one), every change counted, or null when
+/// the answer is already sent: switched to the branch's base when this copy is not it, or
+/// failed.
 pub fn reviewed(
     session: *Session,
     response: *Response,
+    ctx: *Context,
     branch: []const u8,
+    page: merge.Page,
 ) Error!?merge.Reviewed {
-    const found = merge.reviewed(session.ctx(), branch, "") catch |err| {
+    const found = merge.reviewed(session.ctx(), branch, "", page) catch |err| {
         if (err == error.Failed and is_elsewhere(session)) {
-            try switch_to_base(session, response, branch);
+            try switch_to_base(session, response, ctx, branch);
 
             return null;
         }
@@ -355,7 +372,12 @@ fn is_elsewhere(session: *const Session) bool {
 }
 
 /// To the branch's base, signed in, at this same review.
-fn switch_to_base(session: *Session, response: *Response, branch: []const u8) Error!void {
+fn switch_to_base(
+    session: *Session,
+    response: *Response,
+    ctx: *Context,
+    branch: []const u8,
+) Error!void {
     std.debug.assert(branch.len > 0);
 
     const located = session.ctx().call(
@@ -370,7 +392,14 @@ fn switch_to_base(session: *Session, response: *Response, branch: []const u8) Er
     const answer = session.ctx().call(remotes.Switch, .{
         .name = located.entry.from,
         .path = path,
-    }) catch |err| return session.fail(err, sessions_page);
+    }) catch |err| {
+        // The base at rest is starting: this same review again in a moment, by itself.
+        if (try session.waits_for_copy(ctx, err)) {
+            return;
+        }
+
+        return session.fail(err, sessions_page);
+    };
 
     try response.redirect(.see_other, answer.url);
 }

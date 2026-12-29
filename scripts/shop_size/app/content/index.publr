@@ -1,0 +1,14 @@
+---
+// The newest products, a built page: built again whenever a product changes.
+import Base from '../layouts/base.publr';
+const products = Publr.build.getCollection({ type: 'products.product', limit: 48 });
+const categories = Publr.build.query('*[_type == "category" && parent == null] | order(position)');
+---
+<Base title="Sklep">
+  <ul data-categories>
+    {categories.map((category) => (<li><a href={`/sklep/kategorie/${category.slug ?? ""}`}>{category.name}</a></li>))}
+  </ul>
+  <ul data-products>
+    {products.map((product) => (<li><a href={`/sklep/produkty/${product.slug ?? ""}`}>{product.title}</a></li>))}
+  </ul>
+</Base>

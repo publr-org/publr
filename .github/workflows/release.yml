@@ -308,6 +308,38 @@ jobs:
         if: matrix.target != 'aarch64-linux-musl'
         run: test "$(./${{ matrix.file }} --version)" = "publr $VERSION"
 
+      # A shop the size of lapkop.pl (`scripts/shop_size/`, docs/contributing/build.md): made
+      # from its seed, loaded onto a branch through the `publr` command an agent has, then
+      # every admin page, list command, preview and the branch's merge review walked with the
+      # release binary. Out of memory, a 500 or a step over its budget fails the release; each
+      # step's time and memory is set beside the last release's (its shop-size.json asset).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: matrix.file == 'publr-linux-x86_64'
+        with: { repository: publr-org/cli, path: cli }
+
+      - name: A shop-size site
+        if: matrix.file == 'publr-linux-x86_64'
+        working-directory: publr
+        env: { PREVIOUS: "${{ needs.version.outputs.latest }}" }
+        run: |
+          (cd ../cli && zig build -Doptimize=ReleaseSafe)
+          mkdir -p ../shop-size-previous ../shop-size-results
+          previous=()
+          if [ -n "$PREVIOUS" ] && gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" \
+            --dir ../shop-size-previous --pattern shop-size.json 2>/dev/null; then
+            previous=(--previous "$PWD/../shop-size-previous/shop-size.json")
+          fi
+          status=0
+          zig build -Drelease shop-size -- check --work "$PWD/../shop-size" \
+            --command "$PWD/../cli/zig-out/bin/publr" --publr "$PWD/../${{ matrix.file }}" \
+            "${previous[@]}" || status=$?
+          cp ../shop-size/results.json ../shop-size-results/shop-size.json || true
+          exit $status
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.file == 'publr-linux-x86_64'
+        with: { name: shop-size, path: shop-size-results/shop-size.json }
+
       # Built for the CPU its name says, opening on macOS 15 and later: the version check above
       # runs an arm64 build happily on an Apple silicon runner, whatever its name says.
       - name: Its CPU and oldest macOS
@@ -340,6 +372,8 @@ jobs:
         with: { path: dist, pattern: "publr-*", merge-multiple: true }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: upgrade, name: upgrade }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { path: shop-size, name: shop-size }
 
       - name: Write the version
         working-directory: publr
@@ -452,6 +486,7 @@ jobs:
           gh release create "$TAG" dist/* $(ls upgrade/upgrade-sites/*.tar.gz 2>/dev/null) \
             $(ls upgrade/replay/replay-*.tar.gz 2>/dev/null) \
             $(ls upgrade/surface/surface.json upgrade/surface/migration.md 2>/dev/null) \
+            $(ls shop-size/shop-size.json 2>/dev/null) \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "$(cat "$RUNNER_TEMP/title.txt")" \

@@ -17,6 +17,8 @@ const meta = @import("meta.zig");
 const copy = @import("copy.zig");
 const process = @import("process.zig");
 const room = @import("room.zig");
+const reach = @import("reach.zig");
+const starting = @import("starting.zig");
 const people = @import("people.zig");
 const left_behind = @import("left_behind.zig");
 pub const space = @import("space.zig");
@@ -139,6 +141,28 @@ pub fn start_copy(
     }, host.addresses);
 }
 
+/// As `start_copy`, never waiting for the server: its port when it answers already, null
+/// once it is started and does not answer yet.
+pub fn begin_copy(
+    host: *Host,
+    arena: std.mem.Allocator,
+    name: []const u8,
+    live: []const u8,
+) !?u16 {
+    std.debug.assert(name.len > 0);
+
+    const located = try host.locate(arena, name) orelse return error.NotFound;
+
+    try room.make_without_waiting(host, arena, name, live);
+
+    return try process.begin(host.io, arena, .{
+        .name = name,
+        .kind = located.kind,
+        .folder = located.folder,
+        .db_path = located.db_path,
+    }, host.addresses);
+}
+
 /// A branch made of a clone sent up: the site bundle at `site`, the base bundle at `base`. One
 /// already there of that name is replaced, its base with it.
 pub fn receive(
@@ -191,7 +215,7 @@ pub fn receive(
     // production signs them in to it by email. What its clone left behind it takes too.
     try people.replace(host.databases, arena, db_path, production.db_path);
     try left_behind.take(host.io, host.databases, arena, db_path, production.db_path);
-    _ = try start_copy(host, arena, name, live);
+    try started(host, arena, name, live);
 
     return entry_named(host, arena, name, live);
 }
@@ -272,8 +296,8 @@ fn make(host: *Host, arena: std.mem.Allocator, new: New, live: []const u8) !Entr
         .made_by = new.made_by,
     });
 
-    // Started as it is made where it can be reached, waited for, so nothing starts it twice.
-    _ = try start_copy(host, arena, slug, live);
+    // Started as it is made where it can be reached, so nothing starts it twice.
+    try started(host, arena, slug, live);
 
     return entry_named(host, arena, slug, live);
 }
@@ -323,7 +347,15 @@ fn rename(
     return entry_named(host, arena, name, live);
 }
 
-pub fn open(host: *Host, arena: std.mem.Allocator, name: []const u8, live: []const u8) Error!Entry {
+/// `BeingMade` on a server while the copy's server is on its way (`reach.zig`): asked again;
+/// `waits` waits for it instead, for a caller that cannot ask again.
+pub fn open(
+    host: *Host,
+    arena: std.mem.Allocator,
+    name: []const u8,
+    live: []const u8,
+    waits: bool,
+) (Error || error{BeingMade})!Entry {
     std.debug.assert(live.len > 0);
 
     const found = host.locate(arena, name) catch |err| return failed("open", err);
@@ -339,7 +371,7 @@ pub fn open(host: *Host, arena: std.mem.Allocator, name: []const u8, live: []con
         }) != null;
 
     if (!std.mem.eql(u8, name, host.current_name()) and !live_running) {
-        _ = start_copy(host, arena, name, live) catch |err| return failed("open", err);
+        try reached(host, arena, name, live, waits);
     }
 
     return entry_named(host, arena, name, live) catch |err| failed("open", err);
@@ -354,6 +386,11 @@ pub fn stop(host: *Host, arena: std.mem.Allocator, name: []const u8, live: []con
     }
 
     std.debug.assert(located.db_path.len > 0);
+
+    // On a server it is asked to stop, never waited for; the command line waits.
+    if (host.port != 0) {
+        return process.ask_stop(host.io, arena, located.db_path) catch |err| failed("stop", err);
+    }
 
     return process.stop(host.io, arena, located.db_path) catch |err| failed("stop", err);
 }
@@ -398,7 +435,7 @@ pub fn delete(
     arena: std.mem.Allocator,
     name: []const u8,
     live: []const u8,
-) Error!void {
+) (Error || error{BeingMade})!void {
     const found = host.locate(arena, name) catch |err| return failed("delete", err);
     const located = found orelse return error.NotFound;
 
@@ -410,7 +447,7 @@ pub fn delete(
         return error.Conflict;
     }
 
-    _ = process.stop(host.io, arena, located.db_path) catch |err| return failed("delete", err);
+    try stopped_for_delete(host, arena, name, located.db_path);
 
     std.Io.Dir.cwd().deleteTree(host.io, located.folder) catch |err| {
         return failed("delete", err);
@@ -446,21 +483,22 @@ fn based_on(host: *Host, arena: std.mem.Allocator, name: []const u8) !bool {
 
 /// The address that signs `email` in to the running copy `name` and opens its admin: the
 /// copy's server makes a one-time sign-in link, asked with its operator key. `/admin` when it
-/// is this one.
+/// is this one. A copy at rest is started, never waited for on a server: `BeingMade` until
+/// it answers, and the caller asks again (`reach.zig`).
 pub fn handoff(
     host: *Host,
     arena: std.mem.Allocator,
     name: []const u8,
     email: []const u8,
     live: []const u8,
-) Error![]const u8 {
+) (Error || error{BeingMade})![]const u8 {
     std.debug.assert(email.len > 0);
 
     if (std.mem.eql(u8, name, host.current_name())) {
         return "/admin";
     }
 
-    const entry = try open(host, arena, name, live);
+    const entry = try open(host, arena, name, live, false);
     const located = (host.locate(arena, name) catch |err| return failed("switch", err)).?;
     const token = process.handoff_token(host.io, arena, located.db_path, email) catch |err| {
         return failed("switch", err);
@@ -499,4 +537,87 @@ fn failed(what: []const u8, err: anyerror) Error {
             break :blk error.Unavailable;
         },
     };
+}
+
+/// A copy just made, started: waited for on the command line; on a server, started without
+/// waiting, the next request for it finding it on its way (`reach.zig`).
+fn started(host: *Host, arena: std.mem.Allocator, name: []const u8, live: []const u8) !void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(live.len > 0);
+
+    if (host.port == 0) {
+        _ = try start_copy(host, arena, name, live);
+        return;
+    }
+
+    _ = reach.reach(host, arena, name, live, false) catch |err| {
+        if (err != error.Starting) {
+            return err;
+        }
+    };
+}
+
+/// The copy's server started: waited for on the command line, or when `waits`; on a server,
+/// `BeingMade` until it listens, and the command is asked again.
+fn reached(
+    host: *Host,
+    arena: std.mem.Allocator,
+    name: []const u8,
+    live: []const u8,
+    waits: bool,
+) (Error || error{BeingMade})!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(live.len > 0);
+
+    if (host.port == 0 or waits) {
+        _ = start_copy(host, arena, name, live) catch |err| return failed("open", err);
+        return;
+    }
+
+    _ = reach.reach(host, arena, name, live, false) catch |err| {
+        return if (err == error.Starting) error.BeingMade else failed("open", err);
+    };
+}
+
+/// The copy's server gone before its folder is: waited for on the command line; on a server,
+/// asked to stop once and `BeingMade` until it has (`process.stop_wait_ms` at most), and the
+/// command is asked again.
+fn stopped_for_delete(
+    host: *Host,
+    arena: std.mem.Allocator,
+    name: []const u8,
+    db_path: []const u8,
+) (Error || error{BeingMade})!void {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(db_path.len > 0);
+
+    if (host.port == 0) {
+        _ = process.stop(host.io, arena, db_path) catch |err| return failed("delete", err);
+        return;
+    }
+
+    const runs = process.running(host.io, arena, db_path) catch |err| return failed("delete", err);
+    const table = &host.starting;
+    const on_its_way = starting.of(table, name);
+
+    if (runs == null) {
+        starting.clear(table, name);
+        return;
+    }
+
+    const now_ms = @max(std.Io.Timestamp.now(host.io, .awake).toMilliseconds(), 1);
+
+    if (on_its_way != null and on_its_way.?.stopping) {
+        if (now_ms - on_its_way.?.since_ms < process.stop_wait_ms) {
+            return error.BeingMade;
+        }
+
+        starting.clear(table, name);
+        return failed("delete", error.ServerDidNotStop);
+    }
+
+    _ = process.ask_stop(host.io, arena, db_path) catch |err| return failed("delete", err);
+    starting.mark(table, name, now_ms, true);
+
+    return error.BeingMade;
 }

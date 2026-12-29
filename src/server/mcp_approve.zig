@@ -17,6 +17,8 @@ const remote = @import("remote.zig");
 const approval = @import("../operations/approval.zig");
 const identity_module = @import("../adapters/rest/identity.zig");
 const Project = @import("project.zig").Project;
+const copy_poll = @import("copy_poll.zig");
+const copy_run = @import("copy_run.zig");
 
 const Request = http.Request;
 const Context = http.Context;
@@ -46,6 +48,8 @@ const Pending = struct {
     env_len: u32 = 0,
     next_look_ms: i64 = 0,
     stream: http.events.Stream = undefined,
+    /// The approval being read in the branch, never waited for: looked at on the next turns.
+    polled: ?copy_poll.Polled = null,
 
     fn approval_id(pending: *const Pending) []const u8 {
         return pending.approval[0..pending.approval_len];
@@ -114,9 +118,13 @@ pub fn page_of(
     });
 }
 
+/// What `ask` did: `asked` the call waits on a stream for its person; `none` nothing waits or
+/// the client takes no stream; `reading` a command reads the branch's approval, and the
+/// request comes back with it (`copy_run.zig`).
+pub const Asked = enum { none, asked, reading };
+
 /// `tools/call approve`: the device's waiting approval opened for its person, the call left
-/// waiting on a stream. Null when nothing waits or the client takes no stream; else the
-/// approval's id.
+/// waiting on a stream.
 pub fn ask(
     project: *const Project,
     request: *Request,
@@ -124,33 +132,37 @@ pub fn ask(
     rpc_id: Value,
     device: sdk.Caller.Token,
     env: []const u8,
-) http.Error!bool {
+) http.Error!Asked {
     std.debug.assert(device.id.len > 0);
     std.debug.assert(device.user_id.len > 0);
 
     if (env.len > id_max or device.id.len > id_max or device.user_id.len > id_max) {
-        return false;
+        return .none;
     }
 
-    const waiting = try waiting_of(project, ctx.arena, device, env) orelse return false;
     const accepts = request.header("accept") orelse "";
 
     if (std.mem.indexOf(u8, accepts, "text/event-stream") == null) {
-        return false;
+        return .none;
     }
 
-    const questions = project.questions orelse return false;
-    const slot = free_slot(questions) orelse return false;
+    const waiting = switch (try waiting_in(project, ctx, device, env)) {
+        .found => |id| id,
+        .none => return .none,
+        .reading => return .reading,
+    };
+    const questions = project.questions orelse return .none;
+    const slot = free_slot(project.io, questions) orelse return .none;
     const rpc_text = std.json.Stringify.valueAlloc(ctx.arena, rpc_id, .{}) catch
         return error.OutOfMemory;
 
     if (waiting.len > id_max or rpc_text.len > rpc_id_max) {
-        return false;
+        return .none;
     }
 
     const opened = try opened_of(ctx.arena, try page_of(project, request, ctx.arena, waiting, env));
     const stream = ctx.extensions.events.open(ctx, request, "message", opened, .{}) orelse
-        return false;
+        return .none;
 
     slot.* = .{
         .used = true,
@@ -168,7 +180,64 @@ pub fn ask(
     @memcpy(slot.user_id[0..device.user_id.len], device.user_id);
     @memcpy(slot.env[0..env.len], env);
 
-    return true;
+    return .asked;
+}
+
+const Waiting = union(enum) {
+    found: []const u8,
+    none,
+    reading,
+};
+
+/// The approval the device's agent waits on, here or in the branch it names. In a branch it
+/// is read by a command the server never waits for: `reading` once it is started, and the
+/// request routed back here with its answer.
+fn waiting_in(
+    project: *const Project,
+    ctx: *Context,
+    device: sdk.Caller.Token,
+    env: []const u8,
+) http.Error!Waiting {
+    std.debug.assert(device.id.len > 0);
+    std.debug.assert(env.len <= id_max);
+
+    const arena = ctx.arena;
+
+    if (ctx.worked()) |work| {
+        if (copy_run.of(work)) |ran| {
+            const got = if (ran.code == 0) try parsed(arena, ran.out()) else null;
+
+            const found = got orelse return .none;
+
+            return .{
+                .found = found.approval.id,
+            };
+        }
+    }
+
+    const words = [_][]const u8{ "--env", env, "approval", "get" };
+    const target = if (env.len == 0) null else try remote.target_of(project, arena, .{
+        .token = device,
+    }, &words);
+
+    if (target != null and target.? == .refused) {
+        return .none;
+    }
+
+    if (target != null and target.? == .copy) {
+        switch (try copy_run.start(ctx, project, target.?.copy, null)) {
+            .started => return .reading,
+            .busy, .failed => return .none,
+            .unwatched => {},
+        }
+    }
+
+    const here = if (target != null and target.? == .here) "" else env;
+    const found = try waiting_of(project, arena, device, here) orelse return .none;
+
+    return .{
+        .found = found,
+    };
 }
 
 /// The first message on the stream: the page to open (`publr mcp` opens it in the browser),
@@ -220,7 +289,7 @@ pub fn tick(project: *const Project, scratch: std.mem.Allocator, now_ms: i64) vo
 
         // A stream whose client went away waits for nobody.
         if (gone(pending)) {
-            pending.used = false;
+            let_go(project.io, pending);
             continue;
         }
 
@@ -243,8 +312,10 @@ fn look(project: *const Project, scratch: std.mem.Allocator, pending: *Pending) 
     std.debug.assert(pending.used);
 
     const id = pending.approval_id();
-    const got = try read(project, scratch, pending.token(), id, pending.env_name()) orelse
-        return;
+    const got = (if (pending.env_len > 0)
+        try read_in_branch(project, scratch, pending)
+    else
+        try read(project, scratch, pending.token(), id, "")) orelse return;
 
     if (std.mem.eql(u8, got.approval.state, "waiting")) {
         return;
@@ -369,7 +440,87 @@ fn read(
     });
 }
 
-fn free_slot(questions: *Questions) ?*Pending {
+/// What `approval get` answered in a branch, read as its JSON; null when it is no approval.
+fn parsed(arena: std.mem.Allocator, out: []const u8) error{OutOfMemory}!?approval.Get.Out {
+    std.debug.assert(out.len <= copy_run.out_bytes_max);
+
+    if (out.len == 0) {
+        return null;
+    }
+
+    // JSON at the edge: the answer of a command run in the branch.
+    const decoded = std.json.parseFromSliceLeaky(approval.Get.Out, arena, out, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    });
+
+    // Dropped error: an answer that does not read as an approval is none.
+    return decoded catch |err| if (err == error.OutOfMemory) error.OutOfMemory else null;
+}
+
+/// How soon a command reading a branch's approval is looked at again while it runs.
+const poll_every_ms: i64 = 100;
+
+/// The approval of a call waiting in a branch, read there by a command the loop never waits
+/// for (`copy_poll.zig`): started on one look, its answer taken on a later one. Null while it
+/// runs, or when it could not be read (looked at again later).
+fn read_in_branch(
+    project: *const Project,
+    scratch: std.mem.Allocator,
+    pending: *Pending,
+) !?approval.Get.Out {
+    std.debug.assert(pending.used);
+    std.debug.assert(pending.env_len > 0);
+
+    const now_ms = sdk.context.wall_clock_ms(project.io);
+
+    if (pending.polled) |*polled| {
+        pending.next_look_ms = now_ms + poll_every_ms;
+
+        const ended = copy_poll.poll(polled, project.io, scratch, now_ms) orelse return null;
+
+        pending.polled = null;
+        pending.next_look_ms = now_ms + look_every_ms;
+
+        return if (ended.code == 0) try parsed(scratch, ended.out) else null;
+    }
+
+    const words = [_][]const u8{
+        "--env",
+        pending.env_name(),
+        "approval",
+        "get",
+        "--id",
+        pending.approval_id(),
+    };
+    const device: sdk.Caller = .{
+        .token = pending.token(),
+    };
+
+    switch (try remote.target_of(project, scratch, device, &words)) {
+        .copy => |argv| {
+            pending.polled = try copy_poll.start(project, scratch, argv, now_ms);
+            pending.next_look_ms = now_ms + poll_every_ms;
+            return null;
+        },
+        .here => return read(project, scratch, pending.token(), pending.approval_id(), ""),
+        .refused => return null,
+    }
+}
+
+/// The call is let go: a command still reading its branch's approval is ended.
+fn let_go(io: std.Io, pending: *Pending) void {
+    std.debug.assert(pending.used);
+
+    if (pending.polled) |*polled| {
+        copy_poll.stop(polled, io);
+        pending.polled = null;
+    }
+
+    pending.used = false;
+}
+
+fn free_slot(io: std.Io, questions: *Questions) ?*Pending {
     std.debug.assert(pending_max > 0);
     std.debug.assert(questions.pendings.len == pending_max);
 
@@ -379,7 +530,7 @@ fn free_slot(questions: *Questions) ?*Pending {
         }
 
         if (gone(pending)) {
-            pending.used = false;
+            let_go(io, pending);
             return pending;
         }
     }

@@ -21,18 +21,34 @@ const Unit = units.Unit;
 const Put = publr.operations.project.Put;
 const PutUnit = @typeInfo(@FieldType(Put.In, "units")).pointer.child;
 
-/// The rows of a write, put at once by `project.put` once the files are written: a record
-/// published in the same write counts as live for another that points at it, a type put
-/// with its records is there for them. Structure goes first, then content, as the
+/// The rows of a write, put by `project.put` once the files are written, `put_chunk` units a
+/// call, each call's rows in memory of their own given back after it; every call but the
+/// last says `more`, so the units land together with the last: a record published in the same
+/// write counts as live for another that points at it, a type put with its records is there
+/// for them, and the write stays one change. Structure goes first, then content, as the
 /// write's Activity entry lists them.
 const Putting = struct {
     structure: std.ArrayList(PutUnit) = .empty,
     content: std.ArrayList(PutUnit) = .empty,
-    /// Where each one's item waits for what it became.
-    items: std.ArrayList(u32) = .empty,
+    /// The memory the rows waiting to be put are in.
+    rows: publr.Ctx.Scope,
+    /// A call said `more`: its units wait for the write's last call to land.
+    waiting: bool = false,
 
-    /// The unit kept in `arena` to put; its states read in `working`, given back before the
-    /// next unit: only the rows to put stay.
+    fn begin(ctx: *Ctx) Putting {
+        std.debug.assert(put_chunk > 0);
+
+        return .{
+            .rows = ctx.scope(),
+        };
+    }
+
+    fn count(putting: *const Putting) u32 {
+        return @intCast(putting.structure.items.len + putting.content.items.len);
+    }
+
+    /// The unit kept in `arena` (the rows' memory) to put; its states read in `working`,
+    /// given back before the next unit: only the rows to put stay.
     fn add(
         putting: *Putting,
         arena: std.mem.Allocator,
@@ -57,15 +73,17 @@ const Putting = struct {
         });
     }
 
-    /// Everything put in one call, structure first: core lands each unit in memory given
-    /// back after it, and finds a unit another one of the call points at in place, so a
-    /// refusal is the whole write's.
-    fn put(putting: *Putting, ctx: *Ctx) !void {
-        const count = putting.structure.items.len + putting.content.items.len;
+    /// The units waiting put in one call, structure first, and their memory given back;
+    /// `more` while others follow. Core lands each unit in memory given back after it, and
+    /// finds a unit another one of the write points at in place, so a refusal is the whole
+    /// write's.
+    fn put(putting: *Putting, ctx: *Ctx, more: bool) !void {
+        const count_now = putting.count();
 
-        std.debug.assert(count == putting.items.items.len);
+        std.debug.assert(count_now <= put_chunk);
 
-        if (count == 0) {
+        // Nothing to put, and nothing waiting to land.
+        if (count_now == 0 and (more or !putting.waiting)) {
             return;
         }
 
@@ -76,9 +94,25 @@ const Putting = struct {
 
         _ = try core.call(Put, .{
             .units = putting.structure.items,
+            .more = more,
         });
+
+        putting.waiting = more;
+        putting.structure = .empty;
+        putting.content = .empty;
+        putting.rows.end();
+        putting.rows = ctx.scope();
+    }
+
+    fn end(putting: *Putting) void {
+        std.debug.assert(!putting.waiting);
+
+        putting.rows.end();
     }
 };
+
+/// Units one `project.put` of a write takes: a call's rows are in memory at once.
+const put_chunk: u32 = 500;
 
 /// A unit's rows by table, as `project.put` takes them, kept in `arena`; an empty object
 /// when it is not there. The state is read in `working`.
@@ -224,7 +258,12 @@ pub fn kept_strings(arena: std.mem.Allocator, list: []const []const u8) ![]const
 
 /// A state kept by hash; the hash.
 pub fn keep(here: Here, state: []const u8) ![]const u8 {
-    const hash = try units.hash_of(here.kept(), state);
+    return keep_in(here, here.kept(), state);
+}
+
+/// `state` kept here; its hash, made in `memory`.
+pub fn keep_in(here: Here, memory: std.mem.Allocator, state: []const u8) ![]const u8 {
+    const hash = try units.hash_of(memory, state);
 
     try states.keep(publr.Host.database(here.ctx), hash, state);
 
@@ -318,11 +357,17 @@ pub const Plan = struct {
         const unit = Unit.parse(move.unit) orelse return error.InvalidState;
         const entry = try plan.units.getOrPut(arena, move.unit);
 
-        if (!entry.found_existing) {
-            entry.value_ptr.* = try current(here, unit);
-        }
-
-        const now = entry.value_ptr.*;
+        // What is here now, read in the step: kept past it only when it is not what the move
+        // was made from (a merge of thousands keeps one hash a unit, never two).
+        const now = if (entry.found_existing)
+            entry.value_ptr.*
+        else
+            try keep_in(here, here.transient(), try units.capture(
+                publr.Host.io(here.ctx),
+                here.transient(),
+                here.copy(),
+                unit,
+            ));
 
         if (std.mem.eql(u8, now, move.from)) {
             entry.value_ptr.* = move.to;
@@ -348,72 +393,39 @@ pub const Plan = struct {
         entry.value_ptr.* = try keep(here, merged.state);
     }
 
-    /// Every unit the plan changes written; the moves as made.
-    /// The rows are put together once the files are written (`Putting`).
+    /// Every unit the plan changes written; the moves as made. Structure first, then
+    /// content: a type is there before its records are put. The rows are put once the files
+    /// are written, a call at a time (`Putting`), landing together with the last.
     pub fn write_all(plan: *Plan, unscoped: Here) ![]const Item {
         std.debug.assert(plan.conflicts.items.len == 0);
 
         const arena = unscoped.kept();
-        var items: std.ArrayList(Item) = .empty;
-        var putting: Putting = .{};
+        var written: Written = .{};
 
-        for (plan.units.keys(), plan.units.values()) |text, wanted| {
-            var step = unscoped.ctx.scope();
-            defer step.end();
+        // Room for every unit once, as the plan's table has.
+        try written.items.ensureTotalCapacity(arena, plan.units.count());
+        try written.put.ensureTotalCapacity(arena, plan.units.count());
+        var putting: Putting = .begin(unscoped.ctx);
+        defer putting.end();
 
-            const here = unscoped.in_step(&step);
+        for ([_]bool{ false, true }) |content| {
+            for (plan.units.keys(), plan.units.values()) |text, wanted| {
+                if (Unit.parse(text).?.is_content() != content) {
+                    continue;
+                }
 
-            const unit = Unit.parse(text).?;
-            const before = try current(here, unit);
+                if (putting.count() == put_chunk) {
+                    try putting.put(unscoped.ctx, true);
+                }
 
-            if (std.mem.eql(u8, before, wanted)) {
-                continue;
+                try write_one(unscoped, arena, &written, &putting, text, wanted);
             }
-
-            const state = try load(here, wanted);
-            // A unit removed is named as it was: once written, this copy no longer has it.
-            const was_named = if (state.len == 0)
-                try arena.dupe(u8, (try labels.of(here.transient(), here.ctx, unit)).label)
-            else
-                "";
-
-            if (unit.has_files()) {
-                try write_files(here, unit, state);
-            }
-
-            // A file's bytes are in the media folder before its row lands; one removed goes
-            // to the trash with its row, as `project.put` removes a file.
-            if (unit.kind == .record) {
-                try units.place_media(
-                    publr.Host.io(here.ctx),
-                    here.transient(),
-                    here.copy(),
-                    state,
-                );
-            }
-
-            if (unit.has_rows()) {
-                try putting.add(arena, here.transient(), unit, state, try load(here, before), .{
-                    .io = publr.Host.io(here.ctx),
-                    .data = here.copy().data,
-                });
-                try putting.items.append(arena, @intCast(items.items.len));
-            }
-
-            const after = if (unit.has_rows()) "" else try current(here, unit);
-
-            try items.append(arena, .{
-                .unit = text,
-                .label = was_named,
-                .before = before,
-                .after = after,
-            });
         }
 
-        try putting.put(unscoped.ctx);
-        try settle_items(unscoped, items.items, putting.items.items);
+        try putting.put(unscoped.ctx, false);
+        try settle_items(unscoped, written.items.items, written.put.items);
 
-        return items.items;
+        return written.items.items;
     }
 
     /// What the write of `items` leaves the copy moving on from: each unit's state after a
@@ -444,6 +456,72 @@ pub const Plan = struct {
         }
     }
 };
+
+/// The units a write wrote, in the memory the write began in.
+const Written = struct {
+    items: std.ArrayList(Item) = .empty,
+    /// Where each unit put waits for what it became.
+    put: std.ArrayList(u32) = .empty,
+};
+
+/// One unit written: its files, its media's bytes, its rows to put; nothing when it is as
+/// wanted already. Its states are read in a step of its own, given back after it.
+fn write_one(
+    unscoped: Here,
+    arena: std.mem.Allocator,
+    written: *Written,
+    putting: *Putting,
+    text: []const u8,
+    wanted: []const u8,
+) !void {
+    std.debug.assert(text.len > 0);
+
+    var step = unscoped.ctx.scope();
+    defer step.end();
+
+    const here = unscoped.in_step(&step);
+    const unit = Unit.parse(text).?;
+    const before = try current(here, unit);
+
+    if (std.mem.eql(u8, before, wanted)) {
+        return;
+    }
+
+    const state = try load(here, wanted);
+    // A unit removed is named as it was: once written, this copy no longer has it.
+    const was_named = if (state.len == 0)
+        try arena.dupe(u8, (try labels.of(here.transient(), here.ctx, unit)).label)
+    else
+        "";
+
+    if (unit.has_files()) {
+        try write_files(here, unit, state);
+    }
+
+    // A file's bytes are in the media folder before its row lands; one removed goes to the
+    // trash with its row, as `project.put` removes a file.
+    if (unit.kind == .record) {
+        try units.place_media(publr.Host.io(here.ctx), here.transient(), here.copy(), state);
+    }
+
+    if (unit.has_rows()) {
+        // The rows' memory: the step began in it.
+        try putting.add(here.kept(), here.transient(), unit, state, try load(here, before), .{
+            .io = publr.Host.io(here.ctx),
+            .data = here.copy().data,
+        });
+        try written.put.append(arena, @intCast(written.items.items.len));
+    }
+
+    const after = if (unit.has_rows()) "" else try current(here, unit);
+
+    try written.items.append(arena, .{
+        .unit = text,
+        .label = was_named,
+        .before = try arena.dupe(u8, before),
+        .after = try arena.dupe(u8, after),
+    });
+}
 
 /// What the units put became, and every item's label.
 fn settle_items(unscoped: Here, items: []Item, put: []const u32) !void {

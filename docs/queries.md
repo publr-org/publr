@@ -56,7 +56,8 @@ every level of nesting:
   `_id`, `_type`, the times, `status` and the taxonomy's fields (`name`, `slug`), read as
   `term list` lets the caller (a visitor's: live terms of public taxonomies). A record's
   terms field holds their ids, so `section[]->name` follows them and
-  `*[_type == "dish" && $id in section]` finds the records filed under one. In a
+  `*[_type == "dish" && $id in section]` finds the records filed under one, through the
+  index of terms: only those are read, and a parent term finds only its own. In a
   hierarchical taxonomy `parent` is the id of the term above (`parent->name` follows it),
   null at the root and under a term the caller does not read, so
   `*[_type == "section" && !defined(parent)]{ name, "children": *[_type == "section" &&
@@ -86,4 +87,5 @@ published yet, for a caller who reads live records only, is `null`, and the answ
 A query is at most 16 KiB and nests at most 48 deep. Its answer is at most 2 MiB, and it
 may do a fixed amount of work: about a second for a page or a person, a plugin's own CPU
 limit for a plugin. Past either it is refused (`TooLarge`, `TooMuchWork`) with what to
-change: narrower filters, or a slice.
+change: narrower filters, or a slice. `publr record query` reads a list of records with no
+slice a page at a time, so it answers every record the query matches.

@@ -336,6 +336,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `server/apps_watch.zig` | 110 | The apps folder watched while `serve` runs: a change loads the apps again once it holds still |
 | `server/apps_load.zig` | 126 | `publr apps load` and `/_publr/apps/load`: the apps swapped into the running server, or checked here |
 | `server/operator.zig` | 304 | While `serve` runs: its session beside the database, the CLI sending it commands (`/_publr/cli`), and running a command there or here (`Commands`) |
+| `server/operator/spill.zig` | 290 | A served command's output in a file beside the database, never in the request's memory; the CLI writes it out and removes it ; one left over 10 minutes is swept |
 | `server/signing_key.zig` | 168 | The key forms and preview links are signed with, kept beside the database so an open page outlives a restart |
 | `server/plugin_build.zig` | 365 | `publr plugin prepare` and `plugin check --file`: a plugin's build around a compiler outside the binary, its source checked, its manifest read from the module in the sandbox and written in |
 | `server/plugin_routes.zig` | 191 | Compiled-in plugins' routes, registered before the core's and refused when a prefix covers a core route; the sender's context, a plugin's own sign-in |
@@ -508,6 +509,7 @@ Grouped by kind. Lines are the whole file, tests included.
 | `operations/record.zig` | 900 | The record domain (`document.Domain`), `record create/get/save/list/referrers/validate` declared over it, the record rules (kinds, `terms` fields name a taxonomy, assigned terms exist) + the tests |
 | `operations/record/lifecycle.zig` | 227 | `record transition/publish/discard_changes/delete/purge`, declared |
 | `operations/record/reach.zig` | 366 | `record reach`: why a record is out of the caller's reach (`access`, `not_shared`, `deleted`) and the payload that stands in its place; tests of what an app reaches |
+| `operations/record/query/pages.zig` + `pages/read.zig` + `pages_tests.zig` | 265 + 190 + 260 | `record query` on the command line: a list of records with no slice read 25 a page where the store reads it, each page in memory given back, written out as one answer |
 | `operations/health.zig` + `health/cases.zig` | 350 + 270 | `health list/count/keep/unlink`: Health's broken references, read a page at a time from the rows the database keeps (`store/health_cases.zig`), the ones left as they are in `health_kept` |
 | `operations/health/translations.zig` | 380 | `health missing_translations`: a language's untranslated messages in one domain, as a `.pot` |
 | `operations/health/coverage.zig` | 80 | `health coverage`: how much of each domain's messages each language translates, a page at a time |

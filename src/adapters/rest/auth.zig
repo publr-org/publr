@@ -338,6 +338,11 @@ pub fn respond_error(response: *Response, err: sdk.Error, ctx: *const sdk.Ctx) E
             const declared = std.enums.fromInt(http.Status, failure.status) orelse
                 .unprocessable_content;
 
+            // Not now, soon (a copy being made): when to ask again.
+            if (declared == .service_unavailable) {
+                try response.set_header("Retry-After", "1");
+            }
+
             return response.json(declared, .{
                 .@"error" = failure.name,
                 .message = failure.message,
@@ -453,6 +458,29 @@ test "a plugin's failure answers with its declared status, name and message" {
     };
     try respond_error(&unknown, error.Failed, &bare);
     try std.testing.expectEqual(@as(u16, 500), unknown.status.code());
+}
+
+test "a failure that is only not yet (503) says when to ask again" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var ctx = harness.ctx(.anonymous);
+    const being_made: sdk.operation.Failure = .{
+        .name = "BeingMade",
+        .status = 503,
+        .message = "The copy is being made: ask again in a moment",
+    };
+
+    try std.testing.expectError(error.Failed, @as(sdk.Error!void, ctx.fail(being_made)));
+
+    var response: Response = .{
+        .arena = ctx.arena,
+    };
+    try respond_error(&response, error.Failed, &ctx);
+    try std.testing.expectEqual(@as(u16, 503), response.status.code());
+    try std.testing.expectEqualStrings("1", response.header("Retry-After").?);
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "BeingMade") != null);
 }
 
 test "a refused input answers every problem beside its field" {

@@ -63,6 +63,7 @@ pub const activity = @import("store/activity.zig");
 pub const errors = @import("store/errors.zig");
 pub const plugin_log = @import("store/plugin_log.zig");
 pub const job_queue = @import("store/job_queue.zig");
+pub const put_waiting = @import("store/put_waiting.zig");
 pub const job_answers = @import("store/job_answers.zig");
 pub const ledger_accounts = @import("store/ledger_accounts.zig");
 pub const ledger_transfers = @import("store/ledger_transfers.zig");

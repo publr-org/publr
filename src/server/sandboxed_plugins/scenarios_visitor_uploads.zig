@@ -29,6 +29,7 @@ const Sending = struct {
 
 const sealed_file = @import("../../model/sealed_file.zig");
 const vaulted = @import("../../operations/media/vaulted.zig");
+const sealed_bodies = @import("../sealed_bodies.zig");
 const Json = @import("../../publr/operation.zig").Json;
 
 const Environment = struct {
@@ -128,6 +129,9 @@ test "a visitor's CV: kept private as the plugin's file, handed to the operation
 
     try std.testing.expect(std.mem.indexOf(u8, stored, "%PDF") == null);
     try std.testing.expectEqualStrings(pdf, try vaulted.open(&opener, row.vault, stored));
+
+    // As `/media/<key>` sends it: from disk, each piece opened as it goes out.
+    try expect_opened_in_pieces(&opener, files, row.vault, row.storage_key);
 
     // The visitor's call names the kept file: the application holds it.
     var visitor = scenario.ctx(.anonymous);
@@ -327,4 +331,33 @@ fn notes_of(ctx: *sdk.Ctx, arena: std.mem.Allocator, id: []const u8) ![]const u8
     }
 
     return error.TestUnexpectedResult;
+}
+
+/// The sealed file `storage_key` sent as the server sends it, a piece at a time, opened
+/// with its vault's key: the file's own bytes.
+fn expect_opened_in_pieces(
+    ctx: *sdk.Ctx,
+    files: files_module.Files,
+    vault: []const u8,
+    storage_key: []const u8,
+) !void {
+    std.debug.assert(vault.len > 0);
+    std.debug.assert(storage_key.len > 0);
+
+    const io = std.testing.io;
+    const buffer = try std.testing.allocator.alloc(u8, sealed_bodies.bytes);
+    defer std.testing.allocator.free(buffer);
+    const pool = try std.testing.allocator.create(sealed_bodies.Pool);
+    defer std.testing.allocator.destroy(pool);
+    pool.init(io, buffer);
+
+    const file = (try files.open_file(.files, storage_key)).?;
+    const key = try media.vaulted.key_of(ctx, vault);
+    const body = pool.take(try sealed_bodies.opening_of(io, file.handle, file.size, key)).?;
+    defer body.release(body.context);
+    var out: [pdf.len]u8 = undefined;
+
+    try std.testing.expectEqual(@as(u64, pdf.len), body.len);
+    try std.testing.expectEqual(@as(?u32, pdf.len), body.fill(body.context, &out));
+    try std.testing.expectEqualStrings(pdf, &out);
 }

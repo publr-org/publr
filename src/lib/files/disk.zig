@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const files = @import("../files.zig");
+const making_module = @import("making.zig");
 
 const Area = files.Area;
 const Error = files.Error;
@@ -12,6 +13,8 @@ const path_len_max: u32 = files.key_len_max + 64;
 pub const Disk = struct {
     io: std.Io,
     root: std.Io.Dir,
+    /// Copies being made on threads beside a running server (`media.read`).
+    making: making_module.Making = .{},
 
     /// Opens the folder, creating it and its areas when missing.
     pub fn open(io: std.Io, path: []const u8) !Disk {
@@ -39,6 +42,7 @@ pub const Disk = struct {
     pub fn close(disk: *Disk) void {
         std.debug.assert(path_len_max > files.key_len_max);
 
+        disk.making.wait(disk.io);
         disk.root.close(disk.io);
         disk.* = undefined;
     }
@@ -73,6 +77,33 @@ pub const Disk = struct {
         return bytes;
     }
 
+    /// A regular file, open for reading; the caller owns the handle.
+    pub fn open_file(disk: *Disk, area: Area, key: []const u8) Error!files.Opened {
+        std.debug.assert(files.valid_key(key));
+        std.debug.assert(path_len_max > key.len);
+
+        var buffer: [path_len_max]u8 = undefined;
+        const path = path_of(&buffer, area, key);
+        // Dropped error: opening a file allocates nothing; any refusal is the disk's.
+        const file = disk.root.openFile(disk.io, path, .{}) catch |err| return switch (err) {
+            error.FileNotFound => error.NotFound,
+            else => error.Storage,
+        };
+        errdefer file.close(disk.io);
+
+        // Dropped error: reading its facts allocates nothing; a refusal is the disk's.
+        const stat = file.stat(disk.io) catch return error.Storage;
+
+        if (stat.kind != .file) {
+            return error.NotFound;
+        }
+
+        return .{
+            .handle = file.handle,
+            .size = stat.size,
+        };
+    }
+
     pub fn read_range(
         disk: *Disk,
         area: Area,
@@ -98,13 +129,16 @@ pub const Disk = struct {
 
     pub fn write(disk: *Disk, area: Area, key: []const u8, bytes: []const u8) Error!void {
         std.debug.assert(files.valid_key(key));
-        std.debug.assert(bytes.len <= files.bytes_max);
+        std.debug.assert(bytes.len <= files.stored_bytes_max);
 
         var buffer: [path_len_max]u8 = undefined;
-        var temporary_buffer: [path_len_max + 8]u8 = undefined;
+        var temporary_buffer: [path_len_max + 32]u8 = undefined;
         const path = path_of(&buffer, area, key);
-        const temporary = std.fmt.bufPrint(&temporary_buffer, "{s}.writing", .{path}) catch
-            unreachable;
+        // Named after the thread too: two threads making the same copy never share a file.
+        const thread: u64 = std.Thread.getCurrentId();
+        const temporary = std.fmt.bufPrint(&temporary_buffer, "{s}.{x}.writing", .{
+            path, thread,
+        }) catch unreachable;
 
         disk.make_parent(path) catch return error.Storage;
         disk.root.writeFile(disk.io, .{
@@ -123,7 +157,7 @@ pub const Disk = struct {
         bytes: []const u8,
     ) Error!u64 {
         std.debug.assert(files.valid_key(key));
-        std.debug.assert(offset + bytes.len <= files.bytes_max);
+        std.debug.assert(offset + bytes.len <= files.stored_bytes_max);
 
         var buffer: [path_len_max]u8 = undefined;
         const path = path_of(&buffer, area, key);
@@ -149,7 +183,7 @@ pub const Disk = struct {
 
     fn open_piece(disk: *Disk, path: []const u8, offset: u64) !std.Io.File {
         std.debug.assert(path.len > 0);
-        std.debug.assert(offset <= files.bytes_max);
+        std.debug.assert(offset <= files.stored_bytes_max);
 
         if (offset == 0) {
             return disk.root.createFile(disk.io, path, .{

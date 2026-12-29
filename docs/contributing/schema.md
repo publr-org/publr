@@ -879,6 +879,42 @@ again.
 | `at` | integer | When |
 | `by` | text | Who |
 
+## `merge_diff`
+
+A branch's diff kept as it is built, in the branch's own database: each unit the branch
+touched since it was made, merged three ways against its base and the copy it merges into,
+one row each. Queued work (`merge_diff`) fills it as the branch is written; the review reads
+a page of it in order and counts it with `COUNT()`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `unit` | text | The unit (`record:<id>`, `term:<id>`, `content_type:<handle>`); primary key |
+| `rank` | integer | Its kind's place in the review's order |
+| `kind` | text | `content` or `structure` |
+| `grp` | text | Its content type's or taxonomy's handle; empty for the rest |
+| `label` | text | Its name, as the review shows it |
+| `change` | text | `added`, `changed` or `removed`; `same` for a unit written and left as the base has it, `skipped` for one merging does not move |
+| `detail` | text | What changed, in a few words |
+| `base` | text | The hash of its state in the base |
+| `theirs` | text | The hash of its state in the branch |
+| `ours` | text | The hash of its state in the copy merged into |
+| `merged` | text | The hash of its state merged |
+| `conflicts` | text | The parts in conflict, a JSON list of names |
+| `unchanged` | integer | 1 when the copy merged into holds it already |
+| `activity` | integer | The newest activity entry the row is merged as of |
+
+## `merge_seen`
+
+How far a branch's kept diff (`merge_diff`) has followed what the copy it merges into wrote
+since the branch was made, in the branch's own database: a unit both wrote is merged again,
+and each look reads only what was written past this. One row.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | integer | Always 1 |
+| `activity` | integer | That copy's newest activity entry whose units are merged again |
+| `unit` | text | The last of that entry's units merged again |
+
 ## `internal_records`
 
 What a plugin keeps for itself and nobody edits (carts, reservations, stock movements,
@@ -1558,7 +1594,8 @@ the database under `storage_key`.
 
 Index `media_created (created_at, record)` serves the newest-first list;
 `media_hash (hash)` finds an upload of the same bytes; `media_holder (holder)`, partial,
-lists a key holder's sealed files.
+lists a key holder's sealed files; `media_large (size, record)`, partial (10 MiB or more), lists
+Health's large images, largest first.
 
 ## `deps_edges`, `deps_artifacts`, `deps_pending`, `deps_changes`, `deps_published`, `deps_values`, `deps_value_keys`, `deps_meta`
 

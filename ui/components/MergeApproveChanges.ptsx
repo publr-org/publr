@@ -1,19 +1,30 @@
 import { Publr } from "publr-jsx";
 import { Button } from "@publr/ui/Button.ptsx";
-import { Icon } from "@publr/ui/Icon.ptsx";
+import { CloseButton } from "@publr/ui/CloseButton.ptsx";
+import { DataTable } from "@publr/ui/DataTable.ptsx";
 import type { IconName } from "@publr/ui/Icon.ptsx";
-import { Status } from "@publr/ui/Status.ptsx";
+import { Skeleton } from "@publr/ui/Skeleton.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
-import { MergeApprovePager } from "./MergeApprovePager.ptsx";
-import { state, open_entry } from "./MergeApproveReview.ptsx";
+import { state, close_entry, keep_open, loaded_after } from "./MergeApproveReview.ptsx";
 
 export type MergeApproveChangesProps = {
   into_label: string;
-  change_count: number;
-  shown_from: number;
-  shown_to: number;
-  first_href: string;
-  next_href: string;
+  /** This page's address: the table is drawn for one. */
+  address: string;
+  range: string;
+  page: number;
+  pages: number;
+  page_href: string;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  columns: Array<{ id: string; label: string; href: string; active: boolean; sort: string; align: string; menu: Array<{ id: string; label: string; icon: string; href: string }> }>;
+  /** The table's filters (its type, always shown), what its search form carries, the name
+   * searched, how many match every page together, and what an empty table says. */
+  filters: Array<{ id: string; name: string; label: string; operator: string; operator_id: string; operator_name: string; operators: Array<{ label: string; href: string; selected: boolean }>; value: string; value_kind: string; day: string; low: string; high: string; low_name: string; high_name: string; count: string; unit: string; count_name: string; unit_name: string; options: Array<{ label: string; href: string; selected: boolean }>; carried: Array<{ id: string; name: string; value: string }>; remove_href: string; reset_href: string; searchable: boolean }>;
+  hidden: Array<{ id: string; name: string; value: string }>;
+  search: string;
+  total: number;
+  empty_text: string;
+  rows: Array<{ id: string; cells: Array<{ id: string; text: string; href: string; kind: string; tone: string; extra: string; extra_tone: string; items: Array<{ id: string; label: string; href: string; thumb: string }> }> }>;
   entries: Array<{
     group: string;
     tab: string;
@@ -25,86 +36,73 @@ export type MergeApproveChangesProps = {
     detail_href: string;
     resolve_href: string;
     group_start: boolean;
+    /** A small picture of what changed: a file's own, or a record's first image. */
+    thumb: string;
   }>;
 };
 
-/** One kind of the branch's changes, one at a time: the list, and the change opened read
- * only, the copy merged into beside it. For whoever wants to go through them; the review
- * itself is the Preview tab. */
+/** One kind of the branch's changes in the CMS's table, a page at a time. A row's name
+ * opens the change in a drawer over the list; its diff is read only then. */
 export function MergeApproveChanges({
   into_label,
-  change_count,
-  shown_from,
-  shown_to,
-  first_href,
-  next_href,
+  address,
+  range,
+  page,
+  pages,
+  page_href,
+  page_options,
+  columns,
+  rows,
+  filters,
+  hidden,
+  search,
+  total,
+  empty_text,
   entries,
 }: MergeApproveChangesProps) {
   return (
-    <div class="flex min-h-0 flex-1" data-part="merge-changes">
-      {entries.filter((entry) => entry.tab === state.tab).length === 0 ? (
-    <div class="flex flex-1 items-center justify-center">
-      <div class="flex flex-col items-center gap-3">
-        <Text as="p" variant="body-md" tone="muted">
-          {first_href !== "" || next_href !== ""
-            ? Publr.t("None of this kind among these changes.")
-            : Publr.t("Nothing of this kind changed.")}
-        </Text>
-        {(first_href !== "" || next_href !== "") && (
-          <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
-        )}
-      </div>
-    </div>
-  ) : (
-    <div class="flex min-h-0 min-w-0 flex-1">
-      <nav aria-label={Publr.t("Changes")} class="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-border p-2">
-        {entries.map((entry, index) => entry.tab === state.tab && (
-          <div class="flex flex-col">
-            {entry.tab === "code" && entry.group_start && (
-              <Text as="p" variant="body-xs" tone="muted" classes="px-3 pb-1 pt-4 uppercase tracking-wide">{entry.group}</Text>
-            )}
-            <button
-              type="button"
-              class={[
-                "flex items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-muted/50",
-                state.at === index ? "bg-ui-accent" : "",
-              ]}
-              data-at={index}
-              onClick={open_entry}
-            >
-              <Icon name={entry.icon} size="sm" classes="mt-0.5 text-muted-foreground" />
-              <span class="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" variant="body-sm" classes="truncate">{entry.label}</Text>
-                <span class="flex items-center gap-2">
-                  <Status tone={entry.tone}>
-                    {entry.change === "conflict"
-                      ? Publr.t("Needs your choice")
-                      : entry.change === "added"
-                        ? Publr.t("New")
-                        : entry.change === "removed"
-                          ? Publr.t("Removed")
-                          : Publr.t("Changed")}
-                  </Status>
-                  <Text as="span" variant="body-xs" tone="muted" classes="truncate">{entry.kind}</Text>
-                </span>
-              </span>
-            </button>
-          </div>
-        ))}
-        {(first_href !== "" || next_href !== "") && (
-          <MergeApprovePager shown_from={shown_from} shown_to={shown_to} change_count={change_count} first_href={first_href} next_href={next_href} />
-        )}
-      </nav>
-      <div class="flex min-w-0 flex-1 flex-col">
-        {(entries[state.at]?.resolve_href ?? "") !== "" && (
-          <div class="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-5 py-3">
-            <Text as="p" variant="body-sm">{Publr.t("Changed on {environment} too, differently. Choose what it keeps.", { environment: into_label })}</Text>
-            <Button href={entries[state.at]?.resolve_href ?? ""}>{Publr.t("Resolve")}</Button>
-          </div>
-        )}
-        <iframe title={Publr.t("The change")} src={`${entries[state.at]?.detail_href ?? ""}${state.marks ? "" : "&marks=0"}${state.only_changed ? "" : "&all=1"}`} class="min-h-0 w-full flex-1"></iframe>
-      </div>
-    </div>
+    <div class="relative flex min-h-0 flex-1 flex-col overflow-y-auto" data-part="merge-changes">
+      {/* Its search, type filter and pages answered in place: the page sends a table's data
+        when the table asks for it. The bar at the bottom stays in view. */}
+      <DataTable
+        classes="[&_td[data-cell-kind=thumbs]]:w-12 [&_td[data-cell-kind=thumbs]]:min-w-12 [&_td[data-cell-kind=thumbs]]:pr-0 [&_thead_th:first-child]:w-12 [&_td[data-cell-kind=thumbs]_img]:size-8 [&_td[data-cell-kind=thumbs]_img]:max-w-none [&_td[data-cell-kind=thumbs]_img]:rounded-[2px] [&_[data-part=pagination-bar]]:sticky [&_[data-part=pagination-bar]]:bottom-0 [&_[data-part=pagination-bar]]:z-10"
+        address={address}
+        filters={filters}
+        hidden={hidden}
+        search={search}
+        total={total}
+        columns={columns}
+        rows={rows}
+        range_text={range}
+        page={page}
+        page_count={pages}
+        page_href={page_href}
+        page_options={page_options}
+        empty_text={empty_text}
+      />
+      {state.drawer_href !== "" && (
+        <div class="fixed inset-0 z-40 flex justify-end bg-black/20" data-part="merge-change-drawer" onClick={close_entry}>
+          <aside
+            role="dialog"
+            aria-label={Publr.t("The change")}
+            class="relative flex h-full w-[88vw] flex-col border-l border-border bg-background shadow-xl"
+            onClick={keep_open}
+          >
+            <span class="absolute right-4 top-3 z-10">
+              <CloseButton label={Publr.t("Close")} onClick={close_entry} />
+            </span>
+            <div class="relative flex min-h-0 flex-1 flex-col">
+              <iframe title={Publr.t("The change")} src={`${state.drawer_href}${state.marks ? "" : "&marks=0"}${state.only_changed ? "" : "&all=1"}`} class="min-h-0 w-full flex-1 border-0" onLoad={loaded_after}></iframe>
+              {state.loading_after && (
+                <div class="absolute inset-0 flex flex-col gap-3 bg-background p-6" data-part="merge-loading">
+                  <Skeleton classes="h-5 w-24" />
+                  <Skeleton classes="h-8 w-1/2" />
+                  <Skeleton classes="h-64 w-full" />
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
       )}
     </div>
   );

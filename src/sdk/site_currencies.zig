@@ -7,6 +7,7 @@ const std = @import("std");
 const sdk = @import("../sdk.zig");
 const model = @import("../model.zig");
 const registry = @import("../server/registry.zig");
+const mods = @import("mods.zig");
 
 const Ctx = sdk.Ctx;
 const Error = sdk.Error;
@@ -244,7 +245,7 @@ pub fn refuse_others(
             const value = level.object.get(field.name) orelse continue;
 
             if (model.field.is_money(field.kind) and value == .object) {
-                try refuse_codes(listed, value.object);
+                try refuse_codes(ctx, listed, field.name, value.object);
             } else if (model.field.is_group(field.kind) and value == .object) {
                 const inner: Level = .{
                     .fields = field.fields,
@@ -259,14 +260,60 @@ pub fn refuse_others(
     }
 }
 
-fn refuse_codes(listed: []const Entry, amounts: std.json.ObjectMap) Error!void {
+fn refuse_codes(
+    ctx: *Ctx,
+    listed: []const Entry,
+    field_name: []const u8,
+    amounts: std.json.ObjectMap,
+) Error!void {
     std.debug.assert(listed.len <= currencies_max);
+    std.debug.assert(field_name.len > 0);
 
     for (amounts.keys()) |code| {
         if (!takes(listed, code)) {
-            return error.Invalid;
+            return ctx.refuse(&.{.{
+                .field = field_name,
+                .message = try refusal(ctx, listed, code),
+            }});
         }
     }
+}
+
+/// Why an amount is refused, naming its currency, the ones the site takes and the plugins
+/// naming them: `PLN is not a currency this site prices in: it takes USD (named by orders)`.
+fn refusal(ctx: *Ctx, listed: []const Entry, code: []const u8) Error![]const u8 {
+    std.debug.assert(listed.len > 0);
+    std.debug.assert(listed.len <= currencies_max);
+
+    var text: std.Io.Writer.Allocating = .init(ctx.arena);
+    const out = &text.writer;
+    const asked = code[0..@min(code.len, 16)];
+
+    out.print("{s} is not a currency this site prices in: it takes ", .{asked}) catch
+        return error.OutOfMemory;
+
+    for (listed, 0..) |entry, index| {
+        const separator = if (index == 0) "" else ", ";
+
+        out.print("{s}{s}", .{ separator, entry.code }) catch return error.OutOfMemory;
+    }
+
+    var named: u32 = 0;
+
+    for (try registry.SDK.modifiers(ctx)) |modifier| {
+        if (!mods.matches(modifier.name, mod_name)) continue;
+
+        const separator = if (named == 0) " (named by " else " and ";
+
+        out.print("{s}{s}", .{ separator, modifier.plugin }) catch return error.OutOfMemory;
+        named += 1;
+    }
+
+    if (named > 0) {
+        out.writeAll(")") catch return error.OutOfMemory;
+    }
+
+    return text.written();
 }
 
 fn push_items(

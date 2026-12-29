@@ -15,6 +15,7 @@ const outside = @import("../../model/outside.zig");
 const egress = @import("../../model/egress.zig");
 const environment = @import("../../lib/environment.zig");
 const hold = @import("../../lib/hold.zig");
+const files_module = @import("../../lib/files.zig");
 const interfaces = @import("../interfaces.zig");
 
 /// Files one turn may download, at most.
@@ -22,7 +23,7 @@ pub const files_max: u32 = 400;
 /// Downloads at once.
 pub const workers_max: u32 = 6;
 /// One file's size, at most: what the library keeps.
-const bytes_max: u32 = 32 << 20;
+const bytes_max: u32 = files_module.bytes_max;
 /// One file's time, at most: a video takes a while, and nothing waits on it but the turn.
 const file_timeout_ms: u32 = 120_000;
 const name_len_max: u32 = 80;
@@ -411,7 +412,7 @@ fn fetch_into(downloads: *Downloads, item: *Item) ?[]const u8 {
     const result = fetch(io, arena, downloads.rule, url, bytes_max, file_timeout_ms) catch |err| {
         return switch (err) {
             error.TimedOut => "not done within 2 minutes",
-            error.TooBig => "larger than 32 MiB",
+            error.TooBig => "larger than " ++ files_module.bytes_max_text,
             error.Refused => "not a public https address",
             else => "did not answer",
         };
@@ -424,7 +425,7 @@ fn fetch_into(downloads: *Downloads, item: *Item) ?[]const u8 {
     const bytes = result.body;
 
     if (bytes.len == 0 or bytes.len > bytes_max) {
-        return "empty, or larger than 32 MiB";
+        return "empty, or larger than " ++ files_module.bytes_max_text;
     }
 
     return downloads.place(item, bytes);

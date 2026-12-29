@@ -414,7 +414,8 @@ pub const Delete = struct {
 
         actions.delete(keeper, ctx.arena, copy, try live_of(ctx)) catch |err| switch (err) {
             error.Conflict, error.Invalid => return ctx.fail(public.kept),
-            else => return err,
+            error.BeingMade => return ctx.fail(public.on_its_way),
+            else => |other| return other,
         };
 
         try aliased.release(ctx, copy);
@@ -444,7 +445,11 @@ pub const Open = struct {
 
         const keeper = try host(ctx);
         const copy = try aliased.resolved(ctx, in.name);
-        const opened = try actions.open(keeper, ctx.arena, copy, try live_of(ctx));
+        const live = try live_of(ctx);
+        const opened = actions.open(keeper, ctx.arena, copy, live, false) catch |err| switch (err) {
+            error.BeingMade => return ctx.fail(public.on_its_way),
+            else => |other| return other,
+        };
 
         return shown_one(ctx, opened);
     }
@@ -525,7 +530,11 @@ pub const Switch = struct {
             };
         }
 
-        const url = try actions.handoff(keeper, ctx.arena, copy, email, live);
+        // A copy at rest is starting: asked again in a moment (`server/asked_again.zig`).
+        const url = actions.handoff(keeper, ctx.arena, copy, email, live) catch |err| switch (err) {
+            error.BeingMade => return ctx.fail(public.on_its_way),
+            else => |other| return other,
+        };
 
         // The copy answering hands back `/admin`: the page is simply this one.
         if (std.mem.eql(u8, url, "/admin")) {

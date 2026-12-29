@@ -6,6 +6,7 @@ import { StatusButton } from "@publr/ui/StatusButton.ptsx";
 import type { IconName } from "@publr/ui/Icon.ptsx";
 import { Status } from "@publr/ui/Status.ptsx";
 import { PanelTab } from "@publr/ui/PanelTab.ptsx";
+import { chosen_href } from "@publr/ui/PaginationBar.ptsx";
 import { FloatingPanel } from "@publr/ui/FloatingPanel.ptsx";
 import { Textarea } from "@publr/ui/Textarea.ptsx";
 import { ChoiceCard } from "@publr/ui/ChoiceCard.ptsx";
@@ -32,6 +33,7 @@ export type MergeApproveReviewProps = {
   from_icon: "rocket" | "environment" | "branch";
   from_live: boolean;
   into_label: string;
+  site_base: string;
   into_tone: "success" | "info" | "review" | "warning";
   into_icon: "rocket" | "environment" | "branch";
   into_live: boolean;
@@ -51,11 +53,33 @@ export type MergeApproveReviewProps = {
   standing_body: string;
   newest: number;
   change_count: number;
-  shown_from: number;
-  shown_to: number;
-  first_href: string;
-  next_href: string;
-  tab_counts: { site: number; content: number; structure: number; code: number };
+  /** Which changes this page lists, of how many ("21–40 / 300"); empty when one page holds
+   * them all. */
+  range: string;
+  /** This page, from 1, of how many; the address ending in `page=`; every page (none past
+   * 100), each its address. */
+  page: number;
+  pages: number;
+  page_href: string;
+  page_options: Array<{ label: string; href: string; selected: boolean }>;
+  types: Array<{ label: string; href: string; selected: boolean }>;
+  /** The changes as the table lists them (every tab but Pages): name, type, change. */
+  columns: Array<{ id: string; label: string; href: string; active: boolean; sort: string; align: string; menu: Array<{ id: string; label: string; icon: string; href: string }> }>;
+  /** The table's filters (its type, always shown), what its search form carries, the name
+   * searched, how many match every page together, and what an empty table says. */
+  filters: Array<{ id: string; name: string; label: string; operator: string; operator_id: string; operator_name: string; operators: Array<{ label: string; href: string; selected: boolean }>; value: string; value_kind: string; day: string; low: string; high: string; low_name: string; high_name: string; count: string; unit: string; count_name: string; unit_name: string; options: Array<{ label: string; href: string; selected: boolean }>; carried: Array<{ id: string; name: string; value: string }>; remove_href: string; reset_href: string; searchable: boolean }>;
+  hidden: Array<{ id: string; name: string; value: string }>;
+  search: string;
+  table_address: string;
+  total: number;
+  empty_text: string;
+  rows: Array<{ id: string; cells: Array<{ id: string; text: string; href: string; kind: string; tone: string; extra: string; extra_tone: string; items: Array<{ id: string; label: string; href: string; thumb: string }> }> }>;
+  tab: string;
+  tabs: Array<{ key: string; label: string; count: number; href: string; selected: boolean }>;
+  /** Everything but the pages, behind one tab: the first kind's address, and how many in all;
+   * empty and 0 when the branch changed nothing else. */
+  full_href: string;
+  full_count: number;
   /** The branch's last `publr test`, carried up by `publr push` from the folder's
    * `test-results/last.json`: run on the agent's computer, never again here. */
   tests_ran: boolean;
@@ -100,6 +124,8 @@ export type MergeApproveReviewProps = {
     resolve_href: string;
     group_start: boolean;
     source: string;
+    /** A small picture of what changed: a file's own, or a record's first image. */
+    thumb: string;
   }>;
 };
 
@@ -111,9 +137,28 @@ export const state = Publr.reactive({
   device: "desktop",
   fit: true,
   compare: true,
+  /** Which copies the preview draws, each toggled on its chip: the one merged into and the
+   * branch; one at least. Both: side by side (`compare`). */
+  show_into: true,
+  show_from: true,
+  /** The Pages tab's list as it is now, its bar and its type filter: loaded in place when
+   * another page or type is chosen. */
+  list: [] as MergeApproveReviewProps["entries"],
+  types: [] as Array<{ label: string; href: string; selected: boolean }>,
+  list_range: "",
+  list_page: 1,
+  list_pages: 1,
+  list_page_href: "",
+  list_page_options: [] as Array<{ label: string; href: string; selected: boolean }>,
+  list_busy: false,
+  /** The change open in the drawer: its page's address; empty while the drawer is shut. */
+  drawer_href: "",
   focus: false,
   /** The list of the site's pages, open or folded to their numbers. */
-  pages_open: false,
+  pages_open: true,
+  /** Each preview still loading: a placeholder over it until its page has drawn. */
+  loading_before: true,
+  loading_after: true,
   /** The stage's size, measured, and what it makes of each preview: the box and the frame. */
   stage_width: 0,
   stage_height: 0,
@@ -176,10 +221,11 @@ export const write = (event: Event) => {
 
 const on_key = (event: KeyboardEvent) => {
   if (event.key === "Escape" && state.reviewing) state.reviewing = false;
+  else if (event.key === "Escape" && state.drawer_href !== "") close_entry();
 };
 
 /** The Preview tab shows the site's pages; the others, the changes of their kind. */
-const tabs = ["preview", "content", "structure", "code"];
+const tab_keys = ["preview", "content", "structure", "internal", "code"];
 /** Each entry's tab, as the root lists them: the Preview tab's are `site`. */
 const listed_tabs = () =>
   ((document.querySelector('[data-part="merge-approve"]') as HTMLElement | null)?.dataset.tabs ?? "").split(",");
@@ -191,10 +237,92 @@ const keep_place = () => {
 };
 
 const show = (at: number) => {
+  if (at !== state.at) {
+    state.loading_before = true;
+    state.loading_after = true;
+  }
   state.at = at;
   sent.before = null;
   sent.after = null;
+  // Sized for the stage at once, so the placeholder is the size the page will be.
+  queueMicrotask(() => {
+    const stage = document.querySelector<HTMLElement>('[data-part="merge-stage"]');
+    if (stage) {
+      state.stage_width = stage.clientWidth;
+      state.stage_height = stage.clientHeight;
+    }
+    layout();
+  });
 };
+
+/** A preview's page drawn: its placeholder goes. */
+export const loaded_before = () => {
+  state.loading_before = false;
+};
+
+export const loaded_after = () => {
+  state.loading_after = false;
+};
+
+/** The Pages list at `href`, loaded in place: its first page opened, the address kept. */
+const load_list = async (href: string) => {
+  state.list_busy = true;
+  try {
+    const answer = await fetch(href, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+    if (!answer.ok) throw new Error(String(answer.status));
+    const data = await answer.json();
+    state.list = data.entries;
+    state.types = data.types;
+    state.list_range = data.range;
+    state.list_page = data.page;
+    state.list_pages = data.pages;
+    state.list_page_href = data.page_href;
+    state.list_page_options = data.page_options;
+    history.pushState(null, "", href);
+    state.at = -1;
+    show(state.list.length > 0 ? 0 : -1);
+  } catch {
+    location.assign(href);
+  } finally {
+    state.list_busy = false;
+  }
+};
+
+/** A content type chosen in the pages' filter: that type's pages, in place. */
+export const choose_type = (event: Event) => {
+  const href = (event.target as HTMLSelectElement | null)?.value ?? "";
+  if (href) void load_list(href);
+};
+
+/** A page of the list chosen in its bar: that page, in place. */
+export const choose_page = (event: Event) => {
+  const href = chosen_href(event);
+  if (href) void load_list(href);
+};
+
+/** ‹ or › in the list's bar: the page before or after, in place. */
+export const page_link = (event: MouseEvent) => {
+  const anchor = (event.target as HTMLElement | null)?.closest("a");
+  if (!anchor) return;
+  event.preventDefault();
+  void load_list(anchor.href);
+};
+
+/** A change's name in the table opens it in the drawer, before the table would follow the
+ * link; the table's own links (pages, filters) it loads in place. */
+const table_click = (event: Event) => {
+  const target = event.target as HTMLElement | null;
+  if (!target?.closest('[data-part="merge-changes"]')) return;
+  const anchor = target.closest("a");
+  if (!anchor) return;
+  const href = anchor.getAttribute("href") ?? "";
+  if (!href.endsWith("#open")) return;
+  event.stopPropagation();
+  event.preventDefault();
+  state.loading_after = true;
+  state.drawer_href = href.slice(0, -"#open".length);
+};
+
 
 export const open_entry = (event: MouseEvent) => {
   show(Number((event.currentTarget as HTMLElement).dataset.at));
@@ -224,20 +352,25 @@ export const open_line = (event: MouseEvent) => {
   keep_place();
 };
 
-/** The place kept in the address, when it is one this review has. */
+/** The tab the server opened: the Pages tab at its first page; a list of changes with none
+ * open until one is clicked. */
 const restore_place = () => {
-  const [tab, at] = location.hash.slice(1).split("/");
-  const listed = listed_tabs();
-  const first = listed.indexOf(entry_tab(tabs.includes(tab) ? tab : "preview"));
-  if (!tabs.includes(tab)) {
-    show(first);
-    return;
-  }
+  const root = document.querySelector('[data-part="merge-approve"]') as HTMLElement | null;
+  const tab = root?.dataset.tab ?? "preview";
   state.tab = tab;
-  const wanted = Number(at);
-  // The Preview tab opens any change a line of the conversation names; the others, theirs.
-  const fits = tab === "preview" || listed[wanted] === tab;
-  show(Number.isInteger(wanted) && wanted >= 0 && wanted < listed.length && fits ? wanted : first);
+  show(tab === "preview" && listed_tabs().includes("site") ? 0 : -1);
+};
+
+/** A change opened in the drawer; closed again with its button, Escape or the backdrop. */
+export const close_entry = () => {
+  state.drawer_href = "";
+  show(-1);
+  if (location.hash.startsWith("#change-")) history.replaceState(null, "", location.pathname + location.search);
+};
+
+/** Keeps a click inside the drawer from closing it. */
+export const keep_open = (event: Event) => {
+  event.stopPropagation();
 };
 
 /** The preview's viewport widths, as the editor's: a phone, a tablet, a laptop's. */
@@ -249,10 +382,10 @@ const stage_gutter = 16;
  * stage when fitted, two side by side when comparing. */
 export const layout = () => {
   const width = device_widths[state.device] ?? 1280;
-  const columns = state.compare ? 2 : 1;
+  const columns = state.show_into && state.show_from ? 2 : 1;
   // Side by side: a gutter around and between, each labelled above. Alone: the whole stage.
   const gutter = state.compare ? stage_gutter : 0;
-  const label = state.compare ? 40 : 0;
+  const label = 0;
   const room = Math.max(1, (state.stage_width - gutter * (columns + 1) - 2 * columns) / columns);
   const height = Math.max(1, state.stage_height - gutter * 2 - label - 2);
   const scale = state.fit ? Math.min(1, room / width) : 1;
@@ -290,15 +423,24 @@ export const toggle_fit = () => {
   layout();
 };
 
-/** Production beside the branch (`side`), or the branch's version alone (`new`). */
-export const pick_view = (event: MouseEvent) => {
-  event.preventDefault();
-  const wanted = (event.currentTarget as HTMLElement).dataset.option === "side";
-  if (wanted === state.compare) return;
-  state.compare = wanted;
+/** A copy's chip toggled: its preview shown or hidden, the other kept when it is the last. */
+const shown_changed = () => {
+  state.compare = state.show_into && state.show_from;
   sent.before = null;
   sent.after = null;
   layout();
+};
+
+export const toggle_into = () => {
+  if (state.show_into && !state.show_from) return;
+  state.show_into = !state.show_into;
+  shown_changed();
+};
+
+export const toggle_from = () => {
+  if (state.show_from && !state.show_into) return;
+  state.show_from = !state.show_from;
+  shown_changed();
 };
 
 export const toggle_focus = () => {
@@ -502,6 +644,7 @@ const watch = (root: HTMLElement) => {
 export const preferences_ref = Publr.ref<HTMLElement>((root) => {
   addEventListener("message", on_message);
   addEventListener("keydown", on_key);
+  document.addEventListener("click", table_click, true);
   if (root) {
     restore_place();
     announce();
@@ -530,6 +673,7 @@ export function MergeApproveReview({
   from_icon,
   from_live,
   into_label,
+  site_base,
   into_tone,
   into_icon,
   into_live,
@@ -546,11 +690,24 @@ export function MergeApproveReview({
   standing_body,
   newest,
   change_count,
-  shown_from,
-  shown_to,
-  first_href,
-  next_href,
-  tab_counts,
+  range,
+  page,
+  pages,
+  page_href,
+  page_options,
+  types,
+  columns,
+  rows,
+  filters,
+  hidden,
+  search,
+  table_address,
+  total,
+  empty_text,
+  tab,
+  tabs,
+  full_href,
+  full_count,
   tests_ran,
   tests_when,
   tests_passed,
@@ -564,13 +721,24 @@ export function MergeApproveReview({
   timeline,
   entries,
 }: MergeApproveReviewProps) {
+  // Opened on the Pages tab's first page; a list of changes opens none until one is clicked.
+  state.tab = tab;
+  state.list = entries;
+  state.types = types;
+  state.list_range = range;
+  state.list_page = page;
+  state.list_pages = pages;
+  state.list_page_href = page_href;
+  state.list_page_options = page_options;
+  state.at = tab === "preview" && entries.length > 0 ? 0 : -1;
   return (
     <div
-      class="relative flex h-screen flex-col"
+      class="relative flex min-h-0 flex-1 flex-col"
       data-part="merge-approve"
       data-status={status}
       data-newest={newest}
       data-branch={branch}
+      data-tab={tab}
       data-tabs={entries.map((entry) => entry.tab).join(",")}
       data-sources={entries.map((entry) => entry.source).join("\n")}
       data-csrf={Publr.request.session.csrf}
@@ -579,78 +747,31 @@ export function MergeApproveReview({
       <div class="flex flex-col gap-3 border-b border-border px-5 pt-4">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="flex min-w-0 flex-col gap-1.5">
-            <div class="flex items-center gap-3">
-              <Heading level={1} size="md">{title}</Heading>
-              <Status tone={status === "approved" ? "success" : status === "needs_changes" ? "warning" : "info"}>
-                {status === "approved" ? Publr.t("Approved") : status === "needs_changes" ? Publr.t("Changes requested") : Publr.t("Open")}
-              </Status>
-            </div>
-            <span class="flex flex-wrap items-center gap-2">
-              <Text as="span" variant="body-sm" tone="muted">
-                {made_by !== ""
-                  ? Publr.t("{device} wants to bring {count} changes into", { device: made_by, count: change_count })
-                  : Publr.t("{count} changes to bring into", { count: change_count })}
-              </Text>
-              <StatusButton tone={into_tone} live={into_live} icon_name={into_icon}>{into_label}</StatusButton>
-              <Text as="span" variant="body-sm" tone="muted">{Publr.t("from")}</Text>
-              <StatusButton tone={from_tone} live={from_live} icon_name={from_icon}>{from_label}</StatusButton>
-              <Text as="span" variant="body-sm" tone="muted">{Publr.t("· started {when}", { when: made_at })}</Text>
-            </span>
+            <Heading level={1} size="md" classes="sr-only">{title}</Heading>
+            <MergeApproveDeploy
+                part="status"
+                into_label={into_label}
+                status={status}
+                mark_action={mark_action}
+                publish_href={publish_href}
+                discard_href={discard_href}
+                unresolved={unresolved}
+                resolve_href={first_resolve_href}
+                changes={change_count}
+              />
           </div>
           <div class="flex items-center gap-2">
-            <Button type="button" onClick={open_review}>
-              {Publr.t("Submit review")}
-              <Icon name="chevron-down" size="sm" />
-            </Button>
-            {state.reviewing && (
-              <FloatingPanel top={state.review_top} left={state.review_left} width={440} label={Publr.t("Finish your review")}>
-                <form method="post" action={mark_action} class="flex flex-col gap-4" data-part="merge-submit-review">
-                  <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-                  <div class="flex items-center justify-between gap-2">
-                    <Heading level={2} size="sm">{Publr.t("Finish your review")}</Heading>
-                    <CloseButton label={Publr.t("Close")} onClick={close_review} />
-                  </div>
-                  <Textarea
-                    name="body"
-                    rows={5}
-                    maxLength={20000}
-                    label={Publr.t("Comment")}
-                    placeholder={Publr.t("Leave a comment for your agent")}
-                    onInput={write}
-                  />
-                  <div role="radiogroup" aria-label={Publr.t("Your review")} class="flex flex-col gap-2">
-                    <ChoiceCard
-                      name="status"
-                      value="commented"
-                      checked={state.verdict === "commented"}
-                      title={Publr.t("Comment")}
-                      description={Publr.t("Say something without approving or holding it back.")}
-                      onChange={pick_verdict}
-                    />
-                    <ChoiceCard
-                      name="status"
-                      value="approved"
-                      checked={state.verdict === "approved"}
-                      title={Publr.t("Approve")}
-                      description={Publr.t("Fine as it is: it may be deployed to {environment}.", { environment: into_label })}
-                      onChange={pick_verdict}
-                    />
-                    <ChoiceCard
-                      name="status"
-                      value="needs_changes"
-                      checked={state.verdict === "needs_changes"}
-                      title={Publr.t("Request changes")}
-                      description={Publr.t("Send it back to your agent: nothing is deployed until you approve.")}
-                      onChange={pick_verdict}
-                    />
-                  </div>
-                  <div class="flex justify-end gap-2">
-                    <Button type="button" hierarchy="secondary" onClick={close_review}>{Publr.t("Cancel")}</Button>
-                    <Button type="submit" disabled={state.verdict === "commented" && !state.written}>{Publr.t("Submit review")}</Button>
-                  </div>
-                </form>
-              </FloatingPanel>
-            )}
+            <MergeApproveDeploy
+                part="actions"
+                into_label={into_label}
+                status={status}
+                mark_action={mark_action}
+                publish_href={publish_href}
+                discard_href={discard_href}
+                unresolved={unresolved}
+                resolve_href={first_resolve_href}
+                changes={change_count}
+              />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" hierarchy="tertiary" size="sm" label={Publr.t("Review options")} title={Publr.t("Review options")}>
@@ -676,28 +797,51 @@ export function MergeApproveReview({
         </div>
         <div class="flex items-end justify-between gap-4">
           <div role="tablist" aria-label={Publr.t("Review")} class="-ml-3 flex items-center">
-            <span class="contents" data-tab="preview" onClick={open_tab}>
-              <PanelTab selected={state.tab === "preview"} label={Publr.t("Preview")} count={tab_counts.site} />
-            </span>
-            <Separator orientation="vertical" spacing="sm" />
-            <Text as="span" variant="body-sm" tone="muted" classes="px-2">{Publr.t("Changes:")}</Text>
-            <span class="contents" data-tab="content" onClick={open_tab}>
-              <PanelTab selected={state.tab === "content"} label={Publr.t("Content")} count={tab_counts.content} />
-            </span>
-            <span class="contents" data-tab="structure" onClick={open_tab}>
-              <PanelTab selected={state.tab === "structure"} label={Publr.t("Structure")} count={tab_counts.structure} />
-            </span>
-            <span class="contents" data-tab="code" onClick={open_tab}>
-              <PanelTab selected={state.tab === "code"} label={Publr.t("Apps & plugins")} count={tab_counts.code} />
-            </span>
+            {tabs.map((each) => each.key === "preview" && (
+              <a href={each.href} class="contents" data-tab={each.key}>
+                <PanelTab selected={each.selected} label={Publr.t("Pages")} count={each.count} />
+              </a>
+            ))}
+            {full_href !== "" && (
+              <a href={full_href} class="contents" data-tab="full">
+                <PanelTab selected={tab !== "preview"} label={Publr.t("Full diff")} count={full_count} />
+              </a>
+            )}
           </div>
-          <Button href={details_href} hierarchy="tertiary" size="sm" classes="mb-1">{Publr.t("See every detail")}</Button>
         </div>
       </div>
+      {tab !== "preview" && (
+        <nav aria-label={Publr.t("Full diff")} class="flex flex-wrap items-center gap-1 border-b border-border px-4 py-2" data-part="merge-kinds">
+          {tabs.map((each) => each.key !== "preview" && (
+            <a
+              href={each.href}
+              class={["rounded-md px-2.5 py-1", each.selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"]}
+              aria-current={each.selected ? "page" : "false"}
+              data-tab={each.key}
+            >
+              <Text as="span" variant="label-sm">
+                {each.key === "content"
+                  ? Publr.t("Content")
+                  : each.key === "structure"
+                    ? Publr.t("Structure")
+                    : each.key === "internal"
+                      ? Publr.t("Internal records")
+                      : Publr.t("Apps & plugins")}
+              </Text>
+              <Text as="span" variant="body-xs" tone="muted" classes="ml-1.5">{String(each.count)}</Text>
+            </a>
+          ))}
+        </nav>
+      )}
       {state.fresh && (
         <div class="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-5 py-2.5" data-part="merge-fresh">
           <Text as="p" variant="body-sm">{Publr.t("{name} changed since this page opened.", { name: title })}</Text>
           <Button type="button" size="sm" hierarchy="secondary" onClick={reload}>{Publr.t("Show the new changes")}</Button>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div class="border-b border-border px-5 py-3" data-part="merge-warnings">
+          <Callout tone="warning" title={Publr.t("A plugin would not run")} items={warnings} />
         </div>
       )}
       {status !== "" && (
@@ -738,8 +882,9 @@ export function MergeApproveReview({
         untested={tests_untested}
         untested_more={tests_untested_more}
       />
-      {state.tab === "preview" ? (
+      {tab === "preview" ? (
         <MergeApprovePreview
+          site_base={site_base}
           title={title}
           from_label={from_label}
           from_tone={from_tone}
@@ -749,31 +894,33 @@ export function MergeApproveReview({
           into_tone={into_tone}
           into_icon={into_icon}
           into_live={into_live}
-          timeline={timeline}
+          range={range}
+          page={page}
+          pages={pages}
+          page_href={page_href}
+          page_options={page_options}
+          types={types}
           entries={entries}
         />
       ) : (
         <MergeApproveChanges
           into_label={into_label}
-          change_count={change_count}
-          shown_from={shown_from}
-          shown_to={shown_to}
-          first_href={first_href}
-          next_href={next_href}
+          address={table_address}
+          range={range}
+          page={page}
+          pages={pages}
+          page_href={page_href}
+          page_options={page_options}
+          columns={columns}
+          rows={rows}
+          filters={filters}
+          hidden={hidden}
+          search={search}
+          total={total}
+          empty_text={empty_text}
           entries={entries}
         />
       )}
-      <MergeApproveDeploy
-        into_label={into_label}
-        status={status}
-        mark_action={mark_action}
-        publish_href={publish_href}
-        discard_href={discard_href}
-        unresolved={unresolved}
-        resolve_href={first_resolve_href}
-        changes={change_count}
-        warnings={warnings}
-      />
     </div>
   );
 }

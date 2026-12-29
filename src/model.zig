@@ -26,6 +26,7 @@ pub const stored_definition = @import("model/stored_definition.zig");
 pub const editor = @import("model/editor.zig");
 pub const taxonomy = @import("model/taxonomy.zig");
 pub const media = @import("model/media.zig");
+pub const path_batch = @import("model/path_batch.zig");
 pub const design = @import("model/design.zig");
 pub const tree = @import("model/tree.zig");
 pub const account = @import("model/account.zig");

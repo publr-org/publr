@@ -258,7 +258,7 @@ pub fn place_media(io: std.Io, arena: std.mem.Allocator, copy: Copy, state: []co
 
 /// `to` made another name for `from`'s bytes, or a copy of them written beside it and
 /// renamed in where a link cannot be made (another drive).
-fn link_or_copy(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []const u8) !void {
+pub fn link_or_copy(io: std.Io, arena: std.mem.Allocator, from: []const u8, to: []const u8) !void {
     std.debug.assert(!std.mem.eql(u8, from, to));
 
     const cwd = std.Io.Dir.cwd();

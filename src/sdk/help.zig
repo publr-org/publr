@@ -233,7 +233,8 @@ fn print_example_list(comptime items: anytype, out: *std.Io.Writer) Error!void {
     }
 }
 
-fn print_example_value(comptime value: anytype, out: *std.Io.Writer) Error!void {
+/// A value as it is typed after its flag: a record named by its id alone, never JSON-quoted.
+pub fn print_example_value(comptime value: anytype, out: *std.Io.Writer) Error!void {
     const Value = @TypeOf(value);
 
     comptime std.debug.assert(@typeInfo(Value) != .void);
@@ -249,7 +250,11 @@ fn print_example_value(comptime value: anytype, out: *std.Io.Writer) Error!void 
             try print_example_list(value, out)
         else
             try print_example_json(value, out),
-        .@"struct", .@"union" => try print_example_json(value, out),
+        .@"struct" => if (comptime @hasDecl(Value, "reference"))
+            try print_example_text(value.id, out)
+        else
+            try print_example_json(value, out),
+        .@"union" => try print_example_json(value, out),
         else => @compileError("example value: unsupported"),
     }
 }
@@ -382,6 +387,7 @@ test "an example value prints the way a shell reads it, apostrophes inside doubl
 test {
     _ = example_json;
     _ = wrap;
+    _ = @import("help/tests.zig");
 }
 
 test "an empty list in an example is typed by leaving its flag out" {

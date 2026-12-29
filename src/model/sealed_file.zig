@@ -57,10 +57,12 @@ pub fn sealed_size(size: u64, meta: u32) u64 {
 /// What a sealed file says of itself without a key.
 pub const Head = struct {
     holder: Holder,
-    /// The sealed meta's length, its tag included.
+    /// The meta's length once opened, its tag not included.
     meta_len: u32,
     /// How many bytes the file holds once opened.
     size: u64,
+    /// Where its first piece starts.
+    body_at: u64,
 };
 
 /// The head of a sealed file whose layout holds together; null for anything else.
@@ -68,11 +70,24 @@ pub fn head_of(sealed: []const u8) ?Head {
     std.debug.assert(head_bytes > magic.len);
     std.debug.assert(sealed.len <= std.math.maxInt(u64));
 
-    if (sealed.len < head_bytes or !std.mem.eql(u8, sealed[0..magic.len], magic)) {
+    if (sealed.len < head_bytes) {
         return null;
     }
 
-    const meta_len = std.mem.readInt(u32, sealed[meta_at..][0..4], .big);
+    return head_from(sealed[0..head_bytes], sealed.len);
+}
+
+/// The head of a sealed file of `total` bytes from its first `head_bytes`, read on their
+/// own; null when the layout does not hold together.
+pub fn head_from(first: *const [head_bytes]u8, total: u64) ?Head {
+    std.debug.assert(head_bytes > magic.len);
+    std.debug.assert(piece_bytes > tag_bytes);
+
+    if (!std.mem.eql(u8, first[0..magic.len], magic)) {
+        return null;
+    }
+
+    const meta_len = std.mem.readInt(u32, first[meta_at..][0..4], .big);
 
     if (meta_len < tag_bytes or meta_len > meta_max + tag_bytes) {
         return null;
@@ -80,11 +95,11 @@ pub fn head_of(sealed: []const u8) ?Head {
 
     const body_at = @as(u64, head_bytes) + meta_len;
 
-    if (sealed.len < body_at + tag_bytes) {
+    if (total < body_at + tag_bytes) {
         return null;
     }
 
-    const body: u64 = sealed.len - body_at;
+    const body: u64 = total - body_at;
     const whole = body / (piece_bytes + tag_bytes);
     const rest = body % (piece_bytes + tag_bytes);
 
@@ -96,9 +111,32 @@ pub fn head_of(sealed: []const u8) ?Head {
     const size = whole * piece_bytes + (if (rest == 0) 0 else rest - tag_bytes);
 
     return .{
-        .holder = sealed[magic.len..][0..holder_bytes].*,
+        .holder = first[magic.len..][0..holder_bytes].*,
         .meta_len = meta_len - tag_bytes,
         .size = size,
+        .body_at = body_at,
+    };
+}
+
+/// Where a piece of the bytes is in a sealed file: `at`, `len` bytes and its tag.
+pub const Piece = struct {
+    at: u64,
+    len: u32,
+    last: bool,
+};
+
+/// Piece `index` (the first is 1) of the bytes `head` says the file holds.
+pub fn piece_of(head: Head, index: u64) Piece {
+    std.debug.assert(index >= 1);
+    std.debug.assert((index - 1) * piece_bytes <= head.size);
+
+    const from = (index - 1) * piece_bytes;
+    const len: u32 = @intCast(@min(piece_bytes, head.size - from));
+
+    return .{
+        .at = head.body_at + (index - 1) * (piece_bytes + tag_bytes),
+        .len = len,
+        .last = from + len == head.size,
     };
 }
 
@@ -112,6 +150,41 @@ fn nonce_of(index: u64, last: bool) [Aead.nonce_length]u8 {
     std.mem.writeInt(u64, nonce[4..12], index, .big);
 
     return nonce;
+}
+
+/// How many bytes a sealed file's head and its meta take: what `seal_head` writes.
+pub fn head_size(meta: u32) u32 {
+    std.debug.assert(meta <= meta_max);
+    std.debug.assert(head_bytes > 0);
+
+    return head_bytes + meta + tag_bytes;
+}
+
+/// The head and the sealed `meta` of a file for the holder of `vault_key`, into `out`
+/// (`head_size` bytes); `file_key` is set to the key its pieces are sealed with.
+pub fn seal_head(io: std.Io, vault_key: Key, meta: []const u8, out: []u8, file_key: *Key) void {
+    std.debug.assert(meta.len <= meta_max);
+    std.debug.assert(out.len == head_size(@intCast(meta.len)));
+
+    io.random(file_key);
+
+    @memcpy(out[0..magic.len], magic);
+    @memcpy(out[magic.len..][0..holder_bytes], &holder_of(vault_key));
+
+    const wrapped = out[magic.len + holder_bytes ..][0..wrapped_bytes];
+    const wrap_nonce = wrapped[0..Aead.nonce_length];
+
+    io.random(wrap_nonce);
+    Aead.encrypt(
+        wrapped[Aead.nonce_length..][0..key_bytes],
+        wrapped[Aead.nonce_length + key_bytes ..][0..tag_bytes],
+        file_key,
+        wrap_data,
+        wrap_nonce.*,
+        vault_key,
+    );
+    std.mem.writeInt(u32, out[meta_at..][0..4], @intCast(meta.len + tag_bytes), .big);
+    seal_piece(out[head_bytes..], meta, file_key.*, 0, false);
 }
 
 /// `bytes` and their `meta` sealed for the holder of `vault_key`.
@@ -130,57 +203,34 @@ pub fn seal(
     errdefer allocator.free(sealed);
 
     var file_key: Key = undefined;
-    io.random(&file_key);
     defer std.crypto.secureZero(u8, &file_key);
 
-    @memcpy(sealed[0..magic.len], magic);
-    @memcpy(sealed[magic.len..][0..holder_bytes], &holder_of(vault_key));
+    const head_len = head_size(@intCast(meta.len));
 
-    const wrapped = sealed[magic.len + holder_bytes ..][0..wrapped_bytes];
-    const wrap_nonce = wrapped[0..Aead.nonce_length];
+    seal_head(io, vault_key, meta, sealed[0..head_len], &file_key);
 
-    io.random(wrap_nonce);
-    Aead.encrypt(
-        wrapped[Aead.nonce_length..][0..key_bytes],
-        wrapped[Aead.nonce_length + key_bytes ..][0..tag_bytes],
-        &file_key,
-        wrap_data,
-        wrap_nonce.*,
-        vault_key,
-    );
-    std.mem.writeInt(u32, sealed[meta_at..][0..4], @intCast(meta.len + tag_bytes), .big);
-
-    var at: usize = head_bytes;
-
-    seal_piece(sealed[at..][0 .. meta.len + tag_bytes], meta, file_key, 0, false);
-    at += meta.len + tag_bytes;
-
+    const head = head_of(sealed).?;
     var index: u64 = 1;
-    var from: usize = 0;
 
     while (true) : (index += 1) {
-        const length = @min(piece_bytes, bytes.len - from);
-        const last = from + length == bytes.len;
+        const piece = piece_of(head, index);
+        const from = (index - 1) * piece_bytes;
+        const out = sealed[@intCast(piece.at)..][0 .. piece.len + tag_bytes];
 
-        const out = sealed[at..][0 .. length + tag_bytes];
+        seal_piece(out, bytes[@intCast(from)..][0..piece.len], file_key, index, piece.last);
 
-        seal_piece(out, bytes[from..][0..length], file_key, index, last);
-        at += length + tag_bytes;
-        from += length;
-
-        if (last) {
+        if (piece.last) {
             break;
         }
     }
 
-    std.debug.assert(at == sealed.len);
-
     return sealed;
 }
 
-fn seal_piece(out: []u8, plain: []const u8, key: Key, index: u64, last: bool) void {
+/// Piece `index` of a file's bytes, `plain`, sealed into `out` with its tag after it.
+pub fn seal_piece(out: []u8, plain: []const u8, key: Key, index: u64, last: bool) void {
     std.debug.assert(out.len == plain.len + tag_bytes);
-    std.debug.assert(plain.len <= piece_bytes);
+    std.debug.assert(plain.len <= @max(piece_bytes, meta_max));
 
     const tag = out[plain.len..][0..tag_bytes];
 
@@ -192,21 +242,18 @@ pub const Opened = struct {
     bytes: []u8,
 };
 
-/// The meta and bytes `sealed` holds; error.Sealed when `vault_key` does not open it or it
-/// was changed.
-pub fn open(allocator: std.mem.Allocator, vault_key: Key, sealed: []const u8) !Opened {
-    std.debug.assert(sealed.len <= std.math.maxInt(u64));
-    std.debug.assert(head_bytes > 0);
+/// The key the pieces of the file whose head is `first` are sealed with, unwrapped with
+/// `vault_key`; error.Sealed when it is not the key that file names, or was changed.
+pub fn file_key_of(vault_key: Key, first: *const [head_bytes]u8) error{Sealed}!Key {
+    std.debug.assert(first.len == head_bytes);
+    std.debug.assert(wrapped_bytes > key_bytes);
 
-    const head = head_of(sealed) orelse return error.Sealed;
-
-    if (!std.mem.eql(u8, &head.holder, &holder_of(vault_key))) {
+    if (!std.mem.eql(u8, first[magic.len..][0..holder_bytes], &holder_of(vault_key))) {
         return error.Sealed;
     }
 
-    const wrapped = sealed[magic.len + holder_bytes ..][0..wrapped_bytes];
+    const wrapped = first[magic.len + holder_bytes ..][0..wrapped_bytes];
     var file_key: Key = undefined;
-    defer std.crypto.secureZero(u8, &file_key);
 
     Aead.decrypt(
         &file_key,
@@ -217,36 +264,40 @@ pub fn open(allocator: std.mem.Allocator, vault_key: Key, sealed: []const u8) !O
         vault_key,
     ) catch return error.Sealed;
 
+    return file_key;
+}
+
+/// The meta and bytes `sealed` holds; error.Sealed when `vault_key` does not open it or it
+/// was changed.
+pub fn open(allocator: std.mem.Allocator, vault_key: Key, sealed: []const u8) !Opened {
+    std.debug.assert(sealed.len <= std.math.maxInt(u64));
+    std.debug.assert(head_bytes > 0);
+
+    const head = head_of(sealed) orelse return error.Sealed;
+    var file_key = try file_key_of(vault_key, sealed[0..head_bytes]);
+    defer std.crypto.secureZero(u8, &file_key);
+
     const meta = try allocator.alloc(u8, head.meta_len);
     errdefer allocator.free(meta);
     const bytes = try allocator.alloc(u8, @intCast(head.size));
     errdefer allocator.free(bytes);
 
-    var at: usize = head_bytes;
-
-    try open_piece(meta, sealed[at..][0 .. meta.len + tag_bytes], file_key, 0, false);
-    at += meta.len + tag_bytes;
+    try open_piece(meta, sealed[head_bytes..][0 .. meta.len + tag_bytes], file_key, 0, false);
 
     var index: u64 = 1;
-    var into: usize = 0;
 
     while (true) : (index += 1) {
-        const length = @min(piece_bytes, bytes.len - into);
-        const last = into + length == bytes.len;
+        const piece = piece_of(head, index);
+        const into = (index - 1) * piece_bytes;
+        const sealed_piece = sealed[@intCast(piece.at)..][0 .. piece.len + tag_bytes];
 
-        const piece = sealed[at..][0 .. length + tag_bytes];
+        const plain = bytes[@intCast(into)..][0..piece.len];
 
-        try open_piece(bytes[into..][0..length], piece, file_key, index, last);
-        at += length + tag_bytes;
-        into += length;
+        try open_piece(plain, sealed_piece, file_key, index, piece.last);
 
-        if (last) {
+        if (piece.last) {
             break;
         }
-    }
-
-    if (at != sealed.len) {
-        return error.Sealed;
     }
 
     return .{
@@ -255,9 +306,11 @@ pub fn open(allocator: std.mem.Allocator, vault_key: Key, sealed: []const u8) !O
     };
 }
 
-fn open_piece(out: []u8, sealed: []const u8, key: Key, index: u64, last: bool) !void {
+/// Piece `index` of a file, `sealed` with its tag, opened into `out`; error.Sealed when it
+/// was changed, moved or cut short.
+pub fn open_piece(out: []u8, sealed: []const u8, key: Key, index: u64, last: bool) !void {
     std.debug.assert(sealed.len == out.len + tag_bytes);
-    std.debug.assert(out.len <= piece_bytes);
+    std.debug.assert(out.len <= @max(piece_bytes, meta_max));
 
     Aead.decrypt(
         out,

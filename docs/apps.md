@@ -1230,7 +1230,8 @@ not invalidate generated pages. `public/style.css` is the exception: it is an in
 the app's compiled stylesheet, which every page with a `<head>` carries inline, and is never
 served at `/style.css`; a template that links `/style.css` is refused when the app loads.
 A stylesheet served as it is takes another name (`public/boutique.css`). A running server reads an app's public files from
-`apps/<folder>/public` beside it (`--apps <dir>` names another folder).
+`apps/<folder>/public` beside it (`--apps <dir>` names another folder). A public file of any
+size is served, a large one (a video) sent from disk a piece at a time, as are ranges of it.
 
 Behind a CDN that is purged whenever the project changes, `--edge-max-age <s>` lets it keep
 built pages and static islands far longer than browsers do: they also carry

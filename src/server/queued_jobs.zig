@@ -66,6 +66,11 @@ pub fn tick(project: *const Project, gpa: std.mem.Allocator, clock: *Clock, now_
 
     var ctx = identity.context(project, arena_state.allocator(), .system);
 
+    // A pass reads its definitions as a request does: what a schema change leaves stale
+    // while it runs is given back once it ends.
+    const began = sdk.definition_cache.begun(project.definitions, ctx.arena);
+    defer if (began) |cache| cache.end();
+
     const ran = drain(project, &ctx);
 
     // A full pass leaves more due: the next tick takes them up without waiting.

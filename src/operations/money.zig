@@ -334,3 +334,7 @@ test "a plugin names the money operations by their public shapes" {
         try std.testing.expect(registry.SDK.bound(Operation) == Operation);
     }
 }
+
+test {
+    _ = @import("../sdk/site_currencies_tests.zig");
+}

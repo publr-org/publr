@@ -23,6 +23,11 @@ const agent_start = @import("agent_start.zig");
 const update = @import("update.zig");
 const arriving = @import("arriving.zig");
 const held = @import("held.zig");
+const environment = @import("../lib/environment.zig");
+const branch_process = @import("branches/process.zig");
+const rest_identity = @import("../adapters/rest/identity.zig");
+const job_operations = @import("../operations/job.zig");
+const merge_operations = @import("../operations/merge.zig");
 
 const port_default: u16 = 8080;
 const browser_port_default: u16 = 8081;
@@ -136,6 +141,8 @@ fn open_application(
     errdefer application.deinit();
 
     try inject(init, application, flags);
+    // A copy `media.read` asks for is made on a thread here, beside the requests.
+    application.media.making.threads = true;
     std.debug.assert(application.runtime.open_count == 1);
 }
 
@@ -178,6 +185,31 @@ fn bring(
     refit.at_start(application, project, init.gpa, project.db_path) catch |err| {
         std.log.err("the site was not brought to this Publr: {t}", .{err});
         update.go_back(init, project.db_path, err);
+    };
+
+    queue_kept_diff(init, project);
+}
+
+/// A copy's kept diff brought up to date: one made before it was kept, or written while no
+/// server ran, has units waiting (`server/merge/kept.zig`). A branch's process is named by
+/// its environment; the job finds nothing to do in any other copy.
+fn queue_kept_diff(init: std.process.Init, project: *const routes.Project) void {
+    std.debug.assert(project.db_path.len > 0);
+
+    const copy_name = environment.get(branch_process.copy_variable) orelse "";
+
+    if (copy_name.len == 0) {
+        return;
+    }
+
+    var arena_state = std.heap.ArenaAllocator.init(init.gpa);
+    defer arena_state.deinit();
+
+    var ctx = rest_identity.context(project, arena_state.allocator(), .system);
+
+    // Dropped error: said; the next write queues it again.
+    job_operations.enqueue_once(&ctx, "merge_diff", merge_operations.Diffing{}) catch |err| {
+        std.log.err("the branch's diff was not queued: {t}", .{err});
     };
 }
 
@@ -469,6 +501,7 @@ fn project_of(
         .call_scratch = &application.call_scratch,
         .plugin_memory = &application.plugin_memory,
         .definitions = &application.definitions,
+        .sealed_bodies = &application.sealed_bodies,
         .languages = &application.languages,
         .limits = &application.limits,
         .latch = application.latched(),
@@ -837,6 +870,11 @@ fn rebuild_for_plugins(project: *const routes.Project) void {
         if (app.spec.slotted) {
             if (project.apps_host) |host| {
                 host.reload() catch |err| {
+                    // Built beside the loop first: loaded once it is (`AppsHost.tick`).
+                    if (err == error.BeingMade) {
+                        return;
+                    }
+
                     std.log.err("apps: not loaded again for the plugins: {t}", .{err});
                 };
 
@@ -943,6 +981,13 @@ fn run_loop(
 
         if (project.auto_update) |updater| {
             updater.tick(sdk.context.wall_clock_ms(project.io));
+        }
+
+        // Components built beside the loop, and the load they held back gone on with.
+        if (project.apps_host) |host| {
+            if (host.beside) {
+                host.tick();
+            }
         }
 
         // Agents waiting on their person's decision are answered once it is made.
@@ -1067,6 +1112,8 @@ fn server_options(first_port: u16, browser: bool) http.Options {
         .response_bytes_max = 2 << 20,
         // Most responses are sent the moment they are built; these are for slow readers.
         .responses_max = 16,
+        // Media sent from disk at once: each keeps its file open; past it a download is 503.
+        .file_bodies_max = 256,
         .bodies_max = 4,
         .arena_bytes = limits.request_arena_bytes,
     };

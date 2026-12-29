@@ -39,6 +39,7 @@ pub fn build_in(place: Place, db_path: []const u8, apps_dir: []const u8) !bool {
     const arena = place.arena;
     var root = std.Io.Dir.cwd().openDir(place.io, apps_dir, .{
         .iterate = true,
+        // Dropped error: an apps folder that cannot be read has no components to build.
     }) catch return true;
     defer root.close(place.io);
 
@@ -79,7 +80,7 @@ pub fn build_in(place: Place, db_path: []const u8, apps_dir: []const u8) !bool {
 /// This build's SDK, written once beside the database in a folder named by the release and
 /// what the SDK holds (`<data>/sdk/0.8.1-<fingerprint>`); the copies of other builds are
 /// removed as it is written.
-fn sdk_of(place: Place, db_path: []const u8) ![]const u8 {
+pub fn sdk_of(place: Place, db_path: []const u8) ![]const u8 {
     std.debug.assert(db_path.len > 0);
 
     const arena = place.arena;
@@ -137,6 +138,29 @@ fn lower(place: Place, sdk: []const u8, app_dir: []const u8) !bool {
     std.debug.assert(sdk.len > 0);
     std.debug.assert(app_dir.len > 0);
 
+    var child = try spawn_lower(place, sdk, app_dir);
+
+    return switch (try child.wait(place.io)) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+}
+
+/// As `lower`, never waiting: the child's process id, for a server that looks at it on its
+/// turns (`apps_lowering.zig`).
+pub fn start_lower(place: Place, sdk: []const u8, app_dir: []const u8) !std.posix.pid_t {
+    std.debug.assert(sdk.len > 0);
+    std.debug.assert(app_dir.len > 0);
+
+    const child = try spawn_lower(place, sdk, app_dir);
+
+    return child.id.?;
+}
+
+fn spawn_lower(place: Place, sdk: []const u8, app_dir: []const u8) !std.process.Child {
+    std.debug.assert(sdk.len > 0);
+    std.debug.assert(app_dir.len > 0);
+
     const arena = place.arena;
     const out = try std.fs.path.join(arena, &.{ app_dir, built_dir });
 
@@ -151,12 +175,44 @@ fn lower(place: Place, sdk: []const u8, app_dir: []const u8) !bool {
         try std.fs.path.join(arena, &.{ sdk, "ws", "icons", "icons" }),
         out,
     };
-    var child = try std.process.spawn(place.io, .{
+
+    return std.process.spawn(place.io, .{
         .argv = &argv,
     });
+}
 
-    return switch (try child.wait(place.io)) {
-        .exited => |code| code == 0,
-        else => false,
-    };
+/// The folders of the apps under `apps_dir` whose interactive components changed since they
+/// were built, in `place.arena`.
+pub fn stale_apps(place: Place, apps_dir: []const u8) ![]const []const u8 {
+    std.debug.assert(apps_dir.len > 0);
+    std.debug.assert(apps_max > 0);
+
+    const arena = place.arena;
+    var root = std.Io.Dir.cwd().openDir(place.io, apps_dir, .{
+        .iterate = true,
+        // Dropped error: an apps folder that cannot be read has no components to build.
+    }) catch return &.{};
+    defer root.close(place.io);
+
+    var found: std.ArrayList([]const u8) = .empty;
+    var entries = root.iterate();
+    var count: u32 = 0;
+
+    while (try entries.next(place.io)) |entry| : (count += 1) {
+        if (count == apps_max) {
+            break;
+        }
+
+        if (entry.kind != .directory and entry.kind != .sym_link) {
+            continue;
+        }
+
+        const app_dir = try std.fs.path.join(arena, &.{ apps_dir, entry.name });
+
+        if (try own.stale(place.io, arena, app_dir)) {
+            try found.append(arena, app_dir);
+        }
+    }
+
+    return found.items;
 }

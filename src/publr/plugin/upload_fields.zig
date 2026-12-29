@@ -171,7 +171,10 @@ fn rule_of(
         }
 
         if (max_size == 0 or max_size > upload.bytes_max) {
-            @compileError(at ++ ": `.max_size` is from 1 byte to 32 MiB (`32 << 20`)");
+            @compileError(at ++ std.fmt.comptimePrint(
+                ": `.max_size` is from 1 byte to {d} MiB (`{d} << 20`)",
+                .{ upload.bytes_max >> 20, upload.bytes_max >> 20 },
+            ));
         }
 
         return .{

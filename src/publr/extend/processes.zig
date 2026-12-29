@@ -62,6 +62,26 @@ pub fn post(
     }, path, payload);
 }
 
+/// As `post`, its answer never waited for (`operator.send`): for a server telling another.
+pub fn send(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    running: Running,
+    path: []const u8,
+    payload: []const u8,
+) !void {
+    std.debug.assert(path.len > 0 and path[0] == '/');
+    std.debug.assert(running.port > 0);
+
+    return operator.send(io, arena, .{
+        .port = running.port,
+        .key = running.key,
+        .build = running.build,
+        .url = running.url,
+        .admin = running.admin,
+    }, path, payload);
+}
+
 /// Whether the site, or the copy of one, whose database is at `db_path` is held now, or about
 /// to be: a server started there would wait.
 pub fn is_held(io: std.Io, db_path: []const u8) !bool {

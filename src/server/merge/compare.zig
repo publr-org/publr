@@ -19,6 +19,10 @@ const interface = @import("../../publr/operations/merge.zig");
 const Here = engine.Here;
 const Unit = units.Unit;
 const changes_max: u32 = interface.changes_max;
+/// Units merged in one scope of working memory before it is given back.
+const batch_units: u32 = 64;
+/// The changed units a walk names with `count`: the first ones; `totals` counts them all.
+const units_kept_max: u32 = interface.units_max;
 
 /// A copy opened to read: its own connection, unless it is the copy answering.
 pub const Opened = struct {
@@ -34,13 +38,41 @@ pub const Opened = struct {
     }
 };
 
+/// How a walk over the units goes: its order, where its page starts and how long it is,
+/// and whether it goes on past the page to count every change.
+pub const Walk = struct {
+    order: interface.Order = .unit,
+    after: []const u8 = "",
+    /// The most changes on the page; 0 for every one.
+    limit: u32 = 0,
+    skip_unchanged: bool = false,
+    count: bool = false,
+    only: []const u8 = "",
+};
+
+/// A walk's page, and with `count`, every change counted.
+pub const Walked = struct {
+    changes: []const interface.Change,
+    next: []const u8 = "",
+    totals: interface.Totals = .{},
+    kinds: []const interface.KindCount = &.{},
+    conflicted: []const interface.Change = &.{},
+    units: []const []const u8 = &.{},
+};
+
+/// What `to` changed since `from`, merged with `into`, a page at a time. Every unit is
+/// merged in its own working memory and let go before the next; a change is kept only when
+/// it is on the page or, with `count`, has a conflict. So the memory a walk takes grows with
+/// its page and its conflicts, not with how much the branch changed.
 pub fn changes(
     here: Here,
     from_ref: []const u8,
     to_ref: []const u8,
     into_ref: []const u8,
-) ![]const interface.Change {
+    walk: Walk,
+) !Walked {
     std.debug.assert(here.state.name.len > 0);
+    std.debug.assert(walk.limit <= changes_max);
 
     var from = try open(here, from_ref);
     defer from.close();
@@ -50,62 +82,324 @@ pub fn changes(
     defer into.close();
 
     const arena = here.ctx.arena();
-    var all: std.ArrayList(Unit) = .empty;
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    const listed_units = try listed_of(here, arena, &.{ from.copy, to.copy }, walk);
+    const copies: Copies = .{
+        .from = from.copy,
+        .to = to.copy,
+        .into = into.copy,
+    };
+    var page: std.ArrayList(interface.Change) = .empty;
+    var conflicted: std.ArrayList(interface.Change) = .empty;
+    var units_changed = try std.ArrayList([]const u8).initCapacity(arena, units_kept_max);
+    var kinds = std.mem.zeroes([interface.kinds_order.len + 1]u32);
+    var totals: interface.Totals = .{};
+    var next: []const u8 = "";
+    // Units are merged in batches, each in a scope of its own given back at its end: a
+    // scope's own bookkeeping lies in the memory it began in, so one per unit would grow
+    // with the branch.
+    var step = here.ctx.scope();
+    defer step.end();
+    var in_batch: u32 = 0;
 
-    for ([_]units.Copy{ from.copy, to.copy }) |side| {
-        for (try listed.list(publr.Host.io(here.ctx), arena, side)) |unit| {
-            const entry = try seen.getOrPut(arena, try unit.text(arena));
+    const after: ?Unit = if (walk.after.len == 0)
+        null
+    else
+        Unit.parse(walk.after) orelse return error.InvalidState;
 
-            if (!entry.found_existing) {
-                try all.append(arena, unit);
-            }
+    for (listed_units) |unit| {
+        if (after != null and !unit_precedes(walk.order, after.?, unit)) {
+            continue;
         }
-    }
 
-    std.debug.assert(all.items.len == seen.count());
+        const full = walk.limit > 0 and page.items.len == walk.limit;
 
-    // Each unit is captured and merged in the scratch, let go before the next; only what
-    // the change says is kept.
-    var found: std.ArrayList(interface.Change) = .empty;
+        if (full and !walk.count) {
+            break;
+        }
 
-    for (all.items) |unit| {
-        var step = here.ctx.scope();
-        defer step.end();
+        if (in_batch == batch_units) {
+            step.end();
+            step = here.ctx.scope();
+            in_batch = 0;
+        }
+
+        in_batch += 1;
 
         const scoped = here.in_step(&step);
+        const change = try change_of(scoped, copies, unit, scoped.transient()) orelse
+            continue;
+        const shown = !(walk.skip_unchanged and change.unchanged);
 
-        if (found.items.len == changes_max) {
+        if (walk.count) {
+            counted(&totals, change);
+
+            if (!change.unchanged) {
+                kinds[rank_of(change.unit)] += 1;
+            }
+
+            if (units_changed.items.len < units_kept_max) {
+                try units_changed.append(arena, try arena.dupe(u8, change.unit));
+            }
+
+            if (change.conflicts.len > 0) {
+                try conflicted.append(arena, try copy_change(arena, change));
+            }
+        }
+
+        if (!shown) {
+            continue;
+        }
+
+        if (full) {
+            // A change past a full page: there is a next page.
+            if (next.len == 0) {
+                next = page.items[page.items.len - 1].unit;
+            }
+
+            continue;
+        }
+
+        if (page.items.len == changes_max) {
             return error.TooManyChanges;
         }
 
-        if (try change_of(scoped, .{
-            .from = from.copy,
-            .to = to.copy,
-            .into = into.copy,
-        }, unit)) |change| {
-            try found.append(arena, change);
+        try page.append(arena, try copy_change(arena, change));
+    }
+
+    // Without counting, a full page may be the last: the next one then answers empty.
+    if (!walk.count and walk.limit > 0 and page.items.len == walk.limit) {
+        next = page.items[page.items.len - 1].unit;
+    }
+
+    return .{
+        .changes = page.items,
+        .next = next,
+        .totals = totals,
+        .kinds = if (walk.count) try kinds_counted(arena, &kinds) else &.{},
+        .conflicted = conflicted.items,
+        .units = units_changed.items,
+    };
+}
+
+/// The units on either side, once each, in the walk's order; only `only` when it names one.
+/// Kept as units (a kind and a key) without their names: a copy holds tens of thousands.
+fn listed_of(
+    here: Here,
+    arena: std.mem.Allocator,
+    sides: []const units.Copy,
+    walk: Walk,
+) ![]const Unit {
+    std.debug.assert(sides.len > 0);
+
+    if (walk.only.len > 0) {
+        const unit = Unit.parse(walk.only) orelse return error.InvalidState;
+        const one = try arena.alloc(Unit, 1);
+
+        one[0] = unit;
+
+        return one;
+    }
+
+    var per_side: [2][]const Unit = .{ &.{}, &.{} };
+    var total: usize = 0;
+
+    std.debug.assert(sides.len <= per_side.len);
+
+    for (sides, 0..) |side, index| {
+        per_side[index] = try listed.list(publr.Host.io(here.ctx), arena, side);
+        total += per_side[index].len;
+    }
+
+    const all = try arena.alloc(Unit, total);
+    var at: usize = 0;
+
+    for (per_side[0..sides.len]) |side_units| {
+        @memcpy(all[at..][0..side_units.len], side_units);
+        at += side_units.len;
+    }
+
+    std.mem.sort(Unit, all, walk.order, unit_precedes);
+
+    // Both sides listed: a unit on each is listed once.
+    var kept: usize = 0;
+
+    for (all) |unit| {
+        if (kept > 0 and same_unit(all[kept - 1], unit)) {
+            continue;
+        }
+
+        all[kept] = unit;
+        kept += 1;
+    }
+
+    return all[0..kept];
+}
+
+fn same_unit(left: Unit, right: Unit) bool {
+    return left.kind == right.kind and std.mem.eql(u8, left.key, right.key);
+}
+
+/// Whether `left` comes before `right` in `order`, as their names (`kind:key`) would sort.
+fn unit_precedes(order: interface.Order, left: Unit, right: Unit) bool {
+    std.debug.assert(left.key.len > 0 and right.key.len > 0);
+
+    if (order == .kinds) {
+        const left_rank = rank_of_kind(@tagName(left.kind));
+        const right_rank = rank_of_kind(@tagName(right.kind));
+
+        if (left_rank != right_rank) {
+            return left_rank < right_rank;
         }
     }
+
+    // A kind's name never begins another's, and `:` ends it: name, then key.
+    const left_name = @tagName(left.kind);
+    const right_name = @tagName(right.kind);
+
+    if (!std.mem.eql(u8, left_name, right_name)) {
+        return std.mem.lessThan(u8, left_name, right_name);
+    }
+
+    return std.mem.lessThan(u8, left.key, right.key);
+}
+
+/// Where a kind (`record`) stands in the review's order; past them when it is none.
+fn rank_of_kind(kind: []const u8) u32 {
+    std.debug.assert(kind.len > 0);
+
+    for (interface.kinds_order, 0..) |prefix, index| {
+        if (std.mem.eql(u8, prefix[0 .. prefix.len - 1], kind)) {
+            return @intCast(index);
+        }
+    }
+
+    return interface.kinds_order.len;
+}
+
+/// Where a unit stands among the kinds of the review's order; past them when it is none.
+pub fn rank_of(unit: []const u8) u32 {
+    std.debug.assert(unit.len <= 1 << 24);
+
+    for (interface.kinds_order, 0..) |kind, index| {
+        if (std.mem.startsWith(u8, unit, kind)) {
+            return @intCast(index);
+        }
+    }
+
+    return interface.kinds_order.len;
+}
+
+/// Whether `left` comes before `right` in `order`.
+pub fn precedes(order: interface.Order, left: []const u8, right: []const u8) bool {
+    std.debug.assert(left.len <= 1 << 24);
+
+    if (order == .kinds) {
+        const left_rank = rank_of(left);
+        const right_rank = rank_of(right);
+
+        if (left_rank != right_rank) {
+            return left_rank < right_rank;
+        }
+    }
+
+    return std.mem.lessThan(u8, left, right);
+}
+
+/// One more change counted.
+fn counted(totals: *interface.Totals, change: interface.Change) void {
+    std.debug.assert(change.unit.len > 0);
+
+    totals.changes += 1;
+
+    if (std.mem.eql(u8, change.kind, "content")) {
+        totals.content += 1;
+    } else {
+        totals.structure += 1;
+    }
+
+    if (std.mem.eql(u8, change.change, "added")) {
+        totals.added += 1;
+    }
+
+    if (std.mem.eql(u8, change.change, "changed")) {
+        totals.changed += 1;
+    }
+
+    if (std.mem.eql(u8, change.change, "removed")) {
+        totals.removed += 1;
+    }
+
+    if (change.conflicts.len > 0) {
+        totals.conflicts += 1;
+    }
+
+    if (change.unchanged) {
+        totals.unchanged += 1;
+    }
+}
+
+/// The kinds counted, the ones with changes only, in the review's order.
+fn kinds_counted(
+    arena: std.mem.Allocator,
+    kinds: *const [interface.kinds_order.len + 1]u32,
+) ![]const interface.KindCount {
+    var found: std.ArrayList(interface.KindCount) = .empty;
+
+    for (interface.kinds_order, 0..) |kind, index| {
+        if (kinds[index] > 0) {
+            try found.append(arena, .{
+                .kind = kind,
+                .count = kinds[index],
+            });
+        }
+    }
+
+    std.debug.assert(found.items.len <= interface.kinds_max);
 
     return found.items;
 }
 
+/// A change made in a unit's working memory, copied into `arena` to outlive it.
+pub fn copy_change(arena: std.mem.Allocator, change: interface.Change) !interface.Change {
+    std.debug.assert(change.unit.len > 0);
+
+    return .{
+        .unit = try arena.dupe(u8, change.unit),
+        .label = try arena.dupe(u8, change.label),
+        .kind = try arena.dupe(u8, change.kind),
+        .group = try arena.dupe(u8, change.group),
+        .change = try arena.dupe(u8, change.change),
+        .detail = try arena.dupe(u8, change.detail),
+        .base = try arena.dupe(u8, change.base),
+        .theirs = try arena.dupe(u8, change.theirs),
+        .ours = try arena.dupe(u8, change.ours),
+        .merged = try arena.dupe(u8, change.merged),
+        .conflicts = try engine.kept_strings(arena, change.conflicts),
+        .conflict_parts = try kept_conflicts(arena, change.conflict_parts),
+        .unchanged = change.unchanged,
+    };
+}
+
 /// The three copies a change is read from: its base, its side, and the one it merges into.
-const Copies = struct {
+pub const Copies = struct {
     from: units.Copy,
     to: units.Copy,
     into: units.Copy,
 };
 
-fn change_of(here: Here, copies: Copies, unit: Unit) !?interface.Change {
+/// One unit's change, made in `arena`; null when it is the same on both sides.
+pub fn change_of(
+    here: Here,
+    copies: Copies,
+    unit: Unit,
+    arena: std.mem.Allocator,
+) !?interface.Change {
     std.debug.assert(unit.key.len > 0);
     std.debug.assert(here.step != null);
 
     const from = copies.from;
     const to = copies.to;
 
-    const arena = here.kept();
     const working = here.transient();
     const io = publr.Host.io(here.ctx);
     const base_kept = try units.capture(io, working, from, unit);
@@ -142,10 +436,10 @@ fn change_of(here: Here, copies: Copies, unit: Unit) !?interface.Change {
         .group = try arena.dupe(u8, named.group),
         .change = if (base.len == 0) "added" else if (theirs.len == 0) "removed" else "changed",
         .detail = try arena.dupe(u8, try detail_of(here, unit, base, theirs)),
-        .base = try engine.keep(here, base),
-        .theirs = try engine.keep(here, theirs),
-        .ours = try engine.keep(here, ours),
-        .merged = try engine.keep(here, merged.state),
+        .base = try engine.keep_in(here, arena, base),
+        .theirs = try engine.keep_in(here, arena, theirs),
+        .ours = try engine.keep_in(here, arena, ours),
+        .merged = try engine.keep_in(here, arena, merged.state),
         .conflicts = try engine.kept_strings(arena, merged.conflicts),
         .conflict_parts = try kept_conflicts(arena, parts),
         .unchanged = merged.unchanged,

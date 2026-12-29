@@ -96,6 +96,7 @@ pub fn one(
             .card = false,
             .title = value.text,
             .segments = segments,
+            .thumb = value.card_thumb,
         };
     }
 
@@ -111,6 +112,7 @@ pub fn one(
         .tone = status.tone,
         .href = value.card_href,
         .segments = segments,
+        .thumb = value.card_thumb,
     };
 }
 

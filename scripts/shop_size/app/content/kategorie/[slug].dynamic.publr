@@ -1,0 +1,24 @@
+---
+// One category's products, a page at a time, drawn on each request.
+import Base from '../../layouts/base.publr';
+const category = Publr.request.getEntry({ type: 'category' });
+const products = Publr.request.query(
+  '*[_type == "products.product" && $id in category] | order(title) [0...48] { title, slug, images }',
+  { id: category._id },
+);
+const children = Publr.request.query('*[_type == "category" && parent == $id] | order(position)', { id: category._id });
+---
+<Base title={category.name}>
+  <h1>{category.name}</h1>
+  <ul data-categories>
+    {children.map((child) => (<li><a href={`/sklep/kategorie/${child.slug ?? ""}`}>{child.name}</a></li>))}
+  </ul>
+  <ul data-products>
+    {products.map((product) => (
+      <li>
+        {(product.images ?? []).length > 0 ? (<img src={Publr.request.mediaUrl(product.images[0], { w: 300 })} alt="" width="300" />) : null}
+        <a href={`/sklep/produkty/${product.slug ?? ""}`}>{product.title}</a>
+      </li>
+    ))}
+  </ul>
+</Base>

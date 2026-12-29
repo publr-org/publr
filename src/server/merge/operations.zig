@@ -15,6 +15,14 @@ const review_status = @import("review_status.zig");
 const pulled = @import("pulled.zig");
 const held = @import("held.zig");
 const modules = @import("modules.zig");
+const kept_diff = @import("kept.zig");
+const kept_live = @import("kept_live.zig");
+const units_module = @import("units.zig");
+const engine_module = @import("engine.zig");
+const labels_module = @import("labels.zig");
+const carried = @import("carried.zig");
+const compare = @import("compare.zig");
+const unit_operations = @import("unit_operations.zig");
 
 const Ctx = publr.Ctx;
 const Error = publr.Error;
@@ -23,16 +31,116 @@ const Change = shapes.Change;
 pub const Reviewed = struct {
     branch: remotes.Entry,
     into: []const u8,
+    /// A page of the changes in the review's order; every one when walked.
     changes: []const Change,
+    /// The page past this one starts after this unit; empty on the last.
+    next: []const u8 = "",
+    /// Every change counted.
+    totals: shapes.Totals = .{},
+    /// The changes listed, by kind of unit.
+    kinds: []const shapes.KindCount = &.{},
+    /// Every change with a conflict, on any page.
+    conflicted: []const Change = &.{},
+    /// The first changes' units, up to `units_max`.
+    units: []const []const u8 = &.{},
+    /// Units the branch touched still waiting to be merged: the review is whole at 0.
+    pending: u32 = 0,
+    /// Every change counted by group (`kept.zig`).
+    groups: []const kept_diff.GroupCount = &.{},
+    /// How many changes the page's filters match, every page together.
+    matched: u32 = 0,
+    /// Records added and trashed in the branch: merging leaves them out.
+    trashed: u32 = 0,
     /// The conflicting changes settled already, by unit.
     settled: []const []const u8,
     /// What is kept for those, still fitting both sides.
     kept: []const resolutions.Row,
+    /// Every plugin changed, on any page; every change when walked.
+    plugins: []const Change = &.{},
 };
 
-/// What merging `branch` into `into` (its base when empty) changes here; `Elsewhere` when
-/// this copy is not `into`.
-pub fn reviewed(ctx: *Ctx, branch: []const u8, into: []const u8) Error!Reviewed {
+/// A page of a branch's kept diff (`kept.zig`); null walks every unit, as pulling the live
+/// site into a copy does (it keeps no diff).
+pub const Page = kept_diff.Page;
+
+/// A page of `branch`'s kept diff read here, from the branch's own database, once what the
+/// copy it merges into (`from`) wrote since is followed (`kept_live.zig`): a batch merged
+/// again, the rest counted as still to compare.
+fn kept_read(ctx: *Ctx, branch: []const u8, from: []const u8, page: Page) Error!kept_diff.Read {
+    std.debug.assert(branch.len > 0);
+    std.debug.assert(from.len > 0);
+
+    const here = try unit_operations.here_of(ctx);
+    const arena = ctx.arena();
+    var base = try based(here, arena, branch, "review");
+    defer base.close();
+    var there = compare.open(here, branch) catch |err| return unit_operations.failed("review", err);
+    defer there.close();
+    var into = compare.open(here, from) catch |err| return unit_operations.failed("review", err);
+    defer into.close();
+
+    const start = kept_diff.start_of(base.copy.database) catch |err| {
+        return unit_operations.failed("review", err);
+    };
+    const copies: compare.Copies = .{
+        .from = base.copy,
+        .to = there.copy,
+        .into = into.copy,
+    };
+
+    kept_live.follow(here, copies, start, kept_diff.batch_max) catch |err| {
+        return unit_operations.failed("review", err);
+    };
+
+    var read = kept_diff.read(there.copy.database, arena, start, page) catch |err| {
+        return unit_operations.failed("review", err);
+    };
+
+    const live = into.copy.database;
+
+    read.pending += kept_live.waiting(live, there.copy.database, arena, start) catch |err| {
+        return unit_operations.failed("review", err);
+    };
+
+    return read;
+}
+
+/// A walk's every change as a review reads them: the ones with a conflict, and the totals.
+fn walked(
+    arena: std.mem.Allocator,
+    found: []const Change,
+) Error!struct {
+    conflicted: []const Change,
+    totals: shapes.Totals,
+} {
+    std.debug.assert(found.len <= shapes.changes_max);
+
+    var totals: shapes.Totals = .{};
+    var conflicted: std.ArrayList(Change) = .empty;
+
+    for (found) |change| {
+        totals.changes += 1;
+
+        if (std.mem.eql(u8, change.kind, "content")) totals.content += 1 else totals.structure += 1;
+        if (std.mem.eql(u8, change.change, "added")) totals.added += 1;
+        if (std.mem.eql(u8, change.change, "changed")) totals.changed += 1;
+        if (std.mem.eql(u8, change.change, "removed")) totals.removed += 1;
+        if (change.conflicts.len > 0) {
+            totals.conflicts += 1;
+            try conflicted.append(arena, change);
+        }
+        if (change.unchanged) totals.unchanged += 1;
+    }
+
+    return .{
+        .conflicted = conflicted.items,
+        .totals = totals,
+    };
+}
+
+/// What merging `branch` into `into` (its base when empty) changes here, a page of its kept
+/// diff (every change walked when `page` is null); `Elsewhere` when this copy is not `into`.
+pub fn reviewed(ctx: *Ctx, branch: []const u8, into: []const u8, page: ?Page) Error!Reviewed {
     std.debug.assert(ctx.now().ms >= 0);
 
     const located = try ctx.call(remotes.Locate, .{
@@ -58,27 +166,202 @@ pub fn reviewed(ctx: *Ctx, branch: []const u8, into: []const u8) Error!Reviewed 
         );
     }
 
+    // The kept diff is merged into the copy the branch was made from.
+    if (page != null and std.mem.eql(u8, target, located.entry.from)) {
+        const read = try kept_read(ctx, located.entry.name, located.entry.from, page.?);
+        const kept = try fitting(ctx, located.entry.name, read.conflicted);
+
+        return .{
+            .branch = located.entry,
+            .into = target,
+            .changes = read.changes,
+            .next = read.next,
+            .totals = read.totals,
+            .kinds = read.kinds,
+            .conflicted = read.conflicted,
+            .units = read.units,
+            .pending = read.pending,
+            .groups = read.groups,
+            .matched = read.matched,
+            .trashed = read.trashed,
+            .settled = try settled_units(ctx, read.conflicted, kept),
+            .kept = kept,
+            .plugins = read.plugins,
+        };
+    }
+
     const base = try std.fmt.allocPrint(ctx.arena(), "{s}@base", .{located.entry.name});
     const found = try ctx.call(calls.Changes, .{
         .from = base,
         .to = located.entry.name,
     });
     const kept = try fitting(ctx, located.entry.name, found.changes);
+    const all = try walked(ctx.arena(), found.changes);
 
     return .{
         .branch = located.entry,
         .into = target,
         .changes = found.changes,
+        .totals = all.totals,
+        .conflicted = all.conflicted,
         .settled = try settled_units(ctx, found.changes, kept),
         .kept = kept,
+        .plugins = found.changes,
     };
 }
 
-/// What is kept for the branch that still fits: a choice made on a unit changed since, on
-/// either side, is dropped, and the unit is to settle again.
+/// This branch's diff kept: a batch of the units it touched merged, against its base and the
+/// copy it merges into. Answers how many still wait; 0 in a copy that is no branch.
+pub fn refresh_kept(ctx: *Ctx) Error!u32 {
+    std.debug.assert(ctx.now().ms >= 0);
+
+    const here_entry = try ctx.call(remotes.Locate, .{});
+
+    if (here_entry.entry.kind != .branch or here_entry.base.len == 0) {
+        return 0;
+    }
+
+    const here = try unit_operations.here_of(ctx);
+    const name = here_entry.entry.name;
+    var base = try based(here, ctx.arena(), name, "diff");
+    defer base.close();
+    var into = compare.open(here, here_entry.entry.from) catch |err| {
+        return unit_operations.failed("diff", err);
+    };
+    defer into.close();
+
+    const start = kept_diff.start_of(base.copy.database) catch |err| {
+        return unit_operations.failed("diff", err);
+    };
+
+    const copies: compare.Copies = .{
+        .from = base.copy,
+        .to = here.copy(),
+        .into = into.copy,
+    };
+    const left = kept_diff.refresh(here, copies, start) catch |err| {
+        return unit_operations.failed("diff", err);
+    };
+
+    // What the copy merged into wrote since, followed too.
+    kept_live.follow(here, copies, start, kept_diff.batch_max) catch |err| {
+        return unit_operations.failed("diff", err);
+    };
+
+    const branch = here.copy().database;
+    const live = kept_live.waiting(into.copy.database, branch, ctx.arena(), start) catch |err| {
+        return unit_operations.failed("diff", err);
+    };
+
+    return left + live;
+}
+
+/// Whether every one of `units` was made in this branch by `actor` and is still only theirs
+/// (`kept_diff.made_here_by`); false in a copy that is no branch.
+pub fn made_here_by(ctx: *Ctx, made: []const []const u8, actor: []const u8) Error!bool {
+    std.debug.assert(actor.len > 0);
+
+    if (made.len == 0) {
+        return false;
+    }
+
+    const here_entry = try ctx.call(remotes.Locate, .{});
+
+    if (here_entry.entry.kind != .branch or here_entry.base.len == 0) {
+        return false;
+    }
+
+    const here = try unit_operations.here_of(ctx);
+    const name = here_entry.entry.name;
+    var base = try based(here, ctx.arena(), name, "diff");
+    defer base.close();
+
+    const start = kept_diff.start_of(base.copy.database) catch |err| {
+        return unit_operations.failed("diff", err);
+    };
+
+    for (made) |unit| {
+        const own = kept_diff.made_here_by(
+            here.copy().database,
+            base.copy.database,
+            ctx.arena(),
+            start,
+            unit,
+            actor,
+        ) catch |err| return unit_operations.failed("diff", err);
+
+        if (!own) return false;
+    }
+
+    return true;
+}
+
+/// `wanted` made what this branch's base holds, written as one change (`merge.write`, source
+/// `reset`). With `actor` (a device), only units every write to since the branch was made is
+/// its own: any other refuses the whole reset.
+pub fn reset(ctx: *Ctx, wanted: []const []const u8, actor: []const u8) Error!shapes.Reset.Out {
+    std.debug.assert(wanted.len > 0);
+
+    const here_entry = try ctx.call(remotes.Locate, .{});
+
+    if (here_entry.entry.kind != .branch or here_entry.base.len == 0) {
+        return ctx.fail(.NotABranch, shapes.not_a_branch.message, .{});
+    }
+
+    const here = try unit_operations.here_of(ctx);
+    const name = here_entry.entry.name;
+    const arena = ctx.arena();
+    var base = try based(here, arena, name, "reset");
+    defer base.close();
+
+    const start = kept_diff.start_of(base.copy.database) catch |err| {
+        return unit_operations.failed("reset", err);
+    };
+    const moves = try arena.alloc(shapes.Move, wanted.len);
+
+    for (wanted, moves) |text, *move| {
+        const unit = units_module.Unit.parse(text) orelse return error.Invalid;
+
+        if (actor.len > 0) {
+            const branch = here.copy().database;
+            const own = kept_diff.changed_only_by(branch, arena, start, text, actor) catch |err| {
+                return unit_operations.failed("reset", err);
+            };
+
+            if (!own) return ctx.fail(.NotOwnWork, shapes.not_own_work.message, .{});
+        }
+
+        const was = units_module.capture(publr.Host.io(ctx), arena, base.copy, unit) catch |err| {
+            return unit_operations.failed("reset", err);
+        };
+        const to = engine_module.keep(here, was) catch |err| return reset_failed(err);
+        const from = engine_module.current(here, unit) catch |err| return reset_failed(err);
+        const named = labels_module.of(arena, ctx, unit) catch |err| return reset_failed(err);
+
+        move.* = .{
+            .unit = text,
+            .label = named.label,
+            .from = from,
+            .to = to,
+        };
+    }
+
+    const written = try unit_operations.write(ctx, .{
+        .title = try std.fmt.allocPrint(arena, "Reset in {s}", .{name}),
+        .source = "reset",
+        .origin = name,
+        .moves = moves,
+    });
+
+    return .{
+        .items = written.items,
+    };
+}
+
 /// The review as the branch itself reads it: every change it brings to the copy it merges
-/// into, and which of its conflicts were settled there. Nothing is written in either copy.
-pub fn reviewed_on_branch(ctx: *Ctx, branch: []const u8) Error!Reviewed {
+/// into, and which of its conflicts were settled there. Nothing is written in either copy
+/// but its kept diff, following what that copy wrote since (`kept_read`).
+pub fn reviewed_on_branch(ctx: *Ctx, branch: []const u8, page: Page) Error!Reviewed {
     std.debug.assert(ctx.now().ms >= 0);
 
     const located = try ctx.call(remotes.Locate, .{
@@ -103,20 +386,25 @@ pub fn reviewed_on_branch(ctx: *Ctx, branch: []const u8) Error!Reviewed {
     }
 
     const target = located.entry.from;
-    const base = try std.fmt.allocPrint(ctx.arena(), "{s}@base", .{located.entry.name});
-    const found = try ctx.call(calls.Changes, .{
-        .from = base,
-        .to = "",
-        .into = target,
-    });
-    const kept = try kept_in(ctx, target, located.entry.name, found.changes);
+    const read = try kept_read(ctx, located.entry.name, located.entry.from, page);
+    const kept = try kept_in(ctx, target, located.entry.name, read.conflicted);
 
     return .{
         .branch = located.entry,
         .into = target,
-        .changes = found.changes,
-        .settled = try settled_units(ctx, found.changes, kept),
+        .changes = read.changes,
+        .next = read.next,
+        .totals = read.totals,
+        .kinds = read.kinds,
+        .conflicted = read.conflicted,
+        .units = read.units,
+        .pending = read.pending,
+        .groups = read.groups,
+        .matched = read.matched,
+        .trashed = read.trashed,
+        .settled = try settled_units(ctx, read.conflicted, kept),
         .kept = kept,
+        .plugins = read.plugins,
     };
 }
 
@@ -170,6 +458,8 @@ fn fits_change(changes: []const Change, row: resolutions.Row) bool {
     return false;
 }
 
+/// What is kept for the branch that still fits: a choice made on a unit changed since, on
+/// either side, is dropped, and the unit is to settle again.
 fn fitting(ctx: *Ctx, branch: []const u8, changes: []const Change) Error![]const resolutions.Row {
     std.debug.assert(branch.len > 0);
 
@@ -255,17 +545,13 @@ pub const page_max = shapes.page_max;
 pub fn review(ctx: *publr.Ctx, in: shapes.Review.In) publr.Error!shapes.Review.Out {
     std.debug.assert(publr.Host.database(ctx).in_transaction());
 
-    const found = try reviewed(ctx, in.branch, in.into);
-    const sorted = try ctx.arena().dupe(Change, found.changes);
-
-    std.mem.sort(Change, sorted, {}, unit_first);
-
-    const start = start_after(sorted, in.after);
-    const end = @min(sorted.len, start + page_max);
-    const page = sorted[start..end];
+    const found = try reviewed(ctx, in.branch, in.into, .{
+        .after = in.after,
+        .limit = page_max,
+    });
     var settled_here: std.ArrayList([]const u8) = .empty;
 
-    for (page) |change| {
+    for (found.changes) |change| {
         if (listed(found.settled, change.unit)) {
             try settled_here.append(ctx.arena(), change.unit);
         }
@@ -275,10 +561,11 @@ pub fn review(ctx: *publr.Ctx, in: shapes.Review.In) publr.Error!shapes.Review.O
         .branch = found.branch.name,
         .into = found.into,
         .totals = totals_of(found),
-        .changes = page,
+        .changes = found.changes,
         .settled = settled_here.items,
-        .next = if (end < sorted.len) sorted[end - 1].unit else "",
-        .warnings = try warnings_of(ctx, found.branch.name, "", found.changes),
+        .next = found.next,
+        .comparing = found.pending,
+        .warnings = try warnings_of(ctx, found.branch.name, "", found.plugins),
     };
 }
 
@@ -332,7 +619,7 @@ const warned = modules.missing;
 fn refuse_missing(ctx: *Ctx, found: Reviewed, moves: []const shapes.Move) Error!void {
     std.debug.assert(found.branch.name.len > 0);
 
-    for (try modules.missing(ctx, found.branch.name, "", found.changes)) |one| {
+    for (try modules.missing(ctx, found.branch.name, "", found.plugins)) |one| {
         const written = for (moves) |move| {
             if (std.mem.eql(u8, move.unit, one.unit)) {
                 break true;
@@ -380,6 +667,16 @@ pub fn start_after(sorted: []const Change, after: []const u8) u32 {
 }
 
 pub fn totals_of(found: Reviewed) shapes.Totals {
+    // Counted where the review was read (`COUNT()` over the kept diff, or as it was walked);
+    // counted here only from a list given whole.
+    if (found.totals.changes > 0) {
+        var kept_totals = found.totals;
+
+        kept_totals.settled = @intCast(found.settled.len);
+
+        return kept_totals;
+    }
+
     var totals = std.mem.zeroes(shapes.Totals);
 
     for (found.changes) |change| {
@@ -415,35 +712,28 @@ pub fn totals_of(found: Reviewed) shapes.Totals {
     return totals;
 }
 
+/// Changes read per page while accepting: each page in its own memory, only its moves kept.
+const accept_page: u32 = 500;
+
 pub fn accept(ctx: *publr.Ctx, in: shapes.Accept.In) publr.Error!shapes.Accept.Out {
     std.debug.assert(publr.Host.database(ctx).in_transaction());
 
-    const found = try reviewed(ctx, in.branch, in.into);
-    var moves: std.ArrayList(shapes.Move) = .empty;
-    var left_out: u32 = 0;
+    const found = try reviewed(ctx, in.branch, in.into, .{
+        .limit = 1,
+    });
 
-    for (found.changes) |change| {
-        if (change.unchanged) {
-            continue;
-        }
-
-        if (listed(in.exclude, change.unit) or listed(in.exclude, change.group)) {
-            left_out += 1;
-            continue;
-        }
-
-        const after = if (change.conflicts.len == 0)
-            change.merged
-        else
-            try settled(ctx, change, in.resolve, found.kept);
-
-        try moves.append(ctx.arena(), .{
-            .unit = change.unit,
-            .label = change.label,
-            .from = change.ours,
-            .to = after,
+    if (found.pending > 0) {
+        return ctx.fail(.Comparing, shapes.comparing.message, .{
+            .count = try std.fmt.allocPrint(ctx.arena(), "{d}", .{found.pending}),
         });
     }
+
+    const gathered = try moves_of(ctx, in, found);
+    const moves = gathered.moves;
+    var left_out = gathered.left_out;
+
+    // Records the branch added and trashed: never merged as trash.
+    left_out += found.trashed;
 
     if (moves.items.len == 0) {
         return ctx.fail(
@@ -455,7 +745,9 @@ pub fn accept(ctx: *publr.Ctx, in: shapes.Accept.In) publr.Error!shapes.Accept.O
 
     try refuse_missing(ctx, found, moves.items);
 
-    const written = try ctx.call(calls.Write, .{
+    // The write's own code, as `merge.write` runs it: its moves and what it made stay where
+    // they are, never copied across a call (thousands of units).
+    const written = try unit_operations.write(ctx, .{
         .title = try std.fmt.allocPrint(ctx.arena(), "Merge {s}", .{found.branch.title}),
         .source = "merge",
         .origin = found.branch.name,
@@ -497,7 +789,7 @@ pub fn pull(ctx: *publr.Ctx, in: shapes.Pull.In) publr.Error!shapes.Pull.Out {
         return ctx.fail(.NothingPulled, shapes.nothing_pulled.message, .{});
     }
 
-    const found = try reviewed(ctx, pulled.name, "");
+    const found = try reviewed(ctx, pulled.name, "", null);
     var moves: std.ArrayList(shapes.Move) = .empty;
     var waiting: u32 = 0;
 
@@ -605,7 +897,9 @@ fn conflicts_text(arena: std.mem.Allocator, conflicts: []const shapes.Unwritten)
     for (conflicts, 0..) |conflict, index| {
         const separator = if (index == 0) "" else ", ";
 
-        try text.print(arena, "{s}{s}", .{ separator, conflict.label });
+        const name = if (conflict.label.len > 0) conflict.label else conflict.unit;
+
+        try text.print(arena, "{s}{s}", .{ separator, name });
     }
 
     const limit = publr.operation.failure_message_len_max / 2;
@@ -840,4 +1134,97 @@ test "a review answers a page past the unit asked, counting every change" {
     try std.testing.expectEqual(@as(u32, 1), totals.unchanged);
     try std.testing.expect(page_max == 200);
     try std.testing.expect(shapes.changes_max > page_max);
+}
+
+/// `<name>@base`, the copy a branch was made from as it was then, opened here.
+fn based(
+    here: engine_module.Here,
+    arena: std.mem.Allocator,
+    name: []const u8,
+    comptime what: []const u8,
+) Error!compare.Opened {
+    std.debug.assert(name.len > 0);
+    std.debug.assert(what.len > 0);
+
+    const ref = try std.fmt.allocPrint(arena, "{s}@base", .{name});
+
+    return compare.open(here, ref) catch |err| unit_operations.failed(what, err);
+}
+
+fn reset_failed(err: anyerror) Error {
+    std.debug.assert(@intFromError(err) > 0);
+
+    return unit_operations.failed("reset", err);
+}
+
+/// What accepting writes, and how many changes it leaves out.
+const Gathered = struct {
+    moves: std.ArrayList(shapes.Move),
+    left_out: u32,
+};
+
+/// Every change accepting writes, read a page of the kept diff at a time, each page's states
+/// carried here and let go once its moves are kept; and how many were left out.
+fn moves_of(
+    ctx: *Ctx,
+    in: shapes.Accept.In,
+    found: Reviewed,
+) Error!Gathered {
+    std.debug.assert(found.pending == 0);
+    std.debug.assert(in.branch.len > 0);
+
+    const outer = ctx.arena();
+    // Room for every change once (counted by the kept diff): grown, it would leave each
+    // smaller list behind in the arena.
+    var moves: std.ArrayList(shapes.Move) = try .initCapacity(outer, found.totals.changes);
+    var left_out: u32 = 0;
+    var after: []const u8 = "";
+
+    while (true) {
+        var step = ctx.scope();
+        defer step.end();
+
+        const page = try reviewed(ctx, in.branch, in.into, .{
+            .after = after,
+            .limit = accept_page,
+            .leave_trashed = true,
+        });
+
+        try carried.from_branch(ctx, in.branch, page.changes);
+
+        for (page.changes) |change| {
+            if (change.unchanged) {
+                continue;
+            }
+
+            if (listed(in.exclude, change.unit) or listed(in.exclude, change.group)) {
+                left_out += 1;
+                continue;
+            }
+
+            const to = if (change.conflicts.len == 0)
+                change.merged
+            else
+                try settled(ctx, change, in.resolve, found.kept);
+
+            try moves.append(outer, .{
+                .unit = try outer.dupe(u8, change.unit),
+                // Named by its unit: a name is read only for a conflict's message.
+                .label = "",
+                .from = try outer.dupe(u8, change.ours),
+                .to = try outer.dupe(u8, to),
+            });
+        }
+
+        if (page.next.len == 0) {
+            break;
+        }
+
+        after = try outer.dupe(u8, page.next);
+    }
+
+    return .{
+        .moves = moves,
+        .left_out = left_out,
+    };
 }

@@ -17,6 +17,7 @@ const people = @import("people.zig");
 const actions = @import("actions.zig");
 const state = @import("state.zig");
 const Host = @import("host.zig").Host;
+const asked_again = @import("../asked_again.zig");
 
 const Request = route.Request;
 const Response = route.Response;
@@ -118,8 +119,8 @@ fn take_people(host: *Host, ctx: *Context) void {
 }
 
 /// `POST /_publr/branch/wake` with `{"name"}`: the live server, asked for a copy that is not
-/// running, starts it (making room first) and answers once it listens. A copy that is not
-/// there is a 404.
+/// running, starts it (making room first) and answers once it listens, asked again meanwhile
+/// without the server waiting. A copy that is not there is a 404.
 fn wake(request: *Request, response: *Response, ctx: *Context) HttpError!void {
     std.debug.assert(request.path().len > 0);
 
@@ -134,7 +135,12 @@ fn wake(request: *Request, response: *Response, ctx: *Context) HttpError!void {
     const live = branch.live_of(host_of(try ctx.system()).inner) catch {
         return response.text(.service_unavailable, "Service Unavailable");
     };
-    const entry = actions.open(host, ctx.arena(), asked.name, live) catch |err| {
+    const entry = actions.open(host, ctx.arena(), asked.name, live, false) catch |err| {
+        // On its way: asked again in a moment, the server answering everyone else meanwhile.
+        if (err == error.BeingMade and try asked_again.again(@ptrCast(@alignCast(ctx)))) {
+            return;
+        }
+
         return switch (err) {
             error.NotFound => response.text(.not_found, "Not Found"),
             else => response.text(.service_unavailable, "Service Unavailable"),

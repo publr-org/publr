@@ -5,6 +5,7 @@
 //! writes goes out with the response.
 
 const std = @import("std");
+const builtin = @import("builtin");
 pub const kept_elsewhere = @import("files/deferred.zig");
 pub const Deferred = kept_elsewhere.Deferred;
 const disk = @import("files/disk.zig");
@@ -13,8 +14,16 @@ pub const dropped = @import("files/dropped.zig");
 
 pub const Disk = disk.Disk;
 
-/// The largest file kept: an upload, or an original read back.
-pub const bytes_max: u32 = 32 << 20;
+/// The largest file kept: an upload, or an original read back. Natively a file is sent from
+/// disk a piece at a time and never held whole to be served. The browser build keeps 32 MiB:
+/// its worker hands a file over into the module's memory whole, and that memory never
+/// shrinks, where an iPhone stops a service worker growing far past it.
+pub const bytes_max: u32 = if (builtin.cpu.arch.isWasm()) 32 << 20 else 128 << 20;
+/// `bytes_max` in words, for the messages that name it: "128 MiB".
+pub const bytes_max_text = std.fmt.comptimePrint("{d} MiB", .{bytes_max >> 20});
+/// The most a file may take where it is kept: `bytes_max` and room for it sealed in a vault
+/// (a tag every 64 KiB, its head and name). Whoever takes a file in holds it to `bytes_max`.
+pub const stored_bytes_max: u32 = bytes_max + (1 << 20);
 pub const key_len_max = file_key.key_len_max;
 pub const segments_max = file_key.segments_max;
 pub const valid_key = file_key.valid_key;
@@ -38,6 +47,12 @@ pub const Error = error{
     OutOfMemory,
 };
 
+/// A file open for reading, and how large it is.
+pub const Opened = struct {
+    handle: std.Io.File.Handle,
+    size: u64,
+};
+
 pub const Files = union(enum) {
     disk: *Disk,
     deferred: *Deferred,
@@ -50,7 +65,7 @@ pub const Files = union(enum) {
         key: []const u8,
         limit: u32,
     ) Error![]u8 {
-        std.debug.assert(limit > 0 and limit <= bytes_max);
+        std.debug.assert(limit > 0 and limit <= stored_bytes_max);
 
         if (!valid_key(key)) {
             return error.InvalidKey;
@@ -82,9 +97,40 @@ pub const Files = union(enum) {
         };
     }
 
+    /// The file, open for reading where it is kept, to be sent from there a piece at a time:
+    /// on disk only, null where the browser's worker keeps it. The caller owns the handle
+    /// (a response sending it closes it).
+    pub fn open_file(files: Files, area: Area, key: []const u8) Error!?Opened {
+        std.debug.assert(key.len > 0);
+
+        if (!valid_key(key)) {
+            return error.InvalidKey;
+        }
+
+        return switch (files) {
+            .disk => |stored| try stored.open_file(area, key),
+            .deferred => null,
+        };
+    }
+
+    /// Closes a file `open_file` opened that is not sent after all.
+    pub fn close_file(files: Files, opened: Opened) void {
+        std.debug.assert(files == .disk);
+        std.debug.assert(opened.size <= std.math.maxInt(i64));
+
+        const file: std.Io.File = .{
+            .handle = opened.handle,
+            .flags = .{
+                .nonblocking = false,
+            },
+        };
+
+        file.close(files.disk.io);
+    }
+
     /// Creates or replaces the file.
     pub fn write(files: Files, area: Area, key: []const u8, bytes: []const u8) Error!void {
-        std.debug.assert(bytes.len <= bytes_max);
+        std.debug.assert(bytes.len <= stored_bytes_max);
 
         if (!valid_key(key)) {
             return error.InvalidKey;
@@ -105,13 +151,13 @@ pub const Files = union(enum) {
         offset: u64,
         bytes: []const u8,
     ) Error!u64 {
-        std.debug.assert(bytes.len <= bytes_max);
+        std.debug.assert(bytes.len <= stored_bytes_max);
 
         if (!valid_key(key)) {
             return error.InvalidKey;
         }
 
-        if (offset + bytes.len > bytes_max) {
+        if (offset + bytes.len > stored_bytes_max) {
             return error.TooLarge;
         }
 
@@ -214,4 +260,5 @@ test "stem_of: the last segment without its extension" {
 
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("files/making.zig");
 }

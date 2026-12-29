@@ -293,3 +293,14 @@ pub const Validate = struct {
         },
     };
 };
+
+test "every command naming one taxonomy takes it as `--taxonomy`, never `--type`" {
+    const std = @import("std");
+    const term = @import("term.zig");
+    const named = .{ Update, Get, Delete, term.Create, term.List, term.Tree, term.Validate };
+
+    inline for (named) |Operation| {
+        try std.testing.expect(@hasField(Operation.In, "taxonomy"));
+        try std.testing.expect(!@hasField(Operation.In, "type"));
+    }
+}

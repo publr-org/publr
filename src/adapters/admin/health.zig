@@ -11,6 +11,7 @@ const types = @import("../../operations/content_type.zig");
 const values_of = @import("type_fields/settings.zig").values_of;
 const translations_tab = @import("health/translations.zig");
 const dynamic_pages_tab = @import("health/dynamic_pages.zig");
+const large_images_tab = @import("health/large_images.zig");
 const page_tabs = @import("page_tabs.zig");
 
 const Request = admin.Request;
@@ -23,7 +24,7 @@ const Item = views.Health.CasesItem;
 const HolderItem = views.Health.HoldersItem;
 
 pub const back = "/admin/health";
-pub const routes_count: u32 = 5;
+pub const routes_count: u32 = 6;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len > 0);
@@ -33,6 +34,7 @@ pub fn register(router: anytype) void {
     router.get(back ++ "/translations", &translations_tab.page);
     router.get(back ++ "/translations/missing", &translations_tab.missing);
     router.get(back ++ "/dynamic-pages", &dynamic_pages_tab.page);
+    router.get(back ++ "/large-images", &large_images_tab.page);
 }
 
 pub fn list(request: *Request, response: *Response, ctx: *Context) Error!void {

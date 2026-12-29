@@ -626,6 +626,7 @@ pub const registry: sdk.Registry = .{
     .bootstrap = &bootstrap,
     .log = activity.log,
     .removal = removal.prepare,
+    .own_removal = removal.own_work,
     .core_job = job.run_core,
 };
 

@@ -94,6 +94,7 @@ test {
     std.testing.refAllDecls(@import("branches/host.zig"));
     std.testing.refAllDecls(@import("branches/command.zig"));
     std.testing.refAllDecls(@import("branches/forward.zig"));
+    std.testing.refAllDecls(@import("branches/starting.zig"));
     std.testing.refAllDecls(@import("branches/hooks.zig"));
     std.testing.refAllDecls(@import("branches/switching.zig"));
     std.testing.refAllDecls(@import("branches/aliases.zig"));

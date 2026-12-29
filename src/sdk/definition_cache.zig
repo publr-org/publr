@@ -9,6 +9,8 @@ const Scratch = @import("scratch.zig").Scratch;
 
 const entries_max: u32 = 64;
 const key_len_max: u32 = 160;
+/// Schema changes one request outlives keeping what it reads: each a generation's memory.
+pub const retired_max: u32 = 16;
 
 /// The site's schema generation: raised by the database on every write to a content type,
 /// a field group or a taxonomy, whichever process makes it.
@@ -23,6 +25,23 @@ pub fn schema_generation(connection: *@import("../lib/db.zig").Db) !i64 {
     }
 
     return select.read_int();
+}
+
+/// Work outside a request (a pass building pages, a build, queued work) read as one call on
+/// `arena`, when no call runs already: the cache that began, to end when the work does. A
+/// schema change while it runs then frees nothing it may still hold.
+pub fn begun(cache: ?*DefinitionCache, arena: std.mem.Allocator) ?*DefinitionCache {
+    const running = cache orelse return null;
+
+    std.debug.assert(running.len <= entries_max);
+
+    if (running.arena != null) {
+        return null;
+    }
+
+    running.begin(arena);
+
+    return running;
 }
 
 pub const DefinitionCache = struct {
@@ -43,6 +62,16 @@ pub const DefinitionCache = struct {
         generation: i64 = -1,
         /// A write ran since the generation was read: read it again before answering.
         suspect: bool = false,
+        /// The memory of generations the schema left while a request ran, which may still
+        /// hold rows it read: given back when it ends. The new generation is kept in memory
+        /// of its own meanwhile.
+        retired: [retired_max]std.heap.ArenaAllocator = undefined,
+        retired_len: u32 = 0,
+        /// The schema changed more often than `retired` holds while a request ran: nothing
+        /// more is kept until it ends.
+        stale: bool = false,
+        /// Something was decoded into the memory since it was last given back.
+        used: bool = false,
         db: ?*@import("../lib/db.zig").Db = null,
     };
 
@@ -64,6 +93,7 @@ pub const DefinitionCache = struct {
             memory.deinit();
         }
 
+        cache.give_back_retired();
         cache.* = .{};
     }
 
@@ -73,7 +103,13 @@ pub const DefinitionCache = struct {
 
         const memory = &(cache.lasting.memory orelse return null);
 
-        return if (cache.lasting.db == null) null else memory.allocator();
+        if (cache.lasting.db == null or cache.lasting.stale) {
+            return null;
+        }
+
+        cache.lasting.used = true;
+
+        return memory.allocator();
     }
 
     /// What was kept for `key` across requests, when the schema has not changed since.
@@ -103,6 +139,10 @@ pub const DefinitionCache = struct {
 
         const lasting = &cache.lasting;
 
+        if (lasting.stale) {
+            return;
+        }
+
         if (lasting.memory == null or key.len > key_len_max or lasting.len == entries_max) {
             return;
         }
@@ -128,12 +168,65 @@ pub const DefinitionCache = struct {
             return;
         }
 
+        lasting.len = 0;
+        lasting.generation = now;
+
+        // Inside a request, what was read from the memory may still be in use: it is given
+        // back when the request ends, and the new generation kept in memory of its own.
+        if (cache.arena != null and lasting.used) {
+            cache.retire();
+            return;
+        }
+
+        cache.renew();
+    }
+
+    /// The memory in use set aside until the request ends; a fresh one for what is read next.
+    fn retire(cache: *DefinitionCache) void {
+        std.debug.assert(cache.arena != null);
+        std.debug.assert(cache.lasting.retired_len <= retired_max);
+
+        const lasting = &cache.lasting;
+        const memory = &(lasting.memory orelse return);
+
+        if (lasting.retired_len == retired_max) {
+            lasting.stale = true;
+            return;
+        }
+
+        lasting.retired[lasting.retired_len] = memory.*;
+        lasting.retired_len += 1;
+        memory.* = .init(memory.child_allocator);
+        lasting.used = false;
+    }
+
+    fn give_back_retired(cache: *DefinitionCache) void {
+        std.debug.assert(cache.lasting.retired_len <= retired_max);
+
+        const lasting = &cache.lasting;
+
+        for (lasting.retired[0..lasting.retired_len]) |*memory| {
+            memory.deinit();
+        }
+
+        lasting.retired_len = 0;
+    }
+
+    /// What was kept across requests given back: kept again from the next read on.
+    fn renew(cache: *DefinitionCache) void {
+        std.debug.assert(cache.arena == null or !cache.lasting.used);
+        std.debug.assert(cache.lasting.len <= entries_max);
+
+        const lasting = &cache.lasting;
+
         if (lasting.memory) |*memory| {
             _ = memory.reset(.retain_capacity);
         }
 
         lasting.len = 0;
-        lasting.generation = now;
+        lasting.stale = false;
+        lasting.used = false;
+        cache.give_back_retired();
     }
 
     const Entry = struct {
@@ -152,10 +245,17 @@ pub const DefinitionCache = struct {
         std.debug.assert(cache.arena != null);
     }
 
-    /// The request ended: nothing answers until the next begins.
+    /// The request ended: nothing answers until the next begins, and what a schema change
+    /// left stale while it ran is given back.
     pub fn end(cache: *DefinitionCache) void {
         cache.len = 0;
         cache.arena = null;
+
+        if (cache.lasting.stale) {
+            cache.renew();
+        }
+
+        cache.give_back_retired();
 
         std.debug.assert(cache.len == 0);
     }
@@ -297,4 +397,8 @@ test "what is kept across requests is freed when the process stops" {
 
     // A cache that kept nothing has nothing to free.
     cache.deinit();
+}
+
+test {
+    _ = @import("definition_cache/generations_tests.zig");
 }

@@ -10,6 +10,7 @@ const place = @import("place.zig");
 const meta = @import("meta.zig");
 const process = @import("process.zig");
 const actions = @import("actions.zig");
+const starting = @import("starting.zig");
 
 pub const Entry = @import("../../publr/operations/branch.zig").Entry;
 
@@ -36,6 +37,8 @@ pub const Host = struct {
     /// Where the site and its admin are reached, once a server knows (`process.Addresses`):
     /// every copy is reached under them, at `/<branches|environments>/<name>`.
     addresses: process.Addresses = .{},
+    /// Copies whose servers this one started for a request, not answering yet.
+    starting: starting.Table = @splat(.{}),
 
     /// Where this process stands: in a copy's folder (`data/<kind>/<name>`, where `serve`
     /// and `--env` run) or in the site's own, whose database is `db_path`.

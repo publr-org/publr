@@ -46,6 +46,9 @@ pub const Filter = struct {
     real_high: ?f64 = null,
     /// A terms field: matched through the membership index, ancestors included.
     membership: bool = false,
+    /// With `membership`: only the terms a record was filed under itself, as its document
+    /// holds them, never the ones above them.
+    chosen_only: bool = false,
     values_json: ?[]const u8 = null,
     values: ?[]const []const u8 = null,
 };
@@ -69,6 +72,10 @@ pub fn valid(filter: Filter) bool {
     };
 
     if (filter.membership and !(filter.operator == .is or listing(filter.operator))) {
+        return false;
+    }
+
+    if (filter.chosen_only and (!filter.membership or filter.operator == .all_of)) {
         return false;
     }
 
@@ -143,7 +150,13 @@ pub fn Writer(
                 const from = assignments orelse unreachable;
 
                 try print(writer, " AND {s}EXISTS (SELECT 1 FROM {s} m WHERE m.record = r.id " ++
-                    "AND m.field = ?{d} AND m.slot = {s} AND ", .{ not, from, field, slot });
+                    "AND m.field = ?{d} AND m.slot = {s} {s}AND ", .{
+                    not,
+                    from,
+                    field,
+                    slot,
+                    chosen_of(filter),
+                });
             } else if (one_type) {
                 // Pending copies are few, and the values index holds live ones only: they are
                 // found from the records with changes waiting, never by reading every row.
@@ -198,7 +211,11 @@ pub fn Writer(
                 const from = assignments orelse unreachable;
 
                 try print(writer, " AND r.id IN (SELECT m.record FROM {s} m WHERE " ++
-                    "m.slot = 'live' AND m.field = ?{d} AND ", .{ from, field });
+                    "m.slot = 'live' AND m.field = ?{d} {s}AND ", .{
+                    from,
+                    field,
+                    chosen_of(filter),
+                });
                 try write_test(writer, filter.operator, "m.term", field + 1, list);
             } else {
                 try print(writer, " AND r.id IN (SELECT v.record FROM {s} v WHERE " ++
@@ -248,6 +265,14 @@ pub fn Writer(
             });
         }
     };
+}
+
+/// What keeps a membership to the terms a record was filed under itself, when asked.
+fn chosen_of(filter: Filter) []const u8 {
+    std.debug.assert(filter.membership or !filter.chosen_only);
+    std.debug.assert(filter.field.len > 0);
+
+    return if (filter.chosen_only) "AND m.explicit = 1 " else "";
 }
 
 /// The test on one row's `column`, its value at `?{value}` (and a range's end after it).

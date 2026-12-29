@@ -122,8 +122,9 @@ pub fn build(app: *App, project: *const Project) !Summary {
     return build_pages(app, project, .ahead);
 }
 
-/// `build`, its pages written now or, `on_visit`, left to their first visits: the folder is
-/// emptied and its 404, static islands, assets, public files and sitemap written as ever.
+/// `build`, its pages written now or, `on_visit`, left to their first visits (and its static
+/// islands to their first fetches) or to the builder beside the server: the folder is
+/// emptied and its 404, assets, public files and sitemap written as ever.
 pub fn build_pages(app: *App, project: *const Project, page_build: Pages) !Summary {
     std.debug.assert(project.connection.transaction_depth == 0);
     std.debug.assert(app.css.len > 0);
@@ -174,7 +175,11 @@ pub fn build_pages(app: *App, project: *const Project, page_build: Pages) !Summa
     }
 
     for (program.islands) |*island| {
-        if (!island.dynamic and !app.options.on_demand) {
+        // Left, as the pages are, to their first fetch after a change (`islands.zig`): the
+        // server's loop draws none while it swaps new apps in.
+        const later = app.options.on_demand or page_build == .on_visit;
+
+        if (!island.dynamic and !later) {
             if (render_island(app, project, island, .always)) |rendered| {
                 summary.bytes += rendered.bytes;
                 summary.islands += 1;

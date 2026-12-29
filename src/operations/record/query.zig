@@ -52,6 +52,11 @@ pub const Query = struct {
             return error.Invalid;
         }
 
+        // Only this call is a page its caller weighs; a query it makes in turn is not.
+        const paged = ctx.answer_paged;
+
+        ctx.answer_paged = false;
+
         // A query can reach any record: a page drawn for the built site depends on them all.
         ctx.depends_on(changes.all_records_key);
 
@@ -96,7 +101,7 @@ pub const Query = struct {
         const free = @import("query_dataset/free_values.zig");
         const made = try free.written(arena, answer.value);
 
-        if (made.bytes.len > answer_bytes_max) {
+        if (made.bytes.len > answer_bytes_max and !paged) {
             return ctx.fail(.{
                 .name = "TooLarge",
                 .status = 413,
@@ -445,5 +450,6 @@ fn live_statuses(ctx: *Ctx, granted: *const Grant) Error![]const []const u8 {
 
 test {
     _ = @import("query_tests.zig");
+    _ = @import("query/pages_tests.zig");
     _ = @import("../flat_tests.zig");
 }

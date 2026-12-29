@@ -26,6 +26,31 @@ pub fn list(io: std.Io, arena: std.mem.Allocator, copy: Copy) ![]const Unit {
         }
     }
 
+    try in_folders(io, arena, copy, &found);
+
+    return found.items;
+}
+
+/// The units a copy keeps as files: its apps, plugins' sources, `publr.zon` and its tests.
+/// A handful, read off the folder; no row is read.
+pub fn folder_list(io: std.Io, arena: std.mem.Allocator, copy: Copy) ![]const Unit {
+    std.debug.assert(copy.folder.len > 0);
+
+    var found: std.ArrayList(Unit) = .empty;
+
+    try in_folders(io, arena, copy, &found);
+
+    return found.items;
+}
+
+fn in_folders(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    copy: Copy,
+    found: *std.ArrayList(Unit),
+) !void {
+    std.debug.assert(copy.folder.len > 0);
+
     for ([_]Kind{ .plugin, .app }) |kind| {
         for (try folders(io, arena, copy.folder, if (kind == .app) "apps" else "plugins")) |key| {
             if (!contains(found.items, kind, key)) {
@@ -47,8 +72,6 @@ pub fn list(io: std.Io, arena: std.mem.Allocator, copy: Copy) ![]const Unit {
             });
         } else |_| {}
     }
-
-    return found.items;
 }
 
 pub fn contains(listed: []const Unit, kind: Kind, key: []const u8) bool {

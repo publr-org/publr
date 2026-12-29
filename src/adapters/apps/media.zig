@@ -1,11 +1,10 @@
-//! Bounded byte ranges let locally copied videos play without fitting a whole video
-//! into one HTTP response. No asset digest or build-cache entry is needed.
+//! Byte ranges let locally copied videos play, sent from disk a piece at a time, however
+//! long the range. No asset digest or build-cache entry is needed.
 const std = @import("std");
 const http = @import("../../lib/http.zig");
 const state = @import("state.zig");
 const apps_adapter = @import("../apps.zig");
 
-const headers_reserved: u32 = 1024;
 const path_bytes_max: u32 = 1024;
 pub const Range = struct {
     start: u64,
@@ -21,33 +20,26 @@ pub fn serve(
     path: []const u8,
 ) !void {
     std.debug.assert(request.header("Range") != null);
-    std.debug.assert(ctx.options.response_bytes_max > headers_reserved);
+    std.debug.assert(ctx.user_data != null);
 
     const file = open_file(app.io, root, path) catch {
         return response.text(.not_found, "Not Found");
     };
-    defer file.close(app.io);
+    var sent = false;
+    defer if (!sent) file.close(app.io);
     const stat = try file.stat(app.io);
 
     if (stat.kind != .file) {
         return response.text(.not_found, "Not Found");
     }
 
-    const cap = ctx.options.response_bytes_max - headers_reserved;
-    const selected = parse_range(request.header("Range").?, stat.size, cap) orelse {
+    const everything = std.math.maxInt(u64);
+    const selected = parse_range(request.header("Range").?, stat.size, everything) orelse {
         const value = try std.fmt.allocPrint(ctx.arena, "bytes */{d}", .{stat.size});
 
         try response.set_header("Content-Range", value);
         return response.text(.range_not_satisfiable, "Range Not Satisfiable");
     };
-    const length: u32 = @intCast(selected.end - selected.start + 1);
-    const buffer = try ctx.arena.alloc(u8, length);
-    const read = try file.readPositionalAll(app.io, buffer, selected.start);
-
-    if (read != length) {
-        return error.UnexpectedEndOfFile;
-    }
-
     const value = try std.fmt.allocPrint(ctx.arena, "bytes {d}-{d}/{d}", .{
         selected.start, selected.end, stat.size,
     });
@@ -56,10 +48,18 @@ pub fn serve(
     try response.set_header("Content-Range", value);
     try response.set_header("X-Content-Type-Options", "nosniff");
     try apps_adapter.serve(response, app, .file, .{});
-    try response.set_body(.partial_content, http.static.content_type(path), buffer);
+
+    // The response owns the file from here on, whether this succeeds or not.
+    sent = true;
+    try response.send_file(.partial_content, http.static.content_type(path), .{
+        .handle = file.handle,
+        .offset = selected.start,
+        .len = selected.end - selected.start + 1,
+    });
 }
 
-pub fn parse_range(value: []const u8, size: u64, cap: u32) ?Range {
+/// The range `value` asks of a file of `size` bytes, at most `cap` bytes of it.
+pub fn parse_range(value: []const u8, size: u64, cap: u64) ?Range {
     std.debug.assert(cap > 0);
 
     if (size == 0 or !std.mem.startsWith(u8, value, "bytes=")) {
@@ -135,9 +135,11 @@ fn open_file(io: std.Io, root: []const u8, path: []const u8) !std.Io.File {
     return error.InvalidPath;
 }
 
-test "media ranges clamp to the response budget and reject malformed or empty ranges" {
+test "media ranges clamp to the cap and refuse malformed or empty ones" {
     const open = parse_range("bytes=0-", 10_000_000, 1024).?;
     try std.testing.expectEqual(@as(u64, 1023), open.end);
+    const whole = parse_range("bytes=0-", 10_000_000, std.math.maxInt(u64)).?;
+    try std.testing.expectEqual(@as(u64, 9_999_999), whole.end);
     const suffix = parse_range("bytes=-100", 1000, 1024).?;
     try std.testing.expectEqual(@as(u64, 900), suffix.start);
     try std.testing.expectEqual(@as(u64, 999), suffix.end);

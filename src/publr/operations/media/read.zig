@@ -20,6 +20,8 @@ pub const Read = struct {
         \\size) around its focal point; `format` (`webp`, `jpeg` or `png`) converts it,
         \\`quality` sets the quality. Files that are not JPEG or PNG come as they are. Up to 8 MiB,
         \\base64 in `data`; a larger image is read smaller.
+        \\On a running site a copy not made yet is made beside its requests: the call answers
+        \\`BeingMade` (503) until it is, and the `publr` command asks again by itself.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {

@@ -23,6 +23,14 @@ pub const namespace: operation.Namespace = .{
 
 /// What every call here refuses with where the process manages no copies: the browser
 /// build, which starts no other server.
+/// A copy's server on its way, started or stopping, asked of a server that answers requests:
+/// it never waits for it, and the `publr` command asks again by itself.
+pub const on_its_way: operation.Failure = .{
+    .name = "BeingMade",
+    .status = 503,
+    .message = "The copy's server is on its way: ask again in a moment",
+};
+
 pub const unavailable_here: operation.Failure = .{
     .name = "NoBranches",
     .status = 503,
@@ -308,6 +316,7 @@ pub const Delete = struct {
     pub const failures = [_]operation.Failure{
         kept,
         unavailable_here,
+        on_its_way,
     };
     pub const In = Named;
     pub const Out = struct {
@@ -333,7 +342,7 @@ pub const Open = struct {
         \\address is asked for.
     ;
     pub const kind: operation.Kind = .write;
-    pub const failures = [_]operation.Failure{unavailable_here};
+    pub const failures = [_]operation.Failure{ unavailable_here, on_its_way };
     pub const In = Named;
     pub const Out = Entry;
     pub const example: In = named_example;
@@ -371,13 +380,14 @@ pub const Switch = struct {
     pub const description = "Go to another copy, signed in";
     pub const details =
         \\Administrators with an account only (not `--as-admin`). Starts its server when it
-        \\is stopped, and answers with a one-time address that signs you in to its admin as
-        \\the same account; it works once, within a minute. The account is found there by
-        \\email: a copy takes production's people first. It opens `path` there, the page
-        \\you are on, so switching keeps you where you were.
+        \\is stopped (`BeingMade` until it answers: ask again), and answers with a one-time
+        \\address that signs you in to its admin as the same account; it works once, within a
+        \\minute. The account is found there by email: a copy takes production's people
+        \\first. It opens `path` there, the page you are on, so switching keeps you where you
+        \\were.
     ;
     pub const kind: operation.Kind = .write;
-    pub const failures = [_]operation.Failure{unavailable_here};
+    pub const failures = [_]operation.Failure{ unavailable_here, on_its_way };
     pub const In = struct {
         name: []const u8,
         path: []const u8 = "/admin",

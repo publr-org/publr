@@ -59,6 +59,40 @@ pub const Page = opaque {
         return admin.param(session_of(page), name, back);
     }
 
+    /// Where this copy's admin is served from (`/branches/<name>`; empty for the site's own):
+    /// a link put in data, which nothing rewrites, starts with it.
+    pub fn base_path(page: *const Page) []const u8 {
+        return session_of(page).project.admin_path();
+    }
+
+    /// The site the admin shows, whole (`https://example.com/shop`): its app's address on the
+    /// site's own origin; empty while it shows several apps.
+    pub fn site_href(page: *const Page) Error![]const u8 {
+        const session = session_of(page);
+        const app = admin.app_scope.site_href(session);
+
+        std.debug.assert(app.len <= 1 << 16);
+
+        if (app.len == 0 or !std.mem.startsWith(u8, app, "/")) {
+            return app;
+        }
+
+        return std.fmt.allocPrint(session.arena, "{s}{s}", .{ session.project.site_origin, app });
+    }
+
+    /// Whether the request asks for data, not a page (`Accept: application/json`): a table
+    /// on the page loading its next page, filter or search in place.
+    pub fn wants_json(page: *const Page) bool {
+        const asked = session_of(page).request.header("accept") orelse "";
+
+        return std.mem.eql(u8, asked, "application/json");
+    }
+
+    /// `value` as the answer, JSON.
+    pub fn json(page: *const Page, value: anytype) Error!void {
+        return session_of(page).response.json(.ok, value);
+    }
+
     /// One query parameter, decoded; null when absent or empty.
     pub fn query_param(page: *const Page, name: []const u8) ?[]const u8 {
         return admin.query_param(session_of(page), name);
@@ -84,6 +118,16 @@ pub const Page = opaque {
     /// refusal in its words when the call failed with one.
     pub fn fail(page: *const Page, err: anyerror, back: []const u8) Error!void {
         return admin.fail(session_of(page), err, back);
+    }
+
+    /// A switch to a copy still starting (`BeingMade`): the request routed again in a moment
+    /// and the page opening by itself once the copy answers; true when it waits.
+    pub fn waits_for_copy(page: *const Page, context: *route.Context, err: anyerror) Error!bool {
+        const inner: *http.Context = @ptrCast(@alignCast(context));
+
+        std.debug.assert(@errorName(err).len > 0);
+
+        return admin.waits_for_copy(session_of(page), inner, err);
     }
 
     /// A page saying `heading` and `text`, with a way back.

@@ -14,6 +14,8 @@ const report = @import("../lib/report.zig");
 const Project = @import("project.zig").Project;
 const apps_load = @import("apps_load.zig");
 const clock = @import("../operations/clock.zig");
+const waiting_note = @import("waiting_note.zig");
+const spill = @import("operator/spill.zig");
 
 pub const route = "/_publr/cli";
 pub const key_len: u32 = 64;
@@ -43,7 +45,17 @@ const Answer = struct {
     code: u8,
     out: []const u8,
     err: []const u8,
+    /// The file beside the database the output moved to, once longer than the answer holds
+    /// (`operator/spill.zig`); empty when it is `out`.
+    out_file: []const u8 = "",
+    /// The command is to be asked again in a moment: it answered `BeingMade` (a copy made on
+    /// a thread beside the requests, `media.read`).
+    again: bool = false,
 };
+
+/// How often a command whose answer is being made asks again, and how many times.
+const again_pause_ms: i64 = 250;
+const again_tries_max: u32 = 240;
 
 pub fn path_of(arena: std.mem.Allocator, db_path: []const u8) ![]const u8 {
     std.debug.assert(db_path.len > 0);
@@ -119,6 +131,9 @@ fn write(io: std.Io, arena: std.mem.Allocator, db_path: []const u8, session: Ses
     defer file.close(io);
 
     try file.writeStreamingAll(io, text);
+
+    // Answers a command stopped before reading, under an earlier run of `serve`: gone.
+    _ = spill.sweep(io, db_path, sdk.context.wall_clock_ms(io));
 
     std.debug.assert(text.len < session_bytes_max);
 }
@@ -222,14 +237,40 @@ pub fn forward(
     };
     // JSON at the edge: the command this CLI process posts to the running server.
     const payload = try std.json.Stringify.valueAlloc(arena, envelope, .{});
-    const body = try post_waiting(init.io, arena, session, route, payload);
-    // JSON at the edge: the running server's answer to this CLI process, over HTTP.
-    const answer = try std.json.parseFromSliceLeaky(Answer, arena, body, .{});
+    const answer = try answer_of(init.io, arena, session, payload);
 
     try out.writeAll(answer.out);
+
+    if (answer.out_file.len > 0) {
+        try spill.print(init.io, arena, db_path, answer.out_file, out);
+    }
+
     std.debug.print("{s}", .{answer.err});
 
     return answer.code;
+}
+
+/// The running server's answer to the command, asked again while what it reads is being
+/// made (`Answer.again`).
+fn answer_of(io: std.Io, arena: std.mem.Allocator, session: Session, payload: []const u8) !Answer {
+    std.debug.assert(payload.len > 0);
+    std.debug.assert(session.port > 0);
+
+    var tries: u32 = 0;
+
+    while (true) : (tries += 1) {
+        const body = try post_waiting(io, arena, session, route, payload);
+        // JSON at the edge: the running server's answer to this CLI process, over HTTP.
+        const answer = try std.json.parseFromSliceLeaky(Answer, arena, body, .{
+            .ignore_unknown_fields = true,
+        });
+
+        if (!answer.again or tries == again_tries_max) {
+            return answer;
+        }
+
+        try io.sleep(.fromMilliseconds(again_pause_ms), .awake);
+    }
 }
 
 /// `payload` posted to the running server at `path` with its key; the answer's body.
@@ -275,6 +316,38 @@ pub fn post(
     }
 
     return body.written();
+}
+
+/// As `post`, never waiting for the server's answer: for a server that answers requests
+/// itself, telling another on this machine something (stop, sign someone out). The connection
+/// is made by the kernel whatever the other server is doing, and the request, a few hundred
+/// bytes, is written whole into the socket's buffer and the socket closed; the other server
+/// reads it on its next turn. What it answers is not read.
+pub fn send(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    session: Session,
+    path: []const u8,
+    payload: []const u8,
+) !void {
+    std.debug.assert(path.len > 0);
+    std.debug.assert(session.port > 0);
+
+    const address = try std.Io.net.IpAddress.parse("127.0.0.1", session.port);
+    const stream = try address.connect(io, .{
+        .mode = .stream,
+    });
+    defer stream.close(io);
+
+    const head = try std.fmt.allocPrint(arena, "POST {s} HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\n" ++
+        "X-Publr-Operator: {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\n" ++
+        "Connection: close\r\n\r\n", .{ path, session.port, &session.key, payload.len });
+    var buffer: [1024]u8 = undefined;
+    var writer = stream.writer(io, &buffer);
+
+    try writer.interface.writeAll(head);
+    try writer.interface.writeAll(payload);
+    try writer.interface.flush();
 }
 
 /// `post` from a command, which nobody waits on as they do on a server: sent again while the
@@ -352,15 +425,24 @@ pub fn handle(
     }) catch {
         return response.text(.bad_request, "Bad Request");
     };
-    var out: std.Io.Writer.Allocating = .init(ctx.arena);
+    // Set aside before the command runs: what its answer needs when the run takes the
+    // rest of the request's memory.
+    const reserved = try ctx.arena.alloc(u8, answer_reserved_bytes);
+    var out: spill.Out = .init(project.io, ctx.arena);
+
+    if (project.db_path.len > 0) {
+        try out.open(ctx.arena, project.db_path);
+    }
+
     var err: std.Io.Writer.Allocating = .init(ctx.arena);
+    var failed: []const u8 = "";
     const code = cli.CLI(registry.SDK).run(
         project.connection,
         project.io,
         ctx.arena,
         project.auth,
         envelope.args,
-        &out.writer,
+        out.writer(),
         .{
             .now_ms = project.now_ms(),
             .test_clock = project.test_clock(),
@@ -371,6 +453,7 @@ pub fn handle(
             .call_scratch = project.call_scratch,
             .plugin_memory = project.plugin_memory,
             .plugin_states = project.plugin_states,
+            .definitions = project.definitions,
             .files = project.files,
             .apps = project.apps_folder(),
             .agents = project.agents,
@@ -378,23 +461,106 @@ pub fn handle(
             .updater = project.updater,
             .opened_key = project.opened_key,
             .translations = if (project.languages) |languages| languages.view() else null,
+            .failed = &failed,
         },
     ) catch |failure| blk: {
-        // `out` only fails when the request's memory runs out: said so, not as WriteFailed.
-        const named = if (failure == error.WriteFailed) "OutOfMemory: the answer did not fit " ++
-            "in the request's memory" else @errorName(failure);
+        // `out` fails when its file cannot be written, or, kept in memory, when the request's
+        // memory runs out: said so, not as WriteFailed.
+        const in_memory = out.file == null;
+        const named = if (failure != error.WriteFailed)
+            @errorName(failure)
+        else if (in_memory)
+            "OutOfMemory: the answer did not fit in the request's memory"
+        else
+            "the output could not be written to its file beside the database";
 
+        // Dropped error: `err` fails only when the request's memory is gone, which the
+        // answer says in the room set aside.
         err.writer.print("publr: {s}\n", .{named}) catch {
-            return response.text(.internal_server_error, @errorName(failure));
+            return out_of_memory(response, reserved, err.written());
         };
         break :blk 1;
     };
 
-    try response.json(.ok, Answer{
-        .code = code,
-        .out = out.written(),
+    const again = std.mem.eql(u8, failed, "BeingMade");
+
+    return answered(response, reserved, code, again, &out, &err);
+}
+
+/// The command's answer: its output in the file beside the database, or in it where no
+/// file could be made.
+fn answered(
+    response: *http.Response,
+    reserved: []u8,
+    code: u8,
+    again: bool,
+    out: *spill.Out,
+    err: *std.Io.Writer.Allocating,
+) http.Error!void {
+    std.debug.assert(reserved.len == answer_reserved_bytes);
+    std.debug.assert(out.file != null or out.path.len == 0);
+
+    errdefer out.discard();
+
+    // Dropped error: output that could not be written out is said on its errors.
+    const file = out.finish() catch "";
+    const written = out.file == null;
+
+    if (!written) {
+        out.discard();
+        // Dropped error: only the request's memory running out fails it, said in the room
+        // set aside.
+        err.writer.writeAll("publr: its output could not be written out\n") catch {
+            return out_of_memory(response, reserved, err.written());
+        };
+    }
+
+    response.json(.ok, Answer{
+        .code = if (written) code else 1,
+        .out = if (file.len > 0 or !written) "" else out.memory.written(),
         .err = err.written(),
-    });
+        .out_file = file,
+        .again = again,
+    }) catch |failed| {
+        if (failed != error.OutOfMemory) {
+            return failed;
+        }
+
+        out.discard();
+
+        return out_of_memory(response, reserved, err.written());
+    };
+}
+
+/// The room the answer to a command is written in when the command took all the
+/// request's memory: its errors so far, cut short, and that it ran out of memory.
+const answer_reserved_bytes: u32 = 8 * 1024;
+const said_kept_max: u32 = 448;
+
+/// The command's answer when its own did not fit: out of memory, said in `reserved`, set
+/// aside before it ran. Never an error status: the command did answer.
+fn out_of_memory(response: *http.Response, reserved: []u8, said: []const u8) http.Error!void {
+    std.debug.assert(reserved.len == answer_reserved_bytes);
+    std.debug.assert(said_kept_max * 8 < answer_reserved_bytes);
+
+    const half = reserved.len / 2;
+    var text: std.Io.Writer = .fixed(reserved[0..half]);
+    var json: std.Io.Writer = .fixed(reserved[half..]);
+    const kept = said[0..@min(said.len, said_kept_max)];
+
+    // Each fits its half: the text at most 640 bytes, six times that once escaped.
+    text.print("{s}publr: out of memory: the command used all of the request's memory; " ++
+        "`publr errors list` has its entry. Not yours to fix: report it with `publr report` " ++
+        "(`publr report --help`)\n", .{kept}) catch unreachable;
+    // Dropped error: it fits its half (above); a status says what it would have.
+    // JSON at the edge: the answer to the CLI process beside this server.
+    std.json.Stringify.value(Answer{
+        .code = 1,
+        .out = "",
+        .err = text.buffered(),
+    }, .{}, &json) catch return response.text(.internal_server_error, "OutOfMemory");
+
+    return response.set_body(.ok, "application/json", json.buffered());
 }
 
 fn same_key(key: []const u8, given: []const u8) bool {
@@ -459,11 +625,26 @@ pub const Commands = struct {
         const test_clock = !registry.hosted and !@import("project.zig").copy_of_environment();
         const wall_ms = sdk.context.wall_clock_ms(commands.init.io);
         const now_ms = if (test_clock) clock.site_ms(&application.connection, wall_ms) else wall_ms;
+        const arena = fixed.allocator();
+
+        // The command's definitions, kept for it as a server keeps a request's.
+        application.definitions.begin(arena);
+        defer application.definitions.end();
+
+        // No server runs what this command queues: said after it, naming what starts one.
+        const waiting = waiting_note.waiting(&application.connection);
+        defer waiting_note.tell(
+            commands.init.io,
+            commands.init.arena.allocator(),
+            &application.connection,
+            waiting,
+            args,
+        );
 
         return cli.CLI(registry.SDK).run(
             &application.connection,
             commands.init.io,
-            fixed.allocator(),
+            arena,
             &application.auth,
             args,
             out,
@@ -476,6 +657,7 @@ pub const Commands = struct {
                 .call_scratch = &application.call_scratch,
                 .plugin_memory = &application.plugin_memory,
                 .plugin_states = &application.plugin_states,
+                .definitions = &application.definitions,
                 .files = application.files_of(),
                 .apps = commands.checker.folder(),
                 .translations = application.languages.view(),
@@ -566,4 +748,9 @@ test "a session written again for a moved site keeps its key and port" {
     try std.testing.expectEqualStrings(session.admin, read.admin);
     try std.testing.expectEqualSlices(u8, &session.key, &read.key);
     try std.testing.expectEqual(session.port, read.port);
+}
+
+test {
+    _ = waiting_note;
+    _ = spill;
 }
