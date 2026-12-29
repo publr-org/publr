@@ -5,6 +5,7 @@
 //! A command run with no server makes the copy in the call: nothing else waits there.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const files_module = @import("../../lib/files.zig");
 const making_module = @import("../../lib/files/making.zig");
 const image = @import("../../lib/image.zig");
@@ -25,6 +26,11 @@ pub fn copy_bytes(
 ) Error!?read.Bytes {
     std.debug.assert(files_module.valid_key(key));
     std.debug.assert(suffix.len > 0);
+
+    // The browser build has no threads: the copy is made in the call.
+    if (comptime builtin.single_threaded) {
+        return read.copy_bytes(arena, files, key, params, suffix);
+    }
 
     const disk = switch (files) {
         .disk => |disk| disk,

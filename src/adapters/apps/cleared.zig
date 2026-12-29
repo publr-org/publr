@@ -3,6 +3,7 @@
 //! (`<output>/.cleared-<app>-<n>`), and that folder is deleted on a thread of its own, files
 //! only. A folder a stopped server left half deleted is deleted with the next one.
 const std = @import("std");
+const builtin = @import("builtin");
 
 const prefix = ".cleared-";
 
@@ -53,6 +54,12 @@ fn start_delete(gpa: std.mem.Allocator, io: std.Io, output_dir: []const u8) void
         std.log.warn("apps: an earlier build is left to the next one: {t}", .{err});
         return;
     };
+
+    // The browser build has no threads: deleted here.
+    if (comptime builtin.single_threaded) {
+        return delete_all(gpa, io, owned);
+    }
+
     // Dropped error: said in the log, and deleted here instead.
     const thread = std.Thread.spawn(.{}, delete_all, .{ gpa, io, owned }) catch |err| {
         // No thread to be had: deleted here, the loop waiting, rather than left.

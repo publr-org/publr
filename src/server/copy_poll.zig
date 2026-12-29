@@ -95,6 +95,14 @@ pub fn poll(polled: *Polled, io: std.Io, arena: std.mem.Allocator, now_ms: i64) 
     std.debug.assert(polled.pid > 0);
     std.debug.assert(now_ms >= polled.started_ms);
 
+    // Nothing was ever started: `start` answers null.
+    if (comptime !supported) {
+        return .{
+            .code = 1,
+            .out = "",
+        };
+    }
+
     var status: c_int = 0;
     const reaped = std.posix.system.waitpid(polled.pid, &status, std.posix.W.NOHANG);
 
@@ -148,6 +156,10 @@ fn read_all(file: std.Io.File, io: std.Io, arena: std.mem.Allocator) ?[]const u8
 /// The command ended, as it is: killed, reaped, its file closed.
 pub fn stop(polled: *Polled, io: std.Io) void {
     std.debug.assert(polled.pid > 0);
+
+    if (comptime !supported) {
+        return;
+    }
 
     // Dropped error: one already gone is what was wanted.
     std.posix.kill(polled.pid, .KILL) catch |err| {

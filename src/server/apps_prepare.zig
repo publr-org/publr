@@ -5,6 +5,7 @@
 //! meanwhile; the loop then only tries the dynamic pages against the database and swaps the
 //! new apps in, in one step (`AppsHost`). Each app is compiled once per load.
 const std = @import("std");
+const builtin = @import("builtin");
 const report = @import("../lib/report.zig");
 const copied = @import("../lib/copied.zig");
 const apps_adapter = @import("../adapters/apps.zig");
@@ -109,6 +110,11 @@ pub const Preparing = struct {
     pub fn start(inputs: Inputs) !*Preparing {
         std.debug.assert(inputs.dir.len > 0);
 
+        // The browser build has no threads, and never compiles beside its loop (`AppsHost`).
+        if (comptime builtin.single_threaded) {
+            return error.Unsupported;
+        }
+
         const gpa = inputs.gpa;
         const preparing = try gpa.create(Preparing);
         errdefer gpa.destroy(preparing);
@@ -147,6 +153,10 @@ pub const Preparing = struct {
     /// `destroy`.
     pub fn finish(preparing: *Preparing) anyerror!Prepared {
         std.debug.assert(preparing.inputs.dir.len > 0);
+
+        if (comptime builtin.single_threaded) {
+            return error.Unsupported;
+        }
 
         preparing.thread.join();
 

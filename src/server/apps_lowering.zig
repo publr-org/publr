@@ -58,6 +58,10 @@ pub const Lowering = struct {
         std.debug.assert(db_path.len > 0);
         std.debug.assert(apps_dir.len > 0);
 
+        if (comptime !supported) {
+            return error.Unsupported;
+        }
+
         if (lowering.busy()) {
             return .lowering;
         }
@@ -166,6 +170,10 @@ pub const Lowering = struct {
     pub fn look(lowering: *Lowering, io: std.Io) !State {
         std.debug.assert(lowering.next <= lowering.apps.len);
 
+        if (comptime !supported) {
+            return .idle;
+        }
+
         if (!lowering.busy()) {
             return .idle;
         }
@@ -205,6 +213,11 @@ pub const Lowering = struct {
     /// A build still running ended, and what it held let go: the server is stopping.
     pub fn end(lowering: *Lowering) void {
         std.debug.assert(lowering.next <= lowering.apps.len);
+
+        // Nothing was ever started: `begin` refuses.
+        if (comptime !supported) {
+            return;
+        }
 
         if (lowering.pid != 0) {
             // Dropped error: one already gone is what was wanted.
