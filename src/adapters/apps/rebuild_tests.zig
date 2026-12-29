@@ -8,6 +8,7 @@ const deps = @import("../../lib/deps.zig");
 const build = @import("build.zig");
 const rebuild = @import("rebuild.zig");
 const markers = @import("markers.zig");
+const fill = @import("fill.zig");
 const App = @import("state.zig").App;
 const Harness = @import("../apps.zig").Harness;
 
@@ -261,4 +262,64 @@ test "on_visit: a change a CDN must follow: every dropped page is published for 
 
     try std.testing.expect(!published.reset);
     try std.testing.expectEqual(@as(u32, 3), found);
+}
+
+/// What a pass saw of the definitions cache before each page.
+const Seen = struct {
+    cache: *sdk.DefinitionCache,
+    begun: u32 = 0,
+    asked: u32 = 0,
+
+    fn asked_before(context: *anyopaque) ?[]const u8 {
+        const seen: *Seen = @ptrCast(@alignCast(context));
+
+        std.debug.assert(seen.begun <= seen.asked);
+
+        seen.asked += 1;
+        seen.begun += @intFromBool(seen.cache.arena != null);
+
+        return null;
+    }
+};
+
+test "pages pass: its pages read the definitions as one call, ended once it is done" {
+    var harness: Harness = undefined;
+    try harness.init(.{});
+    defer harness.deinit();
+
+    var scratch = std.testing.tmpDir(.{});
+    defer scratch.cleanup();
+
+    harness.app.output = scratch.dir;
+    defer harness.app.output = null;
+
+    var cache: sdk.DefinitionCache = .{};
+
+    cache.keep(std.testing.allocator);
+    defer cache.deinit();
+    cache.lasting.db = &harness.inner.fixture.connection;
+
+    const project = &harness.flow.project;
+
+    _ = try harness.publish("First");
+    _ = try rebuild.refresh(project, .every_page);
+    _ = try harness.publish("Second");
+    rebuild.flush(project, later());
+
+    project.definitions = &cache;
+    defer project.definitions = null;
+
+    var seen: Seen = .{
+        .cache = &cache,
+    };
+    const done = try fill.pass(project, std.testing.allocator, .{
+        .context = &seen,
+        .asked = Seen.asked_before,
+    });
+
+    // Every page drawn inside the call, and the call over once the pass is.
+    try std.testing.expect(done.written > 0);
+    try std.testing.expect(seen.asked > 0);
+    try std.testing.expectEqual(seen.asked, seen.begun);
+    try std.testing.expect(cache.arena == null);
 }

@@ -13,6 +13,7 @@ const library = @import("library.zig");
 const media_base = @import("../../sdk/media_base.zig");
 const vault = @import("../vault.zig");
 const sealed_file = @import("../../model/sealed_file.zig");
+const sealed_writing = @import("sealing.zig");
 const Json = @import("../../publr/operation.zig").Json;
 
 const Ctx = sdk.Ctx;
@@ -215,9 +216,7 @@ pub fn keep(
         media.key_of(&key_buffer, def.handle, ctx.now_ms, filename, random),
     );
 
-    const sealing = try sealing_of(ctx, def, filename, kept);
-
-    files.write(.files, key, sealing.stored) catch |err| return library.fail(err);
+    const sealing = try sealing_of(ctx, files, key, def, filename, kept);
 
     return added(ctx, .{
         .type = def.handle,
@@ -271,15 +270,16 @@ pub fn keep_sealed(
 pub const sealed_name = "sealed-file.sealed";
 
 const Sealing = struct {
-    /// What goes on disk: the bytes, or the bytes sealed.
-    stored: []const u8,
     vault: []const u8 = "",
     holder: []const u8 = "",
 };
 
-/// A file of a type in a vault Publr opens, sealed with the vault's key; any other as it is.
+/// The file written as `key`: of a type in a vault Publr opens, sealed with the vault's key
+/// as it is written; any other as it is.
 fn sealing_of(
     ctx: *Ctx,
+    files: files_module.Files,
+    key: []const u8,
     def: model.content_type.Def,
     filename: []const u8,
     bytes: []const u8,
@@ -287,8 +287,10 @@ fn sealing_of(
     std.debug.assert(def.kind == .media);
     std.debug.assert(bytes.len > 0);
 
-    const into = def.vault orelse return .{
-        .stored = bytes,
+    const into = def.vault orelse {
+        files.write(.files, key, bytes) catch |err| return library.fail(err);
+
+        return .{};
     };
 
     if (into.encrypted == .end_to_end) {
@@ -296,20 +298,20 @@ fn sealing_of(
         return ctx.fail(sealed_on_device);
     }
 
-    const key = (try vault.key_of(ctx, into, .make)).?;
+    const vault_key = (try vault.key_of(ctx, into, .make)).?;
     // JSON at the edge: the file's name and type as its sealed copy stores them.
     const meta = try sdk.stringify(ctx.arena, .{
         .name = filename,
         .type = media.kind_of(filename).?.mime_type,
     });
-    const sealed = sealed_file.seal(ctx.arena, ctx.io, key, meta, bytes) catch |err| {
-        return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
+    // Outside the call's memory, a run of pieces at a time: a file of any size seals.
+    sealed_writing.write(ctx.io, files, key, vault_key, meta, bytes) catch |err| {
+        return library.fail(err);
     };
 
     return .{
-        .stored = sealed,
         .vault = into.name,
-        .holder = try vault.holder_hex(ctx.arena, key),
+        .holder = try vault.holder_hex(ctx.arena, vault_key),
     };
 }
 

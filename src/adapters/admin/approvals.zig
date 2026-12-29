@@ -40,7 +40,7 @@ pub fn review(request: *Request, response: *Response, ctx: *Context) Error!void 
     const env = admin.query_param(&session, "env") orelse "";
 
     if (env.len > 0) {
-        return into_branch(&session, response, env, id);
+        return into_branch(&session, response, ctx, env, id);
     }
 
     const got = registry.SDK.dispatch(&session.ctx, approval.Get, .{
@@ -64,6 +64,7 @@ pub fn review(request: *Request, response: *Response, ctx: *Context) Error!void 
 fn into_branch(
     session: *admin.Session,
     response: *Response,
+    ctx: *Context,
     env: []const u8,
     id: []const u8,
 ) Error!void {
@@ -74,7 +75,13 @@ fn into_branch(
     const moved = registry.SDK.dispatch(&session.ctx, branch.Switch, .{
         .name = env,
         .path = path,
-    }) catch |err| return admin.fail(session, err, leave);
+    }) catch |err| {
+        if (try admin.waits_for_copy(session, ctx, err)) {
+            return;
+        }
+
+        return admin.fail(session, err, leave);
+    };
 
     try response.redirect(.see_other, moved.url);
 }

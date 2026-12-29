@@ -95,7 +95,7 @@ pub const Deferred = struct {
 
     /// Hands over a file's bytes, which the deferred store now owns (from its `gpa`).
     pub fn attach(deferred: *Deferred, area: Area, key: []const u8, bytes: []u8) Error!void {
-        std.debug.assert(bytes.len <= files.bytes_max);
+        std.debug.assert(bytes.len <= files.stored_bytes_max);
 
         if (!files.valid_key(key)) {
             return error.InvalidKey;
@@ -226,7 +226,7 @@ pub const Deferred = struct {
         std.debug.assert(files.valid_key(key));
         std.debug.assert(buffer.len > 0);
 
-        const whole = try deferred.read(deferred.gpa, area, key, files.bytes_max);
+        const whole = try deferred.read(deferred.gpa, area, key, files.stored_bytes_max);
         defer deferred.gpa.free(whole);
 
         const start: u32 = @intCast(@min(offset, whole.len));
@@ -239,7 +239,7 @@ pub const Deferred = struct {
 
     pub fn write(deferred: *Deferred, area: Area, key: []const u8, bytes: []const u8) Error!void {
         std.debug.assert(files.valid_key(key));
-        std.debug.assert(bytes.len <= files.bytes_max);
+        std.debug.assert(bytes.len <= files.stored_bytes_max);
 
         if (area == .cache) {
             return;
@@ -256,7 +256,7 @@ pub const Deferred = struct {
         bytes: []const u8,
     ) Error!u64 {
         std.debug.assert(files.valid_key(key));
-        std.debug.assert(offset + bytes.len <= files.bytes_max);
+        std.debug.assert(offset + bytes.len <= files.stored_bytes_max);
 
         try deferred.add(.append, area, key, offset, bytes);
 

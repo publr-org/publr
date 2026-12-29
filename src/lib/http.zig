@@ -14,6 +14,11 @@ pub const Context = App.Context;
 pub const Router = App.Router;
 pub const Request = publr_http.Request;
 pub const Response = publr_http.Response;
+pub const PieceBody = publr_http.PieceBody;
+/// Work a handler hands to a thread of its own while its request waits (`Context.after`).
+pub const Work = publr_http.Work;
+/// A descriptor the loop reads for a work (`Context.watch`): a process's output pipe, say.
+pub const Fd = publr_http.Fd;
 pub const Error = Response.Error;
 pub const Head = publr_http.Head;
 pub const Method = publr_http.Method;

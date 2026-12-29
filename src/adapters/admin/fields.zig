@@ -94,10 +94,8 @@ pub const Context = struct {
     types: []const PathTypes,
     /// The terms every explicit terms field may select from, by field path.
     terms: []const PathTerms = &.{},
-    /// `https://site/posts/` when the type has an address; empty otherwise.
-    slug_prefix: []const u8,
-    /// The address a translated slug (`slug@pl`) is under, by language code.
-    slug_prefixes: []const SlugPrefix = &.{},
+    /// The page's address around the record's slug, by language, the main one's code empty.
+    slug_addresses: []const SlugAddress = &.{},
     /// Every status the site knows, core's and each type's own: a referenced record's.
     statuses: []const model.status.Status = &model.status.core_statuses,
     /// The record is live: a slug locked on publish is shown, not edited.
@@ -135,10 +133,12 @@ pub const Context = struct {
     title_field: []const u8 = "",
 };
 
-/// `https://site/pl/posts/`: where a page in one language lives.
-pub const SlugPrefix = struct {
-    code: []const u8,
-    prefix: []const u8,
+/// A page's address in one language, around the slug: `https://site/pl/posts/` before it and
+/// most often nothing after. Both empty where the record has no page.
+pub const SlugAddress = struct {
+    code: []const u8 = "",
+    before: []const u8 = "",
+    after: []const u8 = "",
 };
 
 /// Why removing a virtual field's record deletes it, by field name.
@@ -1780,7 +1780,11 @@ fn fill_input(
 
     if (model.field.is_slug(def.kind)) {
         instance.control = "slug";
-        instance.prefix = slug_prefix_in(context, def.name);
+
+        const address = slug_address_in(context.slug_addresses, def.name);
+
+        instance.prefix = address.before;
+        instance.suffix = address.after;
         instance.readonly = context.live and def.options.slug.lock_on_publish;
 
         return;
@@ -2336,25 +2340,32 @@ test {
     std.testing.refAllDecls(@This());
 }
 
-/// The address before a slug: its language's, for a translated one (`slug@language=pl`).
-fn slug_prefix_in(context: Context, name: []const u8) []const u8 {
+/// The address around a slug field: its language's, for a translated one
+/// (`slug@language=pl`), else the main one's.
+pub fn slug_address_in(addresses: []const SlugAddress, name: []const u8) SlugAddress {
     std.debug.assert(name.len > 0);
-    std.debug.assert(context.slug_prefixes.len <= 64);
+    std.debug.assert(addresses.len <= 64);
 
     const dimension = model.dimension;
-    const combination = dimension.parse(dimension.split(name).combination) orelse {
-        return context.slug_prefix;
-    };
+    const combination = dimension.parse(dimension.split(name).combination);
+    var main: SlugAddress = .{};
 
-    for (context.slug_prefixes) |entry| {
-        for (combination.slice()) |pair| {
+    for (addresses) |entry| {
+        if (entry.code.len == 0) {
+            main = entry;
+            continue;
+        }
+
+        const pairs = combination orelse continue;
+
+        for (pairs.slice()) |pair| {
             if (std.mem.eql(u8, entry.code, pair.code)) {
-                return entry.prefix;
+                return entry;
             }
         }
     }
 
-    return context.slug_prefix;
+    return main;
 }
 
 /// Whether a value, or any value inside it, is still sealed text.

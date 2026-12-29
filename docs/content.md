@@ -12,10 +12,12 @@ homepage, the header, general options), created the first time it is opened; a
 **component** holds none, its fields are a set for other types to reuse; a **media
 type** holds files (below). (The
 `settings` table is something else: the project's own key/value settings.) A
-record type with a `url` (`posts`) must have a slug field, and its records live at
-`/<url>/<slug>` in the apps that route them. Who reads a type's live records is its
+record has a page where an app's `[slug]` template reads its type, at the record's slug
+([Apps](apps.md)): the templates decide, and a type has no setting for it. Who reads a
+type's live records is its
 access ([below](#access)): Anyone (a Public type), or only people signed in, holding a
-role, or named, or no one but staff; either may have a URL. A type lives in one app or is Global, and is shared
+role, or named, or no one but staff; either may have pages. A type lives in one
+app or is Global, and is shared
 with other apps or not: an app reaches the types living in it and the ones shared with it
 ([Apps](apps.md#where-a-type-lives)). A
 type may have no fields yet: it is built up one field at a time. Any field but

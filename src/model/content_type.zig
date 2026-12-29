@@ -10,7 +10,6 @@ pub const flow = @import("flow.zig");
 pub const handle_len_max: u32 = 128;
 pub const name_len_max: u32 = 50;
 pub const description_len_max: u32 = 500;
-pub const url_len_max: u32 = 128;
 pub const definition_bytes_max: u32 = 1 << 20;
 pub const id_len = ids.len;
 pub const statuses_max: u32 = 64;
@@ -183,24 +182,11 @@ pub fn validate_def(known: []const kinds.Kind, def: Def, problems: *field.Proble
 
     validate_flow(def, problems);
 
-    if (!valid_url(def.url)) {
-        problems.add("url", "url must be path segments of [a-z0-9_-], up to 128 characters");
-    }
-
     validate_placement(def, problems);
     validate_taxonomies(def, problems);
 
-    if (def.url.len > 0 and def.kind != .record) {
-        problems.add("url", "only a record type can be accessible via URL");
-    }
-
     validate_families(def, problems);
     validate_sealed(known, def, problems);
-
-    if (def.url.len > 0 and !has_slug(def.fields)) {
-        problems.add("url", "a type accessible via URL needs a slug field: each record's " ++
-            "page is its address followed by the slug");
-    }
 
     field.validate_defs(known, def.fields, 0, problems);
 
@@ -376,20 +362,6 @@ pub fn reached_by(def: Def, app: []const u8) bool {
     return reaches(def.app, shared_of(def), app);
 }
 
-pub fn has_slug(fields: []const field.Def) bool {
-    std.debug.assert(fields.len <= field.fields_max);
-
-    for (fields) |candidate| {
-        if (field.is_slug(candidate.kind)) {
-            return true;
-        }
-    }
-
-    std.debug.assert(fields.len <= field.fields_max);
-
-    return false;
-}
-
 fn has_title(fields: []const field.Def) bool {
     std.debug.assert(fields.len <= field.fields_max);
 
@@ -400,37 +372,6 @@ fn has_title(fields: []const field.Def) bool {
     }
 
     return false;
-}
-
-/// Empty, or path segments of lowercase letters, digits, `_` and `-`, joined by `/`.
-pub fn valid_url(url: []const u8) bool {
-    std.debug.assert(url_len_max > 0);
-
-    if (url.len > url_len_max) {
-        return false;
-    }
-
-    var previous: u8 = '/';
-
-    for (url) |char| {
-        const lower = char >= 'a' and char <= 'z';
-        const digit = char >= '0' and char <= '9';
-        const mark = char == '_' or char == '-';
-
-        if (char == '/' and previous == '/') {
-            return false;
-        }
-
-        if (!(lower or digit or mark or char == '/')) {
-            return false;
-        }
-
-        previous = char;
-    }
-
-    std.debug.assert(url.len <= url_len_max);
-
-    return url.len == 0 or (url[0] != '/' and url[url.len - 1] != '/');
 }
 
 /// The field records take their title from: the top-level field `title_field` names,
@@ -521,7 +462,8 @@ pub fn decode(arena: std.mem.Allocator, text: []const u8) Error!Def {
         .allocate = .alloc_always,
     };
 
-    var def = @import("../lib/json.zig").parse(Def, arena, text, options) catch |err| {
+    const kept = try @import("stored_definition.zig").leave_out_removed(arena, text);
+    var def = @import("../lib/json.zig").parse(Def, arena, kept, options) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else error.Invalid;
     };
     def.fields = try @import("field/presets.zig").apply(arena, def.fields);
@@ -713,39 +655,25 @@ test "a type may start empty, and its title field is whichever field the name fi
     const decoded = try decode(arena_state.allocator(), encoded);
     try std.testing.expectEqual(Kind.settings, decoded.kind);
     try std.testing.expectEqualStrings("string", decoded.fields[0].kind);
+}
 
-    try std.testing.expect(valid_url(""));
-    try std.testing.expect(valid_url("posts"));
-    try std.testing.expect(valid_url("blog/posts"));
-    try std.testing.expect(!valid_url("/posts"));
-    try std.testing.expect(!valid_url("posts//x"));
-    try std.testing.expect(!valid_url("Posts"));
+test "a definition stored with a `url` reads, and is written without one" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // JSON at the edge: a definition as releases before 0.12.0 stored it.
+    const stored = "{\"handle\":\"post\",\"name\":\"Post\",\"url\":\"posts\",\"public\":true," ++
+        "\"fields\":[{\"name\":\"site\",\"label\":\"Site\",\"kind\":\"url\"}]}";
+    const def = try decode(arena, stored);
 
-    var url_problems: field.Problems = .{};
-    var unlisted = empty;
-    unlisted.url = "pages";
-    validate_def(&kinds.core, unlisted, &url_problems);
-    // No slug field; a Private type may have pages (gated content).
-    try std.testing.expectEqual(@as(u32, 1), url_problems.len);
+    try std.testing.expect(def.public);
+    try std.testing.expectEqualStrings("url", def.fields[0].kind);
+    try std.testing.expect(std.mem.indexOf(u8, try encode(arena, def), "\"posts\"") == null);
 
-    var sluggable: field.Problems = .{};
-    var listed = titled;
-    listed.kind = .record;
-    listed.url = "hotels";
-    listed.public = true;
-    listed.fields = &.{.{
-        .name = "slug",
-        .label = "Slug",
-        .kind = "slug",
-    }};
-    listed.title_field = "";
-    validate_def(&kinds.core, listed, &sluggable);
-    try std.testing.expect(sluggable.is_empty());
+    // What a newer release wrote is never dropped unseen.
+    const newer = "{\"handle\":\"post\",\"name\":\"Post\",\"sealed_by\":\"x\",\"fields\":[]}";
 
-    var settings_problems: field.Problems = .{};
-    listed.kind = .settings;
-    validate_def(&kinds.core, listed, &settings_problems);
-    try std.testing.expectEqual(@as(u32, 1), settings_problems.len);
+    try std.testing.expectError(error.Invalid, decode(arena, newer));
 }
 
 test "a type reaches its own app, and the apps it is shared with" {

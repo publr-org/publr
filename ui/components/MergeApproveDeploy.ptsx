@@ -1,6 +1,5 @@
 import { Publr } from "publr-jsx";
 import { Button } from "@publr/ui/Button.ptsx";
-import { Callout } from "@publr/ui/Callout.ptsx";
 import { Icon } from "@publr/ui/Icon.ptsx";
 import { Text } from "@publr/ui/Text.ptsx";
 
@@ -17,8 +16,9 @@ export type MergeApproveDeployProps = {
   status: string;
   /** Where approving posts. */
   mark_action: string;
-  /** Each plugin that merging leaves without its module, and what brings it back. */
-  warnings: Array<{ code: string; text: string }>;
+  /** Which half the header shows here: what deploying does (`status`, top left), or the
+   * buttons (`actions`, top right). */
+  part: "status" | "actions";
 };
 
 /** The review's main action, pinned under every tab, following the review: approve and
@@ -33,66 +33,63 @@ export function MergeApproveDeploy({
   changes,
   status,
   mark_action,
-  warnings,
+  part,
 }: MergeApproveDeployProps) {
   return (
-    <div class="contents">
-      {warnings.length > 0 && (
-        <div class="border-t border-border bg-card px-5 py-3" data-part="merge-warnings">
-          <Callout tone="warning" title={Publr.t("A plugin would not run")} items={warnings} />
-        </div>
-      )}
-      <div class="flex flex-wrap items-center justify-between gap-4 border-t border-border bg-card px-5 py-3" data-part="merge-deploy">
-        <div class="flex min-w-0 items-center gap-3">
-          <Icon
-            name={changes === 0 ? "check" : unresolved > 0 || status === "needs_changes" ? "alert-triangle" : "rocket"}
-            size="md"
-            classes={changes === 0 ? "text-muted-foreground" : unresolved > 0 || status === "needs_changes" ? "text-warning" : "text-success"}
-          />
-          <span class="flex min-w-0 flex-col">
-            <Text as="span" variant="heading-xs">
-              {changes === 0
-                ? Publr.t("Nothing to deploy")
-                : unresolved > 0
-                  ? unresolved === 1
-                    ? Publr.t("One change needs your choice first")
-                    : Publr.t("{count} changes need your choice first", { count: unresolved })
-                  : status === "needs_changes"
-                    ? Publr.t("Changes requested: waiting for your agent")
-                    : status === "approved"
-                      ? Publr.t("Approved: ready to deploy to {environment}", { environment: into_label })
-                      : Publr.t("Ready to deploy to {environment}", { environment: into_label })}
-            </Text>
-            <Text as="span" variant="body-sm" tone="muted">
-              {changes === 0
-                ? Publr.t("Everything this session changed is on {environment} already.", { environment: into_label })
-                : unresolved > 0
-                  ? Publr.t("{environment} changed them too, differently. Choose what it keeps, then deploy.", { environment: into_label })
-                  : status === "needs_changes"
-                    ? Publr.t("The new changes show here once it is done; you can leave this page open. Approve to deploy anyway.")
-                    : status === "approved"
-                      ? Publr.t("Deploying puts every change here live on {environment}, at once.", { environment: into_label })
-                      : Publr.t("Deploying approves what you see here, then puts it live on {environment}, at once.", { environment: into_label })}
-            </Text>
-          </span>
-        </div>
-        <div class="flex items-center gap-2">
-          <Button href={discard_href} hierarchy="secondary" intent="destructive">{Publr.t("Discard")}</Button>
-          {unresolved > 0 && changes > 0 && <Button href={resolve_href} hierarchy="secondary">{Publr.t("Resolve")}</Button>}
-          {changes === 0 || unresolved > 0 || status === "needs_changes" ? (
-            <Button type="button" disabled>{Publr.t("Deploy to {environment}", { environment: into_label })}</Button>
-          ) : status === "approved" ? (
-            <Button href={publish_href}>{Publr.t("Deploy to {environment}", { environment: into_label })}</Button>
-          ) : (
-            <form method="post" action={mark_action} class="contents">
-              <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
-              <input type="hidden" name="status" value="approved" />
-              <input type="hidden" name="then" value="deploy" />
-              <Button type="submit">{Publr.t("Approve and deploy")}</Button>
-            </form>
-          )}
-        </div>
+    <div class="contents" data-part={part === "status" ? "merge-deploy-status" : "merge-deploy-actions"}>
+      {part === "status" && (
+      <div class="flex min-w-0 items-center gap-3">
+        <Icon
+          name={changes === 0 ? "check" : unresolved > 0 || status === "needs_changes" ? "alert-triangle" : "rocket"}
+          size="md"
+          classes={changes === 0 ? "text-muted-foreground" : unresolved > 0 || status === "needs_changes" ? "text-warning" : "text-success"}
+        />
+        <span class="flex min-w-0 flex-col">
+          <Text as="span" variant="heading-xs">
+            {changes === 0
+              ? Publr.t("Nothing to deploy")
+              : unresolved > 0
+                ? unresolved === 1
+                  ? Publr.t("One change needs your choice first")
+                  : Publr.t("{count} changes need your choice first", { count: unresolved })
+                : status === "needs_changes"
+                  ? Publr.t("Changes requested: waiting for your agent")
+                  : status === "approved"
+                    ? Publr.t("Approved: ready to deploy to {environment}", { environment: into_label })
+                    : Publr.t("Ready to deploy to {environment}", { environment: into_label })}
+          </Text>
+          <Text as="span" variant="body-sm" tone="muted">
+            {changes === 0
+              ? Publr.t("Everything this session changed is on {environment} already.", { environment: into_label })
+              : unresolved > 0
+                ? Publr.t("{environment} changed them too, differently. Choose what it keeps, then deploy.", { environment: into_label })
+                : status === "needs_changes"
+                  ? Publr.t("The new changes show here once it is done; you can leave this page open. Approve to deploy anyway.")
+                  : status === "approved"
+                    ? Publr.t("Deploying puts every change here live on {environment}, at once.", { environment: into_label })
+                    : Publr.t("Deploying approves what you see here, then puts it live on {environment}, at once.", { environment: into_label })}
+          </Text>
+        </span>
       </div>
+      )}
+      {part === "actions" && (
+      <div class="flex items-center gap-2">
+        <Button href={discard_href} hierarchy="secondary" intent="destructive" size="md">{Publr.t("Discard")}</Button>
+        {unresolved > 0 && changes > 0 && <Button href={resolve_href} hierarchy="secondary" size="md">{Publr.t("Resolve")}</Button>}
+        {changes === 0 || unresolved > 0 || status === "needs_changes" ? (
+          <Button type="button" size="md" disabled>{Publr.t("Deploy to {environment}", { environment: into_label })}</Button>
+        ) : status === "approved" ? (
+          <Button href={publish_href} size="md">{Publr.t("Deploy to {environment}", { environment: into_label })}</Button>
+        ) : (
+          <form method="post" action={mark_action} class="contents">
+            <input type="hidden" name="csrf" value={Publr.request.session.csrf} />
+            <input type="hidden" name="status" value="approved" />
+            <input type="hidden" name="then" value="deploy" />
+            <Button type="submit" size="md">{Publr.t("Approve and deploy")}</Button>
+          </form>
+        )}
+      </div>
+      )}
     </div>
   );
 }

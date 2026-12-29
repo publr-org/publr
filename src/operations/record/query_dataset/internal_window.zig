@@ -170,7 +170,8 @@ fn filter_of(
 ) error{OutOfMemory}!?fields.Filter {
     const counted = hint.values.len > 0 and hint.values.len <= fields.values_max;
 
-    const compares = hint.operator != .either and hint.operator != .match;
+    const compares = hint.operator != .either and hint.operator != .match and
+        hint.operator != .holds;
 
     if (!compares or !counted or !stored(collection, hint.attribute)) {
         return null;
@@ -210,7 +211,7 @@ fn filter_of(
             .less_equal => .less_equal,
             .greater => .greater,
             .greater_equal => .greater_equal,
-            .match, .either => unreachable,
+            .match, .either, .holds => unreachable,
         },
         .values = values,
     };

@@ -98,8 +98,9 @@ pub fn push_failed(connection: *db.Db, job: Queued, problem: []const u8) db.Erro
     try insert.exec();
 }
 
-/// The due jobs, oldest due first, up to `max`, each held until `now_ms + claim_ms`: a run
-/// lost to a crash is taken up again once its claim passes.
+/// The due jobs, up to `max`, each held until `now_ms + claim_ms`: a run lost to a crash is
+/// taken up again once its claim passes. The job with the fewest runs waiting first, oldest due
+/// first within each: a long queue of one job (a thousand downloads) never holds the others.
 pub fn claim(
     connection: *db.Db,
     arena: std.mem.Allocator,
@@ -111,9 +112,10 @@ pub fn claim(
     std.debug.assert(claim_ms > 0);
 
     var update = try connection.prepare(
-        "UPDATE job_queue SET claimed_until = ?1 + ?2 WHERE id IN (SELECT id FROM job_queue " ++
-            "WHERE state = 'waiting' AND due_at <= ?1 AND claimed_until <= ?1 " ++
-            "ORDER BY due_at, id LIMIT ?3) " ++
+        "UPDATE job_queue SET claimed_until = ?1 + ?2 WHERE id IN (SELECT id FROM " ++
+            "(SELECT id, due_at, count(*) OVER (PARTITION BY plugin, name) AS queued " ++
+            "FROM job_queue WHERE state = 'waiting' AND due_at <= ?1 AND claimed_until <= ?1) " ++
+            "ORDER BY queued, due_at, id LIMIT ?3) " ++
             "RETURNING id, plugin, name, input, attempts, language, timeout_at, ticket, work, " ++
             "fetched",
     );
@@ -208,6 +210,24 @@ pub fn run_again(connection: *db.Db, id: i64, now_ms: i64) db.Error!bool {
     try update.exec();
 
     return connection.changes() > 0;
+}
+
+/// Failed jobs cleared: the one with `id`, or with `id` 0 every failed run of the job called
+/// `name`. How many went.
+pub fn forget_failed(connection: *db.Db, id: i64, name: []const u8) db.Error!u32 {
+    std.debug.assert(id > 0 or name.len > 0);
+
+    var delete = try connection.prepare(
+        "DELETE FROM job_queue WHERE state = 'failed' AND (?1 = 0 OR id = ?1) AND " ++
+            "(?2 = '' OR name = ?2)",
+    );
+    defer delete.finalize();
+
+    try delete.bind_int(1, id);
+    try delete.bind_text(2, name);
+    try delete.exec();
+
+    return @intCast(connection.changes());
 }
 
 /// The waiting runs of this plugin's job taken back, all but one running now.
@@ -399,6 +419,23 @@ pub fn list_after(
     return rows.items;
 }
 
+/// How many jobs wait to run, due or not: what only a running server takes on.
+pub fn waiting_count(connection: *db.Db) db.Error!i64 {
+    std.debug.assert(connection.transaction_depth <= 8);
+    std.debug.assert(take_max > 0);
+
+    var select = try connection.prepare(
+        "SELECT COUNT(*) FROM job_queue WHERE state = 'waiting'",
+    );
+    defer select.finalize();
+
+    if (!try select.step()) {
+        return 0;
+    }
+
+    return select.read_int();
+}
+
 /// When the next waiting job is due; null when none waits.
 pub fn next_due(connection: *db.Db) db.Error!?i64 {
     std.debug.assert(connection.transaction_depth <= 8);
@@ -473,4 +510,87 @@ test "jobs: claimed when due, held while claimed, retried, failed, done" {
     try std.testing.expect(try run_again(connection, again[0].id, 9999));
     try std.testing.expect(!try run_again(connection, again[0].id, 9999));
     try std.testing.expectEqual(0, (try claim(connection, arena, 9999, 1000, 8))[0].attempts);
+}
+
+test "jobs: a job with few runs waiting is taken before a long queue of another" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const connection = &fixture.connection;
+
+    const inputs = [_][]const u8{ "{\"n\":0}", "{\"n\":1}", "{\"n\":2}" };
+
+    for (inputs, 0..) |input, index| {
+        try push(connection, .{
+            .plugin = "publr",
+            .name = "media_import",
+            .input = input,
+            .due_at_ms = @intCast(10 + index),
+            .now_ms = 1,
+        });
+    }
+
+    try push(connection, .{
+        .plugin = "publr",
+        .name = "merge_diff",
+        .input = "{}",
+        .due_at_ms = 50,
+        .now_ms = 1,
+    });
+
+    const first = try claim(connection, arena, 100, 1000, 1);
+
+    try std.testing.expectEqual(1, first.len);
+    try std.testing.expectEqualStrings("merge_diff", first[0].name);
+    try done(connection, first[0].id);
+
+    // Within one job, the oldest due first.
+    const next = try claim(connection, arena, 100, 1000, 1);
+
+    try std.testing.expectEqualStrings("media_import", next[0].name);
+    try std.testing.expectEqualStrings(inputs[0], next[0].input);
+}
+
+test "jobs: failed runs cleared by id or by name, waiting ones never" {
+    var fixture: db.testing.Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const connection = &fixture.connection;
+    const inputs = [_][]const u8{ "{\"n\":0}", "{\"n\":1}", "{\"n\":2}", "{\"n\":3}" };
+
+    for (inputs) |input| {
+        try push(connection, .{
+            .plugin = "publr",
+            .name = "media_import",
+            .input = input,
+            .due_at_ms = 10,
+            .now_ms = 1,
+        });
+    }
+
+    // Three fail for good; the fourth still waits.
+    var first_failed: i64 = 0;
+
+    for (0..3) |_| {
+        const claimed = try claim(connection, arena, 100, 1000, 1);
+
+        if (first_failed == 0) first_failed = claimed[0].id;
+        try fail(connection, claimed[0].id, "gave up");
+    }
+
+    try std.testing.expectEqual(@as(u32, 1), try forget_failed(connection, first_failed, ""));
+    try std.testing.expectEqual(@as(u32, 0), try forget_failed(connection, first_failed, ""));
+    try std.testing.expectEqual(@as(u32, 0), try forget_failed(connection, 0, "merge_diff"));
+    try std.testing.expectEqual(@as(u32, 2), try forget_failed(connection, 0, "media_import"));
+    try std.testing.expectEqual(@as(i64, 1), try waiting_count(connection));
 }

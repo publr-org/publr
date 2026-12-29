@@ -1,9 +1,11 @@
 //! `zig build test-site-tests-browser`: the runner on its own test pages, in a real browser.
 //! The hard cases must all pass, the tests written to fail must all fail with words that say
 //! why, and the walkthrough of a run (`--report`) must show it, walked by the runner itself.
+//! The block editor must draw and its menus open: it is drawn in the browser alone, so nothing
+//! else in publr's checks sees it.
 //! Where there is no browser it says so and passes: nothing here can be checked without one.
 //!
-//! Usage: publr-site-tests-check <fixtures/site_tests> <results folder>
+//! Usage: publr-site-tests-check <fixtures/site_tests> <editor site> <results folder>
 
 const std = @import("std");
 const browser_module = @import("browser.zig");
@@ -37,13 +39,15 @@ pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
 
-    if (args.len != 3) {
-        std.log.err("usage: publr-site-tests-check <fixtures/site_tests> <results folder>", .{});
+    if (args.len != 4) {
+        std.log.err("usage: publr-site-tests-check <fixtures/site_tests> <editor site> " ++
+            "<results folder>", .{});
         return 2;
     }
 
     const fixtures: []const u8 = args[1];
-    const results: []const u8 = args[2];
+    const editor: []const u8 = args[2];
+    const results: []const u8 = args[3];
 
     _ = browser_module.find(init, false) catch |err| switch (err) {
         error.NoBrowser => {
@@ -71,6 +75,7 @@ pub fn main(init: std.process.Init) !u8 {
     var pages: Pages = .{
         .io = init.io,
         .pages = try std.fs.path.join(arena, &.{ fixtures, "pages" }),
+        .editor = editor,
         .results = results,
     };
     const url = try pages.start(arena);
@@ -78,19 +83,21 @@ pub fn main(init: std.process.Init) !u8 {
     const hard = try hard_cases(quiet, tests, url, results);
     const wrong = try must_fail(quiet, tests, url, results);
     const walked = try walkthrough(quiet, fixtures, url, results);
+    const edited = try block_editor(quiet, fixtures, url, results);
 
-    if (!hard.passed or !wrong.passed or !walked.passed) {
+    if (!hard.passed or !wrong.passed or !walked.passed or !edited.passed) {
         return 1;
     }
 
     // A part passes only when its tests ran.
-    std.debug.assert(hard.tests > 0 and walked.tests > 0);
+    std.debug.assert(hard.tests > 0 and walked.tests > 0 and edited.tests > 0);
 
     std.debug.print("site tests in a browser: {d} hard cases passed, {d} failed as they must, " ++
-        "the walkthrough walked ({d} checks)\n", .{
+        "the walkthrough walked ({d} checks), the block editor drawn ({d} checks)\n", .{
         hard.tests,
         wrong.tests,
         walked.tests,
+        edited.tests,
     });
 
     return 0;
@@ -205,6 +212,30 @@ fn walkthrough(
     };
 }
 
+/// The block editor, as its own harness draws it.
+fn block_editor(
+    init: std.process.Init,
+    fixtures: []const u8,
+    url: []const u8,
+    results: []const u8,
+) !Part {
+    std.debug.assert(url.len > 0);
+
+    const arena = init.arena.allocator();
+    const edited = try told(init, &.{
+        try std.fs.path.join(arena, &.{ fixtures, "editor" }),
+        "--url",
+        url,
+        "--results",
+        try std.fs.path.join(arena, &.{ results, "edited" }),
+    });
+
+    return .{
+        .passed = all_passed(edited, "block editor"),
+        .tests = @intCast(edited.answer.tests.len),
+    };
+}
+
 /// Whether the run ended well with every test in it passed; each one that did not is logged.
 fn all_passed(said: Said, what: []const u8) bool {
     std.debug.assert(what.len > 0);
@@ -259,11 +290,12 @@ fn told(init: std.process.Init, args: []const []const u8) !Said {
     };
 }
 
-/// The test pages served on this computer alone: `/` from `pages`, `/results/` the runs'
-/// results, `/echo` answers what it is sent, `/slow` answers late.
+/// The test pages served on this computer alone: `/` from `pages`, `/editor-site/` the block
+/// editor, `/results/` the runs' results, `/echo` answers what it is sent, `/slow` answers late.
 const Pages = struct {
     io: std.Io,
     pages: []const u8,
+    editor: []const u8,
     results: []const u8,
 
     const slow_ms: u32 = 1200;
@@ -362,9 +394,12 @@ const Pages = struct {
             return send(out, "404 Not Found", "text/plain", "not found");
         }
 
+        const editor = "/editor-site/";
         const results = "/results/";
         const path = if (std.mem.startsWith(u8, asked, results))
             try std.fs.path.join(arena, &.{ pages.results, asked[results.len..] })
+        else if (std.mem.startsWith(u8, asked, editor))
+            try std.fs.path.join(arena, &.{ pages.editor, asked[editor.len..] })
         else if (std.mem.eql(u8, asked, "/"))
             try std.fs.path.join(arena, &.{ pages.pages, "index.html" })
         else
@@ -406,6 +441,18 @@ const Pages = struct {
 
         if (std.mem.endsWith(u8, path, ".json")) {
             return "application/json";
+        }
+
+        if (std.mem.endsWith(u8, path, ".js")) {
+            return "text/javascript";
+        }
+
+        if (std.mem.endsWith(u8, path, ".css")) {
+            return "text/css";
+        }
+
+        if (std.mem.endsWith(u8, path, ".wasm")) {
+            return "application/wasm";
         }
 
         return "text/html; charset=utf-8";

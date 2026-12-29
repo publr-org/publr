@@ -193,6 +193,15 @@ fn parts_of(arena: std.mem.Allocator, found: Unit, sides: Sides) ![]const interf
 
     try fields.appendSlice(arena, others.items);
 
+    // A media record's file first: what it is, before its facts.
+    for (fields.items, 0..) |part, index| {
+        if (index > 0 and std.mem.eql(u8, part.part, file_part)) {
+            const file = fields.orderedRemove(index);
+            try fields.insert(arena, 0, file);
+            break;
+        }
+    }
+
     if (found.kind == .plugin) {
         return plugin_parts(arena, sides, fields.items);
     }
@@ -318,7 +327,13 @@ fn same_json(left: []const []const u8, right: []const []const u8) bool {
 fn text_of(arena: std.mem.Allocator, json: []const u8) ![]const u8 {
     std.debug.assert(json.len <= 1 << 24);
 
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{}) catch return json;
+    // JSON at the edge: a value as the database writes it out; one that is no JSON is shown
+    // as it is.
+    const read = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{});
+    const parsed = read catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return json,
+    };
 
     return switch (parsed) {
         .string => |text| text,
@@ -405,9 +420,9 @@ fn part_of(arena: std.mem.Allocator, found: Unit, sides: Sides, name: []const u8
         .targets = named.targets,
         .state = state,
         .values = try std.mem.concat(arena, interface.Value, &.{
-            try shown(arena, sides, named.refers, "base", base_values),
-            try shown(arena, sides, named.refers, "ours", our_values),
-            try shown(arena, sides, named.refers, "theirs", their_values),
+            try shown(arena, sides, named.refers, "base", base_values, own_file(found, name)),
+            try shown(arena, sides, named.refers, "ours", our_values, own_file(found, name)),
+            try shown(arena, sides, named.refers, "theirs", their_values, own_file(found, name)),
         }),
         .both = if (both) |values| try std.json.Stringify.valueAlloc(arena, values, .{}) else "",
     };
@@ -454,6 +469,8 @@ fn shown(
     refers: bool,
     side: []const u8,
     values: []const std.json.Value,
+    /// A media record's id when these are its file's values: the file is drawn as itself.
+    file_of: []const u8,
 ) ![]interface.Value {
     const found = try arena.alloc(interface.Value, values.len);
 
@@ -484,14 +501,59 @@ fn shown(
                 item.card_title = seen.title;
                 item.card_type = seen.type_name;
                 item.card_status = seen.status;
-                item.card_href = try std.fmt.allocPrint(arena, "/admin/content/{s}", .{id});
+                item.card_href = seen.href;
             } else {
                 item.card_title = id;
             }
+
+            item.card_thumb = try thumb_of(arena, sides, id);
+        }
+
+        if (file_of.len > 0 and value == .string and value.string.len > 0) {
+            item.card_thumb = try thumb_of(arena, sides, file_of);
         }
     }
 
     return found;
+}
+
+/// The media record a part is the file of (`…file`), for the file to be drawn; empty for
+/// any other part.
+/// A media record's file: where the library keeps it (`media.storage_key`).
+const file_part = "media.storage_key";
+
+fn own_file(found: Unit, name: []const u8) []const u8 {
+    std.debug.assert(name.len > 0);
+
+    if (found.kind != .record) {
+        return "";
+    }
+
+    if (!std.mem.eql(u8, name, file_part)) {
+        return "";
+    }
+
+    return found.key;
+}
+
+/// A media file's picture, read here first, then on the other side; empty for a document
+/// that is no image.
+fn thumb_of(arena: std.mem.Allocator, sides: Sides, id: []const u8) ![]const u8 {
+    std.debug.assert(id.len > 0);
+
+    for ([_]*publr.Ctx{ sides.here, sides.there }) |ctx| {
+        const got = ctx.call(publr.operations.media.Get, .{
+            .id = id,
+            // Dropped error: a file one side cannot read is looked for on the other.
+        }) catch continue;
+        const file = got.media;
+
+        if (!std.mem.eql(u8, file.family, "image") or file.missing or file.url.len == 0) return "";
+
+        return try std.fmt.allocPrint(arena, "{s}?w=480", .{file.url});
+    }
+
+    return "";
 }
 
 /// `record_values#live.title` names the field `title`; null for anything not a value.

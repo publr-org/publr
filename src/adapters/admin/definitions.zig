@@ -170,15 +170,7 @@ const HeadErrors = struct {
     rest: []const model.field.Problem = &.{},
 };
 
-/// The fields a new definition starts with: a taxonomy's terms have a name and a slug; a
-/// content type accessible via URL starts with a slug field.
-const slug_field = [_]model.field.Def{
-    .{
-        .name = "slug",
-        .label = "Slug",
-        .kind = "slug",
-    },
-};
+/// The fields a new taxonomy starts with: its terms have a name and a slug.
 const term_fields = [_]model.field.Def{
     .{
         .name = "name",
@@ -487,8 +479,6 @@ pub fn Pages(comptime domain: Domain) type {
                 .name_error = errors.name,
                 .handle_error = errors.handle,
                 .description_error = errors.description,
-                .url = def.url,
-                .has_url = def.url.len > 0,
                 .is_taxonomy = domain.is_taxonomy,
                 .hierarchical = def.hierarchical,
                 .single = def.single,
@@ -502,7 +492,6 @@ pub fn Pages(comptime domain: Domain) type {
                 .is_record = def.kind == .record,
                 .is_settings = def.kind == .settings,
                 .is_component = def.kind == .component,
-                .base_url = try host_url_of(session),
                 .visibility = if (def.public) "public" else "private",
                 .is_public = def.public,
                 .has_apps = placement.has_apps,
@@ -548,8 +537,6 @@ pub fn Pages(comptime domain: Domain) type {
             if (domain.is_taxonomy) {
                 def.title_field = "name";
                 def.fields = &term_fields;
-            } else if (def.url.len > 0) {
-                def.fields = &slug_field;
             }
 
             if (!domain.is_taxonomy) {
@@ -666,8 +653,7 @@ pub fn Pages(comptime domain: Domain) type {
 
         /// The head of the form over `base`: kind, names, handle (made from the name when
         /// empty), where it lives and who reads it. Fields and everything the form does not
-        /// show stay as they are. A taxonomy has no kind and no URL; it is hierarchical or
-        /// flat.
+        /// show stay as they are. A taxonomy has no kind; it is hierarchical or flat.
         fn head_of(session: *Session, form: *const Form, base: Def) Error!Def {
             const arena = session.arena;
             const declining = try type_names.declining_of(arena, session.project.languages);
@@ -677,7 +663,6 @@ pub fn Pages(comptime domain: Domain) type {
 
             var def = base;
             const name = form.text("name") orelse "";
-            const has_url = form.get("has_url") != null;
 
             def = try type_names.read(arena, form, def, declining);
             def.name = name;
@@ -686,7 +671,6 @@ pub fn Pages(comptime domain: Domain) type {
 
             if (domain.is_taxonomy) {
                 def.kind = .record;
-                def.url = "";
                 def.hierarchical = form.get("hierarchical") != null;
                 def.single = form.get("single") != null;
                 def.internal = form.get("internal") != null;
@@ -696,9 +680,6 @@ pub fn Pages(comptime domain: Domain) type {
 
             def.kind = domain.fixed_kind orelse
                 (std.meta.stringToEnum(Kind, form.text("kind") orelse "") orelse base.kind);
-            const routed = has_url and def.kind == .record;
-
-            def.url = if (routed) form.text("url") orelse def.handle else "";
             def = try type_placement.read(arena, form, def);
 
             if (def.kind == .component) {
@@ -894,7 +875,7 @@ fn contains(values: []const []const u8, wanted: []const u8) bool {
 /// first of each); everything else stays in the list above the form.
 fn head_errors(arena: std.mem.Allocator, problems: []const model.field.Problem) Error!HeadErrors {
     std.debug.assert(problems.len <= model.field.problems_max);
-    std.debug.assert(slug_field.len == 1);
+    std.debug.assert(term_fields.len == 3);
 
     var errors: HeadErrors = .{};
     var rest: std.ArrayList(model.field.Problem) = .empty;
@@ -968,7 +949,7 @@ fn problem_items(
 /// http, and the host the request named.
 pub fn host_url_of(session: *const Session) Error![]const u8 {
     std.debug.assert(session.signed_in());
-    std.debug.assert(slug_field.len == 1);
+    std.debug.assert(term_fields.len == 3);
 
     // On the admin's own host, the site's address is elsewhere.
     if (session.project.on_admin_host(session.request)) {
@@ -1001,7 +982,7 @@ pub fn print(
     args: anytype,
 ) Error![]const u8 {
     std.debug.assert(template.len > 0);
-    std.debug.assert(slug_field.len == 1);
+    std.debug.assert(term_fields.len == 3);
 
     return std.fmt.allocPrint(arena, template, args) catch error.OutOfMemory;
 }
@@ -1016,8 +997,8 @@ test "the head's own problems go under their fields, the rest stay listed" {
             .message = "name must be 1 to 50 characters",
         },
         .{
-            .path = "url",
-            .message = "only a record type can be accessible via URL",
+            .path = "group",
+            .message = "invalid field group location rules",
         },
         .{
             .path = "handle",
@@ -1033,7 +1014,7 @@ test "the head's own problems go under their fields, the rest stay listed" {
     try std.testing.expect(errors.handle.len > 0);
     try std.testing.expectEqual(@as(usize, 0), errors.description.len);
     try std.testing.expectEqual(@as(usize, 2), errors.rest.len);
-    try std.testing.expectEqualStrings("url", errors.rest[0].path);
+    try std.testing.expectEqualStrings("group", errors.rest[0].path);
 }
 
 test "handles are made from names; an input is keyed under the domain's name" {

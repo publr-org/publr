@@ -109,7 +109,40 @@ pub fn kept(
         return ids;
     }
 
-    const documents = try documents_of(project, arena, read.type_id, code, ids);
+    return passing(arena, template, where, try documents_of(
+        project,
+        arena,
+        read.type_id,
+        code,
+        ids,
+    ));
+}
+
+/// Whether the route of `template` has a page for `document`, a record as a query sees it.
+pub fn keeps(
+    arena: std.mem.Allocator,
+    template: *const engine.Template,
+    document: groq.Value,
+) !bool {
+    std.debug.assert(template.compiled);
+    std.debug.assert(document == .object);
+
+    const read = template.entry orelse return true;
+    const where = read.where orelse return true;
+
+    return (try passing(arena, template, where, &.{document})).len == 1;
+}
+
+/// The ids of those of `documents` the condition `where` of `template` keeps.
+fn passing(
+    arena: std.mem.Allocator,
+    template: *const engine.Template,
+    where: []const u8,
+    documents: []const groq.Value,
+) ![]const []const u8 {
+    std.debug.assert(where.len > 0);
+    std.debug.assert(documents.len <= asked_max);
+
     var params: groq.values.ObjectBuilder = .{};
 
     try params.put(arena, "records", .{
@@ -133,7 +166,7 @@ pub fn kept(
     };
     const found = try arena.alloc([]const u8, answered.value.array.len);
 
-    std.debug.assert(found.len <= ids.len);
+    std.debug.assert(found.len <= documents.len);
 
     for (answered.value.array, found) |value, *id| {
         id.* = value.string;

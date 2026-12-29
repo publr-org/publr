@@ -119,7 +119,8 @@ pub const Server = struct {
     pub fn reload_apps(server: Server) !void {
         const apps = server.project().apps_host orelse return;
 
-        try apps.reload();
+        // Built beside the loop first, the apps before serving: loaded once it is.
+        apps.reload() catch |err| if (err != error.BeingMade) return err;
     }
 
     /// The name of the cookie this server keeps a sign-in in: one of its own, so a sign-in

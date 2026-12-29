@@ -23,10 +23,6 @@ pub fn validate_def(def: Def, problems: *field.Problems) void {
         problems.add("kind", "a taxonomy holds terms: its kind is record");
     }
 
-    if (def.url.len > 0) {
-        problems.add("url", "term archives are not routed yet");
-    }
-
     if (def.taxonomies.len > 0) {
         problems.add("taxonomies", "a taxonomy never names types; a type lists its taxonomies");
     }
@@ -109,7 +105,7 @@ pub const test_topics: Def = .{
     },
 };
 
-test "a taxonomy is a record-kind definition without a url and without terms fields" {
+test "a taxonomy is a record-kind definition without terms fields" {
     var problems: field.Problems = .{};
     content_type.validate_def(&kinds.core, test_topics, &problems);
     validate_def(test_topics, &problems);
@@ -117,7 +113,6 @@ test "a taxonomy is a record-kind definition without a url and without terms fie
 
     var wrong = test_topics;
     wrong.kind = .settings;
-    wrong.url = "topics";
     wrong.fields = &.{
         .{
             .name = "name",
@@ -135,7 +130,7 @@ test "a taxonomy is a record-kind definition without a url and without terms fie
     };
     var bad: field.Problems = .{};
     validate_def(wrong, &bad);
-    try std.testing.expectEqual(@as(u32, 3), bad.len);
+    try std.testing.expectEqual(@as(u32, 2), bad.len);
 
     try std.testing.expectEqual(@as(u32, 1), TermsFields.count(wrong.fields));
     try std.testing.expectEqual(@as(u32, 0), TermsFields.count(test_topics.fields));

@@ -106,7 +106,6 @@ pub fn content_type_of(comptime Definition: type, comptime Docs: type) content_t
                 options.access_message
             else
                 "",
-            .url = if (@hasField(Options, "url")) options.url else "",
             .editor = if (@hasField(Options, "editor")) options.editor else "form",
             .plural_name = if (@hasField(Options, "plural_name")) options.plural_name else "",
             .icon = record_menu.icon_of(Definition) orelse "",

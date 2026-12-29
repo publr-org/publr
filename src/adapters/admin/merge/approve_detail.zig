@@ -39,10 +39,13 @@ pub fn on_branch(session: *Session, branch: []const u8) Error!void {
 
     const arena = session.arena();
     const back = "/admin/build";
-    const found = merge.reviewed_on_branch(session.ctx(), branch) catch |err| {
+    const unit = session.query_param("unit") orelse "";
+    const found = merge.reviewed_on_branch(session.ctx(), branch, .{
+        .limit = 1,
+        .only = if (unit.len == 0) "-" else unit,
+    }) catch |err| {
         return session.fail(err, back);
     };
-    const unit = session.query_param("unit") orelse "";
     const change = for (found.changes) |change| {
         if (std.mem.eql(u8, change.unit, unit)) {
             break change;

@@ -5,6 +5,7 @@ const std = @import("std");
 const db = @import("../lib/db.zig");
 
 pub const list = @import("media/list.zig");
+pub const large = @import("media/large.zig");
 
 pub const Row = struct {
     record: []const u8,

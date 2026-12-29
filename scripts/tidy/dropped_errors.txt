@@ -9,13 +9,12 @@
 2 src/server/remote.zig
 3 src/server/mcp_approve.zig
 1 src/server/oversized_head.zig
-12 src/server/serve.zig
+11 src/server/serve.zig
 3 src/server/oauth.zig
 6 src/server/arriving.zig
 4 src/server/update/fetch.zig
 6 src/server/update/state.zig
 2 src/server/update/run.zig
-1 src/server/merge/inspect.zig
 1 src/server/merge/listed.zig
 3 src/server/merge/files.zig
 2 src/server/merge/settling.zig
@@ -67,7 +66,6 @@
 3 src/server/sandboxed_plugins/held.zig
 2 src/server/sandboxed_plugins/given_typed.zig
 2 src/server/sandboxed_plugins/components.zig
-1 src/server/apps_interactive.zig
 4 src/server/apps_watch.zig
 2 src/server/starter.zig
 7 src/server/bundle/unpack.zig
@@ -114,7 +112,7 @@
 14 src/server/plugin_build.zig
 1 src/server/queue_worker.zig
 12 src/server/operator.zig
-10 src/server/forward.zig
+9 src/server/forward.zig
 2 src/operations/http.zig
 4 src/operations/user.zig
 6 src/operations/design/system.zig
@@ -175,7 +173,6 @@
 1 src/operations/preset.zig
 1 src/operations/removal.zig
 1 src/operations/flow.zig
-1 src/operations/project/put.zig
 2 src/operations/project/impact.zig
 3 src/operations/project/move_app.zig
 2 src/operations/project/changes.zig
@@ -192,7 +189,7 @@
 1 src/operations/operation.zig
 1 src/operations/trash.zig
 1 src/operations/secret_digest.zig
-8 src/operations/activity.zig
+6 src/operations/activity.zig
 3 src/operations/view_default.zig
 1 src/operations/money.zig
 2 src/operations/identity.zig
@@ -208,7 +205,6 @@
 1 src/operations/media/library.zig
 1 src/operations/media/import.zig
 2 src/operations/media/made.zig
-1 src/operations/media/sync.zig
 1 src/operations/media/read.zig
 1 src/operations/media/upload.zig
 13 src/adapters/cli.zig
@@ -217,7 +213,7 @@
 2 src/adapters/admin/type_placement.zig
 6 src/adapters/admin/design/files.zig
 1 src/adapters/admin/plugins.zig
-38 src/adapters/admin/editor.zig
+37 src/adapters/admin/editor.zig
 1 src/adapters/admin/queue.zig
 5 src/adapters/admin/ledger/shown.zig
 2 src/adapters/admin/connect.zig
@@ -293,7 +289,7 @@
 4 src/adapters/cli/sandboxed_plugins.zig
 1 src/adapters/cli/wait.zig
 6 src/adapters/rest.zig
-7 src/adapters/media.zig
+5 src/adapters/media.zig
 1 src/adapters/admin.zig
 4 src/adapters/apps/toolbar.zig
 1 src/adapters/apps/public.zig
@@ -406,7 +402,7 @@
 1 src/lib/image/encode.zig
 1 src/lib/report.zig
 1 src/lib/zone.zig
-7 src/lib/files/dropped.zig
+4 src/lib/files/dropped.zig
 1 src/lib/files/deferred.zig
 11 src/lib/files/disk.zig
 1 src/lib/db/migrations.zig
@@ -435,4 +431,3 @@
 1 src/publr/provider_ref.zig
 1 src/store/devices.zig
 1 src/store/sessions.zig
-1 src/store/stored_rows.zig

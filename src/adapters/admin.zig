@@ -3,6 +3,7 @@ const sdk = @import("../sdk.zig");
 const auth = @import("../lib/auth.zig");
 const identity_module = @import("rest/identity.zig");
 const http = @import("../lib/http.zig");
+const asked_again = @import("../server/asked_again.zig");
 const Project = @import("../server/project.zig").Project;
 const language_module = @import("admin/language.zig");
 /// A `{name}` and its value, for `Session.tf`.
@@ -18,6 +19,7 @@ pub const auth_pages = @import("admin/auth.zig");
 const settings_pages = @import("admin/settings.zig");
 const activity_pages = @import("admin/activity.zig");
 pub const preview_pages = @import("admin/preview.zig");
+pub const record_page = @import("admin/record_page.zig");
 const user_pages = @import("admin/users.zig");
 const structure_pages = @import("admin/structure.zig");
 const types_pages = @import("admin/types.zig");
@@ -802,6 +804,21 @@ pub fn require(request: *Request, response: *Response, ctx: *Context) Error!?Ses
     return session;
 }
 
+/// A switch to a copy whose server is still starting (`BeingMade`): the request is routed
+/// again in a moment, never holding the server, and the page opens by itself once the copy
+/// answers; true when it waits, the handler then returning at once.
+pub fn waits_for_copy(session: *const Session, ctx: *Context, err: anyerror) Error!bool {
+    std.debug.assert(@errorName(err).len > 0);
+
+    const failure = session.ctx.failure orelse return false;
+
+    if (err != error.Failed or !std.mem.eql(u8, failure.name, "BeingMade")) {
+        return false;
+    }
+
+    return asked_again.again(ctx);
+}
+
 /// A one-line failure page with a way back.
 pub fn fail(session: *const Session, err: anyerror, back: []const u8) Error!void {
     std.debug.assert(back.len > 0);
@@ -869,10 +886,15 @@ pub fn fail(session: *const Session, err: anyerror, back: []const u8) Error!void
         ), try session.translated("It could not be done as asked:", .{}), said, back, .{});
     }
 
+    // Out of memory is the server's failure, never a page that answered: said with a 500.
+    const status: Status = if (err == error.OutOfMemory) .internal_server_error else .ok;
+
     try message(session, try session.translated(
         "Something went wrong",
         .{},
-    ), text, &.{}, back, .{});
+    ), text, &.{}, back, .{
+        .status = status,
+    });
 }
 
 pub const MessageOptions = struct {
@@ -1006,7 +1028,7 @@ pub const Flow = struct {
     }
 
     /// A post from a page's script: the same form, with `Publr-Fragment` naming the answer.
-    fn post_fragment(
+    pub fn post_fragment(
         flow: *Flow,
         path: []const u8,
         body: []const u8,
@@ -1170,11 +1192,17 @@ test "admin over http: setup, login, types and content through plain forms" {
 
     const type_body = try std.fmt.allocPrint(
         flow.inner.arena,
-        "csrf={s}&kind=record&name=Post&handle=post&has_url=1&url=posts",
+        "csrf={s}&kind=record&name=Post&handle=post",
         .{csrf_token},
     );
     const type_created = try flow.call("POST", "/admin/types/create", type_body);
     try std.testing.expectEqualStrings("/admin/types/post", type_created.header("Location").?);
+    const slug_body = try std.fmt.allocPrint(
+        flow.inner.arena,
+        "csrf={s}&kind=slug&parent=&name=slug&label=Slug&next=finish",
+        .{csrf_token},
+    );
+    _ = try flow.call("POST", "/admin/types/post/fields/create", slug_body);
     const fields_page = try flow.call("GET", "/admin/types/post", "");
     try std.testing.expect(std.mem.indexOf(u8, fields_page.body, ">Slug</a>") != null);
     const split_button = "data-part=\"split-button\"";
@@ -1189,9 +1217,6 @@ test "admin over http: setup, login, types and content through plain forms" {
         .{csrf_token},
     );
     _ = try flow.call("POST", "/admin/types/post/fields/create", title_body);
-    const slug_delete = try std.fmt.allocPrint(arena, "csrf={s}", .{csrf_token});
-    const kept = try flow.call("POST", "/admin/types/post/fields/slug/delete", slug_delete);
-    try std.testing.expect(std.mem.indexOf(u8, kept.body, "needs a slug field") != null);
     const bad_body = try std.fmt.allocPrint(
         flow.inner.arena,
         "csrf={s}&kind=string&parent=&name=Bad+Name&label=Bad&next=finish",

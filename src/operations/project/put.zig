@@ -11,6 +11,7 @@ const term_operations = @import("../term.zig");
 const changes = @import("changes.zig");
 const media_edit = @import("../media/edit.zig");
 const trash = @import("../trash.zig");
+const waiting = @import("put_waiting.zig");
 
 const Ctx = sdk.Ctx;
 const Grant = sdk.Grant;
@@ -77,7 +78,7 @@ pub const Put = struct {
 
         for (in.units, kinds, outcomes, done) |unit, unit_kind, *outcome, *slot| {
             const rows_shape = stored_rows.shape_of(unit_kind);
-            const begun = working.begin(ctx);
+            const begun = working.begin_for(ctx, unit.rows.bytes.len);
             defer working.end(ctx);
 
             const rows = (try unit.rows.to_text(ctx.arena));
@@ -100,20 +101,18 @@ pub const Put = struct {
         }
 
         // Types put in this call are read afresh; everything is in place before anything
-        // lands, so a reference to a unit of the same call finds it live.
+        // lands, so a reference to a unit of the same call (or of the write's calls before,
+        // `more`) finds it live.
         ctx.forget_definitions();
 
-        for (in.units, befores, outcomes) |unit, before, outcome| {
-            if (outcome == .unchanged) {
-                continue;
-            }
-
-            const begun = working.begin(ctx);
-            defer working.end(ctx);
-
-            try landed(ctx, unit.id, before);
-            try file_landed(ctx, unit.id, before, outcome);
-            working.given_back(begun);
+        if (in.more) {
+            try wait_all(ctx, working, in.units, befores, outcomes);
+            // The write may commit only once a call without `more` lands them.
+            ctx.puts_waiting = true;
+        } else {
+            try waiting.land_each(ctx, Waiting, working, landed_waiting);
+            ctx.puts_waiting = false;
+            try land_all(ctx, working, in.units, befores, outcomes);
         }
 
         return .{
@@ -121,6 +120,73 @@ pub const Put = struct {
         };
     }
 };
+
+/// A unit put with `more`, as it waits for the write's last call: what it was, and what
+/// putting it did.
+const Waiting = struct {
+    before: Before,
+    outcome: stored_rows.Outcome,
+};
+
+/// The call's units landed, once every unit of the write is in place.
+fn land_all(
+    ctx: *Ctx,
+    working: Working,
+    units: []const Unit,
+    befores: []const Before,
+    outcomes: []const stored_rows.Outcome,
+) Error!void {
+    std.debug.assert(units.len == befores.len);
+    std.debug.assert(units.len == outcomes.len);
+
+    for (units, befores, outcomes) |unit, before, outcome| {
+        if (outcome == .unchanged) {
+            continue;
+        }
+
+        const begun = working.begin(ctx);
+        defer working.end(ctx);
+
+        try landed(ctx, unit.id, before);
+        try file_landed(ctx, unit.id, before, outcome);
+        working.given_back(begun);
+    }
+}
+
+/// The call's units kept to land with the write's last call (`more`).
+fn wait_all(
+    ctx: *Ctx,
+    working: Working,
+    units: []const Unit,
+    befores: []const Before,
+    outcomes: []const stored_rows.Outcome,
+) Error!void {
+    std.debug.assert(units.len == befores.len);
+    std.debug.assert(units.len == outcomes.len);
+
+    for (units, befores, outcomes) |unit, before, outcome| {
+        if (outcome == .unchanged) {
+            continue;
+        }
+
+        const begun = working.begin(ctx);
+        defer working.end(ctx);
+
+        try waiting.keep(ctx, Waiting, unit.id, .{
+            .before = before,
+            .outcome = outcome,
+        });
+        working.given_back(begun);
+    }
+}
+
+fn landed_waiting(ctx: *Ctx, id: []const u8, unit: Waiting) Error!void {
+    std.debug.assert(id.len > 0);
+    std.debug.assert(unit.outcome != .unchanged);
+
+    try landed(ctx, id, unit.before);
+    try file_landed(ctx, id, unit.before, unit.outcome);
+}
 
 /// Where each unit's landing works: the request's scratch, given back once the unit is
 /// done, so a call's memory is what it answers and keeps (each unit's outcome and what its
@@ -149,6 +215,21 @@ pub const Working = struct {
         return scratch.mark();
     }
 
+    /// `begin`, for a unit whose rows are `bytes` long: one too large for the scratch (an
+    /// installed plugin's row with its modules' manifests) works in the call's own memory.
+    pub fn begin_for(working: *const Working, ctx: *Ctx, bytes: u64) ?Scratch.Mark {
+        std.debug.assert(ctx.arena.ptr == working.kept.ptr);
+
+        const scratch = working.scratch orelse return null;
+
+        // Read whole and parsed, rows take several times their length.
+        if (bytes * 8 > scratch.fixed.buffer.len) {
+            return null;
+        }
+
+        return working.begin(ctx);
+    }
+
     /// The unit's work is over, landed or refused: the call works in its own memory again.
     pub fn end(working: *const Working, ctx: *Ctx) void {
         ctx.arena = working.kept;
@@ -156,9 +237,13 @@ pub const Working = struct {
 
     /// The unit landed: what it worked with is given back.
     pub fn given_back(working: *const Working, begun: ?Scratch.Mark) void {
-        const scratch = working.scratch orelse return;
+        std.debug.assert(working.scratch != null or begun == null);
 
-        scratch.rewind(begun.?);
+        const scratch = working.scratch orelse return;
+        // A unit that worked in the call's own memory (`begin_for`): nothing to give back.
+        const mark = begun orelse return;
+
+        scratch.rewind(mark);
     }
 };
 
@@ -402,7 +487,10 @@ fn handle_of(arena: std.mem.Allocator, own: []const u8) Error![]const u8 {
     // JSON at the edge: the type's row as the database writes it out (canonical JSON).
     const rows = std.json.parseFromSliceLeaky([]const Row, arena, own, .{
         .ignore_unknown_fields = true,
-    }) catch return error.Invalid;
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Invalid,
+    };
 
     if (rows.len != 1) {
         return error.Invalid;

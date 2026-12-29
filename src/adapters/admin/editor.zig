@@ -52,6 +52,13 @@ pub const Loaded = struct {
 
 pub const Scheduled = @import("../../operations/document/crud.zig").Scheduled;
 
+/// The page's address around one slug field of the form.
+const FieldAddress = struct {
+    field: []const u8,
+    before: []const u8,
+    after: []const u8,
+};
+
 /// What the editor is about: the definition, and the document when there is one.
 pub const Shape = struct {
     def: Def,
@@ -157,6 +164,7 @@ pub fn Editor(comptime domain: Domain) type {
     return struct {
         const operations = domain.operations;
         const back = domain.base;
+        const is_taxonomy = std.mem.eql(u8, domain.key, "taxonomy");
         pub const create_url = domain.base ++ "/create";
 
         pub fn new_page(request: *Request, response: *Response, ctx: *Context) Error!void {
@@ -961,7 +969,37 @@ pub fn Editor(comptime domain: Domain) type {
                 .parks = row.changed or model.flow.is_live(flow, row.status),
                 .actions = actions,
                 .has_destructive = has_destructive(actions),
+                .addresses = try field_addresses(session, shape),
             }) catch return error.OutOfMemory;
+        }
+
+        /// The address around each slug field of the form, its languages' too, as what was
+        /// just saved has them.
+        fn field_addresses(session: *Session, shape: Shape) Error![]const FieldAddress {
+            std.debug.assert(shape.def.handle.len > 0);
+            std.debug.assert(session.signed_in());
+
+            const full = shape.loaded.?;
+            const slug = model.document.slug_field_of(shape.def) orelse return &.{};
+            const document = try read_loaded(session.arena, full.document);
+            const addresses = try slug_addresses_of(session, shape, document, is_taxonomy);
+            const defs = try varied(session, &.{slug.*}, .{
+                .type = shape.def.handle,
+                .id = full.row.id,
+            });
+            const out = try session.arena.alloc(FieldAddress, defs.len);
+
+            for (defs, out) |def, *entry| {
+                const address = fields.slug_address_in(addresses, def.name);
+
+                entry.* = .{
+                    .field = def.name,
+                    .before = address.before,
+                    .after = address.after,
+                };
+            }
+
+            return out;
         }
 
         /// The editor fragment of a document, with its page's address for the script.
@@ -1341,8 +1379,7 @@ pub fn Editor(comptime domain: Domain) type {
                 .statuses = statuses_known(session) catch return error.OutOfMemory,
                 .types = try types_of(session, def),
                 .terms = try terms_of(session, def),
-                .slug_prefix = try slug_prefix_of(session, def),
-                .slug_prefixes = try slug_prefixes_of(session, def),
+                .slug_addresses = try slug_addresses_of(session, shape, document, is_taxonomy),
                 .live = live,
                 .declared = def.system,
                 .currencies = try currencies_of(session),
@@ -1578,7 +1615,7 @@ pub fn Editor(comptime domain: Domain) type {
                     .type_href = try type_href_of(
                         session,
                         def,
-                        comptime std.mem.eql(u8, domain.key, "taxonomy"),
+                        is_taxonomy,
                     ),
                     .sent = admin.time_text(
                         arena,
@@ -1623,7 +1660,6 @@ pub fn Editor(comptime domain: Domain) type {
                 .fields = rows,
             });
             const drawer = in_drawer(session);
-            const taxonomy = comptime std.mem.eql(u8, domain.key, "taxonomy");
             // What the form opens with; the page counts again as values are added.
             const values_count: u32 = if (document) |value|
                 model.validate.values_in(value, 0)
@@ -1670,8 +1706,9 @@ pub fn Editor(comptime domain: Domain) type {
                     try access_of(session, row.id)
                 else
                     Access{};
-                const previewed = admin.preview_pages.page_for(session.project, row.app, row.type);
-                const preview_href = if (previewed != null)
+                const project = session.project;
+                const pages = try admin.record_page.pages_of(project, arena, row.app, row.type);
+                const preview_href = if (pages.len > 0)
                     try print(arena, "/admin/preview/{s}", .{row.id})
                 else
                     "";
@@ -1698,7 +1735,7 @@ pub fn Editor(comptime domain: Domain) type {
                         try session.translated(system_description, .{})
                     else
                         try nouns.label_of(session, def),
-                    .type_href = try type_href_of(session, def, taxonomy),
+                    .type_href = try type_href_of(session, def, is_taxonomy),
                     .bars = try record_bars(session, def, row.id),
                     .sealed_whole = try sealed_whole(session, def, row.id),
                     .title = if (def.kind == .settings)
@@ -1800,7 +1837,7 @@ pub fn Editor(comptime domain: Domain) type {
                     try session.translated(system_description, .{})
                 else
                     try nouns.label_of(session, def),
-                .type_href = try type_href_of(session, def, taxonomy),
+                .type_href = try type_href_of(session, def, is_taxonomy),
                 .bars = try record_bars(session, def, ""),
                 .sealed_whole = try sealed_whole(session, def, ""),
                 .title = if (def.kind == .settings)
@@ -1817,11 +1854,12 @@ pub fn Editor(comptime domain: Domain) type {
                 .status_label = "",
                 .changed = false,
                 .versions_href = "",
-                .preview_href = if (admin.preview_pages.page_for(
+                .preview_href = if ((try admin.record_page.pages_of(
                     session.project,
+                    arena,
                     null,
                     def.handle,
-                ) != null)
+                )).len > 0)
                     try print(arena, "{s}?type={s}", .{ admin.preview_pages.new_path, def.handle })
                 else
                     "",
@@ -3558,45 +3596,39 @@ fn add_path_terms(
     };
 }
 
-/// `https://site/posts/` for a definition with an address; empty otherwise.
-fn slug_prefix_of(session: *Session, def: Def) Error![]const u8 {
-    std.debug.assert(def.handle.len > 0);
+/// Where the record's page is around its slug, in each language, for a type whose records
+/// have slugs: the apps' templates say it (`record_page.zig`). A new record and a scheduled
+/// version are asked about as `document` has them.
+fn slug_addresses_of(
+    session: *Session,
+    shape: Shape,
+    document: ?Value,
+    term: bool,
+) Error![]const fields.SlugAddress {
+    std.debug.assert(shape.def.handle.len > 0);
     std.debug.assert(session.signed_in());
 
-    if (def.url.len == 0) {
-        return "";
-    }
+    const def = shape.def;
 
-    const base_url = try definitions.host_url_of(session);
-
-    return print(session.arena, "{s}/{s}/", .{ base_url, def.url });
-}
-
-/// Each other language's address before a translated slug: `https://site/pl/posts/`.
-fn slug_prefixes_of(session: *Session, def: Def) Error![]const fields.SlugPrefix {
-    std.debug.assert(def.handle.len > 0);
-    std.debug.assert(session.signed_in());
-
-    if (def.url.len == 0) {
+    if (def.kind != .record or model.document.slug_field_of(def) == null) {
         return &.{};
     }
 
-    const others = site_dimensions.others(&session.ctx) catch return &.{};
-    const base_url = try definitions.host_url_of(session);
-    const out = try session.arena.alloc(fields.SlugPrefix, others.len);
+    const full = shape.loaded orelse return admin.record_page.addresses_of(session, .{
+        .handle = def.handle,
+        .term = term,
+        .document = document,
+        .fields = def.fields,
+    });
 
-    for (others, out) |value, *entry| {
-        entry.* = .{
-            .code = value.code,
-            .prefix = try print(session.arena, "{s}{s}/{s}/", .{
-                base_url,
-                value.address,
-                def.url,
-            }),
-        };
-    }
-
-    return out;
+    return admin.record_page.addresses_of(session, .{
+        .handle = def.handle,
+        .term = term,
+        .app = full.row.app,
+        .id = full.row.id,
+        .document = if (full.version > 0) document else null,
+        .fields = def.fields,
+    });
 }
 
 /// A loaded document as a value, read from the form it came in, no text between; null when

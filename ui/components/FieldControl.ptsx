@@ -268,27 +268,18 @@ export function FieldControl({
             {children}
           </NativeSelect>
         )}
-        {control === "slug" && prefix !== "" && (
-          <InputGroup leading={prefix}>
+        {control === "slug" && (
+          <InputGroup leading={prefix} trailing_text={suffix}>
             <Input
               id={`field-${name}`}
               name={name}
               value={value}
               placeholder={placeholder}
               readOnly={readonly}
+              classes={readonly ? "bg-muted/40 text-muted-foreground" : ""}
               inset
             />
           </InputGroup>
-        )}
-        {control === "slug" && prefix === "" && (
-          <Input
-            id={`field-${name}`}
-            name={name}
-            value={value}
-            placeholder={placeholder}
-            readOnly={readonly}
-            classes={readonly ? "bg-muted/40 text-muted-foreground" : ""}
-          />
         )}
         {control === "card" && (
           <ReferenceCard

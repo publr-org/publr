@@ -1,5 +1,5 @@
 //! `publr.record.define(Document, .{ .name, .internal, .fields, .title_field, .public, .roles,
-//! .access, .sign_in_message, .access_message, .url, .indexed, .scope })`: a plugin's record
+//! .access, .sign_in_message, .access_message, .indexed, .scope })`: a plugin's record
 //! type from its document struct. Content types and internal records are one list
 //! (`.records`); the type says which it is. Its words are its doc comments: the struct's `///`
 //! is the type's name and description, each field's its label and help.
@@ -171,7 +171,6 @@ const Option = enum {
     fields,
     title_field,
     public,
-    url,
     indexed,
     scope,
     validate,

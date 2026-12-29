@@ -39,6 +39,11 @@ pub const health = [_]Entry{
         .gate = content_type.Create,
     },
     .{
+        .label = "Large images",
+        .href = "/admin/health/large-images",
+        .gate = content_type.Create,
+    },
+    .{
         .label = "Activity",
         .href = "/admin/health/activity",
         .gate = activity.List,

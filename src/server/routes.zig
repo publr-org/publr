@@ -206,7 +206,6 @@ fn static_file(request: *Request, response: *Response, ctx: *Context) Error!void
     switch (try http.static.serve_file(dir, request.path(), response, ctx.arena, cap)) {
         .served => try response.set_header("Cache-Control", "no-cache"),
         .not_found => try response.text(.not_found, "Not Found"),
-        .too_large => try response.text(.internal_server_error, "file too large for this server"),
     }
 }
 

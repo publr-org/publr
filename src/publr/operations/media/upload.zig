@@ -18,7 +18,7 @@ pub const Upload = struct {
         \\extension says; an SVG is cleaned of scripts), kept under a dated key and added
         \\as a published record of the media type `type` (the library, `media`, unless it
         \\names another) titled after its name, in `folder` when given (the library's
-        \\only). Up to 32 MiB; the file types are the library's own (images, video, audio,
+        \\only). Up to 128 MiB; the file types are the library's own (images, video, audio,
         \\PDF, text, CSV, ZIP, fonts), narrowed to the families the type takes. A file of
         \\a Private media type other than the library is private. `/media/upload` calls it
         \\itself; the token alone is no use.

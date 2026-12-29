@@ -8,6 +8,13 @@ const api = @import("image/api.zig").api;
 const Pixels = @import("image/pixels.zig");
 const encode = @import("image/encode.zig");
 
+// stb takes its memory from here natively, so a large picture gives it back (`memory.zig`).
+comptime {
+    if (builtin.os.tag != .wasi) {
+        _ = @import("image/memory.zig");
+    }
+}
+
 /// What one image may hold once decoded, so a small file cannot claim gigabytes of pixels.
 pub const pixels_max: u64 = 40_000_000;
 pub const side_max: u32 = 16_384;
@@ -231,6 +238,10 @@ fn source_format(source: []const u8) Format {
     }
 
     return .jpeg;
+}
+
+test {
+    _ = @import("image/memory.zig");
 }
 
 test "processable: JPEG and PNG only" {

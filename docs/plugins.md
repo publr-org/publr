@@ -1056,7 +1056,7 @@ and an operation without `.authorize` is never reached.
 ```zig
 /// Post
 ///
-/// An article: its own page under /posts, listed newest first.
+/// An article, listed newest first.
 pub const Post = struct {
     /// Title
     title: []const u8,
@@ -1069,7 +1069,6 @@ pub const Post = struct {
 pub const Posts = publr.record.define(Post, .{
     .name = "blog.post",
     .public = true,
-    .url = "blog",
     .fields = .{
         .slug = .{ .kind = "slug", .options = .{ .source = "title" } },
         .body = .{ .kind = "richtext", .searchable = true },
@@ -1098,7 +1097,7 @@ and the type's, `blog.post`: apps, GROQ, `--type` and other plugins use it whole
 `.validate = fn (Post, *publr.Problems(Post)) void` checks rules across fields on every
 create and save, whoever writes; a write of many records (`create_many`, `save_many`) is
 checked in one go, and a plugin is started only for a write of its own kind of record. Other options: `.title_field` (a field, `.title`),
-`.public`, `.url`, `.plural_name`, `.menu`, `.editor`, `.kind`, `.app`. The handle reads and
+`.public`, `.plural_name`, `.menu`, `.editor`, `.kind`, `.app`. The handle reads and
 writes typed values: `Posts.get(ctx, id, .{})`, `Posts.find_one(ctx, .slug, "hello")`,
 `Posts.create(ctx, value)`, `Posts.save(ctx, id, fields, .{})`.
 

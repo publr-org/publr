@@ -209,6 +209,18 @@ const pinned = [_]Pinned{
         .query = "change a text on a record",
         .first = "record save",
     },
+    .{
+        .query = "import products from a file",
+        .first = "Records from a file",
+    },
+    .{
+        .query = "migrate a shop",
+        .first = "Records from a file",
+    },
+    .{
+        .query = "operation fails with out of memory",
+        .first = "Out of memory",
+    },
 };
 
 test "each pinned query answers its command first" {

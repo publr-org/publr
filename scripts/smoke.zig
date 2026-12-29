@@ -1,4 +1,5 @@
 const std = @import("std");
+const large_media = @import("smoke/large_media.zig");
 
 /// The most a command prints that smoke reads: the agents guide, the longest, with room.
 const output_bytes_max: u32 = 256 << 10;
@@ -341,7 +342,8 @@ fn expect_taxonomies(
     try expect_media_sync(init, binary, work_dir, admin);
 }
 
-/// A file put into the media folder by hand is taken in, filed by its directory.
+/// A file put into the media folder by hand is taken in, filed by its directory. One larger
+/// than a response is served whole later (`large_media.zig`).
 fn expect_media_sync(
     init: std.process.Init,
     binary: []const u8,
@@ -361,12 +363,14 @@ fn expect_media_sync(
         .data = "Brief\n",
     });
 
+    try large_media.put(init, work_dir);
+
     const check = [_][]const u8{ "--as", admin, "media", "sync", "--check", "true" };
     const sync = [_][]const u8{ "--as", admin, "media", "sync" };
     const unreviewed = [_][]const u8{ "--as", admin, "media", "list", "--folder", "unreviewed" };
 
-    try expect_contains(init, binary, work_dir, &check, "\"new\": 1");
-    try expect_contains(init, binary, work_dir, &sync, "\"added\": 1");
+    try expect_contains(init, binary, work_dir, &check, "\"new\": 2");
+    try expect_contains(init, binary, work_dir, &sync, "\"added\": 2");
     try expect_contains(init, binary, work_dir, &unreviewed, "\"filename\": \"Brief.txt\"");
 }
 
@@ -560,6 +564,7 @@ fn expect_serve(
     }
 
     try expect_media_missing(init, port);
+    try large_media.expect_whole(init, port);
     try expect_site(init, port);
 }
 

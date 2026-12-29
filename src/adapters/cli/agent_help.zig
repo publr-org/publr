@@ -25,6 +25,11 @@ pub const block =
     \\`publr <namespace> <verb> --help` on the one you pick. Describe the action and what
     \\it is on, in English (translate your person's words: it matches English only), never
     \\names, emails or ids. The guide is `publr agents`; start with `publr agents start`.
+    \\Do the work you can outside Publr with your own tools: download files, scrape,
+    \\convert, clean and shape the data, in a folder of your own. Hand Publr the finished
+    \\result through the `publr` command: `publr seed --file` for records, the media folder
+    \\and `media sync` for files. Publr stores, checks and serves; it is not your downloader
+    \\or your script runner.
     \\When your person says something is wrong or wants to give feedback: `publr report
     \\--help`, then report it the way it says, sending only once they agree.
     \\=== End ===

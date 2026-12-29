@@ -55,8 +55,9 @@ pub fn list(
     arena: std.mem.Allocator,
     filter: Filter,
     limit: u32,
-) db.Error![]const Row {
+) db.Error!activity.PageOf(Row) {
     std.debug.assert(limit > 0 and limit <= list_max);
+    std.debug.assert(activity.page_bytes_max > list_max);
 
     var select = try connection.prepare("SELECT id, at, actor, app, operation, input, calls, " ++
         "error, message, failed_in FROM errors WHERE (?1 IS NULL OR actor = ?1) AND " ++
@@ -72,11 +73,19 @@ pub fn list(
     try select.bind_int(6, limit);
 
     var rows: std.ArrayList(Row) = .empty;
+    var bytes: u64 = 0;
 
-    while (try select.step()) {
+    while (bytes < activity.page_bytes_max and try select.step()) {
         std.debug.assert(rows.items.len < limit);
-        rows.append(arena, try select.read(Row, arena)) catch return error.OutOfMemory;
+
+        const row = try select.read(Row, arena);
+
+        bytes += row.input.len + row.calls.len + row.message.len;
+        rows.append(arena, row) catch return error.OutOfMemory;
     }
 
-    return rows.items;
+    return .{
+        .rows = rows.items,
+        .more = rows.items.len == limit or bytes >= activity.page_bytes_max,
+    };
 }

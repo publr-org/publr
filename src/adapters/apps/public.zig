@@ -246,15 +246,17 @@ pub fn serve_kept(
     const path = try std.fmt.allocPrint(ctx.arena, "/{s}", .{font.?.path});
     const bytes_max = ctx.options.response_bytes_max;
 
-    switch (try http.static.serve_file(root, path, response, ctx.arena, bytes_max)) {
+    switch (try read_file(app, root, path, response, ctx.arena, bytes_max)) {
         .served => {},
         .not_found => return response.text(.not_found, "Not Found"),
         .too_large => return response.text(.internal_server_error, "file exceeds response cap"),
     }
 
+    // A font past one response is sent from disk, unread: served, but not kept a year.
+    const whole = response.file == null;
     const hash = kept_fonts.hash_of(response.body);
 
-    if (std.mem.eql(u8, &hash, &font.?.hash)) {
+    if (whole and std.mem.eql(u8, &hash, &font.?.hash)) {
         try apps_adapter.serve(response, app, .memory, .{
             .max_age = assets.immutable_max_age,
         });
@@ -301,13 +303,8 @@ fn serve_from(
     std.debug.assert(inside[0] == '/');
 
     const bytes_max = ctx.options.response_bytes_max;
-    const browser = @import("builtin").target.cpu.arch == .wasm32;
-    const result = if (browser)
-        try read_whole(app, root, inside, response, ctx.arena, bytes_max)
-    else
-        try http.static.serve_file(root, inside, response, ctx.arena, bytes_max);
 
-    switch (result) {
+    switch (try read_file(app, root, inside, response, ctx.arena, bytes_max)) {
         .served => {
             try apps_adapter.edge.tag(response, app, ctx.arena, inside);
 
@@ -316,13 +313,60 @@ fn serve_from(
             };
 
             try apps_adapter.serve(response, app, .file, cache);
-            _ = try apps_adapter.unchanged(request, response, response.body);
+            _ = try apps_adapter.unchanged(request, response, try tagged_bytes(app, response));
         },
         .not_found => return false,
         .too_large => try response.text(.internal_server_error, "file exceeds response cap"),
     }
 
     return true;
+}
+
+/// A file under `root` as the response's body, read the way this build reads files.
+fn read_file(
+    app: *const state.App,
+    root: []const u8,
+    inside: []const u8,
+    response: *Response,
+    arena: std.mem.Allocator,
+    bytes_max: u32,
+) !Found {
+    std.debug.assert(root.len > 0);
+    std.debug.assert(inside[0] == '/');
+
+    if (@import("builtin").target.cpu.arch == .wasm32) {
+        return read_whole(app, root, inside, response, arena, bytes_max);
+    }
+
+    return switch (try http.static.serve_file(root, inside, response, arena, bytes_max)) {
+        .served => .served,
+        .not_found => .not_found,
+    };
+}
+
+const Found = enum { served, not_found, too_large };
+
+/// What a public file's `ETag` is made of: its bytes when it was read whole, else, sent
+/// from disk, its size and when it last changed.
+fn tagged_bytes(app: *const state.App, response: *const Response) ![]const u8 {
+    std.debug.assert(response.status == .ok);
+
+    const sent = response.file orelse return response.body;
+
+    std.debug.assert(response.body.len == 0);
+
+    const file: std.Io.File = .{
+        .handle = sent.handle,
+        .flags = .{
+            .nonblocking = false,
+        },
+    };
+    const stat = try file.stat(app.io);
+    const facts = try response.arena.create([2]i128);
+
+    facts.* = .{ stat.size, stat.mtime.nanoseconds };
+
+    return std.mem.asBytes(facts);
 }
 
 /// The browser build's way to a file: its folder is WASI's, read whole, with no server's
@@ -334,7 +378,7 @@ fn read_whole(
     response: *Response,
     arena: std.mem.Allocator,
     bytes_max: u32,
-) !http.static.Serve {
+) !Found {
     std.debug.assert(inside.len > 1 and inside[0] == '/');
     std.debug.assert(!hidden(inside[1..]));
 

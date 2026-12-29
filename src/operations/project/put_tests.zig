@@ -466,3 +466,139 @@ test "project.put lands many records in one call within one request's memory" {
     try std.testing.expectEqualStrings("Post 0", try title_of(&admin, units[0].id));
     try std.testing.expectEqualStrings("Post 499", try title_of(&admin, units[count - 1].id));
 }
+
+/// A published post, its rows kept, then changed and published again here: putting the kept
+/// rows replaces the live "Hi" with "Hello".
+const Post = struct {
+    id: []const u8,
+    kept: []const u8,
+};
+
+fn changed_post(admin: *sdk.Ctx) !Post {
+    std.debug.assert(admin.db.transaction_depth == 0);
+
+    const hello = "{\"title\":\"Hello\",\"body\":\"x\"}";
+    const created = try record.fixture.published(admin, "post", hello);
+    const kept = try rows_of(admin, .record, created.id);
+
+    _ = try SDK.dispatch(admin, record.Save, .{
+        .id = created.id,
+        .document = .example_of("{\"title\":\"Hi\",\"body\":\"x\"}"),
+    });
+    _ = try SDK.dispatch(admin, record.Publish, .{
+        .id = created.id,
+    });
+
+    std.debug.assert(kept.len > 2);
+
+    return .{
+        .id = created.id,
+        .kept = kept,
+    };
+}
+
+fn revisions_of(admin: *sdk.Ctx, id: []const u8) !u32 {
+    std.debug.assert(id.len > 0);
+
+    const listed = try SDK.dispatch(admin, snapshot.List, .{
+        .id = id,
+        .kind = "revision",
+    });
+
+    return @intCast(listed.snapshots.len);
+}
+
+fn put_more(admin: *sdk.Ctx, id: []const u8, kept: []const u8) !void {
+    std.debug.assert(id.len > 0);
+
+    const out = try SDK.dispatch(admin, Put, .{
+        .units = &.{.{
+            .kind = "record",
+            .id = id,
+            .rows = try Json.from_text(std.heap.page_allocator, kept),
+        }},
+        .more = true,
+    });
+
+    try std.testing.expectEqualStrings("replaced", out.put[0].outcome);
+}
+
+test "project.put with more: the rows put at once, the units landing with the last call" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try SDK.bootstrap(&system);
+    try record.fixture.post_type(&system);
+
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u_admin",
+            .roles = &.{"admin"},
+        },
+    });
+    const post = try changed_post(&admin);
+    const before = try revisions_of(&admin, post.id);
+
+    // One write of two calls, as a merge makes it.
+    var write = try admin.db.transaction();
+    errdefer write.rollback();
+
+    try put_more(&admin, post.id, post.kept);
+    // Put, not landed yet: the live "Hi" it replaced is kept only once the write ends.
+    try std.testing.expectEqualStrings("Hello", try title_of(&admin, post.id));
+    try std.testing.expectEqual(before, try revisions_of(&admin, post.id));
+
+    const last = try SDK.dispatch(&admin, Put, .{
+        .units = &.{},
+    });
+
+    try std.testing.expectEqual(@as(usize, 0), last.put.len);
+    try write.commit();
+
+    const revisions = try SDK.dispatch(&admin, snapshot.List, .{
+        .id = post.id,
+        .kind = "revision",
+        .documents = true,
+    });
+
+    try std.testing.expectEqual(before + 1, @as(u32, @intCast(revisions.snapshots.len)));
+    try std.testing.expectEqualStrings("Hi", revisions.snapshots[0].title);
+}
+
+test "project.put with more never lands without the last call: refused, or rolled back" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var system = harness.ctx(.system);
+    try SDK.bootstrap(&system);
+    try record.fixture.post_type(&system);
+
+    var admin = harness.ctx(.{
+        .user = .{
+            .id = "u_admin",
+            .roles = &.{"admin"},
+        },
+    });
+    const post = try changed_post(&admin);
+    const before = try revisions_of(&admin, post.id);
+
+    // A write that would commit with units still waiting fails whole: nothing is kept.
+    try std.testing.expectError(error.Invalid, put_more(&admin, post.id, post.kept));
+    try std.testing.expectEqualStrings("Hi", try title_of(&admin, post.id));
+
+    // A write that fails takes what waits with it: a later write lands none of it.
+    var failed = try admin.db.transaction();
+
+    try put_more(&admin, post.id, post.kept);
+    failed.rollback();
+    try std.testing.expectEqualStrings("Hi", try title_of(&admin, post.id));
+
+    _ = try SDK.dispatch(&admin, Put, .{
+        .units = &.{},
+    });
+    try std.testing.expectEqual(before, try revisions_of(&admin, post.id));
+    try std.testing.expectEqualStrings("Hi", try title_of(&admin, post.id));
+}

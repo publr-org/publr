@@ -234,7 +234,7 @@ form posting `multipart/form-data`, or an island posting `FormData`. Its rule in
 names the plugin's own media type the file is kept as (`.type`, a type declared with
 `publr.media.define`), what it accepts (`.accept`, content types such as `application/pdf` or
 `image/*`; left out, whatever the media type takes) and how large it may be (`.max_size`,
-in bytes, at most 32 MiB). An operation taking a file is a write.
+in bytes, at most 128 MiB). An operation taking a file is a write.
 
 Publr reads the file as it arrives, never holding it whole, and refuses a body larger than
 the operation's files and fields together before reading it. It checks the file by its
@@ -429,7 +429,6 @@ mistake: the admin's editor never runs it.
 | `.public` | apps' built pages may read its live records |
 | `.access` | who else reads its live records by default: `&.{ "signed_in" }`, `"role:<name>"`, `"person:<id>"`, `"field:<name>"` (the person the record's field holds), a plugin's key `"<plugin>:<key>"` or rule `"rule:<plugin>.<rule>"` ([Access keys and rules](#access-keys-and-rules)); anyone is `.public`. A record is opened or closed one by one with `publr.operations.access.Give` and moved with `access.Transition` ([Access](content.md#access)) |
 | `.sign_in_message`, `.access_message` | what stands in place of a record closed to someone not signed in, or signed in without access |
-| `.url` | records get pages at `/<url>/<slug>` |
 | `.title_field` | the field a record is listed by, named: `.title`; the first text field when left out, none for `.settings` or `.none` |
 | `.editor`, `.plural_name`, `.app` | as on any content type |
 | `.kind` | `.record` (default), `.settings` (one record; the admin draws its page), `.component` |
@@ -1782,7 +1781,7 @@ OAuth app or through the plugin's author's relay (`.relay`; see "Connecting an a
 [plugins.md](plugins.md)).
  Default limits per call: 100 ms CPU
 (`cpu_ms`), 16 MiB memory (`memory_mib`), 1,000 calls (`calls`), 1 MiB output
-(`output_kib`); a file it makes, 4 MiB (`file_mib`, never past the 32 MiB a site keeps).
+(`output_kib`); a file it makes, 4 MiB (`file_mib`, never past the 128 MiB a site keeps).
 The CPU limit covers everything the call runs in the plugin, calls it makes of its own
 operations and hooks included.
 
@@ -1998,7 +1997,6 @@ at enable the same way, each message saying what the name must look like. For pl
 | a dimension, its `.param`, its field option and read option | `.dimensions` | `shop`, `shop_<rest>` |
 | a sign-in provider | `.sign_in_providers` | `shop`, `shop_<rest>`; its `.path` in `/auth/<path>` is the service's (`github`), one per site |
 | a provider | `.register_providers` | `shop`, `shop_<rest>` |
-| a record's address | `.url` | `shop`, `shop/<rest>` |
 | a query parameter, a cookie | `.request` | `shop`, `shop_<rest>` |
 | a redirect | `.request.redirects[].prefix` | `/shop/<rest>` |
 | a path gate | `.request.gates[].prefix` | `/shop/<rest>` |

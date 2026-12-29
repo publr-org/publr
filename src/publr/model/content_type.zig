@@ -59,9 +59,6 @@ pub const Def = struct {
     /// library takes. Meaningless on other kinds.
     families: []const []const u8 = &.{},
     icon: []const u8 = "",
-    /// Where its records live on the site, `posts` for `/posts/<slug>`; empty for a type
-    /// without pages of its own. Public and Private types alike may have one.
-    url: []const u8 = "",
     /// Public: anyone reaching an app the type reaches reads its live records: its default
     /// access includes anyone. Private: only those `access` names, and staff.
     public: bool = false,

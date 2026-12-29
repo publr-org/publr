@@ -24,7 +24,27 @@ pub const Taken = @import("cli/meant.zig").Taken;
 pub const agent_help = @import("cli/agent_help.zig");
 pub const find = @import("cli/find.zig");
 const language = @import("../operations/user/language.zig");
+const query_pages = @import("../operations/record/query/pages.zig");
+const HostApi = @import("../sdk/plugin/context.zig").HostApi;
 const help = sdk.help;
+
+/// Where the next page starts, kept in the command's memory while each page's own is given
+/// back: one place, reused page after page.
+const Held = struct {
+    outer: std.mem.Allocator,
+    text: std.ArrayList(u8) = .empty,
+
+    fn put(held: *Held, next: []const u8) error{OutOfMemory}![]const u8 {
+        std.debug.assert(next.len <= 1 << 20);
+
+        held.text.clearRetainingCapacity();
+        try held.text.appendSlice(held.outer, next);
+
+        std.debug.assert(held.text.items.len == next.len);
+
+        return held.text.items;
+    }
+};
 
 pub const Options = struct {
     now_ms: i64 = 0,
@@ -43,6 +63,9 @@ pub const Options = struct {
     plugin_memory: ?*sdk.plugin_memory.Memory = null,
     /// Every compiled-in plugin's `State`, where a server made them.
     plugin_states: ?*anyopaque = null,
+    /// The definitions read for the command (`sdk/definition_cache.zig`), begun on its
+    /// arena: a type is decoded again only when a definition changed, not on every write.
+    definitions: ?*sdk.DefinitionCache = null,
     /// The media library's files, where a server made them.
     files: ?@import("../lib/files.zig").Files = null,
     /// The project's apps, where a server holds them.
@@ -598,6 +621,19 @@ pub fn CLI(comptime SDK: type) type {
                 std.debug.print("publr: {s}\n", .{text});
             }
 
+            // A query whose answer is a list of records: read a page at a time, however
+            // many it matches, and written out as one answer.
+            if (comptime std.mem.eql(u8, Operation.name, query_pages.Query.name)) {
+                const paged = query_pages.print(ctx, in, out) catch |err| switch (err) {
+                    error.WriteFailed => return error.WriteFailed,
+                    else => |failed| return refused(invocation, ctx, Operation.name, failed),
+                };
+
+                if (paged) {
+                    return 0;
+                }
+            }
+
             const result = SDK.dispatch(ctx, Operation, in) catch |err| {
                 return refused(invocation, ctx, Operation.name, err);
             };
@@ -611,10 +647,20 @@ pub fn CLI(comptime SDK: type) type {
                     return 0;
                 }
 
-                var next = result.next;
+                var held: Held = .{
+                    .outer = ctx.arena,
+                };
+                var next = try held.put(result.next);
                 var pages: u32 = 1;
 
                 while (next.len > 0 and pages < pages_max) : (pages += 1) {
+                    // Each page in memory of its own, given back once it is written out.
+                    var api: HostApi = .{
+                        .inner = ctx,
+                    };
+                    var step = api.scope();
+                    defer step.end();
+
                     var again = in;
 
                     again.after = next;
@@ -624,7 +670,7 @@ pub fn CLI(comptime SDK: type) type {
                     };
 
                     try print_out(Operation.Out, page, out);
-                    next = page.next;
+                    next = try held.put(page.next);
                 }
             }
 
@@ -719,7 +765,13 @@ pub fn CLI(comptime SDK: type) type {
             try runtime_cli.print_json(ctx.arena, result, out);
 
             // A list answered a page at a time: every page, unless the caller named one.
-            var next = runtime_cli.next_of(ctx.arena, result);
+            var held: Held = .{
+                .outer = ctx.arena,
+            };
+            var next: ?[]const u8 = if (runtime_cli.next_of(ctx.arena, result)) |first|
+                try held.put(first)
+            else
+                null;
             var pages: u32 = 1;
 
             while (next) |after| : (pages += 1) {
@@ -727,13 +779,23 @@ pub fn CLI(comptime SDK: type) type {
                     break;
                 }
 
+                // Each page in memory of its own, given back once it is written out.
+                var api: HostApi = .{
+                    .inner = ctx,
+                };
+                var step = api.scope();
+                defer step.end();
+
                 const again = try runtime_cli.input_after(ctx.arena, input, after) orelse break;
                 const page = SDK.call_json(ctx, found.name, again) catch |err| {
                     return refused(invocation, ctx, found.name, err);
                 };
 
                 try runtime_cli.print_json(ctx.arena, page, out);
-                next = runtime_cli.next_of(ctx.arena, page);
+
+                const more = runtime_cli.next_of(ctx.arena, page);
+
+                next = if (more) |text| try held.put(text) else null;
             }
 
             return 0;
@@ -907,6 +969,7 @@ pub fn context_of(
     ctx.calls_set_aside = options.call_scratch;
     ctx.plugins_set_aside = options.plugin_memory;
     ctx.plugin_states = options.plugin_states;
+    ctx.definitions = options.definitions;
     ctx.files = options.files;
     ctx.apps = options.apps;
     ctx.agents = options.agents;
@@ -1010,7 +1073,8 @@ fn describe(err: sdk.Error, ctx: *const sdk.Ctx) []const u8 {
         error.Unavailable => "a service it needs is unavailable; nothing changed, try again",
         error.BadCredentials => "wrong email or password",
         error.InvalidationFailed => "dependency invalidation failed; write rolled back",
-        error.OutOfMemory => "out of memory",
+        error.OutOfMemory => "out of memory: Publr could not finish this call, and it is not " ++
+            "yours to fix; report it with `publr report` (`publr report --help` says how)",
         error.Busy => "database is busy, try again",
         error.Constraint => "database constraint violated",
         error.ReadOnly => "database is read-only",

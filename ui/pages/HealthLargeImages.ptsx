@@ -1,0 +1,81 @@
+import { IndexPage } from "../layouts/IndexPage.ptsx";
+import { Publr } from "publr-jsx";
+import { PageTabs } from "../components/PageTabs.ptsx";
+import { Button } from "@publr/ui/Button.ptsx";
+import { Empty } from "@publr/ui/Empty.ptsx";
+import { EmptyDescription } from "@publr/ui/EmptyDescription.ptsx";
+import { EmptyTitle } from "@publr/ui/EmptyTitle.ptsx";
+import { Link } from "@publr/ui/Link.ptsx";
+import { Table } from "@publr/ui/Table.ptsx";
+import { TableBody } from "@publr/ui/TableBody.ptsx";
+import { TableCell } from "@publr/ui/TableCell.ptsx";
+import { TableHead } from "@publr/ui/TableHead.ptsx";
+import { TableHeader } from "@publr/ui/TableHeader.ptsx";
+import { TableRow } from "@publr/ui/TableRow.ptsx";
+import { Text } from "@publr/ui/Text.ptsx";
+
+export type HealthLargeImagesProps = {
+  /** The tabs of the page this is one of, this one lit. */
+  tabs: Array<{ label: string; href: string; active: boolean }>;
+  /** The images of 10 MiB or more, largest first. */
+  images: Array<{
+    /** The file's name. */
+    filename: string;
+    /** Its page in the media library. */
+    href: string;
+    /** `35.2 MB`, as the media library shows sizes. */
+    size: string;
+    /** `6000 × 4000`; empty when not known. */
+    dimensions: string;
+  }>;
+  /** The next page of images; empty after the last. */
+  next_href: string;
+};
+
+/** Health › Large images: the images in the media library of 10 MiB or more, largest
+ * first, each opening its page in the library. */
+export function HealthLargeImages({ tabs, images, next_href }: HealthLargeImagesProps) {
+  return (
+    <IndexPage
+      title={Publr.t("Health")}
+      description={Publr.t("Images of 10 MB or more, largest first. They are slow to send and to make smaller sizes of. Put a smaller file in their place, or move them to the trash.")}
+      tabs={<PageTabs label={Publr.t("Health")} tabs={tabs} />}
+      footer={
+        next_href !== "" && (
+          <Button href={next_href} hierarchy="secondary" size="sm">
+            {Publr.t("Next")}
+          </Button>
+        )
+      }
+      empty={
+        images.length === 0 && (
+          <Empty>
+            <EmptyTitle>{Publr.t("No large images")}</EmptyTitle>
+            <EmptyDescription>
+              {Publr.t("Every image in the media library is under 10 MB.")}
+            </EmptyDescription>
+          </Empty>
+        )
+      }
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{Publr.t("Image")}</TableHead>
+            <TableHead>{Publr.t("Size")}</TableHead>
+            <TableHead>{Publr.t("Width × height")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {images.map((image) => (
+            <TableRow>
+              <TableCell><Link href={image.href}>{image.filename}</Link></TableCell>
+              <TableCell><Text as="span" variant="body-sm">{image.size}</Text></TableCell>
+              <TableCell><Text as="span" variant="body-sm" tone="muted">{image.dimensions}</Text></TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </IndexPage>
+  );
+}

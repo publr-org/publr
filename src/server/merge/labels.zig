@@ -239,7 +239,7 @@ fn value_part(
     return .{
         .label = slotted,
         .mode = mode,
-        .refers = is_one_of(kind, &.{ "reference", "image", "terms" }),
+        .refers = is_one_of(kind, &.{ "reference", "image", "terms", "media" }),
         .kind = kind,
         .many = many,
         .targets = if (field) |found| found.options.to else &.{},
@@ -334,19 +334,30 @@ pub const Card = struct {
     title: []const u8,
     type_name: []const u8,
     status: []const u8,
+    /// Where it is edited in the admin.
+    href: []const u8,
 };
 
+/// What a reference points at, named: a record, or a term (a category, a media folder).
 pub fn card(arena: std.mem.Allocator, ctx: *Ctx, id: []const u8) !?Card {
     std.debug.assert(id.len > 0);
 
-    const found = try documents.document(ctx, arena, .record, id) orelse return null;
-    const def = try documents.definition(ctx, .record, found.type_id) orelse return null;
+    for ([_]@import("units.zig").Kind{ .record, .term }) |kind| {
+        const found = try documents.document(ctx, arena, kind, id) orelse continue;
+        const def = try documents.definition(ctx, kind, found.type_id) orelse continue;
 
-    return .{
-        .title = documents.title_of(found, def.title_field) orelse id,
-        .type_name = def.name,
-        .status = found.status,
-    };
+        return .{
+            .title = documents.title_of(found, def.title_field) orelse id,
+            .type_name = def.name,
+            .status = found.status,
+            .href = try std.fmt.allocPrint(arena, "/admin/{s}/{s}", .{
+                if (kind == .record) "content" else "terms",
+                id,
+            }),
+        };
+    }
+
+    return null;
 }
 
 /// The fields of the document's type, in the order the type lists them.

@@ -58,6 +58,7 @@ pub fn build(builder: *std.Build) void {
     const shipped = sandboxed_plugins.add_step(builder, exe, from.plugins_dir, from.native);
 
     @import("build/scale.zig").add_step(builder, target, optimize, from, shipped);
+    @import("build/shop_size.zig").add_step(builder, target);
     vendors.add_import_step(builder);
     vendors.add_cache_check_step(builder);
 }

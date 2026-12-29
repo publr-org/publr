@@ -374,6 +374,18 @@ const requests = [_]Request{
         }.run,
     },
     .{
+        .name = "health: the large images",
+        .run = struct {
+            fn run(_: *Site, ctx: *sdk.Ctx) anyerror!void {
+                std.debug.assert(ctx.now_ms >= 0);
+
+                const found = try SDK.dispatch(ctx, health.large_images.LargeImages, .{});
+
+                try std.testing.expectEqual(store.filled_site.large_files, found.images.len);
+            }
+        }.run,
+    },
+    .{
         .name = "the trash",
         .run = struct {
             fn run(_: *Site, ctx: *sdk.Ctx) anyerror!void {

@@ -1,7 +1,7 @@
 //! A name a plugin registers where the whole site shares names (a role, a type of user, a
-//! secret, a dimension, a provider, an address, a mod) carries the plugin's name: the name
+//! secret, a dimension, a provider, a redirect, a mod) carries the plugin's name: the name
 //! itself, or the plugin's name, a separator and more (`shop`, `shop_customer`, `shop.price`,
-//! `shop/products`). A secret takes the plugin's name in capitals (`BILLING_STRIPE_KEY`). Of
+//! `/shop/products`). A secret takes the plugin's name in capitals (`BILLING_STRIPE_KEY`). Of
 //! every plugin whose name a name is under, the longest owns it: `shop_extra_tag` is plugin
 //! `shop_extra`'s, so plugin `shop` may not use it once `shop_extra` is there.
 const std = @import("std");
@@ -17,7 +17,6 @@ pub const Kind = enum {
     read_option,
     sign_in_provider,
     provider,
-    url,
     query,
     cookie,
     redirect,
@@ -30,7 +29,7 @@ pub const Kind = enum {
 
         return switch (kind) {
             .mod, .event => '.',
-            .url, .redirect => '/',
+            .redirect => '/',
             else => '_',
         };
     }
@@ -49,7 +48,6 @@ pub const Kind = enum {
             .read_option => "dimension's read option",
             .sign_in_provider => "sign-in provider",
             .provider => "provider",
-            .url => "`.url`",
             .query => "query parameter",
             .cookie => "cookie",
             .redirect => "redirect `.prefix`",
@@ -226,9 +224,6 @@ test "a name is the plugin's, or its name, a separator and more" {
     try std.testing.expect(under("shop", .mod, "shop.price"));
     try std.testing.expect(!under("shop", .mod, "shop"));
     try std.testing.expect(!under("shop", .mod, "shop_price"));
-    try std.testing.expect(under("blog", .url, "blog"));
-    try std.testing.expect(under("blog", .url, "blog/posts"));
-    try std.testing.expect(!under("blog", .url, "posts"));
     try std.testing.expect(under("till", .redirect, "/till/"));
     try std.testing.expect(!under("till", .redirect, "/tills/"));
     try std.testing.expect(!under("till", .redirect, "/ref/"));

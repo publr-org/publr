@@ -60,6 +60,43 @@ pub fn add(
     std.mem.sort(Entry, entries.items, {}, page_first);
 }
 
+/// The pages of the records drawn, one each: what the review shows first. Nothing else is
+/// read (no page a change rebuilds), so a page of them costs the same at any size.
+pub fn add_records(
+    review: Review,
+    entries: *std.ArrayList(Entry),
+    changes: []const Change,
+    records: []const approve.Record,
+) !void {
+    std.debug.assert(review.branch.len > 0);
+
+    for (records) |record| for (changes) |change| {
+        if (!std.mem.eql(u8, change.unit, record.unit)) {
+            continue;
+        }
+
+        try add_record_page(review, entries, change, record);
+        break;
+    };
+}
+
+/// The site's home page, drawn by an app the branch changed: `added` when the copy merged
+/// into has no such app yet. Shown first, its group the site's own pages'.
+pub fn add_home(
+    review: Review,
+    entries: *std.ArrayList(Entry),
+    change: []const u8,
+    group: []const u8,
+) !void {
+    std.debug.assert(change.len > 0);
+
+    try add_page(review, entries, "/", change, "app");
+
+    const added = &entries.items[entries.items.len - 1];
+
+    added.group = group;
+}
+
 /// What a change raises in the dependency index, as the core raises it on a write.
 fn keys_of(arena: std.mem.Allocator, keys: *std.ArrayList([]const u8), change: Change) Error!void {
     std.debug.assert(change.unit.len > 0);
@@ -155,6 +192,17 @@ fn add_record_page(
     }
 
     try add_page(review, entries, path, if (gone) "removed" else change.change, change.label);
+
+    // Named by its title, under its type, as the list groups them.
+    const added = &entries.items[entries.items.len - 1];
+    const described = try approve.described_of(review.session.arena(), change);
+
+    if (!std.mem.eql(u8, path, "/")) {
+        added.label = described.label;
+    }
+
+    // The type's handle for now: named by the page (`approve.group_names`).
+    added.group = handle;
 }
 
 /// Every page either copy's index says reads what changed: there in the base, changed; only
@@ -305,6 +353,7 @@ fn add_page(
         .resolve_href = "",
         .group_start = false,
         .source = source,
+        .thumb = "",
     });
 }
 

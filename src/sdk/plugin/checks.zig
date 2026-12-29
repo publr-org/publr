@@ -32,8 +32,8 @@ const reference_message = "`{s}` keeps a reference as text: make it a `Ref`, or 
 const json_message = "`{s}` keeps JSON in text: make it a struct field, or say `Why:`";
 const fact_message = "`{s}`: an untrusted write takes facts the server owns; send a " ++
     "reference and look it up, or say `Why:`";
-const bookkeeping_message = "`{s}` is content nothing lists (no menu entry, no " ++
-    "public URL): bookkeeping is an internal record (`.internal = true`), or say `Why:`";
+const bookkeeping_message = "`{s}` is content nothing lists (no menu entry, not " ++
+    "public): bookkeeping is an internal record (`.internal = true`), or say `Why:`";
 const import_message = "`{s}` reaches outside the plugin's folder: name the gap instead of " ++
     "sharing code";
 const unnamed_group_message = "this `.register_fields` group has no `.name`: its values are " ++
@@ -166,9 +166,9 @@ fn struct_named(tree: *const Ast, name: []const u8) ?Ast.Node.Index {
     return null;
 }
 
-/// Each content type left out of the menu without a public URL that is not a settings
-/// record: what only operations write is bookkeeping, an internal record. A `Why:` on its
-/// declaration passes it.
+/// Each content type left out of the menu that is neither public nor a settings record: what
+/// only operations write is bookkeeping, an internal record. A `Why:` on its declaration
+/// passes it.
 fn check_bookkeeping(
     arena: std.mem.Allocator,
     tree: *const Ast,
@@ -193,7 +193,7 @@ fn check_bookkeeping(
         const unlisted = std.mem.indexOf(u8, options, ".menu = .none") != null;
         const kept_apart = std.mem.indexOf(u8, options, ".internal = true") != null or
             std.mem.indexOf(u8, options, ".kind = .settings") != null or
-            std.mem.indexOf(u8, options, ".url =") != null;
+            std.mem.indexOf(u8, options, ".public = true") != null;
 
         if (!unlisted or kept_apart or has_reason(tree, node)) {
             continue;
@@ -1026,7 +1026,7 @@ test "a file that does not parse says so, and its Fails: lines are not called un
     try std.testing.expectEqual(0, (try failures.problems(arena)).len);
 }
 
-test "content nothing lists is a warning; internal, settings, a URL or a Why: pass" {
+test "content nothing lists is a warning; internal, settings, public or a Why: pass" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1045,6 +1045,12 @@ test "content nothing lists is a warning; internal, settings, a URL or a Why: pa
         \\pub const Settings = publr.record.define(Options, .{
         \\    .name = "checkout.settings",
         \\    .kind = .settings,
+        \\    .menu = .none,
+        \\});
+        \\
+        \\pub const Points = publr.record.define(Point, .{
+        \\    .name = "checkout.point",
+        \\    .public = true,
         \\    .menu = .none,
         \\});
         \\

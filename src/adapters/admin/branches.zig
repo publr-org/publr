@@ -37,7 +37,14 @@ fn switch_to(request: *Request, response: *Response, ctx: *Context) Error!void {
     const answer = registry.SDK.dispatch(&session.ctx, branch.Switch, .{
         .name = name,
         .path = admin.query_param(&session, "path") orelse "/admin",
-    }) catch |err| return admin.fail(&session, err, back);
+    }) catch |err| {
+        // A copy at rest is starting: this request again in a moment, by itself.
+        if (try admin.waits_for_copy(&session, ctx, err)) {
+            return;
+        }
+
+        return admin.fail(&session, err, back);
+    };
 
     std.debug.assert(answer.url.len > 0);
 
@@ -56,7 +63,13 @@ fn vouch(request: *Request, response: *Response, ctx: *Context) Error!void {
     const answer = registry.SDK.dispatch(&session.ctx, branch.Switch, .{
         .name = name,
         .path = if (branch.local_path(wanted)) wanted else "/admin",
-    }) catch |err| return admin.fail(&session, err, "/admin");
+    }) catch |err| {
+        if (try admin.waits_for_copy(&session, ctx, err)) {
+            return;
+        }
+
+        return admin.fail(&session, err, "/admin");
+    };
 
     std.debug.assert(answer.url.len > 0);
 

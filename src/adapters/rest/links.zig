@@ -94,27 +94,31 @@ fn made_file(
     }) catch {
         return response.text(.not_found, "This link does not work any more.");
     };
-    const disposition = try std.fmt.allocPrint(ctx.arena, "attachment; filename=\"{s}\"", .{
-        made.filename,
-    });
-
-    try response.set_header("Content-Disposition", disposition);
-    try response.set_header("Cache-Control", "private, no-store");
-
     const row = try store.media.get(running.db, ctx.arena, id) orelse {
         return response.text(.not_found, "This link does not work any more.");
     };
 
+    try response.set_header("Cache-Control", "private, no-store");
+
     if (row.vault.len == 0) {
-        return media_adapter.original(response, ctx, files, made.key, made.mime_type);
+        try media_adapter.original(response, ctx, files, made.key, made.mime_type);
+    } else {
+        _ = try media_adapter.opened(response, ctx, running, files, .{
+            .key = made.key,
+            .mime_type = made.mime_type,
+            .vault = row.vault,
+            .on_device = try media.serve.sealed_on_device(running, row),
+        });
     }
 
-    return media_adapter.opened(response, ctx, running, files, .{
-        .key = made.key,
-        .mime_type = made.mime_type,
-        .vault = row.vault,
-        .on_device = try media.serve.sealed_on_device(running, row),
-    });
+    // Only a file that goes out is a download: what is wrong is read in the page.
+    if (response.status == .ok) {
+        const disposition = try std.fmt.allocPrint(ctx.arena, "attachment; filename=\"{s}\"", .{
+            made.filename,
+        });
+
+        try response.set_header("Content-Disposition", disposition);
+    }
 }
 
 const media = @import("../../operations/media.zig");

@@ -18,6 +18,8 @@ const identity_module = @import("../rest/identity.zig");
 const shell = @import("../apps/shell.zig");
 const hosts = @import("../../server/hosts.zig");
 const page_module = @import("preview/page.zig");
+const record_page = @import("record_page.zig");
+const apps_public = @import("../apps/public.zig");
 const Project = @import("../../server/project.zig").Project;
 
 const Session = admin.Session;
@@ -35,10 +37,6 @@ pub const routes_count: u32 = 3;
 
 /// The tab's script: posts the form the editor left into the frame.
 const holder = @embedFile("preview/holder.js");
-
-pub const page_for = page_module.page_for;
-/// A record's own page inside the project: its address, by its type's page and its slug.
-pub const record_path = page_module.own_path;
 
 pub fn register(router: anytype) void {
     std.debug.assert(router.routes_len < router.routes.len - routes_count);
@@ -176,7 +174,11 @@ fn own_path(session: *Session, id: []const u8) admin.Error!?[]const u8 {
     if (std.mem.eql(u8, id, "new")) {
         const handle = admin.query_param(session, "type") orelse return null;
 
-        return page_module.own_path(session.project, arena, null, handle, null);
+        const page = try record_page.previewed(session, .{
+            .handle = handle,
+        }, "") orelse return null;
+
+        return try record_page.path_of(session.project, arena, page, null);
     }
 
     const got = registry.SDK.dispatch(&session.ctx, record_operations.Get, .{
@@ -189,7 +191,13 @@ fn own_path(session: *Session, id: []const u8) admin.Error!?[]const u8 {
     };
     const record = got.record;
 
-    return page_module.own_path(session.project, arena, record.app, record.type, record.slug);
+    const page = try record_page.previewed(session, .{
+        .handle = record.type,
+        .app = record.app,
+        .id = record.id,
+    }, "") orelse return null;
+
+    return try record_page.path_of(session.project, arena, page, record.slug);
 }
 
 /// A page of the site in preview mode, for whoever holds the pass: the session never reaches
@@ -214,6 +222,14 @@ pub fn site(request: *admin.Request, response: *Response, ctx: *admin.Context) a
         return response.text(.not_found, "Not Found");
     };
     const rest = request.path()[at + site_segment.len ..];
+
+    // The app's own files (its logo, scripts, styles) as the site serves them: the page drawn
+    // here asks for them under this preview's base, and a `[slug]` route would take them for
+    // a page. The preview is sandboxed, with no session to follow a redirect into the admin.
+    if (try public_file(project, request, response, ctx, rest)) {
+        return;
+    }
+
     const posting = request.method() == .post;
     var form: ?admin.Form = if (posting) admin.Form.parse(arena, request.body) else null;
     const drawn = page_module.draw(.{
@@ -236,6 +252,38 @@ pub fn site(request: *admin.Request, response: *Response, ctx: *admin.Context) a
         .page => |html| sealed(request, response, html),
         .file => |address| response.redirect(.found, address),
         .missing => response.text(.not_found, "There is no such page in the preview."),
+    };
+}
+
+/// A file of the app `rest` falls in, from its `public/` folder; false when there is none,
+/// or `rest` names no file (no extension), for the page to be drawn.
+fn public_file(
+    project: *const Project,
+    request: *admin.Request,
+    response: *Response,
+    ctx: *admin.Context,
+    rest: []const u8,
+) admin.Error!bool {
+    const method = request.method();
+
+    if (rest.len < 2 or rest[0] != '/' or (method != .get and method != .head)) {
+        return false;
+    }
+
+    const path = rest[0 .. std.mem.indexOfScalar(u8, rest, '?') orelse rest.len];
+    const last = path[(std.mem.lastIndexOfScalar(u8, path, '/') orelse 0) + 1 ..];
+
+    if (std.mem.indexOfScalar(u8, last, '.') == null) {
+        return false;
+    }
+
+    const target = project.resolve(request.header("host") orelse "", path) orelse return false;
+
+    // Dropped error: a file the app cannot serve is drawn as a page, as before.
+    return apps_public.serve(target.app, target.path, request, response, ctx) catch |err| {
+        std.log.debug("preview file {s}: {t}", .{ path, err });
+
+        return false;
     };
 }
 

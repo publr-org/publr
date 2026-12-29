@@ -3,6 +3,7 @@ const limits_module = @import("sdk/limits.zig");
 const model_operation_override = @import("model/operation_override.zig");
 const error_events = @import("sdk/error_events.zig");
 const store_settings = @import("store/settings.zig");
+const store_put_waiting = @import("store/put_waiting.zig");
 /// Rate limits: the general one and an operation's own `.limit`.
 pub const limits = limits_module;
 const plugin_operations = @import("publr/plugin/operation_define.zig");
@@ -145,6 +146,9 @@ pub const Registry = struct {
     /// its removal list for its person, answered as a failure that says where. Without it,
     /// the removal is refused.
     removal: ?*const fn (ctx: *Ctx, operation: []const u8, input: []const u8) Error = null,
+    /// Whether a device's removal is of its own work and runs outright, not listed: what it
+    /// made in a branch and nobody else touched. Without it, every removal is listed.
+    own_removal: ?*const fn (ctx: *Ctx, operation: []const u8, input: []const u8) Error!bool = null,
     /// Core's own queued work (`publr`'s jobs): runs the job by name, answering why it
     /// failed, empty when it ran.
     core_job: ?*const fn (ctx: *Ctx, name: []const u8, input: []const u8) []const u8 = null,
@@ -164,6 +168,7 @@ pub fn SDK(comptime registry: Registry) type {
         pub const schemas = registry.schemas;
         pub const migrations = registry.migrations;
         pub const removal = registry.removal;
+        pub const own_removal = registry.own_removal;
 
         /// The API day of the compiled-in plugin `owner`; null for any other.
         pub fn api_of(owner: []const u8) ?[]const u8 {
@@ -1005,8 +1010,12 @@ pub fn SDK(comptime registry: Registry) type {
                     const input = std.json.Stringify.valueAlloc(ctx.arena, in, .{}) catch {
                         return error.OutOfMemory;
                     };
+                    const own = if (registry.own_removal) |check|
+                        try check(ctx, Operation.name, input)
+                    else
+                        false;
 
-                    return put_on_list(ctx, Operation.name, input);
+                    if (!own) return put_on_list(ctx, Operation.name, input);
                 }
             }
 
@@ -1594,6 +1603,7 @@ pub fn SDK(comptime registry: Registry) type {
             }
 
             try check_drafts(ctx);
+            try check_puts_landed(ctx);
 
             if (registry.log != null and at_top(ctx)) {
                 try log_activity(ctx, body.name(), body.input_text(ctx), body.secret());
@@ -2855,6 +2865,25 @@ pub fn SDK(comptime registry: Registry) type {
                 transaction.rollback();
                 std.log.warn("events: {s} not emitted: {t}", .{ name, err });
             };
+        }
+
+        /// A write about to commit as a whole with units `project.put` put with `more` and never
+        /// landed by its last call: refused, so the whole write rolls back and nothing it put
+        /// is kept without its checks, revisions and events.
+        pub fn check_puts_landed(ctx: *Ctx) Error!void {
+            std.debug.assert(ctx.db.transaction_depth >= 1);
+
+            if (!ctx.puts_waiting or ctx.db.transaction_depth > 1) {
+                return;
+            }
+
+            ctx.puts_waiting = false;
+
+            if (try store_put_waiting.any(ctx.db)) {
+                std.log.warn("project.put: units put with `more` never landed", .{});
+
+                return error.Invalid;
+            }
         }
 
         /// A write about to commit for a device that may not publish: refused when it

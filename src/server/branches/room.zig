@@ -7,6 +7,7 @@ const std = @import("std");
 const host_module = @import("host.zig");
 const place = @import("place.zig");
 const process = @import("process.zig");
+const starting = @import("starting.zig");
 
 const Host = host_module.Host;
 
@@ -20,10 +21,10 @@ const stopped_max: u32 = 64;
 pub fn make(
     host: *Host,
     arena: std.mem.Allocator,
-    starting: []const u8,
+    starting_name: []const u8,
     live: []const u8,
 ) !void {
-    std.debug.assert(starting.len > 0);
+    std.debug.assert(starting_name.len > 0);
     std.debug.assert(host.current_len > 0);
 
     if (!process.copies_routed()) {
@@ -39,9 +40,9 @@ pub fn make(
             return;
         }
 
-        const oldest = try oldest_running(host, arena, starting, live) orelse return;
+        const oldest = try oldest_running(host, arena, starting_name, live) orelse return;
 
-        std.log.info("branches: stopping {s} to make room for {s}", .{ oldest, starting });
+        std.log.info("branches: stopping {s} to make room for {s}", .{ oldest, starting_name });
 
         const found = (try host.locate(arena, oldest)).?;
 
@@ -49,15 +50,57 @@ pub fn make(
     }
 }
 
+/// As `make`, for a server that answers requests, never waiting: the copy running longest
+/// asked to stop (its answer never waited for) and `error.MakingRoom` answered, the table
+/// keeping it as stopping, until the new one fits, the ones asked gone, or none is left to
+/// stop. One asked that has not stopped within `process.stop_wait_ms` is no longer counted.
+pub fn make_without_waiting(
+    host: *Host,
+    arena: std.mem.Allocator,
+    starting_name: []const u8,
+    live: []const u8,
+) !void {
+    std.debug.assert(starting_name.len > 0);
+    std.debug.assert(host.current_len > 0);
+
+    if (!process.copies_routed()) {
+        return;
+    }
+
+    const available = available_mib(host.io) orelse return;
+
+    if (available >= copy_room_mib) {
+        return;
+    }
+
+    const now_ms = @max(std.Io.Timestamp.now(host.io, .awake).toMilliseconds(), 1);
+
+    // Copies already asked to stop free memory as they go: waited for, without waiting.
+    if (starting.stopping_since(&host.starting, starting_name)) |since_ms| {
+        if (now_ms - since_ms < process.stop_wait_ms) {
+            return error.MakingRoom;
+        }
+    }
+
+    const oldest = try oldest_running(host, arena, starting_name, live) orelse return;
+    const found = (try host.locate(arena, oldest)).?;
+
+    std.log.info("branches: stopping {s} to make room for {s}", .{ oldest, starting_name });
+    _ = try process.ask_stop(host.io, arena, found.db_path);
+    starting.mark(&host.starting, oldest, now_ms, true);
+
+    return error.MakingRoom;
+}
+
 /// The copy whose server started longest ago, by its session file; never the one answering,
 /// the live copy, or the one starting. Null when none runs.
 fn oldest_running(
     host: *Host,
     arena: std.mem.Allocator,
-    starting: []const u8,
+    starting_name: []const u8,
     live: []const u8,
 ) !?[]const u8 {
-    std.debug.assert(starting.len > 0);
+    std.debug.assert(starting_name.len > 0);
     std.debug.assert(live.len > 0);
 
     var oldest: ?[]const u8 = null;
@@ -72,7 +115,7 @@ fn oldest_running(
 
     for (names.items) |name| {
         const skipped = std.mem.eql(u8, name, host.current_name()) or
-            std.mem.eql(u8, name, live) or std.mem.eql(u8, name, starting);
+            std.mem.eql(u8, name, live) or std.mem.eql(u8, name, starting_name);
 
         if (skipped) {
             continue;

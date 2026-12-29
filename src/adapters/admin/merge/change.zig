@@ -56,10 +56,13 @@ pub fn show(request: *Request, response: *Response, ctx: *Context) Error!void {
         return approve_detail.on_branch(session, branch);
     }
 
-    const found = try merge_admin.reviewed(session, response, branch) orelse return;
+    const unit = session.query_param("unit") orelse "";
+    const found = try merge_admin.reviewed(session, response, ctx, branch, .{
+        .limit = 1,
+        .only = if (unit.len == 0) "-" else unit,
+    }) orelse return;
     const arena = session.arena();
     const review_href = try std.fmt.allocPrint(arena, merge_admin.prefix ++ "/{s}", .{branch});
-    const unit = session.query_param("unit") orelse "";
     const change = change_of(found.changes, unit) orelse {
         return response.redirect(.see_other, review_href);
     };

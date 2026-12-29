@@ -35,19 +35,26 @@ pub fn show_activity(
     const known = try devices_of(&session);
 
     for (listed.entries, entries) |item, *entry| {
+        const shown = try shown_of(&session, item, "activity");
+
         entry.* = .{
             .date = (try when_of(session.arena, session.local_ms(item.at))).date,
             .time = (try when_of(session.arena, session.local_ms(item.at))).time,
             .who = try who_of(session.arena, item.actor, known),
             .operation = item.operation,
-            .what = try changed_text(session.arena, item.units, item.calls),
-            .input = if (item.input) |input| try input.to_text(session.arena) else "",
+            .what = try cut(
+                session.arena,
+                try changed_text(session.arena, item.units, item.calls),
+                row_changed_max,
+                "",
+            ),
+            .input = shown.input,
             .lines = try lines_of(session.arena, item.lines),
-            .json = try json_of(session.arena, item),
+            .json = shown.json,
         };
     }
 
-    const oldest = if (listed.entries.len == page_size) listed.entries[page_size - 1].id else 0;
+    const oldest = listed.next_before;
 
     try render(&session, "activity", entries, try older(session.arena, activity_path, oldest));
 }
@@ -68,6 +75,7 @@ pub fn show_errors(
     const entries = try session.arena.alloc(Entry, listed.entries.len);
 
     for (listed.entries, entries) |item, *entry| {
+        const shown = try shown_of(&session, item, "errors");
         const from = if (item.failed_in.len > 0)
             try std.fmt.allocPrint(session.arena, " (in {s})", .{item.failed_in})
         else
@@ -87,13 +95,13 @@ pub fn show_errors(
                 from,
                 said,
             }),
-            .input = if (item.input) |input| try input.to_text(session.arena) else "",
+            .input = shown.input,
             .lines = try lines_of(session.arena, item.lines),
-            .json = try json_of(session.arena, item),
+            .json = shown.json,
         };
     }
 
-    const oldest = if (listed.entries.len == page_size) listed.entries[page_size - 1].id else 0;
+    const oldest = listed.next_before;
 
     try render(&session, "errors", entries, try older(session.arena, errors_path, oldest));
 }
@@ -192,6 +200,73 @@ fn changed_text(
     return std.fmt.allocPrint(arena, "{s}{s}set off {s}", .{ changed, gap, set_off });
 }
 
+/// How much of an entry a page shows: the start of its input and of what it changed in its
+/// row, the entry in its dialog up to `dialog_bytes_max`. A page is fifty entries, a page
+/// is sent from 2 MiB, and a bulk call keeps up to 64 KiB of input and 200 names a list.
+const row_input_max: u32 = 300;
+const row_changed_max: u32 = 1024;
+const dialog_bytes_max: u32 = 8 * 1024;
+/// An input up to this size is shown laid out in the dialog; a longer one as it is kept.
+const laid_out_max: u32 = 8 * 1024;
+
+const Shown = struct {
+    input: []const u8,
+    json: []const u8,
+};
+
+/// An entry's input and JSON as its row and dialog show them, made in the request's scratch
+/// so that only what is shown stays.
+fn shown_of(session: *admin.Session, item: anytype, log: []const u8) admin.Error!Shown {
+    std.debug.assert(item.id > 0);
+    std.debug.assert(log.len > 0);
+
+    const command = try std.fmt.allocPrint(session.arena, "publr {s} list --before {d} " ++
+        "--limit 1", .{ log, item.id + 1 });
+    const note = try session.translated("Cut short: `{command}` gives the whole entry.", .{
+        .values = &.{.{
+            .name = "command",
+            .value = command,
+        }},
+    });
+    const scratch = try session.ctx.scratch();
+    const begun = scratch.mark();
+    defer scratch.rewind(begun);
+
+    const memory = scratch.allocator();
+    const input = if (item.input) |value| try value.to_text(memory) else "";
+
+    return .{
+        .input = try cut(session.arena, input, row_input_max, ""),
+        .json = try cut(session.arena, try json_of(memory, item), dialog_bytes_max, note),
+    };
+}
+
+/// `text` copied into `arena`, past `bytes_max` cut where a character starts, `…` and the
+/// note after it.
+fn cut(
+    arena: std.mem.Allocator,
+    text: []const u8,
+    bytes_max: u32,
+    note: []const u8,
+) admin.Error![]const u8 {
+    std.debug.assert(bytes_max > 0);
+    std.debug.assert(note.len < bytes_max);
+
+    if (text.len <= bytes_max) {
+        return arena.dupe(u8, text);
+    }
+
+    var end: usize = bytes_max;
+
+    while (end > 0 and (text[end] & 0xC0) == 0x80) {
+        end -= 1;
+    }
+
+    const gap = if (note.len > 0) "\n" else "";
+
+    return std.mem.concat(arena, u8, &.{ text[0..end], "…", gap, note });
+}
+
 /// The whole entry as indented JSON, its input shown as the object it is.
 fn json_of(arena: std.mem.Allocator, item: anytype) admin.Error![]const u8 {
     std.debug.assert(item.operation.len > 0);
@@ -214,9 +289,16 @@ fn json_of(arena: std.mem.Allocator, item: anytype) admin.Error![]const u8 {
         json.objectField(field_name) catch return error.OutOfMemory;
 
         if (comptime std.mem.eql(u8, field_name, "input")) {
-            const tree: std.json.Value = if (value) |input| try input.tree(arena) else .null;
+            // A long input as it is kept: laid out, it would take many times its size.
+            const small = if (value) |input| input.bytes.len <= laid_out_max else true;
 
-            json.write(tree) catch return error.OutOfMemory;
+            if (small) {
+                const tree: std.json.Value = if (value) |input| try input.tree(arena) else .null;
+
+                json.write(tree) catch return error.OutOfMemory;
+            } else {
+                json.write(value) catch return error.OutOfMemory;
+            }
         } else {
             json.write(value) catch return error.OutOfMemory;
         }

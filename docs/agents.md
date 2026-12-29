@@ -27,9 +27,17 @@ background; from then on every `publr` command in the folder goes to it at once.
    types (`publr content_type create`), settings, media and prices (`money` fields) need no
    plugin. Install any other plugin only when the request names what it does (selling,
    bookings, sending mail, several languages); tell your person each one and why.
-4. **Look at it:** `publr --env <name> screenshot /<path>` and open the PNG; `publr --env
+4. **Work outside, hand Publr the result.** Do the work you can outside Publr with your own
+   tools: download files, scrape, convert, clean and shape the data, in a folder of your
+   own. Hand Publr the finished result through the `publr` command: `publr seed --file` for
+   records, the media folder (`data/media`) and `media sync` for files. Publr stores, checks
+   and serves; it is not your downloader or your script runner.
+5. **Show something first.** On a large import (a shop moved in, a catalogue): import a
+   handful first, build the product page and the listing on the branch, give your person
+   the preview, then load the rest.
+6. **Look at it:** `publr --env <name> screenshot /<path>` and open the PNG; `publr --env
    <name> errors list` for a page that failed.
-5. **Finish:** `publr --env <name> done "<what you built, one or two lines>"` and end your
+7. **Finish:** `publr --env <name> done "<what you built, one or two lines>"` and end your
    last message with what it prints, as it is. Never write the links yourself.
 
 Anything else: `publr find "<what you want to do, in English>"` answers the commands and
@@ -73,6 +81,23 @@ admin. An app that needs logic of its own brings a plugin for it.
   currency as estimates; install it only when your person asks for that.
   Find: currency, currencies, site currencies, shop currency, set currencies, main currency,
   default currency, sell in euros, dollars, zloty, pounds, prices in, multi currency
+- **One language.** A site in one language, English or not, needs no plugin and no setting:
+  write its content in that language. The admin's own language is separate (a language
+  pack, `language_publr_pl`). The `languages` plugin is only for a site in several languages.
+  Find: site language, polish site, site in polish, one language, change site language,
+  content language, language of the site, set language
+- **Records from a file.** Many records at once (a catalogue, a shop moved in, another
+  system's export): shape them with your own tools into one file, a JSON array of documents
+  or one document a line, each as `record create` takes it, then `publr --env <name> seed
+  --type <type> --file <path> --publish`. It sends them 200 at a time (fewer when they are
+  large) as `record create_many`, each batch all or nothing; a refused one stops it, naming
+  the document. Never pass many documents on the command line yourself: a long command
+  passes the system's limit. A reference holds its record's id: seed the records it points
+  at first (`record list --type <type>` reads their ids). Seed a handful first and look at
+  the pages before the rest.
+  Find: import products from a file, import records, bulk import, many records at once,
+  migrate a shop, move a shop, migrate a site, load a catalogue, seed, csv, json file,
+  export from another shop
 
 `publr start` runs the site and the admin in the background (`publr open` opens the admin,
 signed in; `publr ls` says where each site answers). While it runs, every other `publr`
@@ -135,9 +160,14 @@ publr open http://admin.shop.localhost/admin/merge/recipes-section/approve
   `data/branches/`): every `apps/`, `plugins/`, `tests/` and `publr.zon` this guide names is there,
   not in the site's own folder. Run commands from the site's folder, never from the
   branch's.
-- **Commands** run in the branch with `--env <name>`: `publr --env <name> <command>`, or
-  after the command (`publr <command> --env <name>`).
+- **Commands** run in the branch with `--env <name>` (a leading `--branch <name>` is the
+  same): `publr --env <name> <command>`, or after the command (`publr <command> --env <name>`).
   In it you may do anything, publishing included.
+- **Undo your own work** in the branch: `record purge --id <id>` (and `media destroy`) removes
+  for good what you made there that nobody else wrote since; `merge reset --units
+  record:<id>` makes what you alone changed what it was when the branch was made. Anything
+  someone else wrote too goes on your person's list for removal, or is refused (`NotOwnWork`).
+  Find: undo, remove my records, clean up, reset my changes, purge what I made
 - **Look at what you built** before you hand it over: `publr --env <name> screenshot
   /<path>` draws the page in Chrome, Chromium, Edge or Brave on this computer and prints the
   PNG's path; open the file. `--width 390` is a phone's, `--full` the whole page, `--dark` its
@@ -577,8 +607,8 @@ never content: `getEntry` and `getCollection` refuse it.
   names is the plugin's name or starts with it: a role, a user type, a provider, a
   dimension (its `.param`, field option and read option too), a query parameter or cookie
   in `.request`: `shop` or `shop_<rest>`. A secret: `SHOP` or `SHOP_<REST>`. A mod or an
-  event: `shop.<rest>`. A record's `.url`: `shop` or `shop/<rest>`; a redirect's
-  `.prefix`: `/shop/<rest>`. A table (`host.table`) and its indexes: `shop_<rest>`. The
+  event: `shop.<rest>`. A redirect's `.prefix`: `/shop/<rest>`. A table (`host.table`) and
+  its indexes: `shop_<rest>`. The
   build fails on any other, saying what the name must look like; an installed plugin is
   refused the same way. A name under a longer plugin's name is that plugin's: `shop` may
   not name a role `shop_extra_tag` while plugin `shop_extra` is there. Core's roles
@@ -1180,7 +1210,10 @@ const lessons = Publr.build.getCollection({ type: 'lesson', limit: 100 });
 - **What a page can read.** Built pages see live records open to anyone: give the plugin's
   record `.public = true` (or access as above), and for pages per record a slug field,
   `slug: ?[]const u8 = null` with `.fields = .{ .slug = .{ .kind = "slug", .options =
-  .{ .source = "title" } } }`. A record reads as a query answers it: its fields
+  .{ .source = "title" } } }`. The type says nothing else about pages: a record has one where
+  a `[slug]` template reads its type, unless its `where` leaves the record out, and the
+  editor shows that page's address around the slug. A record reads as a query answers it:
+  its fields
   (`lesson.title`, `lesson.body`), then `_id`, `_type`, `_createdAt` and `_updatedAt`, the
   same shape from `getEntry`, `getCollection`, `find` and `query`.
 - **Terms.** A **public** taxonomy's live terms read as records do, under the taxonomy's
@@ -1397,6 +1430,10 @@ inside a condition or a list too. HTML from a field (`set:html`) is sanitized an
 carries a script.
 
 ## A second language
+
+A site in one language needs no plugin and no setting: write its content in that language,
+whatever language the admin shows. A shop's currency is set on its own (`publr orders
+save_currency --help`). Install `languages` only for a site in several languages.
 
 Content languages come from the `languages` plugin. When `publr languages --help` does not
 answer, install it from Publr's marketplace (`publr plugin install --name languages`, then
@@ -2292,6 +2329,13 @@ It carries your transcript, what the site's Publr logged, the site's structure, 
 records with their shape only (what people wrote becomes x's), and its apps and plugins as
 files; secrets, emails and the home folder are taken out, and no media goes. Give them the
 report id `--send` answers.
+
+- **Out of memory.** An answer saying `out of memory` is a fault in Publr, not in your work:
+  the call ran out of the memory a request has, and nothing of it was kept. You cannot fix
+  it: tell your person and, once they agree, report it with `publr report` as above, then go
+  on with what does not need that call.
+  Find: operation fails with out of memory, out of memory, ran out of memory, oom, memory
+  error, request memory, crashed
 
 ## Where to read more
 

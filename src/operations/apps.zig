@@ -326,6 +326,15 @@ pub const Load = struct {
                 else => &.{},
             },
         };
+        // Built beside the server: the `publr` command asks again by itself.
+        if (problem.ptr == sdk.context.AppsFolder.being_made.ptr) {
+            return ctx.fail(.{
+                .name = "BeingMade",
+                .status = 503,
+                .message = "The apps' components are being built: ask again in a moment",
+            });
+        }
+
         const message = ctx.arena.dupe(u8, problem) catch return error.OutOfMemory;
 
         return ctx.fail(.{

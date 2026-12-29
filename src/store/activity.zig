@@ -151,13 +151,29 @@ pub fn append(connection: *db.Db, row: Row) db.Error!void {
     try insert.exec();
 }
 
+/// The most of entries' inputs, units and calls one page reads: a page of bulk calls (each
+/// input up to its kept 64 KiB) ends sooner, and the next page goes on from it.
+pub const page_bytes_max: u32 = 2 << 20;
+
+/// A page of entries, newest first. `more`: it ended at its limit or at `page_bytes_max`,
+/// so older ones may follow.
+pub fn PageOf(comptime Entry: type) type {
+    return struct {
+        rows: []const Entry,
+        more: bool,
+    };
+}
+
+pub const Page = PageOf(Row);
+
 pub fn list(
     connection: *db.Db,
     arena: std.mem.Allocator,
     filter: Filter,
     limit: u32,
-) db.Error![]const Row {
+) db.Error!Page {
     std.debug.assert(limit > 0 and limit <= list_max);
+    std.debug.assert(page_bytes_max > list_max);
 
     var select = try connection.prepare("SELECT id, at, actor, app, operation, input, units, " ++
         "calls FROM activity WHERE (?1 IS NULL OR actor = ?1) AND (?2 IS NULL OR " ++
@@ -175,13 +191,21 @@ pub fn list(
     try select.bind_int(7, limit);
 
     var rows: std.ArrayList(Row) = .empty;
+    var bytes: u64 = 0;
 
-    while (try select.step()) {
+    while (bytes < page_bytes_max and try select.step()) {
         std.debug.assert(rows.items.len < limit);
-        rows.append(arena, try select.read(Row, arena)) catch return error.OutOfMemory;
+
+        const row = try select.read(Row, arena);
+
+        bytes += row.input.len + row.units.len + row.calls.len;
+        rows.append(arena, row) catch return error.OutOfMemory;
     }
 
-    return rows.items;
+    return .{
+        .rows = rows.items,
+        .more = rows.items.len == limit or bytes >= page_bytes_max,
+    };
 }
 
 pub fn bind_optional_int(statement: anytype, index: u31, value: ?i64) db.Error!void {

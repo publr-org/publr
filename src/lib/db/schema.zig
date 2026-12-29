@@ -100,6 +100,8 @@ pub const tables = [_][]const u8{
     "merge_held",
     "merge_resolutions",
     "merge_reviews",
+    "merge_diff",
+    "merge_seen",
     "schema_generation",
     "activity_units",
 };

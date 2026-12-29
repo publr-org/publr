@@ -98,6 +98,25 @@ On a type or taxonomy a plugin declares, a change to anything the plugin declare
 `dimensions`, its rules, the type's name) is refused, naming it. Before, the update answered as
 done and left it out. Send what `content_type get` gave with only your own fields, field group
 and taxonomies changed.
+
+### `sdk:record.define`, `sdk:content_type.Def`
+
+A content type no longer has a `url` ("Accessible via URL" in the admin). It built nothing:
+which records have a page is decided by the apps' templates alone, a `[slug]` route's
+`Publr.build.getEntry({ type, where })`. The admin's editor takes the address it shows from
+them, and a slug field is no longer required by the type. Take `.url` out of
+`publr.record.define`: a plugin that has it does not build (``no option `url` ``). An installed
+module built before keeps running, its `url` ignored. Types on a site need nothing done.
+
+Before: `publr.record.define(Post, .{ .name = "blog.post", .public = true, .url = "blog" })`
+
+After: `publr.record.define(Post, .{ .name = "blog.post", .public = true })`
+
+### `call:content_type.create`, `call:content_type.update`, `call:content_type.validate`
+
+A definition with `url` is refused as any key no definition has: leave it out.
+`content_type.get` no longer answers it.
+
 ## 0.11.4 (2026-12-28)
 
 ## 0.11.3 (2026-12-22)
@@ -143,6 +162,15 @@ export function Counter() {
   return <button onClick={() => { runs.value = runs.value + 1; }}>{runs.value}</button>;
 }
 ```
+### `call:media.sync`
+
+Takes any number of files in one call: it takes in the first hundred (fewer when they are
+large) and answers, and queued work takes in the rest, two hundred at a time a second apart. `more` no longer means "run it again":
+it means files are still on their way, and the new `queued` says how many; a call meanwhile
+takes none itself. Before: `{"added":50,"more":false}` per call, out of memory past ~90
+files. After: `{"new":2900,"added":100,"queued":2800,"more":true}` once, the rest in the
+library a few seconds later (`media sync --check` shows `queued` going down). A loop that
+called it until `more` was false should call it once and wait for `queued` to reach 0.
 
 ## 0.11.2 (2026-12-17)
 

@@ -8,6 +8,7 @@ const builtin = @import("builtin");
 const files = @import("lib/files.zig");
 const hold = @import("lib/hold.zig");
 const reserved = @import("server/reserved.zig");
+const sealed_bodies = @import("server/sealed_bodies.zig");
 
 pub const sandboxed_plugins = @import("server/sandboxed_plugins.zig");
 const SandboxHost = sandboxed_plugins.Host;
@@ -43,6 +44,10 @@ pub const Server = struct {
     /// Compiled-in plugins' working memory (`sdk/plugin_memory.zig`), made here once.
     plugin_buffer: sdk.plugin_memory.Buffer,
     plugin_memory: sdk.plugin_memory.Memory,
+    /// The readers that open a vault's files as they are sent (`server/sealed_bodies.zig`),
+    /// made here once.
+    sealed_bodies_buffer: []u8,
+    sealed_bodies: sealed_bodies.Pool,
     definitions: sdk.DefinitionCache,
     /// The admin's languages: a catalogue per language the plugins translate it into.
     languages: Languages,
@@ -54,7 +59,7 @@ pub const Server = struct {
 
     /// The working memory every request shares, made once: the loops' scratch, the nested
     /// calls' and the compiled-in plugins' own.
-    fn reserve_working(server: *Server, gpa: std.mem.Allocator) !void {
+    fn reserve_working(server: *Server, gpa: std.mem.Allocator, io: std.Io) !void {
         std.debug.assert(sdk.scratch.bytes_default > 0);
         std.debug.assert(sdk.plugin_memory.bytes % sdk.plugin_memory.page_bytes == 0);
 
@@ -78,6 +83,10 @@ pub const Server = struct {
             sdk.plugin_memory.bytes,
         );
         server.plugin_memory.init(server.plugin_buffer);
+        errdefer reserved.release(gpa, sdk.plugin_memory.alignment, server.plugin_buffer);
+
+        server.sealed_bodies_buffer = try reserved.reserve(gpa, .@"1", sealed_bodies.bytes);
+        server.sealed_bodies.init(io, server.sealed_bodies_buffer);
     }
 
     fn release_working(server: *Server) void {
@@ -87,6 +96,7 @@ pub const Server = struct {
         reserved.release(server.gpa, .@"1", server.scratch_buffer);
         reserved.release(server.gpa, .@"1", server.call_scratch_buffer);
         reserved.release(server.gpa, sdk.plugin_memory.alignment, server.plugin_buffer);
+        reserved.release(server.gpa, .@"1", server.sealed_bodies_buffer);
     }
 
     pub fn init(server: *Server, process: std.process.Init, db_path: [:0]const u8) !void {
@@ -126,7 +136,7 @@ pub const Server = struct {
         server.heap = try reserve_heap(process.gpa);
         errdefer release_heap(process.gpa, server.heap);
 
-        try server.reserve_working(process.gpa);
+        try server.reserve_working(process.gpa, process.io);
         errdefer server.release_working();
         server.definitions = .{};
 
@@ -427,5 +437,6 @@ test {
         _ = @import("server/misplaced.zig");
         _ = @import("server/edge_inputs.zig");
         _ = @import("server/mcp.zig");
+        _ = sealed_bodies;
     }
 }

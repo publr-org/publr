@@ -29,7 +29,7 @@ pub fn add(
 }
 
 /// The runner on its own test pages in a real browser, and the walkthrough of a run walked by
-/// it: skipped, and said, where there is no browser.
+/// it, and the block editor drawn and used: skipped, and said, where there is no browser.
 pub fn add_browser_check(
     builder: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -46,13 +46,14 @@ pub fn add_browser_check(
     const run = builder.addRunArtifact(exe);
 
     run.addDirectoryArg(builder.path("fixtures/site_tests"));
+    run.addDirectoryArg(builder.dependency("publr_editor", .{}).namedLazyPath("site"));
     _ = run.addOutputDirectoryArg("results");
     // A browser and the pages it is shown are not inputs the cache can see.
     run.has_side_effects = true;
 
     const step = builder.step(
         "test-site-tests-browser",
-        "The site test runner on its own pages in a browser, and its walkthrough",
+        "The site test runner on its own pages in a browser, its walkthrough, and the block editor",
     );
 
     step.dependOn(&run.step);

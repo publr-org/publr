@@ -104,6 +104,7 @@ fn compared(arena: std.mem.Allocator, values: []const Value) ![]const compare.Va
             .card_type = value.card_type,
             .card_status = value.card_status,
             .card_href = value.card_href,
+            .card_thumb = value.card_thumb,
         };
     }
 

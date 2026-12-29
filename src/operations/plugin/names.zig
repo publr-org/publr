@@ -53,12 +53,6 @@ pub fn of(arena: std.mem.Allocator, manifest: *const Manifest) error{OutOfMemory
         try list.append(arena, named(.provider, registered.name));
     }
 
-    for (manifest.content_types) |def| {
-        if (def.url.len > 0) {
-            try list.append(arena, named(.url, def.url));
-        }
-    }
-
     for (manifest.request.query) |name| {
         try list.append(arena, named(.query, name));
     }

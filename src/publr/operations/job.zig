@@ -147,6 +147,37 @@ pub const RunAgain = struct {
     };
 };
 
+pub const Forget = struct {
+    pub const name = "job.forget";
+    pub const description = "Clear failed jobs from the list";
+    pub const details =
+        \\Administrators only. A job that failed for good stays listed until it is run again or
+        \\cleared: this clears the one with `job`, or every failed run of the job called `name`.
+        \\Waiting and running jobs are never touched.
+    ;
+    pub const kind: operation.Kind = .write;
+    pub const In = struct {
+        job: i64 = 0,
+        name: []const u8 = "",
+    };
+    pub const Out = struct {
+        forgotten: u32,
+    };
+    pub const example: In = .{
+        .name = "media_import",
+    };
+    pub const example_out: Out = .{
+        .forgotten = 167,
+    };
+    pub const field_docs: operation.Docs(In) = .{
+        .job = "The failed job's id, from `job.list`; 0 for every failed run of `name`",
+        .name = "The job's name (`media_import`); empty with `job` given",
+    };
+    pub const output_docs: operation.Docs(Out) = .{
+        .forgotten = "How many failed jobs were cleared",
+    };
+};
+
 pub const Run = struct {
     pub const name = "job.run";
     pub const operator_only = true;

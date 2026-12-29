@@ -72,6 +72,11 @@ in the template or in a helper the page calls, and it reads the record's own fie
 other record (`*`, `->`), parameter (`$`) or `now()`, since those change without a save of the
 record. A condition that cannot be used fails `publr apps load`, naming the template.
 
+The templates alone decide which records have pages: a content type has no setting for it. The
+admin's editor reads them too, and shows the page's address around the record's slug, in each
+language. With several routes for one type it is the first that keeps the record: the record's
+own app before the others, then by the route's path. No address means no page.
+
 ### Templates the apps share
 
 An import may leave the app, by `../`, to any template in the project's apps folder:
@@ -1225,7 +1230,8 @@ not invalidate generated pages. `public/style.css` is the exception: it is an in
 the app's compiled stylesheet, which every page with a `<head>` carries inline, and is never
 served at `/style.css`; a template that links `/style.css` is refused when the app loads.
 A stylesheet served as it is takes another name (`public/boutique.css`). A running server reads an app's public files from
-`apps/<folder>/public` beside it (`--apps <dir>` names another folder).
+`apps/<folder>/public` beside it (`--apps <dir>` names another folder). A public file of any
+size is served, a large one (a video) sent from disk a piece at a time, as are ranges of it.
 
 Behind a CDN that is purged whenever the project changes, `--edge-max-age <s>` lets it keep
 built pages and static islands far longer than browsers do: they also carry

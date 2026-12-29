@@ -93,6 +93,9 @@ pub const VM = struct {
 
     pub fn start(vm: *VM) Error!void {
         std.debug.assert(vm.interrupts == 0);
+        // The runtime may have been made on another thread (the apps compile beside the
+        // server's loop): its stack limit is measured again from the thread rendering now.
+        api.JS_UpdateStackTop(vm.runtime);
         vm.enter();
         const global = api.JS_GetGlobalObject(vm.context);
         defer vm.free(global);

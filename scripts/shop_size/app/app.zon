@@ -1,0 +1,7 @@
+// The shop-size site's own pages, written onto the site by the loader (`load.zig`) after a
+// sample of the catalog, as an agent shows the person a product and a listing first.
+.{
+    .name = "sklep",
+    .label = "Sklep",
+    .mount = .{ .path = "/sklep" },
+}

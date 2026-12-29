@@ -271,59 +271,6 @@ fn entry_of(
     return entry;
 }
 
-/// Where a record's own page is, inside the project: its app's mount and the route's path for
-/// its slug (`new` for a record not given one yet). The record's own app first, else the first
-/// app with a page for the type.
-pub fn own_path(
-    project: *const Project,
-    arena: std.mem.Allocator,
-    app_name: ?[]const u8,
-    handle: []const u8,
-    slug: ?[]const u8,
-) !?[]const u8 {
-    std.debug.assert(handle.len > 0);
-    std.debug.assert(slug == null or slug.?.len > 0);
-
-    const found = page_for(project, app_name, handle) orelse return null;
-    const mount = found.app.base()[@min(project.admin_path().len, found.app.base().len)..];
-    const path = try engine.routes.substitute(arena, found.route.pattern, slug orelse "new");
-
-    return try std.fmt.allocPrint(arena, "{s}{s}", .{ mount, path });
-}
-
-pub const Page = struct {
-    app: *const App,
-    route: *const engine.Route,
-};
-
-/// The record's own app first, when it has a page for the type; else the first app that has.
-pub fn page_for(project: *const Project, app_name: ?[]const u8, handle: []const u8) ?Page {
-    std.debug.assert(handle.len > 0);
-    std.debug.assert(project.apps.len <= 1024);
-
-    if (app_name) |name| {
-        if (project.find(name)) |app| {
-            if (files.route_of(app, handle)) |route| {
-                return .{
-                    .app = app,
-                    .route = route,
-                };
-            }
-        }
-    }
-
-    for (project.apps) |*app| {
-        if (files.route_of(app, handle)) |route| {
-            return .{
-                .app = app,
-                .route = route,
-            };
-        }
-    }
-
-    return null;
-}
-
 fn definition_of(ctx: *sdk.Ctx, handle: []const u8) ?Def {
     std.debug.assert(handle.len > 0);
     std.debug.assert(ctx.caller != .anonymous);

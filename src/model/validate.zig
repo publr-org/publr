@@ -21,6 +21,15 @@ const too_many_values = std.fmt.comptimePrint(
     "too many values: an entry holds at most {d}; split it, or remove some",
     .{values_max},
 );
+/// A text past what a field of its kind holds, saying the limit.
+const text_too_long = std.fmt.comptimePrint(
+    "too long: at most {d} bytes",
+    .{text_len_max},
+);
+const string_too_long = std.fmt.comptimePrint(
+    "too long: at most {d} bytes here; a `text` or `richtext` field holds {d}",
+    .{ string_len_max, text_len_max },
+);
 /// Past this deep, a document is refused by its parse already.
 const values_depth_max: u32 = 64;
 
@@ -392,7 +401,7 @@ fn validate_text(kind: Kind, def: Def, value: Value, path: []const u8, problems:
     const len_max = if (kind.storage == .long) text_len_max else string_len_max;
 
     if (text.len > len_max) {
-        problems.add(path, "too long");
+        problems.add(path, if (kind.storage == .long) text_too_long else string_too_long);
 
         return;
     }
@@ -407,7 +416,7 @@ fn validate_text(kind: Kind, def: Def, value: Value, path: []const u8, problems:
 
     if (def.validation.max_len) |max_len| {
         if (text.len > max_len) {
-            problems.add(path, if (message.len > 0) message else "too long");
+            problems.add(path, if (message.len > 0) message else "too long: past its `max_len`");
         }
     }
 
@@ -1043,4 +1052,44 @@ test "a document's values are every leaf in it, and past the limit it is refused
     try std.testing.expectEqual(values_max + 1, values_in(.{
         .array = many,
     }, 0));
+}
+
+test "a text past its limit is refused saying the limit" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const defs = [_]Def{
+        .{
+            .name = "body",
+            .label = "Body",
+            .kind = "richtext",
+        },
+        .{
+            .name = "title",
+            .label = "Title",
+            .kind = "string",
+        },
+    };
+    const long = try arena.alloc(u8, text_len_max + 1);
+    @memset(long, 'a');
+
+    var outsized: std.json.ObjectMap = .empty;
+    try outsized.put(arena, "body", .{
+        .string = long,
+    });
+    try outsized.put(arena, "title", .{
+        .string = long[0 .. string_len_max + 1],
+    });
+
+    var problems: Problems = .{};
+    const document: Value = .{
+        .object = outsized,
+    };
+    validate_document(&kinds.core, &defs, document, 0, &problems);
+
+    try std.testing.expectEqual(@as(u32, 2), problems.len);
+    try std.testing.expectEqualStrings(text_too_long, problems.items[0].message);
+    try std.testing.expectEqualStrings(string_too_long, problems.items[1].message);
+    try std.testing.expect(std.mem.indexOf(u8, text_too_long, "at most ") != null);
 }

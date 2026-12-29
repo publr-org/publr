@@ -67,7 +67,7 @@ fn logged(ctx: *sdk.Ctx, text: []const u8) !u32 {
 
     var count: u32 = 0;
 
-    for (try store.activity.list(ctx.db, ctx.arena, .{}, 100)) |entry| {
+    for ((try store.activity.list(ctx.db, ctx.arena, .{}, 100)).rows) |entry| {
         count += @intFromBool(std.mem.indexOf(u8, entry.input, text) != null);
     }
 
