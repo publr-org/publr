@@ -343,11 +343,13 @@ test "a deleted file kept to a role is not in the trash of others, nor restored 
     try std.testing.expectEqual(1, seen.entries.len);
     try std.testing.expectEqualStrings(clinic.library.id, seen.entries[0].key);
 
-    const letter = for (whole.entries) |entry| {
+    var letter: []const u8 = "";
+
+    for (whole.entries) |entry| {
         if (std.mem.eql(u8, entry.key, clinic.letter.id)) {
-            break entry.id;
+            letter = entry.id;
         }
-    } else unreachable;
+    }
 
     try std.testing.expectError(not_found, SDK.dispatch(&keeper, trash.Restore, .{
         .id = letter,
