@@ -1,0 +1,14 @@
+.{
+    .name = "libavif",
+    .version = "1.4.2",
+    .upstream = "https://github.com/AOMediaCodec/libavif/archive/refs/tags/v1.4.2.tar.gz",
+    .archive = "libavif-1.4.2.tar.gz",
+    .archive_sha256 = "2b645287340ba5a631d268b551dc2d72bd73ac33335962dd36dcdb6d8366921d",
+    .files = 45,
+    .kept = .{
+        "src",
+        "include",
+        "third_party/libyuv",
+        "LICENSE",
+    },
+}

@@ -373,7 +373,7 @@ pub fn fill(ctx: *Ctx, pending: store.media.Row, bytes: []const u8) Error!void {
 
     files.write(.files, pending.storage_key, kept) catch |err| return library.fail(err);
 
-    const size = image.size_of(kept);
+    const size = try image.size_of(kept);
     const hash = hash_of(kept);
 
     try store.media.filled(ctx.db, pending.record, .{
@@ -427,7 +427,7 @@ pub fn added(ctx: *Ctx, kept: Kept) Error!library.Item {
     std.debug.assert(files_module.valid_key(kept.key));
 
     const kind = media.kind_of(kept.filename).?;
-    const size = image.size_of(kept.bytes);
+    const size = try image.size_of(kept.bytes);
     const hash = hash_of(kept.bytes);
     const created = try registry.SDK.dispatch(ctx, record.Create, .{
         .type = kept.type,

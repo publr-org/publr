@@ -18,8 +18,9 @@ pub const Read = struct {
         \\image (never
         \\larger; with both, `fit` `cover` scales before it crops, else it crops at full
         \\size) around its focal point; `format` (`webp`, `jpeg` or `png`) converts it,
-        \\`quality` sets the quality. Files that are not JPEG or PNG come as they are. Up to 8 MiB,
-        \\base64 in `data`; a larger image is read smaller.
+        \\`quality` sets the quality. A moving GIF or WebP is resized as a moving WebP. An SVG, a
+        \\file that is no image and an image that cannot be resized come as they are, so read
+        \\`mime_type`. Up to 8 MiB, base64 in `data`; a larger image is read smaller.
     ;
     pub const kind: operation.Kind = .read;
     pub const In = struct {
@@ -50,7 +51,8 @@ pub const Read = struct {
         .width = "Width to resize to, 1 to 4096",
         .height = "Height to resize to, 1 to 4096",
         .fit = "`crop` (the default) or `cover`",
-        .format = "`webp`, `jpeg` or `png`; empty keeps the file's own",
+        .format = "`webp`, `jpeg` or `png`; empty keeps a JPEG or a PNG, and makes " ++
+            "any other type WebP",
         .quality = "Quality, 1 to 100",
     };
     pub const output_docs: operation.Docs(Out) = .{

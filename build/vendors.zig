@@ -26,6 +26,22 @@ pub const pins = [_]Pin{
         .archive = "libwebp-1.6.0.tar.gz",
         .keep = &.{ "src", "sharpyuv", "COPYING", "PATENTS", "AUTHORS" },
     },
+    .{
+        .name = "dav1d",
+        .version = "1.6.0",
+        .upstream = "https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/" ++
+            "dav1d-1.6.0.tar.xz (+ .sha256)",
+        .archive = "dav1d-1.6.0.tar.xz",
+        // Its assembly stays out: x86's needs an assembler Zig does not have.
+        .keep = &.{ "src/*", "include", "COPYING", "THANKS.md" },
+    },
+    .{
+        .name = "libavif",
+        .version = "1.4.2",
+        .upstream = "https://github.com/AOMediaCodec/libavif/archive/refs/tags/v1.4.2.tar.gz",
+        .archive = "libavif-1.4.2.tar.gz",
+        .keep = &.{ "src", "include", "third_party/libyuv", "LICENSE" },
+    },
 };
 
 pub fn add_cache_check_step(builder: *std.Build) void {
@@ -74,10 +90,16 @@ pub fn add_import_step(builder: *std.Build) void {
     }
 }
 
-const libwebp_dirs = [_][]const u8{ "src/dec", "src/dsp", "src/enc", "src/utils", "sharpyuv" };
+const libwebp_dirs = [_][]const u8{
+    "src/dec", "src/demux", "src/dsp", "src/enc", "src/mux", "src/utils", "sharpyuv",
+};
 const libwebp_files_max: u32 = 512;
 
+/// Only the formats it is asked to read: what is not compiled in cannot be reached by a file.
 const stb_impl_c =
+    \\#define STBI_ONLY_JPEG
+    \\#define STBI_ONLY_PNG
+    \\#define STBI_ONLY_BMP
     \\#define STB_IMAGE_IMPLEMENTATION
     \\#define STB_IMAGE_RESIZE_IMPLEMENTATION
     \\#define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -118,22 +140,37 @@ pub fn add_library(builder: *std.Build, target: std.Build.ResolvedTarget) *std.B
         .flags = &.{},
     });
 
+    if (reads_avif(target)) {
+        @import("vendors/avif.zig").add(builder, module);
+    }
+
     return lib;
+}
+
+/// The browser shows an AVIF itself; its build leaves them as they are.
+fn reads_avif(target: std.Build.ResolvedTarget) bool {
+    std.debug.assert(pins.len > 0);
+
+    return target.result.os.tag != .wasi;
 }
 
 pub fn add_image_api(builder: *std.Build, module: *std.Build.Module) void {
     std.debug.assert(module.resolved_target != null);
     std.debug.assert(module.root_source_file != null);
 
-    const header = builder.addWriteFiles().add("image_api.h", image_api_h);
+    const target = module.resolved_target.?;
+    const text = if (reads_avif(target)) image_api_h ++ avif_api_h else image_api_h;
+    const header = builder.addWriteFiles().add("image_api.h", text);
     const api = builder.addTranslateC(.{
         .root_source_file = header,
-        .target = module.resolved_target.?,
+        .target = target,
         .optimize = module.optimize orelse .debug,
     });
 
     api.addIncludePath(builder.path("vendor/stb"));
     api.addIncludePath(builder.path("vendor/libwebp"));
+    api.addIncludePath(builder.path("vendor/libavif/include"));
+    api.addIncludePath(builder.path("vendor/dav1d/include"));
     module.addImport("image_api", api.createModule());
 }
 
@@ -142,6 +179,15 @@ const image_api_h =
     \\#include "stb_image_resize2.h"
     \\#include "stb_image_write.h"
     \\#include "src/webp/encode.h"
+    \\#include "src/webp/decode.h"
+    \\#include "src/webp/demux.h"
+    \\#include "src/webp/mux.h"
+    \\
+;
+
+const avif_api_h =
+    \\#include "avif/avif.h"
+    \\#include "dav1d/dav1d.h"
     \\
 ;
 

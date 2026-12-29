@@ -14,6 +14,14 @@ release renames it to its version and day.
 
 ## Unreleased
 
+### `call:media.read`
+
+`GET /media/<key>?w=` and `media.read` with a width or height resize every image type, not only
+JPEG and PNG. Before, a WebP, GIF, AVIF, BMP or ICO came whole; now it comes smaller, as WebP
+(a moving one still moves), or as PNG or JPEG for a browser without WebP. `media.read` with no
+`format` answers WebP for them: read `mime_type`, or ask for a `format`. An SVG comes as it is,
+as before.
+
 ### `cli:site export`
 
 The project's `tests/` folder goes with the site: `site export`, a pack, a push, a pull, a clone

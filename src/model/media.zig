@@ -101,7 +101,7 @@ pub fn kind_of(filename: []const u8) ?Kind {
 }
 
 /// Whether the bytes are what the extension says: the signature where the format has one,
-/// a readable image for the formats stb reads, an `<svg` element for SVG.
+/// a readable image for JPEG and PNG, an `<svg` element for SVG.
 pub fn matches(kind: Kind, bytes: []const u8) bool {
     std.debug.assert(kind.extension.len > 0);
     std.debug.assert(kind.magic_at + kind.magic.len <= 16);
@@ -124,8 +124,9 @@ pub fn matches(kind: Kind, bytes: []const u8) bool {
         }
     }
 
-    if (image.processable(kind.mime_type)) {
-        return image.size_of(bytes) != null;
+    // The types that are resized or refused; any other that does not read is kept as it is.
+    if (image.own_format(kind.mime_type) != null) {
+        return image.drawn_size(bytes) != null;
     }
 
     return true;

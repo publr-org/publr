@@ -92,7 +92,7 @@ page answers with an `ETag`, a rendered one with `no-store`; `X-Publr-Served` sa
 ## Media
 
 `GET /media/<key>` serves a file of the media library by its key
-(`2026/10/harbour-a1b2c3.jpg`). `?w=` and `?h=` resize a JPEG or PNG, never larger than
+(`2026/10/harbour-a1b2c3.jpg`). `?w=` and `?h=` resize an image, never larger than
 it is; with both, `?fit=cover` scales it until it covers them and then crops, otherwise
 it crops at full size, around the file's focal point or `?fp=x,y` (percent). `?q=` is
 the quality, 1 to 100 (90). A browser whose `Accept` takes WebP gets WebP. `?download=1`
@@ -107,6 +107,23 @@ answers `413` to a request for the whole file; ranges of it, and its resized cop
 served. When a plugin serves the site's media from another address (the mod `media.base`,
 [Content](content.md)), the addresses Publr writes point there instead; this route still
 answers for the files it has.
+
+What a resized image comes as:
+
+| File | A browser that takes WebP | Any other |
+|---|---|---|
+| JPEG | WebP | JPEG |
+| PNG | WebP | PNG |
+| WebP, BMP, ICO (its largest picture), a still GIF | WebP | PNG when it has transparent parts, else JPEG |
+| AVIF | WebP, when `Accept` names AVIF too | PNG when it has transparent parts, else JPEG |
+| GIF or WebP that moves | a WebP that moves | the file as it is |
+| SVG | the file as it is: a drawing has no pixels to make fewer of | the same |
+
+Of the types other than JPEG and PNG, the file as it is also answers when no copy would
+be smaller (unless both `?w=` and `?h=` cut it) and when it cannot be resized: a damaged
+one, one over 40 million pixels (an AVIF: 24 million), an AVIF that moves or is in HDR,
+or a moving GIF or WebP over 600 frames or 100 million pixels in all its frames
+together. For a JPEG or PNG those are `422` (damaged) and `413` (too large).
 
 `POST /media/upload?filename=<name>[&folder=<id>]` adds a file to the library: the
 body is the file's bytes as they are (no form, no base64), taken as they arrive and

@@ -56,30 +56,19 @@ pub const Read = struct {
         const files = try library.files_of(ctx);
         const params = try params_of(ctx, in, row.record);
         const resized = params != null and image.processable(row.mime_type);
-        const bytes, const mime_type = if (resized) converted: {
-            var asked = params.?;
-            const format = asked.format orelse source_format(row.mime_type);
-
-            asked.format = format;
-
-            var suffix_buffer: [image.suffix_len_max]u8 = undefined;
-            const suffix = image.cache_suffix(&suffix_buffer, asked, format, row.mime_type);
-            const made = copy(ctx.arena, files, in.key, asked, suffix) catch |err| {
-                return failed(ctx, err);
-            };
-
-            break :converted .{ made, format.mime_type() };
-        } else whole: {
-            const read = files.read(ctx.arena, .files, in.key, read_bytes_max) catch |err| {
+        const made = if (resized)
+            try copy_asked(ctx, files, in.key, params.?, row.mime_type)
+        else
+            null;
+        const answer = made orelse Copy{
+            .bytes = files.read(ctx.arena, .files, in.key, read_bytes_max) catch |err| {
                 return library.fail(err);
-            };
-
-            break :whole .{ read, row.mime_type };
+            },
+            .mime_type = row.mime_type,
         };
+        const bytes = answer.bytes;
 
-        if (bytes.len > read_bytes_max) {
-            return ctx.fail(too_large);
-        }
+        std.debug.assert(bytes.len <= read_bytes_max);
 
         const encoder = std.base64.standard.Encoder;
         const data = try ctx.arena.alloc(u8, encoder.calcSize(bytes.len));
@@ -87,7 +76,7 @@ pub const Read = struct {
         _ = encoder.encode(data, bytes);
 
         return .{
-            .mime_type = mime_type,
+            .mime_type = answer.mime_type,
             .size = bytes.len,
             .data = data,
         };
@@ -118,10 +107,38 @@ fn failed(ctx: *Ctx, err: (files_module.Error || image.Error)) Error {
     };
 }
 
-fn source_format(mime_type: []const u8) image.Format {
+/// The copy asked for; null when the file as it is answers. With no format asked, a JPEG
+/// or a PNG keeps its own and any other type becomes WebP where that is written.
+fn copy_asked(
+    ctx: *Ctx,
+    files: files_module.Files,
+    key: []const u8,
+    given: image.Params,
+    mime_type: []const u8,
+) Error!?Copy {
     std.debug.assert(image.processable(mime_type));
+    std.debug.assert(!given.or_original);
 
-    return if (std.mem.eql(u8, mime_type, "image/png")) .png else .jpeg;
+    var params = given;
+
+    if (params.format == null) {
+        const written: ?image.Format = if (image.webp_written) .webp else null;
+
+        params.format = image.own_format(mime_type) orelse written;
+    }
+
+    var suffix_buffer: [image.suffix_len_max]u8 = undefined;
+    const suffix = image.cache_suffix(&suffix_buffer, params, params.format, mime_type);
+
+    // All that was asked is what the file is already.
+    if (suffix.len == 0) {
+        return null;
+    }
+
+    return copy(ctx.arena, files, key, params, .{
+        .suffix = suffix,
+        .bytes_max = read_bytes_max,
+    }) catch |err| failed(ctx, err);
 }
 
 /// What the call asks of the image, around the file's focal point; null for the file as
@@ -180,22 +197,45 @@ fn params_of(ctx: *Ctx, in: Read.In, record_id: []const u8) Error!?image.Params 
     return params;
 }
 
+pub const Copy = struct {
+    bytes: []const u8,
+    mime_type: []const u8,
+};
+
+pub const Kept = struct {
+    /// What the copy's name adds to the file's.
+    suffix: []const u8,
+    /// The most the caller can send; a larger copy is `TooLarge`.
+    bytes_max: u32,
+};
+
+/// What the cache holds in place of a copy when the file as it is answers: working that out
+/// can take as long as making one.
+const original_answers = "";
+
 /// The resized copy: from the cache when it was made before, else made from the original
-/// and cached. The bytes are the arena's.
+/// and cached; null when the file as it is answers. The bytes are the arena's.
 pub fn copy(
     arena: std.mem.Allocator,
     files: files_module.Files,
     key: []const u8,
     params: image.Params,
-    suffix: []const u8,
-) (files_module.Error || image.Error)![]const u8 {
-    std.debug.assert(suffix.len > 0);
+    kept: Kept,
+) (files_module.Error || image.Error)!?Copy {
+    std.debug.assert(kept.suffix.len > 0);
     std.debug.assert(files_module.valid_key(key));
 
-    const name = try cache_key(arena, key, suffix);
+    const name = try cache_key(arena, key, kept.suffix);
 
-    if (files.read(arena, .cache, name, files_module.bytes_max)) |cached| {
-        return cached;
+    if (files.read(arena, .cache, name, kept.bytes_max)) |cached| {
+        if (cached.len > 0) {
+            return try told(cached);
+        }
+
+        // Kept for whoever takes the original; one that must have a copy has it made.
+        if (params.or_original) {
+            return null;
+        }
     } else |err| switch (err) {
         error.NotFound => {},
         else => return err,
@@ -204,14 +244,36 @@ pub fn copy(
     const source = try files.read(library.file_allocator, .files, key, files_module.bytes_max);
     defer library.file_allocator.free(source);
 
-    const processed = try image.process(library.file_allocator, source, params);
-    defer library.file_allocator.free(processed.bytes);
+    const made = try image.copy_of(library.file_allocator, source, params);
+    defer if (made) |processed| library.file_allocator.free(processed.bytes);
 
-    files.write(.cache, name, processed.bytes) catch |err| {
+    const bytes = if (made) |processed| processed.bytes else original_answers;
+
+    files.write(.cache, name, bytes) catch |err| {
         std.log.warn("media: could not cache {s}: {t}", .{ name, err });
     };
 
-    return arena.dupe(u8, processed.bytes);
+    if (made == null) {
+        return null;
+    }
+
+    if (bytes.len > kept.bytes_max) {
+        return error.TooLarge;
+    }
+
+    return try told(try arena.dupe(u8, bytes));
+}
+
+/// A copy with its type, which its name does not always say.
+fn told(bytes: []const u8) image.Error!Copy {
+    std.debug.assert(bytes.len > 0);
+
+    const kind = image.kind_of(bytes) orelse return error.Decode;
+
+    return .{
+        .bytes = bytes,
+        .mime_type = image.mime_type_of(kind),
+    };
 }
 
 /// `2026/10/cat-a1b2c3.jpg` resized to `_w400` is cached as `2026/10/cat-a1b2c3_w400.jpg`;

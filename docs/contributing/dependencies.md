@@ -20,7 +20,9 @@ dependency-free C. Ours to keep: vendored as-is in this repository, compiled by
 | `publr_jit` (`../jit`) | Our own class-to-CSS compiler; build-time for the stylesheet, in the binary for class merging | sibling checkout | Ours | The admin's stylesheet, and stacked class attributes merged at render. |
 | `../ui/src/components`, `../icons/icons` | The design system's PTSX components and the icon artwork, read by the build | sibling checkout | Ours | What the admin's pages are made of. |
 | `vendor/stb/` | `stb_image.h`, `stb_image_resize2.h`, `stb_image_write.h` | 2c980bb | MIT / public domain | Decode, resize and encode images for media. |
-| `vendor/libwebp/` | libwebp | 1.6.0 | BSD-3-Clause | WebP encoding for optimized media (the native build only). |
+| `vendor/libwebp/` | libwebp | 1.6.0 | BSD-3-Clause | WebP for media, still and moving: writing it, and reading the ones uploaded (the native build only). |
+| `vendor/dav1d/` | dav1d, its C code without the assembler parts | 1.6.0 | BSD-2-Clause | The AV1 decoder that reads AVIF pictures (the native build only). |
+| `vendor/libavif/` | libavif, its reading half | 1.4.2 | BSD-2-Clause | Reads the AVIF file around the AV1 picture: its parts, alpha, colours and rotation (the native build only). |
 
 That is the whole list. Everything else in the binary is Zig, either the
 standard library or code in this repository.
@@ -31,8 +33,8 @@ fix lands in the library once, for every consumer. `src/lib/db.zig`,
 `src/lib/http.zig`, `src/lib/auth.zig` and `src/lib/deps.zig` are this app's faces on them: the
 PRAGMAs, the app type, the re-exports. The line for what goes into a library is
 the one in the workspace README: a mechanism whose first example needs no Publr
-noun. The C libraries that stay here (`vendor/stb`, `vendor/libwebp`)
-each carry a `VERSION.zon` with the upstream, the archive name and its
+noun. The C libraries that stay here (`vendor/stb`, `vendor/libwebp`,
+`vendor/dav1d`, `vendor/libavif`) each carry a `VERSION.zon` with the upstream, the archive name and its
 SHA-256, and the list of files kept. They are compiled once into a static
 library per target (`fast`), which Zig's cache keeps between builds;
 `zig build vendor-cache-check` proves a no-op build recompiles none of it.
@@ -81,6 +83,8 @@ flowchart TD
 | Database | SQLite, via `publr_sqlite` | Critical infrastructure; passes every gate. Lives in its own library because a second Publr program needed the same binding. |
 | Image decode/resize | Vendor stb | Critical for media; single files, no dependencies. |
 | WebP | Vendor libwebp | Critical for media optimisation; BSD, widely used. |
+| AVIF | Vendor dav1d and libavif | An AV1 decoder is far past a few hundred lines; both BSD, the decoder and reader browsers ship. Not single files, and libavif needs a decoder: dav1d is it. Reading only. |
+| GIF, ICO | Write it | Small; stb's GIF reader holds every frame in memory at once. |
 | Markdown | Write it | Not critical, small. |
 | WebSocket | Write it, on top of our HTTP layer | Not critical, small. |
 | YAML config | Rejected | JSON is enough. |
@@ -91,5 +95,5 @@ flowchart TD
 
 Any vendored library may be replaced by a pure Zig implementation when the
 Zig version passes the same tests and stays within reach of the C version's
-speed. SQLite, stb and libwebp are the best available answer today, not
+speed. SQLite, stb, libwebp, dav1d and libavif are the best available answer today, not
 permanent decisions.

@@ -1,7 +1,9 @@
 //! `/media/<key>`: a library file, as uploaded or resized. `?w=` and `?h=` resize (never
 //! larger), with both `?fit=cover` scales before it crops (else it crops at full size)
 //! around the focal point (`?fp=x,y`, else the file's own), `?q=` sets the quality; a
-//! browser that takes WebP gets WebP; `?download=1` saves the file instead of opening it.
+//! browser that takes WebP gets WebP. Every image type but SVG is resized; an SVG, and a file
+//! no copy of which would be smaller, comes as it is. `?download=1` saves the file instead of
+//! opening it.
 //! Copies are cached beside the originals where the files are on disk. A public file is
 //! cached by browsers for good (its key never names other bytes); a private one only
 //! reaches signed-in users and is never stored.
@@ -99,13 +101,15 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     const asked = params_of(ctx.arena, request.query(), facts) catch {
         return response.text(.bad_request, "Bad size");
     };
-    const resized = asked != null and image.processable(facts.mime_type);
+    const sized = asked != null and image.processable(facts.mime_type);
     const format = image.negotiate(request.header("accept"), facts.mime_type);
     var suffix_buffer: [image.suffix_len_max]u8 = undefined;
-    const suffix = if (resized)
+    const suffix = if (sized)
         image.cache_suffix(&suffix_buffer, asked.?, format, facts.mime_type)
     else
         "";
+    // Without one, all that was asked (`?q=90`) is what the file is already.
+    const resized = suffix.len > 0;
     const etag = try std.fmt.allocPrint(ctx.arena, "\"{s}{s}\"", .{ facts.hash, suffix });
 
     try headers(response, facts.private, etag, resized);
@@ -131,9 +135,30 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     var params = asked.?;
 
     params.format = format;
+    params.or_original = true;
 
-    const bytes = media.read.copy(ctx.arena, files, key, params, suffix) catch |err| {
+    try smaller(response, ctx, files, key, facts.mime_type, params, suffix);
+}
+
+/// The resized copy, or the file as it is where that answers.
+fn smaller(
+    response: *http.Response,
+    ctx: *http.Context,
+    files: files_module.Files,
+    key: []const u8,
+    mime_type: []const u8,
+    params: image.Params,
+    suffix: []const u8,
+) !void {
+    std.debug.assert(suffix.len > 0);
+    std.debug.assert(image.processable(mime_type));
+
+    const made = media.read.copy(ctx.arena, files, key, params, .{
+        .suffix = suffix,
+        .bytes_max = @min(ctx.options.response_bytes_max - 4096, files_module.bytes_max),
+    }) catch |err| {
         return switch (err) {
+            error.OutOfMemory => err,
             error.Needed, error.Storage => response.text(.service_unavailable, "Unavailable"),
             error.NotFound => response.text(.not_found, "Not Found"),
             error.TooLarge => response.text(.payload_too_large, "Too large to resize"),
@@ -141,7 +166,9 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
         };
     };
 
-    try response.set_body(.ok, format.mime_type(), bytes);
+    const copy = made orelse return original(response, ctx, files, key, mime_type);
+
+    try response.set_body(.ok, copy.mime_type, copy.bytes);
 }
 
 fn headers(response: *http.Response, private: bool, etag: []const u8, resized: bool) !void {
@@ -423,4 +450,8 @@ test "side_of and focal_of: bounded numbers only" {
     try std.testing.expectEqual(@as(u8, 70), params.focal_y);
     try std.testing.expectError(error.Invalid, focal_of("30", &params));
     try std.testing.expectError(error.Invalid, focal_of("101,0", &params));
+}
+
+test {
+    _ = @import("media/resized_test.zig");
 }

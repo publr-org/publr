@@ -30,9 +30,9 @@ know, with tests you can run in seconds. Nothing is "somebody else's problem".
 
 ## Hand-picked, ultra-limited dependencies
 
-Three third-party libraries exist: SQLite for storage, stb for image decoding
-and resizing, libwebp for WebP. Each is a mature, permissively licensed C
-library with no dependencies of its own, vendored **as-is** under `vendor/`
+Five third-party libraries exist: SQLite for storage, stb for image decoding
+and resizing, libwebp for WebP, libavif and dav1d for reading AVIF. Each is a mature,
+permissively licensed C library that needs nothing outside this list, vendored **as-is** under `vendor/`
 with its version, upstream and archive checksum recorded next to it, compiled
 once into a static library and never touched by hand. Anything else that is
 tempting to pull in has to pass the decision tree in

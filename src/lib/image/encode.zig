@@ -1,5 +1,5 @@
-//! Pixels to bytes: JPEG and PNG through stb's writers, WebP through libwebp (lossless when the
-//! pixels carry transparency, so it survives).
+//! Pixels to bytes: JPEG and PNG through stb's writers, WebP through libwebp: a transparent
+//! drawing lossless, so its edges stay sharp, a transparent photograph as a photograph.
 
 const std = @import("std");
 const api = @import("api.zig").api;
@@ -104,10 +104,12 @@ fn webp(allocator: std.mem.Allocator, pixels: View, quality: u8) image.Error![]u
     const stride: c_int = width * @as(c_int, @intCast(pixels.channels));
     const factor: f32 = @floatFromInt(quality);
     const source = pixels.bytes.ptr;
-    const size = if (pixels.channels == 4)
-        api.WebPEncodeLosslessRGBA(source, width, height, stride, &output)
+    const size = if (pixels.channels == 3)
+        api.WebPEncodeRGB(source, width, height, stride, factor, &output)
+    else if (pixels.photo)
+        api.WebPEncodeRGBA(source, width, height, stride, factor, &output)
     else
-        api.WebPEncodeRGB(source, width, height, stride, factor, &output);
+        api.WebPEncodeLosslessRGBA(source, width, height, stride, &output);
 
     if (size == 0 or output == null) {
         return error.Encode;

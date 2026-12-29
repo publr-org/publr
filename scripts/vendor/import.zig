@@ -124,6 +124,15 @@ fn extract_archive(io: std.Io, gpa: std.mem.Allocator, path: []const u8, dest: s
         return;
     }
 
+    if (std.mem.endsWith(u8, path, ".tar.xz")) {
+        var decompress = try std.compress.xz.Decompress.init(&file_reader.interface, gpa, &.{});
+        defer decompress.deinit();
+
+        return std.tar.extract(io, dest, &decompress.reader, .{
+            .mode_mode = .ignore,
+        });
+    }
+
     if (!std.mem.endsWith(u8, path, ".tar.gz")) {
         return error.UnsupportedArchive;
     }
@@ -176,6 +185,10 @@ fn copy_path(
     target: std.Io.Dir,
     sub_path: []const u8,
 ) !u32 {
+    if (std.mem.cutSuffix(u8, sub_path, "/*")) |folder| {
+        return copy_files_of(io, source, target, folder);
+    }
+
     const stat = try source.statFile(io, sub_path, .{});
 
     if (stat.kind == .file) {
@@ -216,6 +229,44 @@ fn copy_path(
             else => return error.UnsupportedEntryKind,
         }
     }
+
+    return copied;
+}
+
+/// The files right in a folder, none of its folders: `src/*`.
+fn copy_files_of(
+    io: std.Io,
+    source: std.Io.Dir,
+    target: std.Io.Dir,
+    folder: []const u8,
+) !u32 {
+    std.debug.assert(folder.len > 0);
+
+    const from = try source.openDir(io, folder, .{
+        .iterate = true,
+    });
+    defer from.close(io);
+
+    const into = try target.createDirPathOpen(io, folder, .{});
+    defer into.close(io);
+
+    var iterator = from.iterate();
+    var copied: u32 = 0;
+
+    while (try iterator.next(io)) |entry| {
+        if (entry.kind != .file) {
+            continue;
+        }
+
+        if (copied == files_max) {
+            return error.TooManyFiles;
+        }
+
+        try from.copyFile(entry.name, into, entry.name, io, .{});
+        copied += 1;
+    }
+
+    std.debug.assert(copied > 0);
 
     return copied;
 }
