@@ -2,13 +2,14 @@ const std = @import("std");
 const vendors = @import("vendors.zig");
 
 /// `zig build shop-size -- make --out <folder>`: the generated shop (`scripts/shop_size.zig`),
-/// built fast whatever `-Doptimize` says, since it draws thousands of pictures.
+/// built fast whatever `-Doptimize` says, since it draws thousands of pictures, and
+/// safe, so a fault in it says where.
 pub fn add_step(builder: *std.Build, target: std.Build.ResolvedTarget) void {
     std.debug.assert(builder.root.sub_path.len == 0);
 
     const tool = builder.addExecutable(.{
         .name = "shop-size",
-        .root_module = module_of(builder, target, .ReleaseFast),
+        .root_module = module_of(builder, target, .ReleaseSafe),
     });
     const run = builder.addRunArtifact(tool);
     const tests = builder.addTest(.{

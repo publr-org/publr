@@ -58,7 +58,8 @@ fn said_out_of_memory(text: []const u8) bool {
         std.mem.indexOf(u8, text, "OutOfMemory") != null;
 }
 
-/// The environment every command gets: this one, with the config folder and no browser.
+/// The environment every command gets: this one, with the config folder, no browser, and an
+/// agent's marker, so commands run as the site's agent device wherever the check runs.
 pub fn environ_of(
     arena: Allocator,
     given: *const std.process.Environ.Map,
@@ -71,6 +72,7 @@ pub fn environ_of(
 
     try map.put("PUBLR_CONFIG", config);
     try map.put("PUBLR_NO_BROWSER", "1");
+    try map.put("AI_AGENT", "shop-size");
 
     std.debug.assert(map.get("PUBLR_CONFIG") != null);
 

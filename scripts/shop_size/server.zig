@@ -173,21 +173,12 @@ fn linux(io: std.Io, arena: Allocator, pid: i32) !Sample {
     std.debug.assert(pid > 0);
     std.debug.assert(builtin.os.tag == .linux);
 
-    const dir = std.Io.Dir.cwd();
-    const status = try dir.readFileAlloc(io, try std.fmt.allocPrint(
-        arena,
-        "/proc/{d}/status",
-        .{pid},
-    ), arena, .limited(64 << 10));
-    const stat = try dir.readFileAlloc(io, try std.fmt.allocPrint(
-        arena,
-        "/proc/{d}/stat",
-        .{pid},
-    ), arena, .limited(64 << 10));
+    const status = try proc_file(io, arena, pid, "status");
+    const stat = try proc_file(io, arena, pid, "stat");
     const peak_kib = kib_of(status, "VmHWM:") orelse 0;
     // After the name in parentheses: fields 14 and 15 (utime, stime) in clock ticks of 1/100 s.
-    const after_name = stat[(std.mem.lastIndexOfScalar(u8, stat, ')') orelse 0) + 2 ..];
-    var fields = std.mem.tokenizeScalar(u8, after_name, ' ');
+    const name_end = std.mem.lastIndexOfScalar(u8, stat, ')') orelse return error.NotRead;
+    var fields = std.mem.tokenizeScalar(u8, stat[name_end + 1 ..], ' ');
     var ticks: u64 = 0;
     var index: u32 = 3;
 
@@ -206,6 +197,20 @@ fn linux(io: std.Io, arena: Allocator, pid: i32) !Sample {
         .cpu_nanoseconds = ticks * 10 * std.time.ns_per_ms,
         .peak_bytes = peak_kib * 1024,
     };
+}
+
+/// `/proc/<pid>/<name>`, read to its end: its size says 0 whatever it holds.
+fn proc_file(io: std.Io, arena: Allocator, pid: i32, name: []const u8) ![]const u8 {
+    std.debug.assert(pid > 0);
+    std.debug.assert(name.len > 0);
+
+    const path = try std.fmt.allocPrint(arena, "/proc/{d}/{s}", .{ pid, name });
+    var file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    var buffer: [4096]u8 = undefined;
+    var reader = file.readerStreaming(io, &buffer);
+
+    return reader.interface.allocRemaining(arena, .limited(64 << 10));
 }
 
 fn kib_of(status: []const u8, name: []const u8) ?u64 {
@@ -286,4 +291,29 @@ test "a server started during a step counts from zero" {
     try std.testing.expectEqual(@as(u64, 50), between(before, later).instructions);
     try std.testing.expectEqual(@as(u64, 150), between(before, other).instructions);
     try std.testing.expectEqual(@as(?u64, 1234), kib_of("Name: x\nVmHWM:\t  1234 kB\n", "VmHWM:"));
+}
+
+test "a running process is measured: its peak memory, and its CPU time once it has used some" {
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) {
+        return error.SkipZigTest;
+    }
+
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+
+    const pid: i32 = @intCast(std.c.getpid());
+    var measured = try measure(std.testing.io, state.allocator(), pid);
+    var spun: u64 = 0;
+
+    while (measured.cpu_nanoseconds == 0 and spun < 1 << 32) : (spun += 1) {
+        std.mem.doNotOptimizeAway(spun);
+
+        if (spun % (1 << 24) == 0) {
+            measured = try measure(std.testing.io, state.allocator(), pid);
+        }
+    }
+
+    try std.testing.expectEqual(pid, measured.pid);
+    try std.testing.expect(measured.peak_bytes > 0);
+    try std.testing.expect(measured.cpu_nanoseconds > 0);
 }

@@ -118,7 +118,8 @@ pub const Browser = struct {
     }
 };
 
-/// The parts of `http://<host>[:port]/<path>`: its host and its path (`/` when none).
+/// The parts of `http://<host>[:port]/<path>`: its host, the port with it as a browser sends
+/// it, and its path (`/` when none).
 pub const Address = struct {
     host: []const u8,
     path: []const u8,
@@ -128,11 +129,9 @@ pub const Address = struct {
 
         const rest = if (std.mem.startsWith(u8, url, "http://")) url[7..] else return null;
         const slash = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
-        const authority = rest[0..slash];
-        const host = authority[0 .. std.mem.indexOfScalar(u8, authority, ':') orelse
-            authority.len];
+        const host = rest[0..slash];
 
-        std.debug.assert(host.len <= authority.len);
+        std.debug.assert(host.len <= rest.len);
 
         return .{
             .host = host,
@@ -147,7 +146,7 @@ test "an address's host and path" {
 
     try std.testing.expectEqualStrings("admin.shop.localhost", admin.host);
     try std.testing.expectEqualStrings("/auth/sign-on?token=x", admin.path);
-    try std.testing.expectEqualStrings("shop.localhost", bare.host);
+    try std.testing.expectEqualStrings("shop.localhost:8100", bare.host);
     try std.testing.expectEqualStrings("/", bare.path);
     try std.testing.expect(Address.parse("https://x") == null);
 }

@@ -255,7 +255,7 @@ test "a stored PNG is read back at its size" {
 
     const stored = try stored_png(std.testing.allocator, &pixels, 40, 30);
     defer std.testing.allocator.free(stored);
-    const size = image.size_of(stored) orelse return error.TestUnexpectedResult;
+    const size = try image.size_of(stored) orelse return error.TestUnexpectedResult;
 
     try std.testing.expectEqual(@as(u32, 40), size.width);
     try std.testing.expectEqual(@as(u32, 30), size.height);

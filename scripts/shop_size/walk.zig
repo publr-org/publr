@@ -136,7 +136,9 @@ fn admin(run: *steps.Run, failures: *Failures) !void {
 
     try queue.offer(try std.fmt.allocPrint(run.arena, "{s}/admin", .{at.prefix}));
 
-    while (queue.next()) |path| {
+    var walked: u32 = 0;
+
+    while (queue.next()) |path| : (walked += 1) {
         const page: AdminPage = .{
             .browser = &browser,
             .queue = &queue,
@@ -150,7 +152,31 @@ fn admin(run: *steps.Run, failures: *Failures) !void {
 
         try checked(run, failures, name, page);
     }
+
+    try checked(run, failures, "admin pages found", Found{
+        .pages = walked,
+    });
 }
+
+/// The admin of a shop links to a couple of hundred pages: a walk that found a handful was
+/// sent away from it, and checked nothing.
+const Found = struct {
+    pages: u32,
+
+    pub fn run(found: Found, walk_run: *steps.Run) !void {
+        std.debug.assert(walk_run.open != null);
+        std.debug.assert(found.pages <= crawl.pages_max);
+
+        if (found.pages < admin_pages_min) {
+            return walk_run.fail(try std.fmt.allocPrint(walk_run.arena, "{d}, under {d}", .{
+                found.pages,
+                admin_pages_min,
+            }));
+        }
+    }
+};
+
+const admin_pages_min: u32 = 100;
 
 const AdminPage = struct {
     browser: *http.Browser,
