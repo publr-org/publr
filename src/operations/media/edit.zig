@@ -145,6 +145,7 @@ pub const Update = struct {
             return error.Invalid;
         }
 
+        const language = site_dimensions.setting(ctx);
         const tag_ids: ?[]const []const u8 = if (in.tags) |names|
             try tags.ensure(ctx, names)
         else
@@ -160,6 +161,7 @@ pub const Update = struct {
             .folder = in.folder,
             .tag_ids = tag_ids,
             .translations = in.translations,
+            .language = if (language) |dimension| dimension.name else "",
         });
 
         if (in.private) |private| {
@@ -192,6 +194,9 @@ pub const Changes = struct {
     folder: ?[]const u8 = null,
     tag_ids: ?[]const []const u8 = null,
     translations: []const Translation = &.{},
+    /// The dimension the translations are told by, as the site names it; empty for a site
+    /// without languages, which takes none.
+    language: []const u8 = "",
 
     /// The record's document the changes save: only what is given, an empty folder as
     /// null; built as the value it is.
@@ -233,7 +238,7 @@ pub const Changes = struct {
         }
 
         for (changes.translations) |translation| {
-            try put_translation(&builder, translation);
+            try put_translation(arena, &builder, changes.language, translation);
         }
 
         try builder.end();
@@ -256,24 +261,27 @@ fn nothing_or_text(builder: *Builder, value: []const u8) Error!void {
     }
 }
 
-/// `title@pl`, `alt@pl`, `caption@pl`: an empty one written as null, cleared, so the
-/// file reads the main language's there again.
-fn put_translation(builder: *Builder, translation: Translation) Error!void {
+/// `title@language=pl`, `alt@language=pl`, `caption@language=pl`, under the name the site's
+/// languages have: an empty one written as null, cleared, so the file reads the main
+/// language's there again.
+fn put_translation(
+    arena: std.mem.Allocator,
+    builder: *Builder,
+    language: []const u8,
+    translation: Translation,
+) Error!void {
     std.debug.assert(translation.code.len > 0);
+    std.debug.assert(language.len <= model.dimension.name_len_max * 2);
 
-    if (!model.dimension.valid_code(translation.code)) {
+    if (language.len == 0 or !model.dimension.valid_code(translation.code)) {
         return error.Invalid;
     }
 
-    var buffer: [64]u8 = undefined;
-
     inline for (.{ "title", "alt", "caption" }) |field| {
-        // Dropped error: a language code too long for the key is no field of this file.
-        const key = std.fmt.bufPrint(&buffer, field ++ "@{s}", .{translation.code}) catch {
-            return error.Invalid;
-        };
-
-        try builder.key(key);
+        try builder.key(try model.dimension.key_of(arena, field, &.{.{
+            .dimension = language,
+            .code = translation.code,
+        }}));
         try nothing_or_text(builder, @field(translation, field));
     }
 }
@@ -465,6 +473,32 @@ test "Changes: only what is given, an empty folder as null" {
     try std.testing.expectEqualStrings(
         "{\"alt\":\"Boats\",\"focal_x\":30,\"media_folders\":null,\"media_tags\":[\"t1\"]}",
         text,
+    );
+}
+
+test "Changes: a translation is written under the site's name for its languages" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var changes: Changes = .{
+        .translations = &.{.{
+            .code = "pl",
+            .title = "Port",
+            .alt = "",
+            .caption = "",
+        }},
+    };
+
+    // A site without languages has no field to hold it.
+    try std.testing.expectError(error.Invalid, changes.document(arena));
+
+    changes.language = "guest_house_language";
+
+    try std.testing.expectEqualStrings(
+        "{\"title@guest_house_language=pl\":\"Port\",\"alt@guest_house_language=pl\":null," ++
+            "\"caption@guest_house_language=pl\":null}",
+        try (try changes.document(arena)).to_text(arena),
     );
 }
 
