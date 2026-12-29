@@ -137,12 +137,13 @@ pub fn prepare(site: Site, name: []const u8) ![]const Renamed {
             "--type",     "post",
             "--document", "{\"title\":\"A new course\"}",
         });
-        try compared(site);
     }
 
     if (std.mem.eql(u8, name, "merge.settle")) {
         try edit(site, "", "Yoga for everyone");
     }
+
+    try compared(site);
 
     if (std.mem.eql(u8, name, "merge.status")) {
         _ = try site.run(branch_folder, &.{
@@ -217,7 +218,8 @@ pub fn stop(site: Site, name: []const u8) !void {
     });
 }
 
-/// The branch's changes compared, which merging waits for: queued work does it otherwise.
+/// The branch's changes compared, as its review and merging need: queued work does it
+/// otherwise, in its own time.
 fn compared(site: Site) !void {
     std.debug.assert(site.binary.len > 0);
 
