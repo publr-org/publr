@@ -434,8 +434,8 @@ Leave whenever you like. Your site is a folder: take it with you.
 ## We own every layer
 
 Publr is Zig from the HTTP server to the templates, the CSS engine and the admin.
-No npm, no bundler, no framework, no build-time network access. Three libraries
-(SQLite, stb, libwebp), vendored as-is. When something is slow, wrong or insecure, the
+No npm, no bundler, no framework, no build-time network access. Five libraries
+(SQLite, stb, libwebp, dav1d, libavif), vendored as-is. When something is slow, wrong or insecure, the
 fix is in this repository, not on someone else's roadmap.
 
 The core stays small enough to read in an afternoon. Workflows, environments,

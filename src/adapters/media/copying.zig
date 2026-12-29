@@ -38,7 +38,7 @@ pub fn copy(
         }
     }
 
-    if (try media.read.cached(ctx.arena, files, key, suffix)) |found| {
+    if (try media.read.cached(ctx.arena, files, key, params, suffix)) |found| {
         return found;
     }
 
@@ -97,8 +97,10 @@ const Job = struct {
     name_len: u32,
     /// Set by the thread: null until it has run, then what came of it.
     outcome: ?Error!void = null,
-    /// The copy's bytes, kept here when the cache would not keep them.
-    made: ?[]u8 = null,
+    /// The copy, kept here when the cache would not keep it.
+    made: ?image.Processed = null,
+    /// Whether no copy was made as the file as it is answers.
+    original: bool = false,
 
     fn create(
         files: files_module.Files,
@@ -148,10 +150,17 @@ const Job = struct {
 
         try job.outcome.?;
 
-        const bytes = job.made orelse return null;
+        if (job.original) {
+            return .original;
+        }
+
+        const made = job.made orelse return null;
 
         return .{
-            .bytes = bytes,
+            .bytes = .{
+                .bytes = made.bytes,
+                .mime_type = made.format.mime_type(),
+            },
         };
     }
 
@@ -165,10 +174,14 @@ const Job = struct {
         const params = job.params;
 
         if (media.read.make(allocator, job.files, key, params, job.name())) |made| {
+            job.original = made.copy == null;
+
             if (made.kept) {
-                allocator.free(made.bytes);
+                if (made.copy) |kept| {
+                    allocator.free(kept.bytes);
+                }
             } else {
-                job.made = made.bytes;
+                job.made = made.copy;
             }
 
             job.outcome = {};
@@ -188,8 +201,8 @@ const Job = struct {
     fn destroy(job: *Job) void {
         std.debug.assert(job.key_len > 0);
 
-        if (job.made) |bytes| {
-            allocator.free(bytes);
+        if (job.made) |made| {
+            allocator.free(made.bytes);
         }
 
         allocator.destroy(job);

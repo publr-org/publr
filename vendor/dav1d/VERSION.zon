@@ -1,0 +1,14 @@
+.{
+    .name = "dav1d",
+    .version = "1.6.0",
+    .upstream = "https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz (+ .sha256)",
+    .archive = "dav1d-1.6.0.tar.xz",
+    .archive_sha256 = "bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7",
+    .files = 101,
+    .kept = .{
+        "src/*",
+        "include",
+        "COPYING",
+        "THANKS.md",
+    },
+}

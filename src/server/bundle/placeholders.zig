@@ -187,12 +187,17 @@ fn format_of(mime_type: []const u8) ?image.Format {
         return .jpeg;
     }
 
-    if (std.mem.eql(u8, mime_type, "image/png") or std.mem.eql(u8, mime_type, "image/gif")) {
-        return .png;
-    }
-
     if (std.mem.eql(u8, mime_type, "image/webp") and image.webp_written) {
         return .webp;
+    }
+
+    // Browsers show a picture by its bytes, so a PNG stands in for the types not written.
+    for ([_][]const u8{
+        "image/png", "image/gif", "image/webp", "image/avif", "image/bmp", "image/x-icon",
+    }) |drawn_as_png| {
+        if (std.mem.eql(u8, mime_type, drawn_as_png)) {
+            return .png;
+        }
     }
 
     return null;
@@ -226,7 +231,7 @@ test "a placeholder keeps the picture's shape and type, at a bounded size" {
     });
 
     try std.testing.expect(std.mem.startsWith(u8, png, "\x89PNG"));
-    try std.testing.expectEqual(@as(u32, 40), image.size_of(png).?.width);
+    try std.testing.expectEqual(@as(u32, 40), (try image.size_of(png)).?.width);
     try std.testing.expect(std.mem.indexOf(u8, svg, "width=\"40\"") != null);
     try std.testing.expect(format_of("application/pdf") == null);
 }

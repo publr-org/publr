@@ -3,7 +3,6 @@
 
 const std = @import("std");
 const site_dimensions = @import("../../../operations/dimensions.zig");
-const editor = @import("../editor.zig");
 const admin = @import("../../admin.zig");
 const registry = @import("../../../server/registry.zig");
 const media = @import("../../../operations/media.zig");
@@ -82,7 +81,7 @@ pub fn show(
         .unreviewed = @floatFromInt(listed.unreviewed),
         .on_server = library.on_server(&session),
         .time_zone = session.zone.name,
-        .languages = try editor.languages_of(views.MediaFile.LanguagesItem, &session),
+        .languages = try languages_shown(arena, try listed_languages(&session)),
         .translations = try translations_shown(arena, detail.translations),
     }, .{});
 }
@@ -242,6 +241,39 @@ test "percent_of: 0 to 100 or nothing" {
     try std.testing.expectEqual(@as(?u8, null), percent_of(null));
 }
 
+fn listed_languages(session: *admin.Session) error{OutOfMemory}![]const site_dimensions.Value {
+    std.debug.assert(session.signed_in());
+
+    return site_dimensions.listed(&session.ctx) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            std.log.warn("media: the site's languages are not known: {t}", .{err});
+
+            return &.{};
+        },
+    };
+}
+
+/// The languages of the switch, the main one under an empty code, the others by the code
+/// `translations_shown` gives their words: the form shows the words of the code chosen.
+fn languages_shown(
+    arena: std.mem.Allocator,
+    listed: []const site_dimensions.Value,
+) error{OutOfMemory}![]const views.MediaFile.LanguagesItem {
+    std.debug.assert(listed.len <= site_dimensions.values_max);
+
+    const items = try arena.alloc(views.MediaFile.LanguagesItem, listed.len);
+
+    for (listed, items) |value, *item| {
+        item.* = .{
+            .code = if (value.main) "" else value.code,
+            .label = value.label,
+        };
+    }
+
+    return items;
+}
+
 fn translations_shown(
     arena: std.mem.Allocator,
     translations: []const media.edit.Translation,
@@ -296,4 +328,30 @@ fn posted(
     const key = try std.fmt.allocPrint(arena, name ++ "@{s}", .{code});
 
     return form.get(key) orelse "";
+}
+
+test "languages_shown: a language is chosen by the code its words are under" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const languages = try languages_shown(arena, &.{
+        .{
+            .code = "en",
+            .label = "English",
+            .main = true,
+        },
+        .{
+            .code = "pl",
+            .label = "Polski",
+        },
+    });
+    const translations = try translations_shown(arena, &.{.{
+        .code = "pl",
+        .title = "Stos",
+    }});
+
+    try std.testing.expectEqual(@as(usize, 2), languages.len);
+    try std.testing.expectEqualStrings("", languages[0].code);
+    try std.testing.expectEqualStrings(translations[0].code, languages[1].code);
 }

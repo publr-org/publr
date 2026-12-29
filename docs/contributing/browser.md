@@ -77,7 +77,8 @@ Three things the worker does own, because the module cannot reach them:
   comes from `publr-worker.js?media=<folder>`, when the worker was registered with one,
   at `<folder>/<key>`, and is kept in OPFS from then on: a demo's pictures, fetched only
   when a page shows them. The module resizes images
-  as the server does, but keeps their format (no WebP) and keeps no copies. A
+  but writes no WebP and keeps no copies: a JPEG or PNG keeps its format, a BMP, an ICO and a
+  still GIF become PNG or JPEG, and a WebP, an AVIF and a GIF that moves come as they are. A
   response's body is read by pointer (`publr_body_ptr`), so it may be bytes;
 - **installed plugins' modules**: a plugin uploaded in the admin is kept in `files/plugins/`,
   added and enabled as on a server, and runs on the browser's own WebAssembly:

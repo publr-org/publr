@@ -60,35 +60,24 @@ pub const Read = struct {
         const files = try library.files_of(ctx);
         const params = try params_of(ctx, in, row.record);
         // A sealed file is never resized: no copy of it is kept in clear.
-        const resized = params != null and row.vault.len == 0 and
-            image.processable(row.mime_type);
-        const on_device = try serve.sealed_on_device(ctx, row);
-        const bytes, const mime_type = if (row.vault.len > 0) .{
-            try opened(ctx, files, row, on_device),
-            if (on_device) "application/octet-stream" else row.mime_type,
-        } else if (resized) converted: {
-            var asked = params.?;
-            const format = asked.format orelse source_format(row.mime_type);
-
-            asked.format = format;
-
-            var suffix_buffer: [image.suffix_len_max]u8 = undefined;
-            const suffix = image.cache_suffix(&suffix_buffer, asked, format, row.mime_type);
-            const made = beside.copy_bytes(ctx.arena, files, in.key, asked, suffix);
-            const resized_bytes = made catch |err| return failed(ctx, err);
-
-            break :converted .{ resized_bytes, format.mime_type() };
-        } else whole: {
-            const read = files.read(ctx.arena, .files, in.key, read_bytes_max) catch |err| {
-                return library.fail(err);
+        const clear = row.vault.len == 0;
+        const resized = params != null and clear and image.processable(row.mime_type);
+        const made = if (resized)
+            try copy_asked(ctx, files, in.key, params.?, row.mime_type)
+        else
+            null;
+        const answer = made orelse if (!clear)
+            try sealed(ctx, files, row)
+        else
+            Bytes{
+                .bytes = files.read(ctx.arena, .files, in.key, read_bytes_max) catch |err| {
+                    return library.fail(err);
+                },
+                .mime_type = row.mime_type,
             };
+        const bytes = answer.bytes;
 
-            break :whole .{ read, row.mime_type };
-        };
-
-        if (bytes.len > read_bytes_max) {
-            return ctx.fail(too_large);
-        }
+        std.debug.assert(bytes.len <= read_bytes_max);
 
         const encoder = std.base64.standard.Encoder;
         const data = try ctx.arena.alloc(u8, encoder.calcSize(bytes.len));
@@ -96,7 +85,7 @@ pub const Read = struct {
         _ = encoder.encode(data, bytes);
 
         return .{
-            .mime_type = mime_type,
+            .mime_type = answer.mime_type,
             .size = bytes.len,
             .data = data,
         };
@@ -109,27 +98,33 @@ const sealed_bytes_max: u32 = @intCast(sealed_file.sealed_size(
     sealed_file.meta_max,
 ));
 
-/// A sealed file's bytes: opened with its vault's key, or as they are when only its sender's
-/// device opens them.
-fn opened(
-    ctx: *Ctx,
-    files: files_module.Files,
-    row: store.media.Row,
-    on_device: bool,
-) Error![]const u8 {
+/// A sealed file: opened with its vault's key, or as it is kept, its type unsaid, when only its
+/// sender's device opens it.
+fn sealed(ctx: *Ctx, files: files_module.Files, row: store.media.Row) Error!Bytes {
     std.debug.assert(row.vault.len > 0);
     std.debug.assert(row.storage_key.len > 0);
 
-    const kept = files.read(ctx.arena, .files, row.storage_key, sealed_bytes_max) catch |err| {
+    const on_device = try serve.sealed_on_device(ctx, row);
+    // Handed out as it is kept, it is the answer itself.
+    const limit = if (on_device) read_bytes_max else sealed_bytes_max;
+    const kept = files.read(ctx.arena, .files, row.storage_key, limit) catch |err| {
         return library.fail(err);
     };
 
     if (on_device) {
-        return kept;
+        return .{
+            .bytes = kept,
+            .mime_type = "application/octet-stream",
+        };
     }
 
-    return vaulted.open(ctx, row.vault, kept) catch |err| {
+    const plain = vaulted.open(ctx, row.vault, kept) catch |err| {
         return if (err == error.OutOfMemory) error.OutOfMemory else ctx.fail(unopened);
+    };
+
+    return .{
+        .bytes = plain,
+        .mime_type = row.mime_type,
     };
 }
 
@@ -170,10 +165,37 @@ fn failed(ctx: *Ctx, err: beside.Error) Error {
     };
 }
 
-fn source_format(mime_type: []const u8) image.Format {
+/// The copy asked for; null when the file as it is answers. With no format asked, a JPEG
+/// or a PNG keeps its own and any other type becomes WebP where that is written.
+fn copy_asked(
+    ctx: *Ctx,
+    files: files_module.Files,
+    key: []const u8,
+    given: image.Params,
+    mime_type: []const u8,
+) Error!?Bytes {
     std.debug.assert(image.processable(mime_type));
+    std.debug.assert(!given.or_original);
 
-    return if (std.mem.eql(u8, mime_type, "image/png")) .png else .jpeg;
+    var params = given;
+
+    if (params.format == null) {
+        const written: ?image.Format = if (image.webp_written) .webp else null;
+
+        params.format = image.own_format(mime_type) orelse written;
+    }
+
+    var suffix_buffer: [image.suffix_len_max]u8 = undefined;
+    const suffix = image.cache_suffix(&suffix_buffer, params, params.format, mime_type);
+
+    // All that was asked is what the file is already.
+    if (suffix.len == 0) {
+        return null;
+    }
+
+    return beside.copy_bytes(ctx.arena, files, key, params, suffix) catch |err| {
+        return failed(ctx, err);
+    };
 }
 
 /// What the call asks of the image, around the file's focal point; null for the file as
@@ -232,35 +254,62 @@ fn params_of(ctx: *Ctx, in: Read.In, record_id: []const u8) Error!?image.Params 
     return params;
 }
 
-/// The resized copy's bytes, in the arena: what this operation answers with.
+/// Bytes with their type, which a copy's name does not always say.
+pub const Bytes = struct {
+    bytes: []const u8,
+    mime_type: []const u8,
+};
+
+/// What answers a request for a resized copy: the cached file, open to be sent from disk; a
+/// copy's bytes, in the arena, where there is no disk to send it from; or the file as it is.
+pub const Copy = union(enum) {
+    file: File,
+    bytes: Bytes,
+    original,
+
+    pub const File = struct {
+        opened: files_module.Opened,
+        mime_type: []const u8,
+    };
+};
+
+/// What the cache holds in place of a copy when the file as it is answers: working that out
+/// can take as long as making one. Told apart by their length.
+const original_answers = struct {
+    /// Whoever asks: the file cannot be made smaller.
+    const all = "";
+    /// Whoever can show it (`Params.or_original`): no copy of it is smaller. For anyone
+    /// else one is made in its place.
+    const able = "-";
+};
+
+/// The resized copy's bytes, in the arena: what this operation answers with; null when the
+/// file as it is answers.
 pub fn copy_bytes(
     arena: std.mem.Allocator,
     files: files_module.Files,
     key: []const u8,
     params: image.Params,
     suffix: []const u8,
-) (files_module.Error || image.Error)![]const u8 {
+) (files_module.Error || image.Error)!?Bytes {
     std.debug.assert(suffix.len > 0);
     std.debug.assert(read_bytes_max < files_module.bytes_max);
 
     switch (try copy(arena, files, key, params, suffix)) {
-        .bytes => |bytes| return bytes,
+        .original => return null,
+        .bytes => |made| return if (made.bytes.len > read_bytes_max) error.TooLarge else made,
         .file => |file| {
-            files.close_file(file);
+            files.close_file(file.opened);
 
             const name = try cache_key(arena, key, suffix);
 
-            return files.read(arena, .cache, name, read_bytes_max + 1);
+            return .{
+                .bytes = try files.read(arena, .cache, name, read_bytes_max),
+                .mime_type = file.mime_type,
+            };
         },
     }
 }
-
-/// A resized copy: the cached file, open to be sent from disk, or its bytes in the arena
-/// where there is no disk to send it from.
-pub const Copy = union(enum) {
-    file: files_module.Opened,
-    bytes: []const u8,
-};
 
 /// The resized copy: from the cache when it was made before, else made from the original
 /// and cached. Natively the cached file is opened and sent from disk however large it is.
@@ -274,32 +323,40 @@ pub fn copy(
     std.debug.assert(suffix.len > 0);
     std.debug.assert(files_module.valid_key(key));
 
-    if (try cached(arena, files, key, suffix)) |found| {
+    if (try cached(arena, files, key, params, suffix)) |found| {
         return found;
     }
 
     const name = try cache_key(arena, key, suffix);
     const made = try make(library.file_allocator, files, key, params, name);
-    defer library.file_allocator.free(made.bytes);
+    const processed = made.copy orelse return .original;
+    defer library.file_allocator.free(processed.bytes);
 
     const kept = if (made.kept) try open_cached(files, name) else null;
 
     if (kept) |file| {
         return .{
-            .file = file,
+            .file = .{
+                .opened = file,
+                .mime_type = processed.format.mime_type(),
+            },
         };
     }
 
     return .{
-        .bytes = try arena.dupe(u8, made.bytes),
+        .bytes = .{
+            .bytes = try arena.dupe(u8, processed.bytes),
+            .mime_type = processed.format.mime_type(),
+        },
     };
 }
 
-/// The copy made before, null when there is none yet.
+/// What was made before, null when there is nothing yet for whoever asks.
 pub fn cached(
     arena: std.mem.Allocator,
     files: files_module.Files,
     key: []const u8,
+    params: image.Params,
     suffix: []const u8,
 ) files_module.Error!?Copy {
     std.debug.assert(suffix.len > 0);
@@ -307,16 +364,16 @@ pub fn cached(
 
     const name = try cache_key(arena, key, suffix);
 
-    return cached_copy(arena, files, name) catch |err| switch (err) {
+    return cached_copy(arena, files, params, name) catch |err| switch (err) {
         error.NotFound => null,
         else => err,
     };
 }
 
-/// A copy just made: its bytes, from the allocator `make` was given, and whether the cache
-/// keeps it now.
+/// A copy just made, its bytes from the allocator `make` was given, null when the file as it
+/// is answers; and whether the cache keeps that now.
 pub const Made = struct {
-    bytes: []u8,
+    copy: ?image.Processed,
     kept: bool,
 };
 
@@ -335,20 +392,20 @@ pub fn make(
     const source = try files.read(allocator, .files, key, files_module.bytes_max);
     defer allocator.free(source);
 
-    const processed = try image.process(allocator, source, params);
-
-    files.write(.cache, name, processed.bytes) catch |err| {
-        std.log.warn("media: could not cache {s}: {t}", .{ name, err });
-        return .{
-            .bytes = processed.bytes,
-            .kept = false,
-        };
-    };
-
-    return .{
-        .bytes = processed.bytes,
+    const processed = try image.copy_of(allocator, source, params);
+    const mark = if (params.or_original) original_answers.able else original_answers.all;
+    const bytes = if (processed) |written| written.bytes else mark;
+    var made: Made = .{
+        .copy = processed,
         .kept = true,
     };
+
+    files.write(.cache, name, bytes) catch |err| {
+        std.log.warn("media: could not cache {s}: {t}", .{ name, err });
+        made.kept = false;
+    };
+
+    return made;
 }
 
 fn open_cached(
@@ -367,20 +424,72 @@ fn open_cached(
 fn cached_copy(
     arena: std.mem.Allocator,
     files: files_module.Files,
+    params: image.Params,
     name: []const u8,
-) files_module.Error!Copy {
+) files_module.Error!?Copy {
     std.debug.assert(files_module.valid_key(name));
     std.debug.assert(name.len > 0);
 
-    if (try files.open_file(.cache, name)) |file| {
+    const opened = try files.open_file(.cache, name) orelse {
+        const bytes = try files.read(arena, .cache, name, files_module.bytes_max);
+
+        if (bytes.len <= original_answers.able.len) {
+            return original_for(params, bytes.len);
+        }
+
         return .{
-            .file = file,
+            .bytes = .{
+                .bytes = bytes,
+                .mime_type = type_of(bytes) orelse return null,
+            },
         };
+    };
+    errdefer files.close_file(opened);
+
+    if (opened.size <= original_answers.able.len) {
+        files.close_file(opened);
+        return original_for(params, opened.size);
     }
 
-    return .{
-        .bytes = try files.read(arena, .cache, name, files_module.bytes_max),
+    var first: [image.kind_bytes]u8 = undefined;
+    const mime_type = type_of(try files.read_range(.cache, name, 0, &first)) orelse {
+        files.close_file(opened);
+        return null;
     };
+
+    return .{
+        .file = .{
+            .opened = opened,
+            .mime_type = mime_type,
+        },
+    };
+}
+
+/// What a mark of so many bytes answers: the file as it is, or null for whoever has to have
+/// a copy made.
+fn original_for(params: image.Params, mark_len: u64) ?Copy {
+    std.debug.assert(mark_len <= original_answers.able.len);
+    comptime std.debug.assert(original_answers.all.len == 0);
+
+    return if (mark_len == original_answers.all.len or params.or_original) .original else null;
+}
+
+/// A copy's type, by its first bytes; null for what is no copy, which is then made again.
+fn type_of(bytes: []const u8) ?[]const u8 {
+    std.debug.assert(bytes.len > 0);
+
+    return image.mime_type_of(image.kind_of(bytes) orelse return null);
+}
+
+test "original_for: what cannot be smaller answers all, what need not be only who shows it" {
+    const able: image.Params = .{
+        .or_original = true,
+    };
+
+    try std.testing.expect(original_for(able, original_answers.able.len) != null);
+    try std.testing.expect(original_for(able, original_answers.all.len) != null);
+    try std.testing.expect(original_for(.{}, original_answers.all.len) != null);
+    try std.testing.expect(original_for(.{}, original_answers.able.len) == null);
 }
 
 /// `2026/10/cat-a1b2c3.jpg` resized to `_w400` is cached as `2026/10/cat-a1b2c3_w400.jpg`;

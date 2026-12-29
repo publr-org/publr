@@ -1,7 +1,9 @@
 //! `/media/<key>`: a library file, as uploaded or resized. `?w=` and `?h=` resize (never
 //! larger), with both `?fit=cover` scales before it crops (else it crops at full size)
 //! around the focal point (`?fp=x,y`, else the file's own), `?q=` sets the quality; a
-//! browser that takes WebP gets WebP; `?download=1` saves the file instead of opening it.
+//! browser that takes WebP gets WebP. Every image type but SVG is resized; an SVG, and a file
+//! no copy of which would be smaller, comes as it is. `?download=1` saves the file instead of
+//! opening it.
 //! Copies are cached beside the originals where the files are on disk. A public file is
 //! cached by browsers for good (its key never names other bytes); a private one only
 //! reaches signed-in users and is never stored.
@@ -113,13 +115,15 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     const asked = params_of(ctx.arena, request.query(), facts) catch |err| {
         return bad_size(response, err);
     };
-    const resized = asked != null and image.processable(facts.mime_type);
+    const sized = asked != null and image.processable(facts.mime_type);
     const format = image.negotiate(request.header("accept"), facts.mime_type);
     var suffix_buffer: [image.suffix_len_max]u8 = undefined;
-    const suffix = if (resized)
+    const suffix = if (sized)
         image.cache_suffix(&suffix_buffer, asked.?, format, facts.mime_type)
     else
         "";
+    // Without one, all that was asked (`?q=90`) is what the file is already.
+    const resized = suffix.len > 0;
     const etag = try std.fmt.allocPrint(ctx.arena, "\"{s}{s}\"", .{ facts.hash, suffix });
 
     try headers(response, facts.private, etag, resized);
@@ -145,6 +149,24 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
     var params = asked.?;
 
     params.format = format;
+    params.or_original = true;
+
+    try smaller(response, ctx, files, key, facts.mime_type, params, suffix);
+}
+
+/// The resized copy, or the file as it is where that answers; nothing yet while the request
+/// waits for a copy being made.
+fn smaller(
+    response: *http.Response,
+    ctx: *http.Context,
+    files: files_module.Files,
+    key: []const u8,
+    mime_type: []const u8,
+    params: image.Params,
+    suffix: []const u8,
+) !void {
+    std.debug.assert(suffix.len > 0);
+    std.debug.assert(image.processable(mime_type));
 
     const made = copying.copy(ctx, files, key, params, suffix) catch |err| {
         return switch (err) {
@@ -157,7 +179,13 @@ fn serve(request: *http.Request, response: *http.Response, ctx: *http.Context) a
         };
     };
 
-    try send_copy(response, made orelse return, format.mime_type());
+    const copy = made orelse return;
+
+    if (copy == .original) {
+        return original(response, ctx, files, key, mime_type);
+    }
+
+    try send_copy(response, copy);
 }
 
 /// A query asking for a size or a quality there is none of; out of memory is said as it is.
@@ -183,16 +211,17 @@ fn busy(response: *http.Response) !void {
 }
 
 /// A resized copy: from disk when it is kept there, else from the arena.
-fn send_copy(response: *http.Response, made: media.read.Copy, mime_type: []const u8) !void {
-    std.debug.assert(mime_type.len > 0);
+fn send_copy(response: *http.Response, made: media.read.Copy) !void {
+    std.debug.assert(made != .original);
     std.debug.assert(response.file == null);
 
     switch (made) {
-        .file => |file| try response.send_file(.ok, mime_type, .{
-            .handle = file.handle,
-            .len = file.size,
+        .file => |file| try response.send_file(.ok, file.mime_type, .{
+            .handle = file.opened.handle,
+            .len = file.opened.size,
         }),
-        .bytes => |bytes| try response.set_body(.ok, mime_type, bytes),
+        .bytes => |copy| try response.set_body(.ok, copy.mime_type, copy.bytes),
+        .original => unreachable,
     }
 }
 
@@ -621,4 +650,8 @@ test "side_of and focal_of: bounded numbers only" {
     try std.testing.expectEqual(@as(u8, 70), params.focal_y);
     try std.testing.expectError(error.Invalid, focal_of("30", &params));
     try std.testing.expectError(error.Invalid, focal_of("101,0", &params));
+}
+
+test {
+    _ = @import("media/resized_test.zig");
 }

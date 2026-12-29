@@ -45,7 +45,7 @@ each concern lives in `build/<topic>.zig`.
 
 ## Vendors and libraries
 
-stb and libwebp are vendored **as-is** under `vendor/` and compiled once into
+stb, libwebp, dav1d and libavif are vendored **as-is** under `vendor/` and compiled once into
 a static library per target (`fast`, always). Zig's cache keeps it
 built between runs. There is no plugin manager: to update, download the
 upstream archive, verify its checksum or signature by hand, place it in

@@ -14,14 +14,15 @@ const allocator = std.heap.page_allocator;
 
 pub const Error = files_module.Error || image.Error || error{BeingMade};
 
-/// The copy's bytes, in the arena; `BeingMade` while a thread makes it.
+/// The copy's bytes, in the arena, null when the file as it is answers; `BeingMade` while a
+/// thread makes it.
 pub fn copy_bytes(
     arena: std.mem.Allocator,
     files: files_module.Files,
     key: []const u8,
     params: image.Params,
     suffix: []const u8,
-) Error![]const u8 {
+) Error!?read.Bytes {
     std.debug.assert(files_module.valid_key(key));
     std.debug.assert(suffix.len > 0);
 
@@ -34,9 +35,9 @@ pub fn copy_bytes(
         return read.copy_bytes(arena, files, key, params, suffix);
     }
 
-    if (try read.cached(arena, files, key, suffix)) |found| {
+    if (try read.cached(arena, files, key, params, suffix)) |found| {
         if (found == .file) {
-            files.close_file(found.file);
+            files.close_file(found.file.opened);
         }
 
         return read.copy_bytes(arena, files, key, params, suffix);
@@ -125,9 +126,12 @@ const Job = struct {
 
         const made = read.make(allocator, job.files, job.key, job.params, job.slot.name());
 
-        if (made) |copy| {
-            allocator.free(copy.bytes);
-            job.slot.finish(if (copy.kept) {} else error.Storage);
+        if (made) |done| {
+            if (done.copy) |copy| {
+                allocator.free(copy.bytes);
+            }
+
+            job.slot.finish(if (done.kept) {} else error.Storage);
         } else |err| {
             job.slot.finish(err);
         }

@@ -9,6 +9,7 @@ const routes = @import("../../../server/routes.zig");
 const registry = @import("../../../server/registry.zig");
 const http = @import("../../../lib/http.zig");
 const encode = @import("../../../lib/image/encode.zig");
+const samples = @import("../../../lib/image/samples.zig");
 const sealed_bodies = @import("../../../server/sealed_bodies.zig");
 const files_module = @import("../../../lib/files.zig");
 const plugin_types = @import("../../../sdk/plugin/types.zig");
@@ -66,6 +67,8 @@ const Ward = struct {
     flow: admin.Flow,
     letter: media.Item,
     scan: media.Item,
+    /// Letters of the other types that are resized: still, moving, and AVIF.
+    pictures: [3]media.Item,
     /// The scan's bytes, as they were before they were sealed.
     scanned: []const u8,
     sealed_buffer: []u8,
@@ -134,8 +137,13 @@ const Ward = struct {
         const png = try encode.sample_png(ward.arena.allocator(), 8, 4);
 
         ward.scanned = png;
-        ward.letter = try upload(system, "upload0001", "letter", png);
-        ward.scan = try upload(system, "upload0002", "scan", png);
+        ward.letter = try upload(system, "upload0001", "letter", "kept.png", png);
+        ward.scan = try upload(system, "upload0002", "scan", "kept.png", png);
+        ward.pictures = .{
+            try upload(system, "upload0003", "letter", "still.webp", samples.webp_transparent),
+            try upload(system, "upload0004", "letter", "moving.webp", samples.webp_moving),
+            try upload(system, "upload0005", "letter", "photo.avif", samples.avif),
+        };
         _ = try SDK.dispatch(system, users.Create, .{
             .email = "writer@example.com",
             .display_name = "Writer",
@@ -166,6 +174,7 @@ const Ward = struct {
         ctx: *sdk.Ctx,
         token: []const u8,
         into: []const u8,
+        filename: []const u8,
         bytes: []const u8,
     ) !media.Item {
         std.debug.assert(token.len > 0);
@@ -175,7 +184,7 @@ const Ward = struct {
 
         return SDK.dispatch(ctx, media.Upload, .{
             .upload = token,
-            .filename = "kept.png",
+            .filename = filename,
             .type = into,
         });
     }
@@ -317,6 +326,14 @@ test "a file kept to a role is not there for others: whole, cut, resized, or alr
     try std.testing.expectEqualStrings("private, no-store", small.header("Cache-Control").?);
     try std.testing.expect(try ward.has_copy(ward.letter));
 
+    for (ward.pictures) |picture| {
+        const copy = try ward.served(picture, "?w=4", "");
+
+        try std.testing.expectEqual(.ok, copy.status);
+        try std.testing.expectEqualStrings("private, no-store", copy.header("Cache-Control").?);
+        try std.testing.expect(try ward.has_copy(picture));
+    }
+
     try ward.change_person("writer");
     try expect_closed(&ward);
 
@@ -328,7 +345,7 @@ fn expect_closed(ward: *Ward) !void {
     std.debug.assert(ward.letter.key.len > 0);
     std.debug.assert(ward.scan.key.len > 0);
 
-    for ([_]media.Item{ ward.letter, ward.scan }) |item| {
+    for ([_]media.Item{ ward.letter, ward.scan } ++ ward.pictures) |item| {
         for (asks) |ask| {
             const response = try ward.served(item, ask.query, ask.more);
 
@@ -377,7 +394,7 @@ test "the media page leaves out the types kept to roles somebody does not hold" 
     const whole = try ward.library();
     const count = "&quot;,&quot;count&quot;:";
 
-    try std.testing.expect(has(whole, "/admin/media/types/letter" ++ count ++ "1"));
+    try std.testing.expect(has(whole, "/admin/media/types/letter" ++ count ++ "4"));
     try std.testing.expect(has(whole, "/admin/media/types/scan" ++ count ++ "1"));
 
     try ward.change_person("writer");
