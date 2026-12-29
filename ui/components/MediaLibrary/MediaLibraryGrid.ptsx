@@ -20,7 +20,7 @@ import { Icon } from "@publr/ui/Icon.ptsx";
 /** A media library's files on this page as square tiles edge to edge, each naming itself
  * on hover or always, selectable, and leading to the file. */
 export function MediaLibraryGrid() {
-  const { details, items, current_size, uploads, follow, toggled } = MediaLibraryContext.use();
+  const { details, items, current_size, uploads, follow, toggled, can_upload } = MediaLibraryContext.use();
   return (
     <div class="flex flex-1 flex-col" data-part="media-grid">
       {items.value.length === 0 && uploads.value.length === 0 ? (
