@@ -63,6 +63,10 @@ const needs = [_]Need{
         .fill = fill_encryption,
     },
     .{
+        .of = "health.large_images",
+        .fill = fill_large_image,
+    },
+    .{
         .of = "job.run",
         .fill = fill_job,
     },
@@ -402,6 +406,23 @@ fn fill_taken_letter(ctx: *Ctx, dir: []const u8, _: []const u8) Error!void {
     );
 
     ctx.files.?.write(.incoming, upload_token, bytes) catch return error.Unavailable;
+}
+
+const large_image_id = "0190a1b2c3d4000fa1b2c3d4";
+
+/// An image large enough to be listed, of its own: the printed id is a small one's here.
+fn fill_large_image(ctx: *Ctx, _: []const u8, _: []const u8) Error!void {
+    const large_images = operations.health.large_images;
+    const shown = large_images.LargeImages.example_out.images[0];
+
+    std.debug.assert(shown.size > 10 << 20);
+
+    try large_images.fixture.add(ctx.db, .{
+        .record = large_image_id,
+        .filename = shown.filename,
+        .mime_type = "image/jpeg",
+        .size = shown.size,
+    });
 }
 
 /// The page whose random number `apps load` warns of.

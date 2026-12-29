@@ -12,6 +12,7 @@ const output_bytes_max: u32 = 1 << 20;
 const argv_max: u32 = 24;
 const serve_attempts_max: u32 = 300;
 const serve_wait_ms: u32 = 100;
+const compared_batches_max: u32 = 20;
 const branch = "add-courses";
 const branch_folder = "data/branches/" ++ branch;
 const example_unit = "record:" ++ records.example_id;
@@ -136,6 +137,7 @@ pub fn prepare(site: Site, name: []const u8) ![]const Renamed {
             "--type",     "post",
             "--document", "{\"title\":\"A new course\"}",
         });
+        try compared(site);
     }
 
     if (std.mem.eql(u8, name, "merge.settle")) {
@@ -155,7 +157,9 @@ pub fn prepare(site: Site, name: []const u8) ![]const Renamed {
 pub fn folder_of(name: []const u8) []const u8 {
     std.debug.assert(name.len > 0);
 
-    return if (one_of(name, &.{ "merge.mark", "merge.status" })) branch_folder else "";
+    const inside = one_of(name, &.{ "merge.mark", "merge.status", "merge.reset" });
+
+    return if (inside) branch_folder else "";
 }
 
 /// The site served while the example runs, for what only a server holds: `secret.key` decrypted
@@ -213,11 +217,34 @@ pub fn stop(site: Site, name: []const u8) !void {
     });
 }
 
+/// The branch's changes compared, which merging waits for: queued work does it otherwise.
+fn compared(site: Site) !void {
+    std.debug.assert(site.binary.len > 0);
+
+    for (0..compared_batches_max) |_| {
+        const answer = try site.run(branch_folder, &.{ "merge", "diff" });
+        const left = try std.json.parseFromSliceLeaky(
+            struct {
+                waiting: u32,
+            },
+            site.init.arena.allocator(),
+            answer,
+            .{},
+        );
+
+        if (left.waiting == 0) {
+            return;
+        }
+    }
+
+    return error.WorldFailed;
+}
+
 fn works_in_branch(name: []const u8) bool {
     const reads = one_of(name, &.{ "merge.review", "merge.changes", "merge.inspect" });
     const decides = one_of(name, &.{ "merge.accept", "merge.settle", "merge.inspect_unit" });
 
-    return reads or decides or one_of(name, &.{ "merge.mark", "merge.status" });
+    return reads or decides or one_of(name, &.{ "merge.mark", "merge.status", "merge.reset" });
 }
 
 fn one_of(name: []const u8, names: []const []const u8) bool {
