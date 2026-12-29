@@ -441,7 +441,10 @@ export function RecordEditor({
         panel.id = button.getAttribute("aria-controls")!;
         panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", button.id);
         panel.hidden = !first;
-        field.replaceWith(panel); section = panel;
+        // The tab's row stays on the page, out of sight: off it, what the row shows live would
+        // look for this editor's context and throw.
+        field.removeAttribute("data-conditions"); field.hidden = true;
+        field.replaceWith(panel); panel.append(field); section = panel;
       } else if (kind === "accordion") {
         const details = document.createElement("details"); details.open = true;
         const summary = document.createElement("summary"); summary.className = mergeClasses("cursor-pointer py-3");
