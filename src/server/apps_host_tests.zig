@@ -4,6 +4,7 @@ const std = @import("std");
 const sdk = @import("../sdk.zig");
 const routes = @import("routes.zig");
 const apps_host = @import("apps_host.zig");
+const Watch = @import("apps_watch.zig").Watch;
 
 test "a reload beside the loop compiles aside, the apps before serving, then swaps them in" {
     var harness: sdk.testing.Harness = undefined;
@@ -146,7 +147,7 @@ test "a load asked for that is refused says so to whoever asked, the apps before
     try std.testing.expectEqual(before, project.apps.ptr);
 }
 
-test "apps broken when the server started are served once a load of them corrected ends" {
+test "apps broken when the server started are served once corrected, seen or loaded" {
     var harness: sdk.testing.Harness = undefined;
     try harness.init();
     defer harness.deinit();
@@ -188,10 +189,16 @@ test "apps broken when the server started are served once a load of them correct
     };
     defer host.close();
 
-    // As a server starts, but with nothing printed: the warning would fail the test.
-    try std.testing.expectError(error.AppsRefused, host.reload());
-    project.apps_failed = true;
+    host.start();
+    try std.testing.expect(project.apps_failed);
     host.beside = true;
+
+    // Nothing changed since: the watch leaves the folder alone.
+    var watch: Watch = .{};
+
+    watch.tick(&host);
+    watch.tick(&host);
+    try std.testing.expect(host.preparing == null);
 
     // Still broken: the load is refused and the site stays down.
     try std.testing.expectError(error.BeingMade, host.load());
@@ -203,11 +210,19 @@ test "apps broken when the server started are served once a load of them correct
         .sub_path = "apps/site/content/index.publr",
         .data = "<html><body>Hi</body></html>\n",
     });
+    // Seen by the watch once the folder holds still, with no load asked for.
+    watch.tick(&host);
+    watch.tick(&host);
+    try turned(&host);
+    try std.testing.expect(!project.apps_failed);
+    try std.testing.expectEqual(@as(usize, 1), project.apps.len);
+
+    // Down for any reason, a load asked for brings it back as well.
+    project.apps_failed = true;
     try std.testing.expectError(error.BeingMade, host.load());
     try turned(&host);
     try host.load();
     try std.testing.expect(!project.apps_failed);
-    try std.testing.expectEqual(@as(usize, 1), project.apps.len);
 }
 
 /// The loop's turns until nothing is compiled beside it.

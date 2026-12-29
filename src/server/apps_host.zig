@@ -539,6 +539,13 @@ pub const AppsHost = struct {
     fn open(host: *AppsHost) !void {
         std.debug.assert(host.apps.len == 0);
 
+        const io = host.project.io;
+
+        // Kept before the apps are read, so the watch sees the change that corrects apps
+        // that do not open.
+        host.dir = apps_adapter.folder.resolve_dir(io, host.mode.options.apps_dir);
+        host.stamp = apps_watch.stamp_of(io, host.dir) orelse 0;
+
         var arena_state = std.heap.ArenaAllocator.init(host.gpa);
         defer arena_state.deinit();
 
