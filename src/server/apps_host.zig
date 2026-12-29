@@ -564,6 +564,11 @@ pub const AppsHost = struct {
         const io = host.project.io;
 
         host.close();
+        // Served again, also after a start that found them broken; not when the rest fails,
+        // the apps before being gone.
+        host.project.apps_failed = false;
+        errdefer host.project.apps_failed = true;
+
         host.dir = apps_adapter.folder.resolve_dir(io, host.mode.options.apps_dir);
         host.stamp = compiled.stamp;
 

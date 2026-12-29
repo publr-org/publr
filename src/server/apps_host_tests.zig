@@ -146,6 +146,70 @@ test "a load asked for that is refused says so to whoever asked, the apps before
     try std.testing.expectEqual(before, project.apps.ptr);
 }
 
+test "apps broken when the server started are served once a load of them corrected ends" {
+    var harness: sdk.testing.Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    var index = try @import("../lib/deps.zig").Index.open(&harness.fixture.connection, .{});
+    var project: routes.Project = .{
+        .connection = &harness.fixture.connection,
+        .auth = &harness.auth,
+        .io = std.testing.io,
+    };
+    var site = std.testing.tmpDir(.{});
+    defer site.cleanup();
+    const io = std.testing.io;
+    const path = try site.dir.realPathFileAlloc(io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(path);
+    const apps_dir = try std.fs.path.join(std.testing.allocator, &.{ path, "apps" });
+    defer std.testing.allocator.free(apps_dir);
+
+    try site.dir.createDirPath(io, "apps/site/content");
+    try site.dir.writeFile(io, .{
+        .sub_path = "apps/site/app.zon",
+        .data = ".{ .name = \"site\", .mount = .{ .path = \"/\" } }\n",
+    });
+    try site.dir.writeFile(io, .{
+        .sub_path = "apps/site/content/index.publr",
+        .data = "<html><body>{</body></html>\n",
+    });
+
+    var host: apps_host.AppsHost = .{
+        .gpa = std.testing.allocator,
+        .index = &index,
+        .project = &project,
+        .mode = .{
+            .options = .{
+                .output_dir = path,
+                .apps_dir = apps_dir,
+            },
+            .serves = false,
+        },
+    };
+    defer host.close();
+
+    // As a server starts, but with nothing printed: the warning would fail the test.
+    try std.testing.expectError(error.AppsRefused, host.reload());
+    project.apps_failed = true;
+    host.beside = true;
+
+    // Still broken: the load is refused and the site stays down.
+    try std.testing.expectError(error.BeingMade, host.load());
+    try turned(&host);
+    try std.testing.expectError(error.AppsRefused, host.load());
+    try std.testing.expect(project.apps_failed);
+
+    try site.dir.writeFile(io, .{
+        .sub_path = "apps/site/content/index.publr",
+        .data = "<html><body>Hi</body></html>\n",
+    });
+    try std.testing.expectError(error.BeingMade, host.load());
+    try turned(&host);
+    try host.load();
+    try std.testing.expect(!project.apps_failed);
+    try std.testing.expectEqual(@as(usize, 1), project.apps.len);
+}
+
 /// The loop's turns until nothing is compiled beside it.
 fn turned(host: *apps_host.AppsHost) !void {
     std.debug.assert(host.beside);
