@@ -691,6 +691,10 @@ fn expect_operator(init: std.process.Init, binary: []const u8, work_dir: []const
     try expect_contains(init, binary, work_dir, &echo, "\"echo\": \"forwarded\"");
     try expect_failure(init, binary, work_dir, &second, "already runs");
     try expect_contains(init, binary, work_dir, &.{ "apps", "load" }, "loaded in the running");
+    // As an operation, how an agent or another computer loads them.
+    const load = [_][]const u8{ "--as-admin", "apps", "load" };
+
+    try expect_contains(init, binary, work_dir, &load, "\"loaded\": true");
 }
 
 /// Apps read from a folder, with no server: one that loads is counted, a template the engine

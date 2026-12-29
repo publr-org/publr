@@ -28,6 +28,24 @@ pub const Mode = struct {
     serves: bool = true,
 };
 
+/// The load someone asked for and waits on (`AppsHost.load`): on its way, or how it ended,
+/// kept until they are told.
+const Asked = union(enum) {
+    none,
+    waiting,
+    loaded: std.Io.Timestamp,
+    refused: Refused,
+
+    const Refused = struct {
+        failure: anyerror,
+        at: std.Io.Timestamp,
+    };
+};
+
+/// How long an ended load's answer waits for whoever asked, who asks several times a second
+/// (`asked_again.zig`): older, they are gone, and the next to ask gets a load of their own.
+const answer_kept_ms: i64 = 5_000;
+
 pub const AppsHost = struct {
     gpa: std.mem.Allocator,
     index: *Index,
@@ -44,6 +62,7 @@ pub const AppsHost = struct {
     lowering: apps_lowering.Lowering = .{},
     /// The folder'"'"'s apps compiled beside the loop (`apps_prepare.zig`), while they are.
     preparing: ?*apps_prepare.Preparing = null,
+    asked: Asked = .none,
     /// The folder the apps were last read from.
     dir: []const u8 = "",
     /// That folder as it was when they were read (`apps_watch`): 0 for none.
@@ -119,6 +138,77 @@ pub const AppsHost = struct {
         }
 
         return host.swap();
+    }
+
+    /// `reload` for someone waiting for its end (`publr apps load`), who asks again until it
+    /// has one: `error.BeingMade` until then, and then how it ended, told once.
+    pub fn load(host: *AppsHost) !void {
+        std.debug.assert(host.project.connection.transaction_depth == 0);
+
+        const busy = host.preparing != null or host.lowering.busy();
+
+        if (busy) {
+            return error.BeingMade;
+        }
+
+        const asked = host.asked;
+
+        host.asked = .none;
+
+        switch (asked) {
+            .none, .waiting => {},
+            .loaded => |at| if (host.told_in_time(at) and host.folder_as_loaded()) {
+                return;
+            },
+            .refused => |refused| if (host.told_in_time(refused.at)) {
+                return refused.failure;
+            },
+        }
+
+        // Begun after it was asked for, so it reads the folder as it is now: one already
+        // running then may have read it before the change it was asked for.
+        host.reload() catch |err| {
+            if (err == error.BeingMade) {
+                host.asked = .waiting;
+            }
+
+            return err;
+        };
+    }
+
+    fn told_in_time(host: *const AppsHost, at: std.Io.Timestamp) bool {
+        std.debug.assert(answer_kept_ms > 0);
+
+        const now = std.Io.Timestamp.now(host.project.io, .awake);
+
+        return at.durationTo(now).toMilliseconds() < answer_kept_ms;
+    }
+
+    /// Whether the folder is still what the apps served now were read from.
+    fn folder_as_loaded(host: *const AppsHost) bool {
+        std.debug.assert(host.mode.options.apps_dir.len > 0);
+
+        return host.stamp == apps_watch.stamp_of(host.project.io, host.dir) orelse 0;
+    }
+
+    /// The load beside the loop ended: how, kept for whoever asked for it.
+    fn ended(host: *AppsHost, failure: ?anyerror) void {
+        std.debug.assert(host.beside);
+
+        if (host.asked != .waiting) {
+            return;
+        }
+
+        const now = std.Io.Timestamp.now(host.project.io, .awake);
+
+        host.asked = if (failure) |err| .{
+            .refused = .{
+                .failure = err,
+                .at = now,
+            },
+        } else .{
+            .loaded = now,
+        };
     }
 
     /// The load's rest, once the components are built: the folder's apps compiled, beside
@@ -223,7 +313,9 @@ pub const AppsHost = struct {
         const io = host.project.io;
         const state = host.lowering.look(io) catch |err| {
             report.err("publr: the apps' components did not build: {s}", .{@errorName(err)});
+            host.reason.set("the apps' components did not build: {s}", .{@errorName(err)});
             host.lowering.end();
+            host.ended(err);
             return;
         };
 
@@ -258,12 +350,16 @@ pub const AppsHost = struct {
         };
 
         host.go_live(&apps, preparing.inputs.options.addresses) catch |err| {
-            not_loaded(host, err);
+            return not_loaded(host, err);
         };
+
+        host.ended(null);
     }
 
-    fn not_loaded(host: *const AppsHost, err: anyerror) void {
+    fn not_loaded(host: *AppsHost, err: anyerror) void {
         std.debug.assert(host.beside);
+
+        host.ended(err);
 
         const reason = if (host.reason.len > 0) host.reason.text() else @errorName(err);
 
@@ -601,7 +697,7 @@ pub const AppsHost = struct {
 
         std.debug.assert(host.apps.len <= apps_adapter.spec.apps_max);
 
-        host.reload() catch |err| {
+        host.load() catch |err| {
             if (err == error.BeingMade) {
                 return sdk.context.AppsFolder.being_made;
             }

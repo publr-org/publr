@@ -5,6 +5,7 @@ const std = @import("std");
 const http = @import("../lib/http.zig");
 const report = @import("../lib/report.zig");
 const apps_adapter = @import("../adapters/apps.zig");
+const asked_again = @import("asked_again.zig");
 const operator = @import("operator.zig");
 const sdk = @import("../sdk.zig");
 const Project = @import("project.zig").Project;
@@ -214,7 +215,18 @@ pub fn handle(
 
     std.debug.assert(host.project == project);
 
-    host.reload() catch |err| {
+    host.load() catch |err| {
+        // Compiled beside the loop: the request waits, and is answered with how it ended.
+        if (err == error.BeingMade) {
+            if (try asked_again.again(ctx)) {
+                return;
+            }
+
+            return response.json(.ok, Answer{
+                .@"error" = "the apps are still being compiled: ask again in a moment",
+            });
+        }
+
         const why = if (host.reason.len > 0) host.reason.text() else @errorName(err);
 
         return response.json(.ok, Answer{
