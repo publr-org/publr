@@ -14,6 +14,8 @@ release renames it to its version and day.
 
 ## Unreleased
 
+## 0.12.0 (2026-12-29)
+
 ### `call:media.file`, `call:media.view`, `call:access.give`, `call:trash.list`, `call:health.large_images`: a type kept to roles
 
 A Private type that names staff roles (`.roles`, or its settings) keeps its files to them and to
